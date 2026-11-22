@@ -360,6 +360,28 @@ jobs:
         with:
           key: core-${{ matrix.name }}
 
+      # windows-latest 预装的 Clang 20 与 MSVC 14.52 STL 不兼容：yvals_core.h 的 STL1000
+      # 硬断言要求 Clang 22+，任何纳入 <cstdint> 的 TU 都会在 configure 后的首个编译边失败。
+      # 与 lint-windows / backends 同款，取 LLVM 官方 22.1.8 tarball 并把其 bin 前置到 PATH，
+      # 使 Configure 的 find_program(clang++) 解析到 22 而非预装的 20；ccache 经 compiler
+      # launcher 注入、不依赖 PATH 包裹，二者不冲突。
+      - name: Install LLVM 22 (compiler)
+        if: matrix.name == 'windows-llvm'
+        shell: pwsh
+        run: |
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz"
+          $out = Join-Path $env:RUNNER_TEMP "llvm.tar.xz"
+          Invoke-WebRequest -Uri $url -OutFile $out
+          $dest = Join-Path $env:RUNNER_TEMP "llvm"
+          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+          & $sevenZip x $out "-o$dest" -y | Out-Null
+          & $sevenZip x (Join-Path $dest "llvm.tar") "-o$dest" -y | Out-Null
+          # 按 clang++.exe 实际位置定位 bin，不写死 tarball 顶层目录名。
+          $bin = (Get-ChildItem -Path $dest -Recurse -Filter "clang++.exe" | Select-Object -First 1).DirectoryName
+          if (-not $bin) { throw "clang++.exe not found after extracting $url" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin "clang++.exe") --version
+
       - name: Configure
         shell: bash
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}

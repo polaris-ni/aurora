@@ -138,7 +138,7 @@ inline constexpr std::uint8_t AURORA_MODIFIER_LOCK_MASK = static_cast<std::uint8
 /// @param mods 待折算的修饰位集（事件侧或申报侧皆可）。
 /// @return 折算后的修饰位集：macOS 上主修饰键一律落在 `Control` 位，其余平台逐位不变。
 [[nodiscard]] constexpr auto fold_primary_modifier(ModifierKey mods) noexcept -> ModifierKey {
-#if defined(AURORA_PLATFORM_MACOS)
+#ifdef AURORA_PLATFORM_MACOS
     constexpr std::uint8_t control_bit = static_cast<std::uint8_t>(ModifierKey::Control);
     constexpr std::uint8_t meta_bit = static_cast<std::uint8_t>(ModifierKey::Meta);
     constexpr std::uint8_t primary_bits = static_cast<std::uint8_t>(control_bit | meta_bit);
