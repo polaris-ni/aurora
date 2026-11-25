@@ -185,6 +185,13 @@ auto WgpuWin32Surface::capture_window(const std::string &path) -> Result<bool> {
 
 auto WgpuWin32Surface::set_cursor(CursorShape shape) -> void { detail::set_win32_cursor(shape); }
 
+auto WgpuWin32Surface::toggle_maximize() -> void {
+    // 与 Win32Surface / D3D11Surface 同源：以 OS 实值 IsZoomed 判档，避免本地 mode 快照与
+    // 系统实际状态在异步 WM_SIZE 路径下错位。
+    const bool zoomed = IsZoomed(static_cast<HWND>(win_->hwnd())) != FALSE;
+    win_->set_window_mode(zoomed ? WindowMode::Normal : WindowMode::Maximized);
+}
+
 auto WgpuWin32Surface::begin_window_move() -> void {
     PostMessageW(static_cast<HWND>(win_->hwnd()), WM_NCLBUTTONDOWN, HTCAPTION, 0);
 }
