@@ -155,20 +155,44 @@ if (AURORA_BACKEND_GPU_WGPU)
                 " ('cargo rustc -vV' failed - the default toolchain may be corrupted;"
                 " repair with: rustup toolchain install stable && rustup default stable).")
     endif ()
-    # ABI 守卫：Windows 上 Rust host 与 C++ 编译器必须同族（静态库跨 ABI 不可链接）。
-    # （不用 MINGW 预变——其自 CMake 3.25 才定义，本仓库下限 3.20，改判编译器 ID。）
-    if (WIN32 AND NOT MSVC AND NOT AURORA_RUST_HOST_TRIPLE MATCHES "-windows-gnu$")
-        aurora_error("AURORA_BACKEND_GPU_WGPU: C++ compiler is GNU/MinGW but the default Rust toolchain is"
-                " '${AURORA_RUST_HOST_TRIPLE}' (ABI-incompatible static libs). Install & select the gnu host:"
-                " rustup toolchain install stable-x86_64-pc-windows-gnu"
-                " && rustup default stable-x86_64-pc-windows-gnu.")
+    # C++ 编译器实际 target 三元组探测：ABI 守卫必须按「编译器真正产出的目标」判定，
+    # 不能只看 MSVC 变量——clang++ 在 Windows 上驱动名为 GNU 风格（MSVC 变量为假），
+    # 默认 target 却是 x86_64-pc-windows-msvc（CMAKE_CXX_SIMULATE_ID 为 MSVC），
+    # 仅凭 MSVC 变量会放行 windows-gnu 的 Rust 库，链接期才报 _Unwind_* 未定义。
+    # cl.exe / clang-cl 不认 -dumpmachine，按 MSVC / SIMULATE_ID 兜底。
+    set(_cxx_target_triple "")
+    if (NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|GNU|AppleClang)$")
+        execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -dumpmachine
+                OUTPUT_VARIABLE _cxx_target_triple OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     endif ()
-    if (MSVC AND NOT AURORA_RUST_HOST_TRIPLE MATCHES "-windows-msvc$")
-        aurora_error("AURORA_BACKEND_GPU_WGPU: C++ compiler is MSVC but the default Rust toolchain is"
-                " '${AURORA_RUST_HOST_TRIPLE}' (ABI-incompatible static libs). Fix with:"
-                " rustup default stable-x86_64-pc-windows-msvc.")
+    if (NOT _cxx_target_triple AND (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC"))
+        set(_cxx_target_triple "x86_64-pc-windows-msvc")
     endif ()
-    if (UNIX AND NOT APPLE AND NOT AURORA_RUST_HOST_TRIPLE MATCHES "-linux-(gnu|musl)$")
+    # C++ ABI 族：msvc / gnu / other。Windows 上按 target 精确判；拿不到 target 时按
+    # MSVC 变量兜底（不放宽——宁可 FATAL 给修复命令，也不放到链接期失败）。
+    set(_cxx_abi_family "other")
+    if (_cxx_target_triple MATCHES "-windows-msvc$")
+        set(_cxx_abi_family "msvc")
+    elseif (_cxx_target_triple MATCHES "(-windows-gnu|-mingw32|-mingw64)$")
+        set(_cxx_abi_family "gnu")
+    elseif (WIN32 AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+        set(_cxx_abi_family "msvc")
+    elseif (WIN32 AND NOT MSVC)
+        set(_cxx_abi_family "gnu")
+    endif ()
+
+    # ABI 守卫：Windows 上 Rust host 与 C++ 编译器实际 target 必须同族（静态库跨 ABI
+    # 不可链接）。诊断文案带出 C++ target，便于区分 clang++ / cl.exe / g++ 三种来源。
+    if (WIN32 AND _cxx_abi_family STREQUAL "msvc"
+            AND NOT AURORA_RUST_HOST_TRIPLE MATCHES "-windows-msvc$")
+        aurora_error("AURORA_BACKEND_GPU_WGPU: C++ compiler target '${_cxx_target_triple}' is MSVC-family but the active Rust toolchain host is '${AURORA_RUST_HOST_TRIPLE}' (ABI-incompatible static libs). Fix with: rustup default stable-x86_64-pc-windows-msvc.")
+    endif ()
+    if (WIN32 AND _cxx_abi_family STREQUAL "gnu"
+            AND NOT AURORA_RUST_HOST_TRIPLE MATCHES "-windows-gnu$")
+        aurora_error("AURORA_BACKEND_GPU_WGPU: C++ compiler target '${_cxx_target_triple}' is GNU/MinGW-family but the active Rust toolchain host is '${AURORA_RUST_HOST_TRIPLE}' (ABI-incompatible static libs). Install & select the gnu host: rustup toolchain install stable-x86_64-pc-windows-gnu && rustup default stable-x86_64-pc-windows-gnu.")
+    endif ()
+    if (UNIX AND NOT APPLE AND NOT CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC"
+            AND NOT AURORA_RUST_HOST_TRIPLE MATCHES "-linux-(gnu|musl)$")
         aurora_error("AURORA_BACKEND_GPU_WGPU: C++ compiler is GNU (Linux) but the default Rust toolchain is"
                 " '${AURORA_RUST_HOST_TRIPLE}' (ABI-incompatible static libs). Expecting a"
                 " *-linux-gnu (or explicitly *-linux-musl) host; fix with:"
@@ -260,7 +284,9 @@ if (AURORA_BACKEND_GPU_WGPU)
     # 不受「有无 --target」的目录布局差异影响。产物名按平台：gnu/类 Unix 为
     # libwgpu_native.a，MSVC 为 wgpu_native.lib。产物拷贝进 build 目录供 IMPORTED 引用
     # （cargo target 树本身不入库，见 .gitignore）。
-    if (MSVC)
+    # 产物名由 Rust target 决定（cargo 对 windows-msvc 产 .lib、其余产 .a），
+    # 与 C++ 编译器族无关——不能用 MSVC 变量判定，否则 clang++ 场景取错文件名。
+    if (AURORA_RUST_HOST_TRIPLE MATCHES "-windows-msvc$")
         set(_wgpu_staticlib_name "wgpu_native.lib")
     else ()
         set(_wgpu_staticlib_name "libwgpu_native.a")
