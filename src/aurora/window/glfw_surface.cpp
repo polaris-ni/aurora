@@ -733,8 +733,25 @@ auto GlfwSurface::Impl::on_char(GLFWwindow *w, unsigned int codepoint) -> void {
 }
 
 auto GlfwSurface::Impl::on_window_size(GLFWwindow *w, int /*width*/, int /*height*/) -> void {  // NOLINT
-    // 实际尺寸在 beginFrame 中读取并应用；此处仅确保事件被消费。
-    (void)w;
+    auto *self = static_cast<Impl *>(glfwGetWindowUserPointer(w));
+    if (self == nullptr) {
+        return;
+    }
+    // 帧缓冲物理像素是真值源，与 begin_frame 同一口径：回调参数虽在多数平台也是物理像素，
+    // 但重读帧缓冲可避开平台间 window-size 单位差异（Retina 上的 point/pixel）。
+    // 逻辑尺寸在此同步，evaluate_dirty_plan 才能在下一帧看出 size_changed 并走重排重绘——
+    // 若只等 begin_frame 更新，idle 帧跳过 begin_frame，尺寸缓存永不刷新（idle 死锁）。
+    int fb_w = 0;
+    int fb_h = 0;
+    glfwGetFramebufferSize(w, &fb_w, &fb_h);
+    if (fb_w <= 0 || fb_h <= 0) {
+        return;  // 最小化等尺寸不可得：保留上次有效缓存，begin_frame 有入参兜底。
+    }
+    const Size want{.width = static_cast<float>(detail::glfw_dp_from_px(fb_w, self->scale)),
+                    .height = static_cast<float>(detail::glfw_dp_from_px(fb_h, self->scale))};
+    if (want.width != self->logical_size.width || want.height != self->logical_size.height) {
+        self->logical_size = want;
+    }
 }
 
 auto GlfwSurface::Impl::on_content_scale(GLFWwindow *w, float xscale, float /*yscale*/) -> void {
@@ -877,6 +894,9 @@ auto GlfwSurface::set_size(Size s) -> void {
     // 窗口会比请求的 dp 小一个 scale 倍（与建窗路径 `glfwCreateWindow` 同一换算）。
     glfwSetWindowSize(pimpl_->window, detail::glfw_px_from_dp(static_cast<int>(std::lround(s.width)), pimpl_->scale),
                       detail::glfw_px_from_dp(static_cast<int>(std::lround(s.height)), pimpl_->scale));
+    // 同步逻辑尺寸缓存：几何恢复在首帧之前下发，若等回调才更新，首帧会按旧尺寸布局。
+    // 回调稍后按帧缓冲物理像素重算，二者同源收敛（同 X11 set_size 口径）。
+    pimpl_->logical_size = s;
 }
 
 [[nodiscard]] auto GlfwSurface::framebuffer_size() const -> Size { return pimpl_->framebuffer_size(); }

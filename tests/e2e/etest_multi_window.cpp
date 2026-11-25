@@ -11,10 +11,10 @@
 ///      循环成功（资源不泄漏的可移植运行时证据；OS 层枚举窗口数不可移植，不做）。
 ///   3. `resize_relayout_converges` —— 程序化 `Surface::set_size` 后整树重排重绘收敛，
 ///      连续多轮 resize 每轮收敛且帧缓冲与逻辑尺寸内部一致（`framebuffer_size` ==
-///      逻辑 × `scale_factor()`，DPI 无关口径，不绑绝对物理像素）；X11 已 override 且真实执行，
-///      Wayland 的约束提议语义、非 Windows wgpu 宿主未转发、GLFW idle 死锁三者记 SKIP 并注明
-///      原因；帧/逻辑 == `scale_factor()` 的真断言在 100% DPI 下必然空转，显式记 SKIP 并注明
-///      未在缩放显示器验证（Win32 DPI 单点真值源已修复，见 specification/08-tooling.md §8.2）。
+///      逻辑 × `scale_factor()`，DPI 无关口径，不绑绝对物理像素）；X11 与 GLFW 均真实执行，
+///      Wayland 的约束提议语义、非 Windows wgpu 宿主未转发二者记 SKIP 并注明原因；帧/逻辑 ==
+///      `scale_factor()` 的真断言在 100% DPI 下必然空转，显式记 SKIP 并注明未在缩放显示器验证
+///      （Win32 DPI 单点真值源已修复，见 specification/08-tooling.md §8.2）。
 ///   4. `partial_dirty_preserves_previous_pixels` —— `present_root` 脏区语义：数据变化但
 ///      无脏登记时 idle 跳帧（`frame_count` 不增）；手动 `mark_dirty` 局部矩形后仅裁剪区
 ///      重绘、裁剪外保留上帧像素（树状态已变但读回仍是旧色，整屏刷底色实现会画出新色，
@@ -373,10 +373,8 @@ AURORA_TEST_P(MultiWindowBackends, resize_relayout_converges) {
     //     最终尺寸由合成器经 configure 决定；帧/逻辑尺寸还含 CSD 阴影边距，往返收敛不可移植。
     //     这是协议语义限制而非「未实现」，保留 SKIP 并注明未在真机取证。
     //   - 非 Windows 宿主的 wgpu：内嵌宿主未转发 `set_size`（落基类空实现）→ SKIP。
-    //   - GLFW：override 存在（glfwSetWindowSize），但 surface 逻辑尺寸缓存仅在 begin_frame
-    //     更新，而 set_size 后窗口无脏登记 → present_root 判 idle 跳帧 → begin_frame 不执行
-    //     → 尺寸永不更新（idle 死锁），程序化 resize 不传导到帧缓冲。库层缺口，记录在案
-    //     （specification/08-tooling.md §8.2），待独立修复后放开。
+    //   - GLFW：已 override（glfwSetWindowSize），尺寸回调与 set_size 均同步逻辑尺寸缓存，
+    //     evaluate_dirty_plan 下一帧即看出 size_changed 并走重排重绘，本用例真实执行。
 #if defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND)
     if (backend == e2e::Backend::Wayland) {
         AURORA_TEST_SKIP(
@@ -385,11 +383,6 @@ AURORA_TEST_P(MultiWindowBackends, resize_relayout_converges) {
             "convergence is not portable and is NOT verified here");
     }
 #endif
-    if (backend == e2e::Backend::Glfw) {
-        AURORA_TEST_SKIP(
-            "set_size does not propagate: surface size cache updates only in begin_frame, "
-            "which idle frames skip (library-level gap, recorded)");
-    }
 #ifndef _WIN32
     if (backend == e2e::Backend::Wgpu) {
         AURORA_TEST_SKIP("wgpu host on this platform has no set_size override");
