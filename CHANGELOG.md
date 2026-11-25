@@ -81,6 +81,7 @@ freeze: minor-versions-are-additive
 - **路由转场的曲线与时长逐条生效**：`NavigatorHost::begin_transition` 原来只在首次转场 `bind` 一次，曲线固定 `Curves::ease_in_out()`、时长取首条路由，此后所有路由共用。现按每次切换重建控制器与补间（先 `Animator::remove` 再 `bind`，控制器地址恒不变故旧绑定必被摘净），`RouteTransition::curve` / `duration_seconds` 真正生效。
 - **`pop()` / `pop_to_root()` 不再硬编码淡出**：改读正在离场那条路由（栈顶）的转场配置，声明了 `animated` 就按其形态 / 曲线 / 时长合成；未声明则退回缺省 `Fade` + `ease_in_out` + 0.3 秒（保持改动前的返回观感，不让既有应用从淡出突变为瞬切）。反向播放（`Slide` 返回时翻转方向）仍未实现，见 [`codespec/specification/05-event-navigation.md`](codespec/specification/05-event-navigation.md) §7.1。
 - **GLFW 程序化 resize 不再 idle 死锁**：`GlfwSurface::set_size` 与尺寸回调此前只改 OS 窗口尺寸、不同步 surface 的逻辑尺寸缓存（缓存仅在 `begin_frame` 刷新），而帧循环的 `evaluate_dirty_plan` 以 `size()` 判 `size_changed`——无脏且尺寸未变即 idle 跳过 `begin_frame`，缓存永不刷新，程序化 `set_size` 一次性调用后永久不传导。现两处都同步逻辑尺寸（回调按帧缓冲物理像素重算、与 `begin_frame` 同源），下一帧即走重排重绘；e2e `resize_relayout_converges` 的 GLFW skip 解除。契约见 [`codespec/specification/08-tooling.md`](codespec/specification/08-tooling.md) §8.2。
+- **X11 补上窗口拖拽移动与边缘缩放**：`X11Surface` 此前未覆写 `begin_window_move` / `begin_window_resize`，`TitleBar` 空白区拖拽与 `WindowResizeGrip` 边缘带手势落基类空实现、OS 侧无反应。现两槽经 EWMH `_NET_WM_MOVERESIZE` 把请求交给 WM（与 CSD 标题栏既有拖拽同通道），`WgpuX11Surface` 经宿主自动继承。契约见 [`codespec/specification/07-environment-modifier.md`](codespec/specification/07-environment-modifier.md) §CSD。
 
 ## [1.0.0-alpha.11] - 2026-11-12
 

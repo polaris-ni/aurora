@@ -191,6 +191,13 @@ class X11Surface final : public Surface {
     /// 任何引入 Xlib 的翻译单元都必须在 Xlib 头之后 `#undef CursorShape`，详见 x11_surface.cpp。
     auto set_cursor(CursorShape shape) -> void override;
 
+    /// @brief 控件发起窗口拖拽移动：经 EWMH `_NET_WM_MOVERESIZE` 把移动请求交给 WM。
+    /// 与 CSD 标题栏空白处拖拽同一路径；指针屏幕坐标由 XQueryPointer 现取。
+    auto begin_window_move() -> void override;
+    /// @brief 控件发起窗口边缘缩放：经 EWMH `_NET_WM_MOVERESIZE` 把八向缩放请求交给 WM。
+    /// @param edge 拖拽的窗口边缘，按 `WindowResizeEdge` 枚举序映射到 EWMH 方向码；None 忽略。
+    auto begin_window_resize(WindowResizeEdge edge) -> void override;
+
     // ---- 输入法（XIM/Xlib R6 公共面）----
 
     /// @brief 接管组合插入点查询（Surface 契约见 surface.h）：XIM 侧用作 `XNSpotLocation`

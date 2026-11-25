@@ -292,12 +292,12 @@ drain_posted → pump_all_once → on_frame_ → poll_close_requests → tick_al
 
 **Linux 几何 setter 现状**：X11 的 `set_size` / `set_position` / `position()` 已实现（尺寸按本后端 `scale` 真值点换算、位置为屏幕物理像素；真机验收见 `tools/verify/x11_geometry_live_probe.cpp`）。Wayland 的 `set_size` 已实现为**约束提议**（把 xdg_toplevel 的 min/max 同时收窄到目标内容尺寸，configure 到达后立即还原样式约束；入参为整窗尺寸，内部扣除 CSD 阴影边距；真机验收见 `tools/verify/wayland_geometry_live_probe.cpp`），最终尺寸由合成器决定；`set_position` 在协议层由 compositor 控制、client 不可设（显式 no-op，`position()` 保持 `(0,0)`）。几何恢复与 mode 恢复是两个独立偏差，真机读数须分开记。
 
-**GPU 上屏面的窗口模式转发现状**：`WgpuWin32Surface` / `WgpuX11Surface` 的窗口模式四槽（`minimize` / `toggle_maximize` / `set_fullscreen` / `set_window_mode`）已逐槽转发内嵌宿主，与 `WgpuWaylandSurface` / `D3D11Surface` 同族对齐——本层只换上屏路径，不复制 OS 逻辑。X11 宿主未覆写拖拽两槽（`begin_window_move` / `begin_window_resize`，基类空实现），GPU 面不额外透传空实现。能力位按宿主 `SurfaceKind` 置位（`SurfaceKind` 无独立 wgpu 项），Win32 / X11 宿主的 `runtime_window_mode` / `runtime_fullscreen` 已为 true，调用方无需为新路径变更降级判断。真机几何往返仍须按各宿主探针验收，本条不声称已实测。
+**GPU 上屏面的窗口模式转发现状**：`WgpuWin32Surface` / `WgpuX11Surface` 的窗口模式四槽（`minimize` / `toggle_maximize` / `set_fullscreen` / `set_window_mode`）已逐槽转发内嵌宿主，与 `WgpuWaylandSurface` / `D3D11Surface` 同族对齐——本层只换上屏路径，不复制 OS 逻辑。X11 宿主已覆写拖拽两槽（`begin_window_move` / `begin_window_resize`，经 EWMH `_NET_WM_MOVERESIZE`），GPU 面经宿主自动继承该能力。能力位按宿主 `SurfaceKind` 置位（`SurfaceKind` 无独立 wgpu 项），Win32 / X11 宿主的 `runtime_window_mode` / `runtime_fullscreen` 已为 true，调用方无需为新路径变更降级判断。真机几何往返仍须按各宿主探针验收，本条不声称已实测。
 
 **已知缺口（均不在本批，不得暗示已修）**：
 
 - Wayland 的 `set_position` 在协议层不可设（见上条「Linux 几何 setter 现状」）——Wayland 上位置恢复仍是 no-op；尺寸恢复是**提议**语义（合成器可拒绝），真机读数须区分「提议已送达」与「确实按目标尺寸落地」；
-- 应用级 `window_mode()` State 只聚合主窗（`register_host` 的 mode sink 仅在宿主即主窗时转发）：既有口径、非本批引入，仅在 §6.2 补记，行为不改。
+- 应用级 `window_mode()` State 只聚合主窗（`register_host` 的 mode sink 仅在宿主即主窗时转发）：既有口径、非本批引入，仅在 §6.2 补记，行为不改。副窗几何态并非不可观测——各窗自己的 `Window::window_mode()`（`window_host(id)->window()->window_mode()`）逐窗可读，命令式 `set_on_window_mode` 与应用级 State 则刻意只投影主窗（与 OS 明暗偏好「聚合全部宿主」的进程级事实口径不同，见 [`application.h`](../../include/aurora/app/application.h) 的 `os_color_scheme_state()` 契约）；若改成逐宿主覆盖，多窗不同档时应用级 State 会随后上报者抖动，属对外语义变更，需另立提案定口径。
 
 **统一帧循环**（`Application::run`，不再委托 `Window::run`）：
 
