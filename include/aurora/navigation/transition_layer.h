@@ -20,7 +20,8 @@ namespace aurora {
 ///
 /// 自身不持有动画：外部 `Animator` 通过 `AnimationController` 绑定 `progress` 状态驱动本层。
 /// 两页均按本层满尺寸布局；`Fade` 用 `Painter::set_alpha` 做交叉淡变，`Slide` 用水平偏移矩形
-/// 并在本层范围内裁剪。绘制顺序：旧页在下、新页在上。
+/// 并在本层范围内裁剪。绘制顺序：旧页在下、新页在上。滑动方向由构造时的方向位决定：缺省旧页
+/// 左出、新页右入（压入），反向则旧页右出、新页左入（返回）；方向位不参与淡入淡出的计算。
 ///
 class TransitionLayer : public Widget {
   public:
@@ -29,8 +30,9 @@ class TransitionLayer : public Widget {
     /// @param new_root 新页子树根（可空）。
     /// @param progress 转场进度状态（0→1，外部 `Animator` 驱动；非空且生命周期须覆盖本层）。
     /// @param kind 转场类型（Fade 交叉淡变 / Slide 水平滑动）。
-    TransitionLayer(Node old_root, Node new_root, State<double> *progress, TransitionKind kind)
-        : old_(std::move(old_root)), new_(std::move(new_root)), progress_(progress), kind_(kind) {}
+    /// @param reverse 滑动方向（false = 旧页左出新页右入；true = 旧页右出新页左入；Fade 下忽略）。
+    TransitionLayer(Node old_root, Node new_root, State<double> *progress, TransitionKind kind, bool reverse = false)
+        : old_(std::move(old_root)), new_(std::move(new_root)), progress_(progress), kind_(kind), reverse_(reverse) {}
 
     /// @brief 接入 `NavigatorHost` 的 Hero 注册表：捕获共享元素几何并在覆盖层做插值绘制。
     /// @param reg Hero 注册表（持有捕获态，move 进本层）。
@@ -85,16 +87,17 @@ class TransitionLayer : public Widget {
         const double t = clamp01(progress_->get());
         p.push_clip(bounds);  // 滑动时限制在新页/旧页可视范围内
 
-        // 旧页/新页绘制矩形（Slide 时整体水平偏移）。
+        // 旧页/新页绘制矩形（Slide 时整体水平偏移；正向左出右入，反向右出左入）。
         Rect gb_old = bounds;
         Rect gb_new = bounds;
         if (kind_ != TransitionKind::Fade) {
             const float w = bounds.size.width;
             if (old_) {
-                const auto ox = static_cast<float>(bounds.origin.x - (t * w));
+                const auto ox = static_cast<float>(reverse_ ? bounds.origin.x + (t * w) : bounds.origin.x - (t * w));
                 gb_old = Rect{.origin = Point{.x = ox, .y = bounds.origin.y}, .size = bounds.size};
             }
-            const auto nx = static_cast<float>(bounds.origin.x + (old_ ? (1.0 - t) * w : 0.0F));
+            const auto nx = static_cast<float>(reverse_ ? bounds.origin.x - (old_ ? (1.0 - t) * w : 0.0F)
+                                                        : bounds.origin.x + (old_ ? (1.0 - t) * w : 0.0F));
             gb_new = Rect{.origin = Point{.x = nx, .y = bounds.origin.y}, .size = bounds.size};
         }
 
@@ -225,6 +228,7 @@ class TransitionLayer : public Widget {
     Node new_;  ///< 新页子树
     State<double> *progress_;  ///< 转场进度（外部 Animator 绑定驱动，非空）
     TransitionKind kind_;
+    bool reverse_ = false;  ///< 滑动方向（false = 正向左出右入，true = 反向右出左入；Fade 下忽略）。
     std::shared_ptr<HeroRegistry> hero_reg_;  ///< Hero 注册表（由 NavigatorHost 注入）。
     std::unordered_set<std::string> *morphing_ = nullptr;  ///< 本帧 morphing 的 tag 集合（宿主持有，覆盖层填充）。
 };

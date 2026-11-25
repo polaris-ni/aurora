@@ -2,7 +2,8 @@
 /// 目标单元: include/aurora/navigation/navigator_host.h
 /// 测试说明: 覆盖 NavigatorHost 与 Navigator 的挂接——页面栈透传、非动画 push 的直绘展示、
 /// 动画 push/pop/replace 的 TransitionLayer 合成与 Animator tick 进度推进、绘制完成丢弃旧页、
-/// open_uri 无转场重建、非动画换页的布局级标脏、自描述/信号收集/Hero 注册表、命中代理与析构时从 Animator 摘除
+/// 滑动方向随压入/弹出翻转、open_uri 无转场重建、非动画换页的布局级标脏、自描述/信号收集/Hero 注册表、
+/// 命中代理与析构时从 Animator 摘除
 
 #include <functional>
 #include <memory>
@@ -377,15 +378,15 @@ AURORA_TEST_CASE(host_pop_uses_departing_route_kind) {
     AURORA_TEST_REQUIRE_EQ(types.size(), 1U);
     AURORA_TEST_CHECK_EQ(types[0], std::string{"TransitionLayer"});
 
-    // 滑动到一半：旧页（detail，蓝）左移、新页（home，红）从右侧进入，两半区各自纯色。
-    // 若出栈仍硬编码 Fade，两半区都会是混色。
+    // 滑动到一半：返回时方向翻转——新页（home，红）自左侧进入、旧页（detail，蓝）右移，
+    // 两半区各自纯色。若方向未翻转，两半区颜色会对调。
     anim.tick(0.2);
     host.layout(bounded(80.0F, 60.0F), ctx);
     Painter p;
     p.begin(80, 60);
     host.paint(p, full_rect(80.0F, 60.0F), ctx);
-    AURORA_TEST_CHECK_EQ(p.get_pixel(20, 30), Color{0, 0, 255});
-    AURORA_TEST_CHECK_EQ(p.get_pixel(60, 30), Color{255, 0, 0});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(20, 30), Color{255, 0, 0});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(60, 30), Color{0, 0, 255});
 }
 
 AURORA_TEST_CASE(host_pop_without_declaration_keeps_default_fade) {
@@ -411,6 +412,40 @@ AURORA_TEST_CASE(host_pop_without_declaration_keeps_default_fade) {
     const Color mid = p.get_pixel(40, 30);
     AURORA_TEST_CHECK_TRUE(mid != Color{255, 0, 0});
     AURORA_TEST_CHECK_TRUE(mid != Color{0, 0, 255});
+}
+
+AURORA_TEST_CASE(host_slide_direction_follows_navigation_action) {
+    Animator anim;
+    NavigatorHost host(anim);
+    BuildContext const ctx;
+    host.push(Route{solid_page(Color{255, 0, 0}), "home"});
+    host.mount(ctx);
+
+    // 压入：旧页左出、新页右入（正向），t=0.5 时左红右蓝。
+    host.push(Route{
+        solid_page(Color{0, 0, 255}), "detail",
+        RouteTransition{
+            .animated = true, .kind = TransitionKind::Slide, .curve = Curves::linear(), .duration_seconds = 0.4}});
+    anim.tick(0.2);
+    host.layout(bounded(80.0F, 60.0F), ctx);
+    Painter push_p;
+    push_p.begin(80, 60);
+    host.paint(push_p, full_rect(80.0F, 60.0F), ctx);
+    AURORA_TEST_CHECK_EQ(push_p.get_pixel(20, 30), Color{255, 0, 0});
+    AURORA_TEST_CHECK_EQ(push_p.get_pixel(60, 30), Color{0, 0, 255});
+
+    anim.tick(0.2);  // 推入完成，准备返回
+
+    // 弹出：old=detail（蓝）右出、new=home（红）左入，t=0.5 同样左红右蓝。
+    // 与压入时像素分布相同，但新旧页身份对调——方向若未翻转，此处会是左蓝右红。
+    AURORA_TEST_REQUIRE_TRUE(host.pop());
+    anim.tick(0.2);
+    host.layout(bounded(80.0F, 60.0F), ctx);
+    Painter pop_p;
+    pop_p.begin(80, 60);
+    host.paint(pop_p, full_rect(80.0F, 60.0F), ctx);
+    AURORA_TEST_CHECK_EQ(pop_p.get_pixel(20, 30), Color{255, 0, 0});
+    AURORA_TEST_CHECK_EQ(pop_p.get_pixel(60, 30), Color{0, 0, 255});
 }
 
 }  // namespace aurora::test_cases::utest_navigator_host

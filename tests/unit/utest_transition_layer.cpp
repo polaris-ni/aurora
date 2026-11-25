@@ -1,8 +1,8 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/navigation/transition_layer.h
 /// 测试说明: 覆盖 TransitionLayer 转场合成——布局满约束与旧→新遍历序、自描述/不可缓存/不订阅信号、
-/// Fade 端点与中点像素混合、progress 钳制、Slide 水平分屏像素、命中优先新页再回退旧页、
-/// Hero 注册表配对捕获与 morphing 标记填充
+/// Fade 端点与中点像素混合、progress 钳制、Slide 水平分屏像素（正向与反向）、命中优先新页再回退旧页
+/// （不随绘制方向搬移）、方向位不影响淡入淡出、Hero 注册表配对捕获与 morphing 标记填充
 
 #include <memory>
 #include <string>
@@ -171,6 +171,66 @@ AURORA_TEST_CASE(layer_slide_positions_pages) {
     layer.paint(p, full_rect(), ctx);
     AURORA_TEST_CHECK_EQ(p.get_pixel(25, 25), Color{0, 0, 255});
     AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{0, 0, 255});
+}
+
+AURORA_TEST_CASE(layer_slide_reverse_positions_pages) {
+    State<double> progress{0.0};
+    TransitionLayer layer(solid_page(Color{255, 0, 0}), solid_page(Color{0, 0, 255}), &progress, TransitionKind::Slide,
+                          true);
+
+    constexpr BuildContext ctx;
+    Painter p;
+    p.begin(AURORA_TEST_TRANSITION_LAYER_WIDTH, AURORA_TEST_TRANSITION_LAYER_HEIGHT);
+
+    // t=0：旧页占满，新页在左外侧被裁剪。
+    layer.paint(p, full_rect(), ctx);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(25, 25), Color{255, 0, 0});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{255, 0, 0});
+
+    // t=0.5：新页左半、旧页右半，与正向的分屏精确相反。
+    progress.set(0.5);
+    layer.paint(p, full_rect(), ctx);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(25, 25), Color{0, 0, 255});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{255, 0, 0});
+
+    // t=1：旧页滑出右缘，新页占满。
+    progress.set(1.0);
+    layer.paint(p, full_rect(), ctx);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(25, 25), Color{0, 0, 255});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{0, 0, 255});
+}
+
+AURORA_TEST_CASE(layer_reverse_hit_test_ignores_direction) {
+    State<double> progress{0.5};
+    auto old_probe = std::make_shared<SolidBox>(Color{255, 0, 0});
+    auto new_probe = std::make_shared<SolidBox>(Color{0, 0, 255});
+    TransitionLayer layer(Node{old_probe}, Node{new_probe}, &progress, TransitionKind::Slide, true);
+
+    constexpr BuildContext ctx;
+    // 反向时新页只绘制在左半，但命中仍按整 bounds 优先新页，不随绘制矩形搬移。
+    AURORA_TEST_CHECK_EQ(layer.hit_test(Point{.x = 25.0F, .y = 25.0F}, full_rect(), ctx), new_probe.get());
+    AURORA_TEST_CHECK_EQ(layer.hit_test(Point{.x = 75.0F, .y = 25.0F}, full_rect(), ctx), new_probe.get());
+}
+
+AURORA_TEST_CASE(layer_reverse_flag_does_not_affect_fade) {
+    State<double> forward_progress{0.5};
+    State<double> reverse_progress{0.5};
+    TransitionLayer forward(solid_page(Color{255, 0, 0}), solid_page(Color{0, 0, 255}), &forward_progress,
+                            TransitionKind::Fade, false);
+    TransitionLayer reverse(solid_page(Color{255, 0, 0}), solid_page(Color{0, 0, 255}), &reverse_progress,
+                            TransitionKind::Fade, true);
+
+    constexpr BuildContext ctx;
+    Painter pf;
+    Painter pr;
+    pf.begin(AURORA_TEST_TRANSITION_LAYER_WIDTH, AURORA_TEST_TRANSITION_LAYER_HEIGHT);
+    pr.begin(AURORA_TEST_TRANSITION_LAYER_WIDTH, AURORA_TEST_TRANSITION_LAYER_HEIGHT);
+    forward.paint(pf, full_rect(), ctx);
+    reverse.paint(pr, full_rect(), ctx);
+
+    AURORA_TEST_CHECK_EQ(pf.get_pixel(50, 25), pr.get_pixel(50, 25));
+    AURORA_TEST_CHECK_EQ(pf.get_pixel(0, 0), pr.get_pixel(0, 0));
+    AURORA_TEST_CHECK_EQ(pf.get_pixel(99, 49), pr.get_pixel(99, 49));
 }
 
 AURORA_TEST_CASE(layer_hit_test_prefers_new_then_old) {

@@ -59,6 +59,7 @@ class NavigatorHost : public Widget {
         if (tr.animated && nav_.current_root()) {
             old_ = nav_.current_root();
             kind_ = tr.kind;
+            reverse_ = false;
             begin_transition(tr);
         } else {
             old_ = Node{};
@@ -75,6 +76,7 @@ class NavigatorHost : public Widget {
         if (tr.animated && nav_.current_root()) {
             old_ = nav_.current_root();
             kind_ = tr.kind;
+            reverse_ = false;
             begin_transition(tr);
         } else {
             old_ = Node{};
@@ -95,6 +97,7 @@ class NavigatorHost : public Widget {
             old_ = nav_.current_root();
             const RouteTransition tr = departing_transition();
             kind_ = tr.kind;
+            reverse_ = true;
             begin_transition(tr);
         }
         const bool ok = nav_.pop();
@@ -108,6 +111,7 @@ class NavigatorHost : public Widget {
             old_ = nav_.current_root();
             const RouteTransition tr = departing_transition();
             kind_ = tr.kind;
+            reverse_ = true;
             begin_transition(tr);
         }
         nav_.pop_to_root();
@@ -302,8 +306,8 @@ class NavigatorHost : public Widget {
             return Node{Provider<std::shared_ptr<HeroRegistry>>(hero_reg_, std::move(n))};
         };
         if (transitioning_ && old_) {
-            auto tl =
-                std::make_shared<TransitionLayer>(wrap(std::move(old_)), wrap(std::move(page)), &progress_, kind_);
+            auto tl = std::make_shared<TransitionLayer>(wrap(std::move(old_)), wrap(std::move(page)), &progress_, kind_,
+                                                        reverse_);
             tl->set_hero_registry(hero_reg_, &morphing_tags_);
             display_ = Node{std::move(tl)};
         } else {
@@ -325,6 +329,7 @@ class NavigatorHost : public Widget {
     Node display_;
     bool transitioning_ = false;
     TransitionKind kind_ = TransitionKind::Fade;
+    bool reverse_ = false;  ///< 本轮滑动方向（压入正向 / 弹出反向；淡入淡出下不生效）。
     bool bound_ = false;
     bool host_mounted_ = false;
     BuildContext host_ctx_;

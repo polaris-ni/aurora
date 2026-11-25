@@ -721,7 +721,7 @@ player.attach(app.animator());
 
 - `push` / `push_replacement`：取**被推入**那条路由的配置。
 - `pop` / `pop_to_root`：取**正在离场**那条路由（即栈顶）的配置。声明了 `animated` 就按其形态 / 曲线 / 时长合成；未声明则退回缺省 `Fade` + `Curves::ease_in_out()` + 0.3 秒——缺省只是缺省，不代表配置被忽略。
-- 反向播放未实现：`TransitionLayer` 只按 `kind` 取一个方向（`Slide` 恒为旧页左出、新页右入），返回时不翻转。要反转得给合成层加方向位并重拍滑动路径的像素基线，属独立小批。
+- 方向随导航动作翻转：`TransitionLayer` 构造带方向位（缺省正向），`push` / `push_replacement` 走正向——旧页左出、新页右入；`pop` / `pop_to_root` 置反向——旧页右出、新页左入。方向由动作决定而非路由声明，`RouteTransition` 不增字段；淡入淡出不读该位，像素与改动前逐位相同。
 - `TransitionKind` 目前只有 `Fade` / `Slide` 两态；`RouteTransition` 的字段与缺省值不因本批改变。
 
 **声明式入口**：`PageRouteBuilder(Node root, std::string name = "")` 把「页面 + 转场」一次写成，链式 `set_animated(bool = true)` / `set_kind(TransitionKind)` / `set_curve(Curve)` / `set_duration(double)`，`transition()` 读回配置、`build()` 交出 `Route`。未调用 `set_animated` 时与 `RouteTransition{}` 的缺省一致（不动画、Fade、线性、0.3 秒）。
@@ -790,7 +790,7 @@ au::nav.push(au::PageRouteBuilder{detail_page(), "detail"}
 - `NavigatorHost` 持有注册表并在转场期注入子树环境。
 - **换页自带布局级标脏**：`NavigatorHost` 每次重建展示层（`push` / `pop` / `pop_to_root` / `push_replacement` / `open_uri`）都发一次含布局脏的重绘请求，非动画路径（未带 `RouteTransition` 的 `push`、`open_uri` 深链）同样自标脏；消费者无需再经 `set_on_route_changed` 手工请求重绘。
 - **配对缺失**（仅旧页或仅新页有该 tag）时退化为普通淡入淡出。
-- **方向**：`Slide` 合成恒为「旧页向原方向退出、新页从对侧进入」，出栈时同样如此（不翻转方向，见 §7.1）。
+- **方向**：压入时 `Slide` 为「旧页左出、新页右入」，弹出时翻转为「旧页右出、新页左入」（见 §7.1）；Hero 共享元素的矩形插值不随该方向翻转——它按进度在源 / 目标矩形之间插值，与页面滑动方向正交，跟着翻转反而会让共享元素与页面运动脱节。
 
 ```cpp
 au::Navigator nav{ au::Route{ build_home(), "home" } };
