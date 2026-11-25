@@ -915,10 +915,12 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
   析构关窗、不残留幽灵窗口）；同规格重建与连续开关循环成功（资源不泄漏的可移植运行时证据；OS 层
   枚举窗口数不可移植，不做）。
 - resize：程序化 `Surface::set_size` 后整树重排重绘收敛、帧尺寸随动且保持等比，连续多轮 resize 每轮
-  收敛。**已知库层缺口**（skip 桩记录在案，修复后解除）：GLFW 路径 `set_size` 不传导——尺寸回调
-  空实现、尺寸缓存仅在 `begin_frame` 刷新，而 `set_size` 后无脏登记 → present 判 idle 跳帧 →
-  `begin_frame` 不执行，形成 idle 死锁（hidden 与 NoActivate 均复现）；X11/Wayland 未 override
-  `set_size`（虚默认空实现）。
+  收敛。**已知库层缺口**（skip 桩记录在案，修复后解除）：GLFW 路径 `set_size` 不传导——
+  `GlfwSurface::set_size` 已调用 `glfwSetWindowSize`（含逻辑 dp → 物理像素换算），但尺寸回调
+  `Impl::on_window_size` 仍是空实现、surface 逻辑尺寸缓存仅在 `begin_frame` 刷新，而 `set_size`
+  后无脏登记 → present 判 idle 跳帧 → `begin_frame` 不执行，形成 idle 死锁（hidden 与 NoActivate
+  均复现）。X11 与 Wayland 已 override `set_size`（口径见 `06-app-platform.md` 的几何 setter
+  现状段；Wayland 为约束提议语义），不再属于该缺口。
 - resize 的 Win32 几何口径：`Win32Host::set_size` 已与构造路径同换算（逻辑 × scale → 非客户区补偿 →
   `SetWindowPos`），保证客户区尺寸 == 请求逻辑尺寸——此前逻辑值被直接当外框尺寸传
   下去，客户区被 chrome 挤占（标题栏随 DPI 放大尤甚，150% 显示器上客户区逻辑高度可比请求值缩水近半）。

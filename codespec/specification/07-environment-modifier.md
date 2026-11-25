@@ -134,7 +134,7 @@ auto root = au::MediaQueryProvider{
 
 **macOS 一列的两条实测例外**（取证载体见 `tools/verify/macos_surface_live_probe.mm` 的装饰档位段）：其一，该档的缩放由 `NSWindow` 自己承担——建窗后向窗框右下角投递一次拖拽（AppKit 事件队列腿），300×200 确实被拖到 396×296，且新尺寸由 `Surface::size()` 同步读回。故 macOS **不设** `begin_window_resize` 覆写：Win32 的 `WM_NCLBUTTONDOWN + HT*` 与 Wayland 的 `xdg_toplevel.resize` 是「自绘边框的按下必须转交 OS 接管整段拖拽」的桥，而 AppKit 的窗框视图本就在做同一件事，补第二份实现只会让同一次拖拽有两个结局。其二，投递拖拽成立的前提是**窗口在序、事件队列已泵空、且起笔前先向窗框几何中心补投一次按下—抬起作 priming**；缺第三项时该腿实测**偶发**不发生改尺（同一份探针连跑三轮有两轮尺寸纹丝不动）。焦点态不是前提也不是判据：后台图形会话里 `isKeyWindow` 恒为 0 而改尺照常发生，同一条观测行也读到过 `key=1` 的两读皆绿，故 `key=` / `primed=` 只作观测。priming 的机制未取证，与实测最不矛盾的解释是 AppKit「点击获焦」的那一次性代价会吃掉非 key 窗口欠着的第一个 `mouseDown:`（与 OS 输入探针 TC-WINDOW-024 的 priming 同族语义），priming 把这笔代价提前吃掉、拖拽起笔才落到窗框视图。
 
-**控件侧消费现状**：`WindowChrome::begin_resize` / `Surface::begin_window_resize` 目前**无控件调用方**（`TitleBar` 只消费 `begin_move`，控件层没有边缘命中测试），X11 连 `begin_window_move` 亦未覆写（落基类空实现）。CSD 缩放整链是跨后端缺口、不属 macOS；macOS 侧由上段的原生窗框路径覆盖同一需求，故该缺口在 macOS 上无产品可见后果。
+**控件侧消费现状**：`WindowResizeGrip`（`include/aurora/widget/window_resize_grip.h`）已提供控件侧调用方——单子容器在边缘带的 Press 派发栈内同步调用 `WindowChrome::begin_resize(edge)`（Wayland 的 `xdg_toplevel.resize` 带 serial，不能延后到 Move），自身不绘制像素；`TitleBar` 仍只消费 `begin_move`。后端侧 Wayland / Win32 / WgpuWin32 已覆写 `begin_window_resize`，macOS 的缩放由原生窗框视图承担、无需该覆写（见上段实测例外）；**X11 仍未覆写** `begin_window_move` / `begin_window_resize`（落基类空实现），故 X11 的 CSD 边缘带手势不下发到 OS。CSD 缩放曾因控件侧无调用方而整链不可用；该侧现由 `WindowResizeGrip` 覆盖，剩余缺口仅在 X11 后端，macOS 侧无产品可见后果。
 
 **安全区**：CSD 标题栏 / 阴影边距占用区经 `Surface::content_inset()` 暴露，由 `present_root` 的下沉壳（`ContentInsetRoot`）自动消费（见 §3.1「客户端自绘装饰的安全区」）；根注入 `MediaQuery.padding` 恒为内容区口径（已消费 ⇒ 归零）。
 
