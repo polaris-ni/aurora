@@ -22,6 +22,21 @@ namespace aurora::test_cases::itest_media_query_auto {
 
 namespace {
 
+/// 进程级无障碍设置的 RAII 复原守卫：窗口工厂会播种单例，用例改动必须还原。
+class ScopedSettings final {
+  public:
+    ScopedSettings() : saved_{aurora::current_accessibility_settings()} {}
+    ~ScopedSettings() { aurora::set_accessibility_settings(saved_); }
+
+    ScopedSettings(const ScopedSettings &) = delete;
+    auto operator=(const ScopedSettings &) -> ScopedSettings & = delete;
+    ScopedSettings(ScopedSettings &&) = delete;
+    auto operator=(ScopedSettings &&) -> ScopedSettings & = delete;
+
+  private:
+    aurora::AccessibilitySettings saved_;
+};
+
 /// Headless 窗口选项：固定 800x600，PNG 输出到当前用例唯一临时目录。
 auto headless_opts(const std::string &name) -> aurora::HeadlessOptions {
     aurora::HeadlessOptions opts;
@@ -66,6 +81,27 @@ AURORA_TEST_CASE(root_widget_reads_auto_injected_media_query) {
     AURORA_TEST_CHECK(cap.platform == expected.platform);
     AURORA_TEST_CHECK(cap.device == expected.device);
     AURORA_TEST_CHECK_EQ(cap.prefer_reduced_motion, expected.prefer_reduced_motion);
+}
+
+AURORA_TEST_CASE(auto_injected_motion_follows_process_settings) {
+    // 自动注入的三栏之一：减弱动效来自进程级单例，与 from_surface 同口径。
+    ScopedSettings guard;
+    auto win = make_window(headless_opts("mq_motion"));
+    aurora::set_accessibility_settings(aurora::AccessibilitySettings{.reduce_motion = true});
+
+    aurora::MediaQuery cap{};
+    auto host = aurora::LayoutBuilder{[&](const aurora::BuildContext &c, const aurora::Constraints &) -> aurora::Node {
+        if (const aurora::MediaQuery *mq = aurora::media_query_of(c)) {
+            cap = *mq;
+        }
+        return aurora::Node{aurora::Text{"motion"}};
+    }};
+    aurora::Node node{std::move(host)};
+    (void)win->present_root(node);
+
+    AURORA_TEST_CHECK(cap.prefer_reduced_motion);
+    AURORA_TEST_CHECK_EQ(cap.prefer_reduced_motion,
+                         aurora::MediaQuery::from_surface(win->surface()).prefer_reduced_motion);
 }
 
 AURORA_TEST_CASE(manual_provider_overrides_auto_injection) {

@@ -20,6 +20,7 @@
 #include <memory>
 #include <string>
 
+#include "aurora/core/accessibility.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/media_query.h"
@@ -319,7 +320,7 @@ class Win32Surface final : public Surface {
 /// 内联定义：由 `media_query.cpp` 在 `AURORA_BACKEND_WIN32` 下调用。
 /// @param s 提供缩放因子与逻辑尺寸的 Win32 Surface（基类引用）。
 /// @return 组装好的 MediaQuery：屏幕尺寸由 `GetSystemMetrics` 物理分辨率按缩放折算，
-///         减弱动效取自 `SPI_GETCLIENTAREAANIMATION`。
+///         减弱动效取进程级无障碍单例（与 `Window::sync_accessibility_fold` 同源）。
 inline auto win32_media_query(const Surface &s) -> MediaQuery {
     MediaQuery mq;
     const float scale = s.scale_factor();
@@ -335,10 +336,7 @@ inline auto win32_media_query(const Surface &s) -> MediaQuery {
         (mq.screen_size.width >= mq.screen_size.height) ? ScreenOrientation::Landscape : ScreenOrientation::Portrait;
     mq.platform = PlatformKind::Windows;
     mq.device = DeviceKind::Desktop;
-    BOOL animations_enabled = FALSE;
-    if (SystemParametersInfoA(SPI_GETCLIENTAREAANIMATION, 0, &animations_enabled, 0) != 0) {
-        mq.prefer_reduced_motion = (animations_enabled == FALSE);
-    }
+    mq.prefer_reduced_motion = current_accessibility_settings().reduce_motion;
     return mq;
 }
 

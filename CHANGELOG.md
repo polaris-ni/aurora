@@ -42,6 +42,7 @@ freeze: minor-versions-are-additive
 - `WindowResizeGrip`（`widget/window_resize_grip.h`）：无边框窗口的拖边缩放。单子容器，把边缘带上的按下翻译成 `WindowChrome::begin_resize(edge)`——此前该槽全仓无调用方，`Borderless` 窗口只能拖不能缩。八档边档（四边 + 四角，角落两倍带宽且优先）+ 四档光标（`ResizeNS` / `ResizeEW` / `ResizeNWSE` / `ResizeNESW`），带宽按最短边四分之一钳制、`band = 0` 关闭手势；`WindowMode` 非 `Normal` 时整条不命中。唯一属性 `band`（默认 6 dp）。契约见 [`codespec/specification/04-widget.md`](codespec/specification/04-widget.md) §3.6。
 - `PageRouteBuilder`（`navigation/route.h`）：声明式路由入口，链式 `set_animated` / `set_kind` / `set_curve` / `set_duration`，`build()` 交出 `Route`。未调用 `set_animated` 时与 `RouteTransition{}` 的缺省一致。
 - `DisplayList::add_image(Image &&)` 移动重载：接管调用方的像素缓冲并预热内容摘要，供「图像是本次调用临时产物」的场合使用。录制态的 `Painter::composite(const Painter &)` 改走该重载（先 `to_image()` 产出快照再移动入池），省掉整帧缓冲的第二次拷贝。契约见 [`codespec/specification/03-layout-render.md`](codespec/specification/03-layout-render.md)。
+- **MediaQuery 三栏跨后端接线**：`from_surface` 的 `platform` / `device` 不再非 Win32 恒 `Unknown`——按构建内探测的渲染后端折算（Win32/D3D11→`Windows`、X11/Wayland→`Linux`、MacOS→`MacOs`、Wasm→`Web`、GLFW→编译期 OS、Headless→`Unknown`；设备为真实桌面后端 + 桌面 OS→`Desktop`，其余 `Unknown`）；折算收敛为 `detail` 纯函数并由完备性单测钉住。`prefer_reduced_motion` 两支统一读进程级 `current_accessibility_settings().reduce_motion`，Win32 支删去第二处 `SPI_GETCLIENTAREAANIMATION` 直读，与 `Window::sync_accessibility_fold()` 同源且可注入。风格解算仍只取 `platform().kind`，`text_scale_factor` 因 macOS / Linux 无系统级读数恒 1.0。契约见 [`codespec/specification/07-environment-modifier.md`](codespec/specification/07-environment-modifier.md) §3.1。
 
 ### Changed
 

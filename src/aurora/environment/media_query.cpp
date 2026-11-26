@@ -1,7 +1,9 @@
 #include "aurora/environment/media_query.h"
 
 #include "aurora/app/display.h"
+#include "aurora/core/accessibility.h"
 #include "aurora/environment/build_context.h"
+#include "aurora/window/platform.h"
 #include "aurora/window/surface.h"
 
 #ifdef AURORA_BACKEND_WIN32
@@ -9,6 +11,46 @@
 #endif
 
 namespace aurora {
+namespace detail {
+
+auto platform_from_surface_kind(SurfaceKind kind, PlatformKind compile_os_family) noexcept -> PlatformKind {
+    switch (kind) {
+        case SurfaceKind::Win32:
+        case SurfaceKind::D3D11:
+            return PlatformKind::Windows;
+        case SurfaceKind::X11:
+        case SurfaceKind::Wayland:
+            return PlatformKind::Linux;
+        case SurfaceKind::MacOS:
+            return PlatformKind::MacOs;
+        case SurfaceKind::Wasm:
+            return PlatformKind::Web;
+        case SurfaceKind::Glfw:
+            return compile_os_family;
+        case SurfaceKind::Headless:
+            return PlatformKind::Unknown;
+    }
+    return PlatformKind::Unknown;
+}
+
+auto device_from_surface_kind(SurfaceKind kind, DeviceKind compile_os_device) noexcept -> DeviceKind {
+    switch (kind) {
+        case SurfaceKind::Win32:
+        case SurfaceKind::D3D11:
+        case SurfaceKind::X11:
+        case SurfaceKind::Wayland:
+        case SurfaceKind::MacOS:
+            return DeviceKind::Desktop;
+        case SurfaceKind::Glfw:
+            return compile_os_device;
+        case SurfaceKind::Wasm:
+        case SurfaceKind::Headless:
+            return DeviceKind::Unknown;
+    }
+    return DeviceKind::Unknown;
+}
+
+}  // namespace detail
 
 auto MediaQuery::from_surface(const Surface &s) -> MediaQuery {
 #ifdef AURORA_BACKEND_WIN32
@@ -19,8 +61,10 @@ auto MediaQuery::from_surface(const Surface &s) -> MediaQuery {
     mq.scale_factor = s.scale_factor();
     mq.screen_size = mq.size;
     mq.orientation = (mq.size.width >= mq.size.height) ? ScreenOrientation::Landscape : ScreenOrientation::Portrait;
-    mq.platform = PlatformKind::Unknown;
-    mq.device = DeviceKind::Unknown;
+    // 渲染后端折算家族位：platform() 的 surface 由 auto_detect_surface() 给出，kind / device 是编译期 OS。
+    const Platform host = aurora::platform();
+    mq.platform = detail::platform_from_surface_kind(host.surface, host.kind);
+    mq.device = detail::device_from_surface_kind(host.surface, host.device);
     mq.padding = EdgeInsets{};
     // 并入客户端装饰（CSD）预留的安全区：标题栏高度（顶）与边框厚度（四周）。
     // 子树据 `MediaQuery.padding` 将内容下沉，避开自绘标题栏/边框（对齐 Flutter SafeArea）。
@@ -29,7 +73,8 @@ auto MediaQuery::from_surface(const Surface &s) -> MediaQuery {
     mq.padding.left += ins.left;
     mq.padding.right += ins.right;
     mq.padding.bottom += ins.bottom;
-    mq.prefer_reduced_motion = false;
+    // 减弱动效取进程级无障碍单例（与 Window::sync_accessibility_fold 同源），不在此直读 OS。
+    mq.prefer_reduced_motion = current_accessibility_settings().reduce_motion;
 #if defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
     // macOS 腿：屏幕尺寸与方向改取**真实主显示器**，不再拿窗口尺寸冒充屏幕尺寸——后者使
     // `orientation` 在窗口被拉成竖长时误判为竖屏，且 `screen_size` 恒等于窗口宽，响应式断点据此
@@ -42,9 +87,6 @@ auto MediaQuery::from_surface(const Surface &s) -> MediaQuery {
                           .height = static_cast<float>(primary.bounds.size.height) / scale};
     mq.orientation =
         (mq.screen_size.width >= mq.screen_size.height) ? ScreenOrientation::Landscape : ScreenOrientation::Portrait;
-    // `platform` / `device` 两栏本批**不动**：它们的公共注释是「后端矩阵」陈述（只在 Win32 填），
-    // 且 `platform` 是 `Theme::default_style` 的风格判据来源——改动它属跨后端一致性契约变更，
-    // 与 `prefer_reduced_motion` 的 OS 接线一并先立变更提案定口径，再落码。
 #endif
     return mq;
 #endif

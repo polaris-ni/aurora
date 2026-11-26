@@ -2,18 +2,64 @@
 /// 目标单元: include/aurora/environment/media_query.h
 /// 测试说明: MediaQuery 纯逻辑部分——默认值、of(scale) 便捷构造、经 BuildContext 环境链的读取与无 Provider 降级
 
+#include <utility>
+
+#include "aurora/core/accessibility.h"
 #include "aurora/environment/build_context.h"
 #include "aurora/environment/environment.h"
 #include "aurora/environment/media_query.h"
 #include "aurora/layout/layout_engine.h"
 #include "aurora/widget/breakpoint_builder.h"
 #include "aurora/widget/text.h"
+#include "aurora/window/platform.h"
+#include "aurora/window/surface.h"
 #include "framework/aurora_test.h"
 
 namespace aurora::test_cases::utest_media_query {
 
-// 说明：from_surface(const Surface&) 依赖真实 Surface（尺寸/缩放/内容边距，需窗口或渲染上下文），
-// 按约定以 skip 桩登记，不在此覆盖；其余均为纯逻辑（值语义 + 环境链查找），全量覆盖。
+namespace {
+
+/// 进程级无障碍设置的 RAII 复原守卫：同一进程串跑多个用例，改动必须还原。
+class ScopedSettings final {
+  public:
+    ScopedSettings() : saved_{aurora::current_accessibility_settings()} {}
+    ~ScopedSettings() { aurora::set_accessibility_settings(saved_); }
+
+    ScopedSettings(const ScopedSettings &) = delete;
+    auto operator=(const ScopedSettings &) -> ScopedSettings & = delete;
+    ScopedSettings(ScopedSettings &&) = delete;
+    auto operator=(ScopedSettings &&) -> ScopedSettings & = delete;
+
+  private:
+    aurora::AccessibilitySettings saved_;
+};
+
+/// 独立的期望表：按 SurfaceKind 给出家族位与设备形态（GLFW 以编译期 OS 兜底）。
+/// 与 detail 折算函数分列，任何一侧单方面改动都会被完备性用例钉住。
+auto expected_folding(aurora::SurfaceKind kind, aurora::PlatformKind os_family, aurora::DeviceKind os_device)
+    -> std::pair<aurora::PlatformKind, aurora::DeviceKind> {
+    using aurora::DeviceKind;
+    using aurora::PlatformKind;
+    switch (kind) {
+        case aurora::SurfaceKind::Win32:
+        case aurora::SurfaceKind::D3D11:
+            return {PlatformKind::Windows, DeviceKind::Desktop};
+        case aurora::SurfaceKind::X11:
+        case aurora::SurfaceKind::Wayland:
+            return {PlatformKind::Linux, DeviceKind::Desktop};
+        case aurora::SurfaceKind::MacOS:
+            return {PlatformKind::MacOs, DeviceKind::Desktop};
+        case aurora::SurfaceKind::Wasm:
+            return {PlatformKind::Web, DeviceKind::Unknown};
+        case aurora::SurfaceKind::Glfw:
+            return {os_family, os_device};
+        case aurora::SurfaceKind::Headless:
+            return {PlatformKind::Unknown, DeviceKind::Unknown};
+    }
+    return {PlatformKind::Unknown, DeviceKind::Unknown};
+}
+
+}  // namespace
 
 AURORA_TEST_CASE(default_instance_uses_conservative_defaults) {
     // 默认实例：缩放 1.0、竖屏、平台/设备 Unknown、无安全区、不减弱动效。
@@ -74,9 +120,43 @@ AURORA_TEST_CASE(of_ctx_falls_back_to_default_without_provider) {
     AURORA_TEST_CHECK(fallback.orientation == aurora::ScreenOrientation::Portrait);
 }
 
-AURORA_TEST_CASE(from_surface_requires_surface_backend) {
-    // from_surface(const Surface&) 需要 Surface 实例（窗口/渲染上下文边界），纯逻辑单测不覆盖。
-    AURORA_TEST_SKIP("from_surface depends on a Surface/window context, which the integration layer covers");
+AURORA_TEST_CASE(folding_covers_every_surface_kind) {
+    // 映射完备性：每个 SurfaceKind 都有确定落点；GLFW 由编译期 OS 兜底。
+    const aurora::Platform host = aurora::platform();
+    constexpr aurora::SurfaceKind kinds[] = {
+        aurora::SurfaceKind::Headless, aurora::SurfaceKind::Win32, aurora::SurfaceKind::Glfw,
+        aurora::SurfaceKind::D3D11,    aurora::SurfaceKind::X11,   aurora::SurfaceKind::Wayland,
+        aurora::SurfaceKind::MacOS,    aurora::SurfaceKind::Wasm,
+    };
+    for (aurora::SurfaceKind kind : kinds) {
+        const auto want = expected_folding(kind, host.kind, host.device);
+        AURORA_TEST_CHECK(aurora::detail::platform_from_surface_kind(kind, host.kind) == want.first);
+        AURORA_TEST_CHECK(aurora::detail::device_from_surface_kind(kind, host.device) == want.second);
+    }
+}
+
+AURORA_TEST_CASE(from_surface_fills_folded_family_fields) {
+    // HeadlessSurface 零依赖可构造：from_surface 的三栏按「构建内探测后端」折算落值。
+    aurora::HeadlessSurface surface("", aurora::Size{.width = 800.0F, .height = 600.0F});
+    const aurora::MediaQuery mq = aurora::MediaQuery::from_surface(surface);
+    const aurora::Platform host = aurora::platform();
+    const auto want = expected_folding(host.surface, host.kind, host.device);
+    AURORA_TEST_CHECK(mq.platform == want.first);
+    AURORA_TEST_CHECK(mq.device == want.second);
+    AURORA_TEST_CHECK_EQ(mq.size.width, 800.0F);
+    AURORA_TEST_CHECK_EQ(mq.size.height, 600.0F);
+}
+
+AURORA_TEST_CASE(from_surface_motion_follows_process_settings) {
+    // 减弱动效从进程级单例读取（Win32 与非 Win32 两支同源），可注入、可复原。
+    ScopedSettings guard;
+    aurora::HeadlessSurface surface("", aurora::Size{.width = 800.0F, .height = 600.0F});
+
+    aurora::set_accessibility_settings(aurora::AccessibilitySettings{.reduce_motion = true});
+    AURORA_TEST_CHECK(aurora::MediaQuery::from_surface(surface).prefer_reduced_motion);
+
+    aurora::set_accessibility_settings(aurora::AccessibilitySettings{});
+    AURORA_TEST_CHECK_FALSE(aurora::MediaQuery::from_surface(surface).prefer_reduced_motion);
 }
 
 AURORA_TEST_CASE(resolve_breakpoint_boundaries_and_custom_thresholds) {

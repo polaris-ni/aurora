@@ -58,12 +58,12 @@ au::Text("Hi").color(ctx.environment<au::Theme>() ? ctx.environment<au::Theme>()
 | `text_scale_factor` | 系统字体缩放（辅助功能） |
 | `orientation` | 由 `size`（未接屏幕的后端）/ `screen_size`（Win32、macOS）派生：宽 ≥ 高判为 `Landscape`，正方形归入 `Landscape`。枚举 `ScreenOrientation{Portrait, Landscape}`，与 `divider.h` 的 `Orientation` 语义不同，**不复用** |
 | `screen_size` | 物理屏幕的逻辑尺寸（dp）：Win32 取 `GetSystemMetrics(SM_CXSCREEN) ÷ scale`，macOS 取主显示器 `Display::bounds`（物理像素）÷ 本 Surface 的 dp 比；其余后端退化为 Surface 尺寸（拿窗口尺寸冒充屏幕尺寸，改窗口形状会连带改 `orientation` 判定） |
-| `platform` | 编译期常量——Win32 下为 `Windows`，其余 `Unknown`（不做运行时 OS 探测）。枚举含 `Unknown/Windows/MacOs/Linux/Web` |
-| `device` | 编译期常量——Win32 下为 `Desktop`，其余 `Unknown`。枚举含 `Unknown/Desktop/Mobile/Tablet` |
+| `platform` | 构建内探测后端的家族位折算：Win32/D3D11→`Windows`、X11/Wayland→`Linux`、MacOS→`MacOs`、Wasm→`Web`、GLFW→编译期 OS、Headless→`Unknown`。枚举含 `Unknown/Windows/MacOs/Linux/Web`；与 `platform().kind`（编译期 OS 家族）来源不同，风格解算只取后者 |
+| `device` | 真实桌面后端 + 编译期桌面 OS→`Desktop`，Web / Headless→`Unknown`，GLFW→编译期 OS 设备。枚举含 `Unknown/Desktop/Mobile/Tablet` |
 | `padding` | 安全区（刘海 / 状态栏）内边距（dp），默认 0 |
-| `prefer_reduced_motion` | 系统「减弱动效」偏好 |
+| `prefer_reduced_motion` | 系统「减弱动效」偏好：两支统一读进程级 `current_accessibility_settings().reduce_motion`（由宿主通知链播种），不在 `from_surface` 内直读 OS |
 
-`PlatformKind` / `DeviceKind` 反映**编译目标**平台（编译期常量），非运行期 OS 探测；运行期能力探测走 `au::platform().capabilities()`（见 [`06-app-platform.md`](06-app-platform.md) §5）。
+`MediaQuery` 的 `platform` / `device` 反映**构建内渲染后端折算**，经 `auto_detect_surface()` 的 `SurfaceKind` 与编译期 OS 共同确定；`au::platform().kind` / `.device` 才是纯编译期 OS 推断，运行期能力探测走 `au::platform().capabilities()`（见 [`06-app-platform.md`](06-app-platform.md) §5）。两者来源不同，不可互换。
 
 **客户端自绘装饰的安全区（框架自动下沉）**：Wayland 客户端自绘装饰（CSD）标题栏 / 边框占用的区域经 `Surface::content_inset()` 暴露，由 `Window::present_root` **自动下沉**——应用根统一挂到框架私有壳 `detail::ContentInsetRoot` 下，内缩量经其 `PaddingEdges` 修饰在布局期收紧约束、绘制/命中期平移内容盒，应用树无感知。位置类事件（鼠标/滚轮/触控/文件拖放）的命中与派发根**即该壳**（`Window::hit_root()`），事件坐标为**整幅表面逻辑坐标**（与 `content_inset()` 同域），下沉平移由壳的同一条 `PaddingEdges` 修饰在命中期承担——与绘制零漂移（窗口宿主侧见 [`06-app-platform.md`](06-app-platform.md) §2.4）。根注入的 `MediaQuery` 相应为**内容区口径**：`padding` 归零（占用区已被框架消费）、`size` 扣除内缩；应用**不应**再手动消费 `padding`（双重内缩）。需要「自绘进安全区」等特殊场景时，经 `Window::content_inset()` 读取原始占用区，并以空 `MediaQueryProvider` 覆盖根注入口径。inset 为零的后端（各后端的 SSD / 系统非客户区档与 Frameless 档）壳的修饰链为空，行为与无壳逐位一致；inset 变化（如进出全屏归零）下一帧重排生效。测试见 `tests/integration/itest_content_inset_sink.cpp`。
 
@@ -72,7 +72,7 @@ au::Text("Hi").color(ctx.environment<au::Theme>() ? ctx.environment<au::Theme>()
 | 工厂 | 说明 |
 |:---|:---|
 | `MediaQuery::of(float scale)` | 轻量构造，仅设缩放因子 |
-| `MediaQuery::from_surface(const Surface&)` | 跨平台成型：把 `s.content_inset()` 并入 `padding`；Win32 取真实屏幕逻辑尺寸与减弱动效；macOS 取真实主显示器尺寸与由其派生的 `orientation`（`platform` / `device` / `prefer_reduced_motion` 在 macOS 仍未接线，落结构体默认值——三者与 OS 无障碍偏好的接线口径跨后端一致，待变更提案）；其余后端取 Surface 尺寸与默认值 |
+| `MediaQuery::from_surface(const Surface&)` | 跨平台成型：把 `s.content_inset()` 并入 `padding`；Win32 取真实屏幕逻辑尺寸；macOS 取真实主显示器尺寸与由其派生的 `orientation`；`platform` / `device` 由构建内探测的渲染后端折算（Win32/D3D11→Windows、X11/Wayland→Linux、MacOS→MacOs、Wasm→Web、GLFW→编译期 OS、Headless→Unknown；设备为真实桌面后端 + 桌面 OS→Desktop，其余 Unknown）；`prefer_reduced_motion` 两支统一读进程级 `current_accessibility_settings().reduce_motion`。风格解算仍取 `platform().kind`，不取本栏；`text_scale_factor` 因 macOS / Linux 无系统级读数恒 1.0 |
 | `MediaQuery::of(const BuildContext&)` | 读最近祖先 Provider，无则返回进程级默认实例 |
 
 **读取 API**（`MediaQueryProvider` 是 `using` 别名，无法加静态 `of`，故提供自由函数）：
@@ -238,7 +238,7 @@ margin 在 Maximized / FullScreen / tiled 态塌缩为 0（贴边无可拖缝隙
 **两轴解算面**：`Theme::from_style(ThemeStyle, ColorScheme = Unspecified, const AccessibilitySettings & = {})` 是纯函数，按（风格, 档）出一整套标定令牌，取值出处逐字段带等级注记（官方 / 实测 / 派生 / 未取证）；`Theme::default_style()` 探测本机的风格档；`Theme::defaults()` ≡ `from_style(default_style())`。三条口径：
 
 - `scheme = Unspecified` 时**填明色列但 `scheme` 字段保持 `Unspecified`**——不表态不等于亮，这一条与 §5.2 的三级优先链共用同一口径。
-- `default_style()` 的证据源是 `platform().kind` 与 `auto_detect_surface()`，**不是** `MediaQuery::platform`（后者表渲染后端、非 Windows 恒 `Unknown`，取错源会让 Linux 桌面误落回落档）。判据表本身是纯函数 `detail::style_from(PlatformKind, DesktopEnvironment, has_window_backend)`，无头一票否决、Windows / macOS 单轴定档、Linux 有 KDE 证据取 `Kde` 否则 `Gnome`（Adwaita 基线与既有 GTK 配置启发式同源）、`PlatformKind::Unknown` 按外壳证据取档两者皆无才回落 `Material`、`Web` 恒 `Material`；14 格逐格断言由 `utest_theme_probe` 锚定。
+- `default_style()` 的证据源是 `platform().kind` 与 `auto_detect_surface()`，**不是** `MediaQuery::platform`（后者是渲染后端折算出的家族位、与编译期 OS 家族来源不同，取错源会让 Linux 桌面误落回落档）。判据表本身是纯函数 `detail::style_from(PlatformKind, DesktopEnvironment, has_window_backend)`，无头一票否决、Windows / macOS 单轴定档、Linux 有 KDE 证据取 `Kde` 否则 `Gnome`（Adwaita 基线与既有 GTK 配置启发式同源）、`PlatformKind::Unknown` 按外壳证据取档两者皆无才回落 `Material`、`Web` 恒 `Material`；14 格逐格断言由 `utest_theme_probe` 锚定。
 - `defaults()` **只定风格轴、不定明暗档**：不在构造期直读注册表 / 配置文件，那会同时违反 §5.2「创建时读一次」与应用侧「构造期不隐式读 OS 偏好」。要一份确定的暗色写 `from_style(default_style(), os_color_scheme())`，由调用方显式承担那次读取。
 
 **无障碍开关是第三路输入，不是第三根轴**：`high_contrast` / `font_scale` / `reduce_motion` 三枚位**不进 `Theme` 字段、不进 `theme_tokens` 表**，只在**唯一物化点** `Theme::with_accessibility(const AccessibilitySettings &)`（声明 `theming/theme.h`、实现 `theming/theme_presets.cpp`）作为输入折进快照；`from_style` 在收尾处转调它，第三枚形参默认全关 ⇒ 取值与开关接入前逐位一致。物化点是这几路输入的唯一交点，除它之外的读取通路（`inherit_theme` / `resolve_theme` / 属性行回落）一律不看这三枚位——第二条隐式通道因此不存在，开关轴与风格 / 明暗两轴保持正交。三个开关各自的折法：
