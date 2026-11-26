@@ -13,11 +13,13 @@
 #include "aurora/layout/layout_engine.h"
 #include "aurora/render/offscreen.h"
 #include "aurora/widget/canvas.h"
+#include "aurora/widget/props_io.h"
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
 
 namespace aurora::test_cases::utest_canvas {
 
+using aurora::testing::require_child;
 using aurora::testing::require_field;
 
 namespace {
@@ -106,20 +108,27 @@ AURORA_TEST_CASE(describe_reports_metadata) {
 
 AURORA_TEST_CASE(serialize_notes_callback_and_roundtrips_lengths) {
     Canvas src;
-    // 库运行时语义：Canvas 覆写的 width()/height() 只写 Canvas 私有成员（canvas.h on_layout 读同一套），
-    // 而 serialize_props/deserialize_props 的 width/height 键由基类 Widget 实现（widget.h），只覆盖
-    // 基类尺寸意图——经 Canvas setter 设置的尺寸从不进 JSON（库缺口，见报告）。故经基类限定名
-    // 调用 setter，绕过虚分派，覆盖真实可序列化的 Fixed 意图往返路径。
-    src.Widget::width(px(120.0F));
-    src.Widget::height(px(60.0F));
+    // 尺寸真源是 Canvas 自有成员：setter 经虚分派写这一套（on_layout 读的也是它）。若序列化仍
+    // 只走基类那份尺寸意图，快照里就恒为 auto——本用例的判据正是「经虚分派设的值必须进 JSON」，
+    // 勿改回 src.Widget::width 之类的基类限定名绕行。
+    src.width(px(120.0F));
+    src.height(px(60.0F));
     Json props = Json::object();
     src.serialize_props(props);
     // 绘制回调不可序列化：以 note 键显式声明。
     AURORA_TEST_CHECK_TRUE(props.contains("note"));
-    AURORA_TEST_CHECK_TRUE(props.contains("width"));
-    AURORA_TEST_CHECK_TRUE(props.contains("height"));
     AURORA_TEST_CHECK_EQ(require_field<bool>(props, "show"), true);
+    // 尺寸键取自有成员的值，且仍编码为 px 定长形态。
+    const auto *w = require_child(props, "width");
+    const auto *h = require_child(props, "height");
+    AURORA_TEST_CHECK_EQ(json_to_length(*w).kind, LengthKind::Fixed);
+    AURORA_TEST_CHECK_EQ(json_to_length(*h).kind, LengthKind::Fixed);
+    AURORA_TEST_CHECK_NEAR(json_to_length(*w).value, 120.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(json_to_length(*h).value, 60.0F, 1e-4F);
+    // 覆盖而非并存：基类四个通用键 + note，尺寸键原地覆盖，键数不增。
+    AURORA_TEST_CHECK_EQ(props.size(), std::size_t{5});
 
+    // 往返：反序列化把尺寸写回自有成员，布局盒随即等于设值。
     Canvas restored;
     restored.deserialize_props(props);
     LayoutEngine::layout(restored, bounded(1000.0F, 1000.0F));
