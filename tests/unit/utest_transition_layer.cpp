@@ -1,7 +1,8 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/navigation/transition_layer.h
 /// 测试说明: 覆盖 TransitionLayer 转场合成——布局满约束与旧→新遍历序、自描述/不可缓存/不订阅信号、
-/// Fade 端点与中点像素混合、progress 钳制、Slide 水平分屏像素（正向与反向）、命中优先新页再回退旧页
+/// Fade 端点与中点像素混合、progress 钳制、Slide 水平分屏像素（正向与反向）、
+/// Cupertino 视差推入（正向压暗/返回层序）像素、命中优先新页再回退旧页
 /// （不随绘制方向搬移）、方向位不影响淡入淡出、Hero 注册表配对捕获与 morphing 标记填充
 
 #include <memory>
@@ -305,6 +306,71 @@ AURORA_TEST_CASE(layer_hero_morph_pairs_and_marks) {
     AURORA_TEST_CHECK_EQ(red_paints, 2);
     AURORA_TEST_CHECK_EQ(blue_paints, 2);
     AURORA_TEST_CHECK_EQ(green_paints, 1);
+}
+
+// ---- Cupertino 视差推入 ----
+
+// @brief 压入：新页整幅右入，旧页只左移三成并压暗；t=1 时新页完全覆盖。
+AURORA_TEST_CASE(layer_cupertino_push_slides_full_page_over_dimmed_old) {
+    State<double> progress{0.0};
+    TransitionLayer layer(solid_page(Color{255, 0, 0}), solid_page(Color{0, 0, 255}), &progress,
+                          TransitionKind::Cupertino);
+
+    constexpr BuildContext ctx;
+    Painter p;
+    p.begin(AURORA_TEST_TRANSITION_LAYER_WIDTH, AURORA_TEST_TRANSITION_LAYER_HEIGHT);
+
+    // t=0：旧页占满，新页在右外侧被裁剪。
+    layer.paint(p, full_rect(), ctx);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(25, 25), Color{255, 0, 0});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{255, 0, 0});
+
+    // t=0.5：新页盖住右半；旧页已左移 15dp 并被压暗（红通道下降，绿蓝仍为 0）。
+    progress.set(0.5);
+    layer.paint(p, full_rect(), ctx);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{0, 0, 255});
+    const Color dimmed = p.get_pixel(25, 25);
+    AURORA_TEST_CHECK_TRUE(dimmed.r < 255 && dimmed.r > 200);  // 约 6% 压暗
+    AURORA_TEST_CHECK_EQ(dimmed.g, 0);
+    AURORA_TEST_CHECK_EQ(dimmed.b, 0);
+
+    // t=1：新页占满（旧页只退到 -30dp，被新页整幅覆盖）。
+    progress.set(1.0);
+    layer.paint(p, full_rect(), ctx);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(5, 25), Color{0, 0, 255});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{0, 0, 255});
+}
+
+// @brief 返回：离场页在上（重叠区不被下层页覆盖），下层页由暗转亮。
+AURORA_TEST_CASE(layer_cupertino_reverse_keeps_departing_page_on_top) {
+    State<double> progress{0.0};
+    TransitionLayer layer(solid_page(Color{255, 0, 0}), solid_page(Color{0, 0, 255}), &progress,
+                          TransitionKind::Cupertino, /*reverse=*/true);
+
+    constexpr BuildContext ctx;
+    Painter p;
+    p.begin(AURORA_TEST_TRANSITION_LAYER_WIDTH, AURORA_TEST_TRANSITION_LAYER_HEIGHT);
+
+    // t=0：离场页占满，下层页在其左侧 -30dp 处（被裁剪）。
+    layer.paint(p, full_rect(), ctx);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(25, 25), Color{255, 0, 0});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{255, 0, 0});
+
+    // t=0.5：离场页右移到 50dp 起，露出下层页左半（压暗约 6%）。
+    // 重叠区（50..85）必须仍是离场页的红——层序若反，这里会被下层页的暗蓝覆盖。
+    progress.set(0.5);
+    layer.paint(p, full_rect(), ctx);
+    const Color revealed = p.get_pixel(25, 25);
+    AURORA_TEST_CHECK_EQ(revealed.r, 0);
+    AURORA_TEST_CHECK_EQ(revealed.g, 0);
+    AURORA_TEST_CHECK_TRUE(revealed.b < 255 && revealed.b > 200);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{255, 0, 0});
+
+    // t=1：离场页滑出右缘，下层页占满且压暗归零。
+    progress.set(1.0);
+    layer.paint(p, full_rect(), ctx);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(25, 25), Color{0, 0, 255});
+    AURORA_TEST_CHECK_EQ(p.get_pixel(75, 25), Color{0, 0, 255});
 }
 
 }  // namespace aurora::test_cases::utest_transition_layer

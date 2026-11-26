@@ -43,6 +43,7 @@ freeze: minor-versions-are-additive
 - `PageRouteBuilder`（`navigation/route.h`）：声明式路由入口，链式 `set_animated` / `set_kind` / `set_curve` / `set_duration`，`build()` 交出 `Route`。未调用 `set_animated` 时与 `RouteTransition{}` 的缺省一致。
 - `DisplayList::add_image(Image &&)` 移动重载：接管调用方的像素缓冲并预热内容摘要，供「图像是本次调用临时产物」的场合使用。录制态的 `Painter::composite(const Painter &)` 改走该重载（先 `to_image()` 产出快照再移动入池），省掉整帧缓冲的第二次拷贝。契约见 [`codespec/specification/03-layout-render.md`](codespec/specification/03-layout-render.md)。
 - **MediaQuery 三栏跨后端接线**：`from_surface` 的 `platform` / `device` 不再非 Win32 恒 `Unknown`——按构建内探测的渲染后端折算（Win32/D3D11→`Windows`、X11/Wayland→`Linux`、MacOS→`MacOs`、Wasm→`Web`、GLFW→编译期 OS、Headless→`Unknown`；设备为真实桌面后端 + 桌面 OS→`Desktop`，其余 `Unknown`）；折算收敛为 `detail` 纯函数并由完备性单测钉住。`prefer_reduced_motion` 两支统一读进程级 `current_accessibility_settings().reduce_motion`，Win32 支删去第二处 `SPI_GETCLIENTAREAANIMATION` 直读，与 `Window::sync_accessibility_fold()` 同源且可注入。风格解算仍只取 `platform().kind`，`text_scale_factor` 因 macOS / Linux 无系统级读数恒 1.0。契约见 [`codespec/specification/07-environment-modifier.md`](codespec/specification/07-environment-modifier.md) §3.1。
+- **转场类型增 `Cupertino` 视差推入**：`TransitionKind` 补第三态——新页整幅右入，旧页只左移三成层宽并随进度压暗（最大 12%）；返回时反向，离场页右出、下层页由暗转亮。视差使两页在中段产生重叠，故该形态的层序按方向翻转（压入新页在上、返回离场页在上），`Fade` / `Slide` 的像素与层序逐位不变。`RouteTransition` 字段、缺省值与方向位语义不因本批改变。契约见 [`codespec/specification/05-event-navigation.md`](codespec/specification/05-event-navigation.md) §7.1。
 
 ### Changed
 

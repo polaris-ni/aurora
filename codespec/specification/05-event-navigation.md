@@ -722,7 +722,7 @@ player.attach(app.animator());
 - `push` / `push_replacement`：取**被推入**那条路由的配置。
 - `pop` / `pop_to_root`：取**正在离场**那条路由（即栈顶）的配置。声明了 `animated` 就按其形态 / 曲线 / 时长合成；未声明则退回缺省 `Fade` + `Curves::ease_in_out()` + 0.3 秒——缺省只是缺省，不代表配置被忽略。
 - 方向随导航动作翻转：`TransitionLayer` 构造带方向位（缺省正向），`push` / `push_replacement` 走正向——旧页左出、新页右入；`pop` / `pop_to_root` 置反向——旧页右出、新页左入。方向由动作决定而非路由声明，`RouteTransition` 不增字段；淡入淡出不读该位，像素与改动前逐位相同。
-- `TransitionKind` 目前只有 `Fade` / `Slide` 两态；`RouteTransition` 的字段与缺省值不因本批改变。
+- `TransitionKind` 三态：`Fade`（交叉淡变，无方向）、`Slide`（整幅平移：旧页左出、新页右入）、`Cupertino`（视差推入：新页整幅右入，旧页只左移三成并随进度压暗；返回时反向、离场页在上并逐帧提起压暗）。`Cupertino` 的两页在转场中段存在重叠区，故其层序按方向翻转——压入时新页在上，返回时离场页在上；`Fade` / `Slide` 仍是新页在上。`Slide` 与 `Cupertino` 都读方向位，`Fade` 不读。`RouteTransition` 的字段与缺省值不因本批改变。
 
 **声明式入口**：`PageRouteBuilder(Node root, std::string name = "")` 把「页面 + 转场」一次写成，链式 `set_animated(bool = true)` / `set_kind(TransitionKind)` / `set_curve(Curve)` / `set_duration(double)`，`transition()` 读回配置、`build()` 交出 `Route`。未调用 `set_animated` 时与 `RouteTransition{}` 的缺省一致（不动画、Fade、线性、0.3 秒）。
 

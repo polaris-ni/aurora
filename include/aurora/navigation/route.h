@@ -12,7 +12,8 @@ namespace aurora {
 /// @brief 转场类型（specification/05-event-navigation.md §7.1）：决定新旧页如何合成。
 enum class TransitionKind : std::uint8_t {
     Fade,  ///< 淡入淡出：旧页淡出 + 新页淡入
-    Slide,  ///< 水平滑动：旧页左出 + 新页右入
+    Slide,  ///< 水平滑动：旧页左出 + 新页右入（整幅对开）
+    Cupertino,  ///< 视差推入：新页整幅右入，旧页只左移三成并逐帧压暗（返回时反向）
 };
 
 /// @brief 路由转场配置（specification/05-event-navigation.md §7.1）：驱动 NavigatorHost 的视觉合成。
