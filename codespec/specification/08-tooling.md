@@ -964,7 +964,7 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
     `533.33×400 vs 800×600` 并转红。该探针另设一条「宿主 scale == 独立系统 DPI 读数」的
     环境自证断言：删掉建窗后的 `refresh_scale()` 时，(a)–(d) 仍会**自洽地**全绿（三方都是 1.0），
     唯有这条断言转红——原缺陷的隐蔽性正在于此，不可省。
-  - **尺寸与标量的口径已跨后端一致，但缩放变化上报仍缺**：GLFW 侧原先把
+  - **尺寸与标量的单位口径已跨后端一致**：GLFW 侧原先把
     `glfwGetWindowSize`（GLFW 3.3 起是**屏幕坐标**＝物理像素）直接当逻辑 dp 用，却又把
     `glfwGetWindowContentScale` 原样上报为 `scale_factor()`，于是同一时刻对外宣称
     「size = 320 dp」与「scale = 1.5」，而窗口实际是 320 物理像素 = 213 dp——`WindowOptions::size`
@@ -972,7 +972,8 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
     **该分叉在 CI 上完全不显形**。现补 `Painter::set_scale`（Win32 / D3D11 / X11 / Wayland 早有，
     唯独 GLFW 漏调）+ `framebuffer_size()` override + 建窗与 `set_size` 的 dp↔px 换算（收敛在内部头
     `window/detail/glfw_dpi.h`，由 `utest_glfw_dpi` 钉住）。
-- **缩放变化上报的跨后端现状**（`Surface::set_scale_change_handler` override 情况）：
+- **缩放变化上报的跨后端现状**（各后端的上报通路；共同出口是基类 `Surface::notify_scale_change()`，
+  故多数后端并不覆写 `set_scale_change_handler` 那个槽——「有没有 override 它」不构成接线判据）：
   - **Win32 / D3D11 / wgpu-Win32**：`WM_DPICHANGED` → 重读 scale → **变化才上报**。已收敛。
   - **GLFW**：经 `glfwSetWindowContentScaleCallback`（Win32 上由 `WM_DPICHANGED` 驱动、X11 /
     Wayland 上由输出 scale 事件驱动）上报，同样只报变化。真机验收见
@@ -1006,10 +1007,14 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
       `AURORA_LIVE_WAYLAND=1` 令 `utest_wayland_surface` 的 `live_cursor_commit_sweep` 真建窗
       真提交光标通过。剩余 2 条 SKIP 各有具体成因（单测不碰 OS 资源 / 合成器未宣告 text-input-v3），
       非本仓缺陷；后者完整验收在 `aurora_verify_wayland_ime` 探针。
-  - **X11**：**不适用，非缺口**。`detect_scale()` 读的是 X 资源管理器的 `Xft.dpi`——**进程级全局
-    设置、运行期不变**，且 X11 核心没有 per-monitor DPI 概念。X11 上「跨屏」本就不会引起 scale
-    变化，无信号可报。要在 X11 上实现 per-monitor DPI 需另接 XRandR（新特性，非补通知）。
-    运行时改 `Xft.dpi` 也不会被感知（该值仅在建窗时读一次），此为已知限制。
+  - **X11**：经根窗口 `RESOURCE_MANAGER`（`Xft.dpi` 所在）的 `PropertyNotify` 上报。构造期对该根窗口
+    追加 `PropertyChangeMask`；属性变化时用 `XGetWindowProperty` **每次直读服务器**重解析 `Xft.dpi`
+    （`XResourceManagerString` 把首读值缓存在 `Display` 上，运行期改用它永远读到旧值），仅在值变化时
+    先按 `XGetGeometry` 的物理尺寸重算逻辑尺寸、再 `notify_scale_change` 与 `present_request_`。
+    真机验收见 `tools/verify/x11_geometry_live_probe.cpp` 的缩放段（运行期改 `Xft.dpi` 后
+    `scale_factor()` 跟随、逻辑尺寸按新 scale 重算、自注册 handler 收到新值且同值通知被去重）。
+    **边界**：X11 核心没有 per-monitor DPI 概念，`Xft.dpi` 是进程级全局值，故「跨屏」在 X11 上本就
+    不会引起 scale 变化、无信号可报；per-monitor 缩放要另接 XRandR，那是新特性而非补通知。
 - **尚未验收的缩放场景（如实记，非缺陷）**：GLFW 探针的**人工段 (d) 真跨屏拖动**在本开发机
   **客观不可执行**——机器只有一块物理显示器（`\.\DISPLAY1` 3840×2160 @150%，`DISPLAY2-5` 的
   `stateFlags=0` 即未挂载），无第二个不同缩放的输出可拖。探针此时按约定报 `PENDING MANUAL`
