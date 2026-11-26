@@ -81,8 +81,11 @@ constexpr auto operator|=(ClipboardEventKind &lhs, ClipboardEventKind rhs) noexc
 /// - 富格式（自定义 MIME / 文件清单 / HTML）：`set_payload` / `get_payload` 及其便利封装。
 /// 格式名一律取自 `app/mime_types.h` 的常量表。Windows 由剪贴板 owner 窗口承载（`CF_HDROP` /
 /// HTML Format / 自定义注册格式，惰性提供走 `WM_RENDERFORMAT`），macOS 由 `NSPasteboard`
-/// 承载（文件 URL / HTML / 自定义 type，惰性提供走 `NSPasteboardItemDataProvider`）；Linux
-/// 富格式机制尚未接线，读写如实报 `ClipboardFormatUnsupported`。
+/// 承载（文件 URL / HTML / 自定义 type，惰性提供走 `NSPasteboardItemDataProvider`）；Linux 由
+/// X11 的 `CLIPBOARD` selection 与 Wayland 的 `wl_data_device` 承载（惰性提供即 selection 的
+/// 声明式语义——数据在对方请求到达时才渲染）。Win32 / X11 / Wayland 三路以存活宿主为锚：
+/// 无宿主窗口（以及 Wasm / Headless）时富格式如实报 `ClipboardFormatUnsupported`、变更监听
+/// 报 `ClipboardListenUnsupported`。
 ///
 /// **失败口径**（一律机器可见，不再以空串 / 静默 no-op 冒充成功）：
 ///
@@ -220,7 +223,8 @@ class Clipboard {
     /// @param offer 惰性提供要约（格式清单 + 按 MIME 取字节的回调）；`formats` 为空或 `provide`
     /// 为空回调均为参数错。
     /// @return 成功为 `Ok`；要约不合法为 `GeneralInvalidArgument`；本平台无惰性提供机制为
-    /// `ClipboardFormatUnsupported`（Win32 / macOS 已接线；Linux 尚未接线）。
+    /// `ClipboardFormatUnsupported`（Win32 / macOS 与 Linux 的 X11、Wayland 桥均已接线；
+    /// Wasm / Headless 及无存活宿主窗口时如实缺位）。
     static auto set_offer(const ClipboardOffer &offer) -> Result<void>;
 
     /// @brief 订阅剪贴板通知（句柄形态）：`kinds` 位掩码指定要接收的类别。
