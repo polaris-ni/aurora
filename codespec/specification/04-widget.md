@@ -397,7 +397,7 @@ au::Text("Welcome").font_size(24).bold();
 | `Timer` | 组件级定时器 |
 | `Provider` | 环境注入（详见 [`07-environment-modifier.md`](07-environment-modifier.md)） |
 | `Hero` | 共享元素转场包装（`navigation/hero.h`）；`tag`（跨页配对键），单子节点 |
-| `Canvas` | 自定义绘制回调，用于高频绘制场景 |
+| `Canvas` | 自定义绘制回调，用于高频绘制场景（`widget/canvas.h`）。尺寸由自有 `width` / `height` 成员承担——`width()` / `height()` setter 与 `on_layout` 读同一套，序列化也以这两个键投影自有成员（覆盖基类那份对 Canvas 恒为 `auto` 的尺寸意图），反序列化写回同一真源；绘制回调不可序列化，故**不可从静态 JSON 重建**（工厂按已知类型报 `GeneralNotSupported`，快照以 `note` 键声明这一点） |
 | `Dismissible` | 滑动消除包装（`widget/dismissible.h`）：单子节点沿 `axis`（默认 Horizontal）拖拽至阈值后消除，对标 Flutter `Dismissible`；手势由每帧 `tick` 驱动 |
 | `CommandPalette` | 模态命令面板（`widget/command_palette.h`）：居中浮层，按关键字模糊检索并执行命令，依赖 `CommandRegistry`（未绑定时为空列表）；`open` / `close` 切换。搜索框占位符与空态提示是**控件内置**上屏文案，按词条 Id `msg::AURORA_COMMAND_PALETTE_PLACEHOLDER` / `.NO_RESULTS`（规范名 `command_palette.placeholder` / `.no_results`，见 [`07-environment-modifier.md`](07-environment-modifier.md) §6.2）查表，可经 `set_placeholder` / `set_empty_message` 覆盖为字面文本（覆盖后不再走 i18n），或经 `set_placeholder_key` / `set_empty_message_key` 换词条 Id（换 Id 会清掉此前的文本覆盖） |
 
