@@ -8,7 +8,7 @@
 /// 录制态 draw_text_runs 与逐个 draw_text 的命令条数及回放像素一致、
 /// 圆角填充的行级全覆写快路径与逐像素 coverage 在胶囊/普通圆角（含非整数锚点）上逐位一致、
 /// 不透明整帧基底的清零跳过（与零基底逐字节一致，及半透明底色 / 未铺满 / 尺寸变化 / scale 变化 /
-/// 录制态五类必清零反例）
+/// 录制态五类必清零反例）、离屏合成（可分离仿射的最近邻落点、缩放 + 平移、180° 旋转的一般路径）
 
 #include <algorithm>
 #include <cmath>
@@ -781,6 +781,112 @@ AURORA_TEST_CASE(frame_base_skip_clear_refuses_recording_state) {
     p.stop();
 
     AURORA_TEST_CHECK_TRUE(is_all_zero(p));
+}
+
+AURORA_TEST_CASE(composite_separable_affine_samples_nearest_source_pixel) {
+    // 可分离仿射（m12 == m21 == 0）：缩放 / 平移走一维映射表快路径，落点必须是最近邻源像素。
+    Painter src;
+    src.begin(2, 2);
+    src.fill_rect(rect_at(0.0F, 0.0F, 1.0F, 1.0F), Color{255, 0, 0, 255});
+    src.fill_rect(rect_at(1.0F, 0.0F, 1.0F, 1.0F), Color{0, 255, 0, 255});
+    src.fill_rect(rect_at(0.0F, 1.0F, 1.0F, 1.0F), Color{0, 0, 255, 255});
+    src.fill_rect(rect_at(1.0F, 1.0F, 1.0F, 1.0F), Color{255, 255, 255, 255});
+
+    auto src_color = [](int sx, int sy) -> Color {
+        if (sx == 0 && sy == 0) {
+            return Color{255, 0, 0, 255};
+        }
+        if (sx == 1 && sy == 0) {
+            return Color{0, 255, 0, 255};
+        }
+        if (sx == 0 && sy == 1) {
+            return Color{0, 0, 255, 255};
+        }
+        return Color{255, 255, 255, 255};
+    };
+    auto check_block = [&](Painter &dst, int step_x, int step_y) -> void {
+        for (int y = 0; y < dst.height(); ++y) {
+            for (int x = 0; x < dst.width(); ++x) {
+                const Color want = src_color(x / step_x, y / step_y);
+                const Color got = dst.get_pixel(x, y);
+                AURORA_TEST_CHECK_EQ(static_cast<int>(got.r), static_cast<int>(want.r));
+                AURORA_TEST_CHECK_EQ(static_cast<int>(got.g), static_cast<int>(want.g));
+                AURORA_TEST_CHECK_EQ(static_cast<int>(got.b), static_cast<int>(want.b));
+            }
+        }
+    };
+
+    Painter uniform;
+    uniform.begin(4, 4);
+    uniform.composite(src, Matrix2D::from_scale(2.0F, 2.0F));
+    check_block(uniform, 2, 2);
+
+    Painter nonuniform;
+    nonuniform.begin(4, 2);
+    nonuniform.composite(src, Matrix2D::from_scale(2.0F, 1.0F));
+    check_block(nonuniform, 2, 1);
+}
+
+AURORA_TEST_CASE(composite_translated_scale_maps_through_inverse) {
+    // 平移 ∘ 缩放仍可分离：p' = 2p + 1 ⇒ 逆映射 (p − 1) / 2，落点按最近邻取源像素。
+    Painter src;
+    src.begin(2, 2);
+    src.fill_rect(rect_at(0.0F, 0.0F, 1.0F, 1.0F), Color{255, 0, 0, 255});
+    src.fill_rect(rect_at(1.0F, 0.0F, 1.0F, 1.0F), Color{0, 255, 0, 255});
+    src.fill_rect(rect_at(0.0F, 1.0F, 1.0F, 1.0F), Color{0, 0, 255, 255});
+    src.fill_rect(rect_at(1.0F, 1.0F, 1.0F, 1.0F), Color{255, 255, 255, 255});
+
+    Painter dst;
+    dst.begin(6, 6);
+    const Matrix2D matrix = Matrix2D::from_translate(1.0F, 1.0F).compose(Matrix2D::from_scale(2.0F, 2.0F));
+    dst.composite(src, matrix);
+
+    // 目标 (1..4, 1..4) 覆盖源 2×2；边界外保持零基底。
+    AURORA_TEST_CHECK_TRUE(dst.get_pixel(0, 0).a == 0);
+    for (int y = 0; y < 6; ++y) {
+        for (int x = 0; x < 6; ++x) {
+            const Color got = dst.get_pixel(x, y);
+            if (x < 1 || x > 4 || y < 1 || y > 4) {
+                AURORA_TEST_CHECK_EQ(static_cast<int>(got.a), 0);
+            }
+        }
+    }
+    const Color top_left = dst.get_pixel(1, 1);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(top_left.r), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(top_left.g), 0);
+    const Color bottom_right = dst.get_pixel(4, 4);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(bottom_right.r), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(bottom_right.g), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(bottom_right.b), 255);
+}
+
+AURORA_TEST_CASE(composite_rotation_180_maps_corners_to_opposite_corners) {
+    // 非可分离矩阵走一般仿射路径；绕中心 180° 旋转时四角互换（最近邻），验证内联写入分支。
+    Painter src;
+    src.begin(2, 2);
+    src.fill_rect(rect_at(0.0F, 0.0F, 1.0F, 1.0F), Color{255, 0, 0, 255});
+    src.fill_rect(rect_at(1.0F, 0.0F, 1.0F, 1.0F), Color{0, 255, 0, 255});
+    src.fill_rect(rect_at(0.0F, 1.0F, 1.0F, 1.0F), Color{0, 0, 255, 255});
+    src.fill_rect(rect_at(1.0F, 1.0F, 1.0F, 1.0F), Color{255, 255, 255, 255});
+
+    Painter dst;
+    dst.begin(2, 2);
+    dst.composite(src, Matrix2D::from_rotate_about(180.0F, Point{.x = 1.0F, .y = 1.0F}));
+
+    const Color tl = dst.get_pixel(0, 0);  // 源 (1,1) 白
+    AURORA_TEST_CHECK_EQ(static_cast<int>(tl.r), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(tl.g), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(tl.b), 255);
+    const Color br = dst.get_pixel(1, 1);  // 源 (0,0) 红
+    AURORA_TEST_CHECK_EQ(static_cast<int>(br.r), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(br.g), 0);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(br.b), 0);
+    const Color tr = dst.get_pixel(1, 0);  // 源 (0,1) 蓝
+    AURORA_TEST_CHECK_EQ(static_cast<int>(tr.r), 0);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(tr.b), 255);
+    const Color bl = dst.get_pixel(0, 1);  // 源 (1,0) 绿
+    AURORA_TEST_CHECK_EQ(static_cast<int>(bl.g), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(bl.r), 0);
 }
 
 }  // namespace aurora::test_cases::utest_painter

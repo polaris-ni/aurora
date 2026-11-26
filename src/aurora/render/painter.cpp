@@ -1798,16 +1798,16 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
 
     const Matrix2D inv = matrix.inverse();
 
-    // ---- 纯平移 + 同 scale 快路径 ----
-    // 纯平移下逆变换可分离（lp.x 只依赖 x、lp.y 只依赖 y），故把慢路径的逐像素矩阵求逆
-    // 预计算为两张一维映射表——表项用与慢路径**逐字相同**的浮点表达式求得，故结果逐位一致
-    // （无需假设 (x+0.5)/s*s 往返无舍入）。内层随之退化为「查表 + 连续内存扫描」。
-    // 滚动容器每帧把离屏缓冲 blit 到窗口即走此路径（视口级 composite 是 60fps 预算大头）。
+    // ---- 可分离仿射 + 同 scale 快路径（纯平移 / 非均匀缩放 / 翻转及其复合）----
+    // 输入矩阵的 m12、m21 恰为 0 时逆变换同样可分离（逆矩阵同名分量为 0），故 lp.x 只依赖
+    // x、lp.y 只依赖 y：把慢路径的逐像素映射预计算为两张一维映射表——表项用与慢路径**逐字相同**
+    // 的浮点表达式求得，故结果逐位一致（无需假设 (x+0.5)/s*s 往返无舍入）。
+    // 内层随之退化为「查表 + 连续内存扫描」：滚动容器每帧离屏 blit 走纯平移分支，缩放 / 翻转
+    // 动画走对角分量非 1 的分支（此前一律落慢路径，实测单像素成本差一个数量级）。
     // 前置条件：范围已收缩进裁剪交集（shrink_to_clips 与 set_pixel 的矩形裁剪判据逐字一致，
     // 故区间内像素必然通过裁剪）；圆角裁剪按 SDF 覆盖度加权、global_alpha<1 需按像素乘 alpha，
     // 二者 set_pixel 另有语义，保守回退慢路径。
-    if (matrix.m11 == 1.0F && matrix.m12 == 0.0F && matrix.m21 == 0.0F && matrix.m22 == 1.0F && sscale == scale_ &&
-        !has_rounded_clip_ && global_alpha_ == 1.0) {
+    if (matrix.m12 == 0.0F && matrix.m21 == 0.0F && sscale == scale_ && !has_rounded_clip_ && global_alpha_ == 1.0) {
         // 单线程 UI 每帧复用，避免逐帧分配（表长 = 目标遍历宽/高，量级为视口尺寸）。
         thread_local std::vector<int> sx_map;
         thread_local std::vector<int> sy_map;
@@ -1867,17 +1867,51 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
         return;
     }
 
+    // ---- 一般仿射（旋转 / 斜切）：逐像素映射 ----
+    // 与旧实现逐位一致：坐标表达式与 `apply_to_point` / `set_pixel` 的分支次序逐字相同，
+    // 只把可安全提升的量提出循环——列中心 x 每次调用算一遍（旧实现每行每像素一次除法），
+    // 行中心 y 与它的两个乘项每行一遍。不改成增量累加：浮点结合律差异会让边缘像素跳 1 格。
+    const std::size_t cols = static_cast<std::size_t>(maxx) - static_cast<std::size_t>(minx) + 1U;
+    composite_x_.resize(cols);
+    for (int x = minx; x <= maxx; ++x) {
+        composite_x_[static_cast<std::size_t>(x - minx)] = (x + 0.5F) / scale_;
+    }
+    const bool inline_write = !has_rounded_clip_;  // 有圆角裁剪时仍由 set_pixel 施加 SDF 覆盖度
+    const std::size_t dst_stride = static_cast<std::size_t>(width_) * 4U;
     for (int y = miny; y <= maxy; ++y) {
+        const float yc = (y + 0.5F) / scale_;
+        const float row_x = inv.m12 * yc;
+        const float row_y = inv.m22 * yc;
+        std::uint8_t *drow = pixels_.data() + (static_cast<std::size_t>(y) * dst_stride);
         for (int x = minx; x <= maxx; ++x) {
-            const Point phys{.x = (x + 0.5F) / scale_, .y = (y + 0.5F) / scale_};
-            const Point lp = inv.apply_to_point(phys);
-            if (lp.x >= 0.0F && lp.x < lw && lp.y >= 0.0F && lp.y < lh) {
-                const int sx = static_cast<int>(std::floor(lp.x * sscale));
-                const int sy = static_cast<int>(std::floor(lp.y * sscale));
-                const std::size_t si = ((static_cast<std::size_t>(sy) * sw) + sx) * 4U;
-                const Color c{spix[si + 0], spix[si + 1], spix[si + 2], spix[si + 3]};
-                if (c.a > 0) {
-                    set_pixel(x, y, c);  // 经裁剪栈 + global_alpha（透明度统一生效）
+            const float xc = composite_x_[static_cast<std::size_t>(x - minx)];
+            const float lpx = (inv.m11 * xc) + row_x + inv.tx;
+            const float lpy = (inv.m21 * xc) + row_y + inv.ty;
+            // 与旧实现同序：先判界（NaN 落到「不写」一侧）再取样。
+            if (lpx >= 0.0F && lpx < lw && lpy >= 0.0F && lpy < lh) {
+                const int sx = static_cast<int>(std::floor(lpx * sscale));
+                const int sy = static_cast<int>(std::floor(lpy * sscale));
+                const std::size_t si =
+                    ((static_cast<std::size_t>(sy) * static_cast<std::size_t>(sw)) + static_cast<std::size_t>(sx)) * 4U;
+                const std::uint8_t *sp = spix + si;
+                if (sp[3] != 0) {  // 与 set_pixel 的 c.a > 0 判据一致（全透明源不写目标）
+                    if (!inline_write) {
+                        set_pixel(x, y, Color{sp[0], sp[1], sp[2], sp[3]});
+                    } else {
+                        // 内联 set_pixel 的无圆角分支：clips 已由 shrink_to_clips 收缩、coverage 恒 1，
+                        // 先按唯一口径量化全局透明度，再走「a == 255 直写 / 否则线性光混合」。
+                        std::uint8_t *dp = drow + (static_cast<std::size_t>(x) * 4U);
+                        const std::uint8_t a = detail::quantize_global_alpha(sp[3], global_alpha_);
+                        if (a == 255) {
+                            dp[0] = sp[0];
+                            dp[1] = sp[1];
+                            dp[2] = sp[2];
+                            dp[3] = 255;
+                        } else {
+                            const float af = static_cast<float>(a) / 255.0F;
+                            blend_srgb_over_region(dp, sp[0], sp[1], sp[2], af, af, af, 1);
+                        }
+                    }
                 }
             }
         }
