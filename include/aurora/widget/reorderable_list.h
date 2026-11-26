@@ -419,7 +419,7 @@ class ReorderableList : public Container {
     [[nodiscard]] auto drop_slot() const -> int { return drop_slot_; }
     /// @brief 被拖项当前跟手位移（内容坐标 dp；落位动画期间为动画值）。测试观测点。
     /// @return 跟手位移量。
-    [[nodiscard]] auto drag_follow() const -> float { return drag_follow_; }
+    [[nodiscard]] auto drag_follow() const -> float { return static_cast<float>(drag_follow_.get()); }
 
     /// @brief 是否限定「右侧手柄区域」起拖（false = 整项可拖）。
     /// @param handle_only 是否启用手柄限定。
@@ -998,7 +998,7 @@ class ReorderableList : public Container {
     /// @param index 被询问项下标。
     /// @return 被拖项的当前位移（dp），非被拖项或空闲态为 0。
     [[nodiscard]] auto drag_follow_offset(int index) const -> float {
-        return (index == drag_index_ && drag_state_ != DragState::Idle) ? drag_follow_ : 0.0F;
+        return (index == drag_index_ && drag_state_ != DragState::Idle) ? static_cast<float>(drag_follow_.get()) : 0.0F;
     }
 
     /// @brief 被拖项抬升（自绘阴影；不污染子项修饰链，裁决 16）。
@@ -1149,7 +1149,7 @@ class ReorderableList : public Container {
         drag_index_ = press_index_;
         drag_geom_ = build_compact_geometry(drag_index_);
         drop_slot_ = std::min(drag_index_, static_cast<int>(drag_geom_.mids.size()));
-        drag_follow_ = 0.0F;
+        drag_follow_.set(0.0);
         release_velocity_ = 0.0F;
         has_move_sample_ = false;
         drag_state_ = DragState::Dragging;
@@ -1160,16 +1160,17 @@ class ReorderableList : public Container {
     /// @param delta_y 本帧指针纵向增量（dp）。
     auto update_drag(float delta_y) -> void {
         const auto i = static_cast<std::size_t>(drag_index_);
+        const auto previous = static_cast<float>(drag_follow_.get());
         const float min_follow = -tops_[i];
         const float max_follow = std::max(min_follow, content_h_ - heights_[i] - tops_[i]);
         const float clamped = std::clamp(delta_y, min_follow, max_follow);
         // 初速度估计：**帧间**位移 / 固定 60Hz 采样（仿 DragToDismiss：识别器不持时钟，
         // 量级误差由 spring 阻尼自然吸收）。首次移动没有上一个样本，速度取 0——
         // 否则会把「起拖到首次移动的整段位移」误当成一帧的速度（虚高 60 倍，落位会冲过头）。
-        release_velocity_ = has_move_sample_ ? (clamped - drag_follow_) * AURORA_ASSUMED_FPS : 0.0F;
+        release_velocity_ = has_move_sample_ ? (clamped - previous) * AURORA_ASSUMED_FPS : 0.0F;
         has_move_sample_ = true;
-        drag_follow_ = clamped;
-        const float center = tops_[i] + (heights_[i] / 2.0F) + drag_follow_;
+        drag_follow_.set(static_cast<double>(clamped));
+        const float center = tops_[i] + (heights_[i] / 2.0F) + clamped;
         const int slot = slot_from_center(drag_geom_, drop_slot_, center, AURORA_HYSTERESIS);
         if (slot != drop_slot_) {
             drop_slot_ = slot;
@@ -1177,44 +1178,22 @@ class ReorderableList : public Container {
         mark_needs_paint();
     }
 
-    /// @brief 松手落位：spring 动画滑到目标槽位，静止后提交数据（裁决 19：自驱动 tick，不碰 Animator）。
+    /// @brief 松手落位：公共弹簧驱动滑到目标槽位，静止后提交数据（自驱动 tick，不碰 `Animator`）。
     auto end_drag() -> void {
         const auto i = static_cast<std::size_t>(drag_index_);
         const float target = target_top_for_slot(drop_slot_) - tops_[i];
+        const auto current = static_cast<float>(drag_follow_.get());
         // 初速度按帧间估计并夹在上界内（防极端拖速把落位拉飞）。
         const float velocity = std::clamp(release_velocity_, -AURORA_MAX_RELEASE_VELOCITY, AURORA_MAX_RELEASE_VELOCITY);
-        // 位移可忽略 / 无障碍要求减弱动态：直接落位，不逐帧动画。
-        if (current_accessibility_settings().reduce_motion || std::abs(target - drag_follow_) < AURORA_SETTLE_EPSILON) {
-            drag_follow_ = target;
+        // 位移可忽略 / 无障碍要求减弱动态：直接落位，松手当帧完成（不经 Settling 的一帧延迟）。
+        if (current_accessibility_settings().reduce_motion || std::abs(target - current) < AURORA_SETTLE_EPSILON) {
+            drag_follow_.set(static_cast<double>(target));
             commit_drop();
             mark_needs_paint();
             return;
         }
-        spring_active_ = SpringSimulation(spring_, static_cast<double>(drag_follow_), static_cast<double>(target),
-                                          static_cast<double>(velocity));
-        settle_t_ = 0.0;
+        spring_anim_.animate_to(static_cast<double>(target), spring_, static_cast<double>(velocity));
         drag_state_ = DragState::Settling;
-        mark_needs_paint();
-    }
-
-    /// @brief 落位动画推进：spring 值直接作为被拖项位移；静止即提交数据。
-    ///        提交后该项的自然位置正好等于动画终点 ⇒ 无跳变（落位几何与换位几何同源）。
-    /// @param dt 距上一帧的时间增量（秒）。
-    auto tick_settle(double dt) -> void {
-        if (!spring_active_.has_value()) {
-            commit_drop();
-            mark_needs_paint();
-            return;
-        }
-        settle_t_ += dt;
-        if (current_accessibility_settings().reduce_motion || spring_active_->is_settled(settle_t_)) {
-            drag_follow_ = static_cast<float>(spring_active_->target());
-            spring_active_.reset();
-            commit_drop();
-            mark_needs_paint();
-            return;
-        }
-        drag_follow_ = static_cast<float>(spring_active_->value(settle_t_));
         mark_needs_paint();
     }
 
@@ -1229,7 +1208,8 @@ class ReorderableList : public Container {
             return;
         }
         const auto i = static_cast<std::size_t>(drag_index_);
-        const float local_top = tops_[i] - offset_ + drag_follow_;
+        const auto follow = static_cast<float>(drag_follow_.get());
+        const float local_top = tops_[i] - offset_ + follow;
         const float local_bottom = local_top + heights_[i];
         const float band = std::min(auto_scroll_threshold_, viewport_h_ / 2.0F);
         float speed = 0.0F;  // dp/s，正 = offset 增大（内容上移、向下滚）
@@ -1246,9 +1226,9 @@ class ReorderableList : public Container {
         if (offset_ == old_offset) {
             return;
         }
-        drag_follow_ += offset_ - old_offset;  // 屏幕位置守恒（见上方注释）
+        drag_follow_.set(static_cast<double>(follow + (offset_ - old_offset)));  // 屏幕位置守恒（见上方注释）
         // 内容坐标变了：重算插入位（与拖拽共用同一份几何）。
-        const float center = tops_[i] + (heights_[i] / 2.0F) + drag_follow_;
+        const float center = tops_[i] + (heights_[i] / 2.0F) + static_cast<float>(drag_follow_.get());
         drop_slot_ = slot_from_center(drag_geom_, drop_slot_, center, AURORA_HYSTERESIS);
         mark_needs_paint();
     }
@@ -1267,13 +1247,11 @@ class ReorderableList : public Container {
         drag_state_ = DragState::Idle;
         drag_index_ = -1;
         drop_slot_ = -1;
-        drag_follow_ = 0.0F;
+        drag_follow_.set(0.0);
         release_velocity_ = 0.0F;
         has_move_sample_ = false;
         press_index_ = -1;
         drag_geom_ = CompactGeometry{};
-        spring_active_.reset();
-        settle_t_ = 0.0;
     }
 
     /// @brief 指针事件状态机：Press 记候选并喂识别器，Move 越 slop 起拖后跟手，Release 落位或取消。
@@ -1318,12 +1296,17 @@ class ReorderableList : public Container {
             last_tick_.has_value() ? std::chrono::duration<double>(now - *last_tick_).count() : (1.0 / 60.0);
         last_tick_ = now;
         if (drag_state_ == DragState::Settling) {
-            const double dt = scaled_frame_dt(raw);
-            if (dt <= 0.0) {
+            if (scaled_frame_dt(raw) <= 0.0) {
                 // 冻结：落位弹簧停在冻结前的位移上，等解冻那一帧续跑（见 `Animator::take_rearm_request`）。
+                // 这里的折算值**只作**「本帧是否推进」的谓词；步长把裸 dt 交给弹簧、由它在内部折算
+                // 一次，不构成第二重缩放。
                 return;
             }
-            tick_settle(dt);
+            spring_anim_.tick(raw);
+            if (!spring_anim_.is_running()) {
+                // 定格（自然收敛或 `reduce_motion` 逐帧短路）：本帧提交数据并回到 Idle，不再成帧。
+                commit_drop();
+            }
         } else if (drag_state_ == DragState::Dragging) {
             tick_auto_scroll(raw);
         }
@@ -1358,16 +1341,12 @@ class ReorderableList : public Container {
     int drag_index_ = -1;  ///< 被拖项 index（-1 = 无）
     int drop_slot_ = -1;  ///< 目标插入位（0..count-1）
     int press_index_ = -1;  ///< 按下点命中的候选被拖项（-1 = 未命中项）
-    float drag_follow_ = 0.0F;  ///< 被拖项跟手 / 落位位移（内容坐标 dp）
+    State<double> drag_follow_{0.0};  ///< 被拖项跟手 / 落位位移（内容坐标 dp；公共弹簧的写回目标）
     float release_velocity_ = 0.0F;  ///< 松手初速度估计（dp/s，帧间差分）
     bool has_move_sample_ = false;  ///< 是否已有帧间速度样本（首次移动不算）
     CompactGeometry drag_geom_;  ///< 起拖时定稿的压缩序几何
-    SpringDescription spring_{};  ///< 落位弹簧
-    // 全仓唯一与 `SpringAnimation` 同构的私有弹簧驱动（累积时间 + `is_settled` 定格 + 写值）。
-    // 本控件落位写的是普通成员 `drag_follow_` 而非 `State<double>`，收口到公共封装需要先裁决
-    // 「给控件加 State 句柄」还是「给原语加值汇形参」——那是状态模型的独立决策，留待后续提案。
-    std::optional<SpringSimulation> spring_active_;  ///< 落位动画（Settling 期有效）
-    double settle_t_ = 0.0;  ///< 落位动画已推进时间（秒）
+    SpringDescription spring_{};  ///< 落位弹簧参数
+    SpringAnimation spring_anim_{drag_follow_};  ///< 落位弹簧驱动（公共原语，自驱 tick 不占 `Animator`）
     std::optional<std::chrono::steady_clock::time_point> last_tick_;  ///< 上一帧时间（求 dt）
 
     /// @brief 键盘重排态字段。

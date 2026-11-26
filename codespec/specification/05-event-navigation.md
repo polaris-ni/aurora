@@ -598,7 +598,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 
 缩放只有一个入口：自由函数 `scaled_frame_dt(raw_seconds)`（`Animator::scale_frame_dt` 的当前实例侧薄封装），它把裸帧步长**只做乘法**折算成动画时间轴步长；`Animator::current()` 为空（无头 / golden 场景）时**恒等返回**，故既有确定性基线逐字节不变；倍率 `1.0` 时逐比特恒等。**不夹取**是就地取舍：入参既可能是调用方声明的步长（`Animator::tick(1.0)` 做「一步到位」是既有契约），也可能是控件自驱路径的墙钟差（既有 `Skeleton` 用例以 3 秒差推进相位），在此夹取会同时改掉两者语义。
 
-同一条帧步长从取值到消费**至多经过漏斗一次**：`Animator::tick` 折算后推进控制器并把已折算的 `dt` 交给 `add_frame_binding` 回调；各控件自驱路径（`Scroll` / `LazyList` / `GridView` / `PullToRefresh` 的收位滑动、`ReorderableList::tick_settle` 的落位弹簧、`Skeleton` 的相位累加、`DragToDismiss` 经 `SpringAnimation` 的弹簧段）在**自己的 `tick_gestures` / `tick` 入口**取一次裸墙钟差并折算，下游求解器（`ScrollGlide::tick`、`SpringSimulation::value`）保持纯时序数学、不感知缩放。两层都乘会让倍率变成平方。
+同一条帧步长从取值到消费**至多经过漏斗一次**：`Animator::tick` 折算后推进控制器并把已折算的 `dt` 交给 `add_frame_binding` 回调；各控件自驱路径（`Scroll` / `LazyList` / `GridView` / `PullToRefresh` 的收位滑动、`ReorderableList` 落位弹簧（经 `SpringAnimation` 自驱）、`Skeleton` 的相位累加、`DragToDismiss` 经 `SpringAnimation` 的弹簧段）在**自己的 `tick_gestures` / `tick` 入口**取一次裸墙钟差并折算，下游求解器（`ScrollGlide::tick`、`SpringSimulation::value`）保持纯时序数学、不感知缩放。两层都乘会让倍率变成平方。
 
 **明确不缩放的例外**：近边缘自动滚边（`DragAutoScroll::advance` / `ReorderableList::tick_auto_scroll`）是速度型手感而非一段有始有终的时序；媒体播放钟（`VideoPlayer`）是内容时钟，缩放它等于改播放速度。`reduce_motion` **优先于**缩放——短路落端点的路径不乘倍率，否则「一步到位」的无障碍语义会变成「慢速播放」。
 

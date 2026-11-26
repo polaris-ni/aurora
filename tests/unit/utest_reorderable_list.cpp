@@ -7,11 +7,14 @@
 /// 覆盖说明: 拖拽识别 / 让位 / 落位动画 / 近边缘 auto-scroll（触发带缺省取共享常量
 ///           AURORA_AUTO_SCROLL_THRESHOLD_DP，与跨进程系统拖放同一手感）见同文件后续用例；
 ///           应用内全局时间缩放对自驱路径的作用面见文末三枚用例（落位弹簧吃折算 dt 帧数折半 /
-///           冻结停帧不请求重绘 / 自动滚边增量不随倍率变化的反向例外）
+///           冻结停帧不请求重绘 / 自动滚边增量不随倍率变化的反向例外）；
+///           落位弹簧收口到公共 SpringAnimation 后的符号级核对与「写位移不触发重建」两枚用例收尾
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -28,6 +31,7 @@
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
 #include "support/animation_fixture.h"
+#include "support/paths.h"
 
 namespace aurora::test_cases::utest_reorderable_list {
 using aurora::testing::require_field;
@@ -80,6 +84,33 @@ auto mouse(MouseAction action, float x, float y) -> MouseEvent {
 /// 命中链中是否包含指定控件（链的层次顺序不作为断言目标）。
 auto chain_hits(const std::vector<HitNode> &chain, const Widget *w) -> bool {
     return std::ranges::any_of(chain, [w](const HitNode &n) { return n.ptr == w; });
+}
+
+/// 读取仓库根下的文本文件。读不到即**致命**失败而非跳过：符号级核对一旦静默空转，
+/// 删掉被测符号也不会转红（照 utest_gesture 的口径）。
+auto read_repo_text(const char *relative) -> std::string {
+    const std::string path = aurora::testing::paths::under_repo(relative);
+    std::ifstream in{path, std::ios::binary};
+    AURORA_TEST_REQUIRE_MSG(in.good(), "source text must be readable: " + path);
+    std::ostringstream sink;
+    sink << in.rdbuf();
+    return sink.str();
+}
+
+/// 截出 reorderable_list.h 里 ReorderableList 的类体：自 `class ReorderableList` 起，到其后
+/// 首个**顶格** `};` 止（类内嵌套类型的收尾带缩进，故顶格 `};` 即本类终点）。
+auto reorderable_list_class_body() -> std::string {
+    const std::string text = read_repo_text("include/aurora/widget/reorderable_list.h");
+    const std::size_t begin = text.find("class ReorderableList");
+    const std::size_t end = begin == std::string::npos ? std::string::npos : text.find("\n};", begin);
+    AURORA_TEST_REQUIRE_MSG(begin != std::string::npos && end != std::string::npos,
+                            "reorderable_list.h must declare the ReorderableList class body");
+    return text.substr(begin, end - begin);
+}
+
+/// 类体内是否出现某片段（文本粒度：声明与注释同样计入，故负向项只挑「只有实现才会写」的符号）。
+auto class_body_has(const std::string &body, std::string_view needle) -> bool {
+    return body.find(needle) != std::string::npos;
 }
 
 /// 便捷派发：`dispatch` 取非 const 引用，故在函数内建栈上事件（临时值无法绑定）。
@@ -1077,6 +1108,61 @@ AURORA_TEST_CASE(auto_scroll_edge_increment_is_excluded_from_time_scale) {
     const float delta_4x = single_frame_scroll_delta(4.0);
     AURORA_TEST_REQUIRE_GT(delta_1x, 0.0F);  // 自动滚边确在推进（非空断言）
     AURORA_TEST_CHECK_NEAR(delta_4x, delta_1x, 1e-4F);  // 滚边增量吃裸 dt，不随倍率变化
+}
+
+// ---- 落位弹簧收口到公共 `SpringAnimation` ----
+
+// @brief 类体内持公共弹簧驱动，不再自持求解器 / 收敛判定 / 模拟时间累加（同 `DragToDismiss` 口径）。
+AURORA_TEST_CASE(settle_spring_reuses_public_animation_without_private_duplicate) {
+    const std::string body = reorderable_list_class_body();
+
+    // 正向：写回目标与驱动都经公共原语（起播 / 逐帧推进 / 收敛观察）。
+    AURORA_TEST_CHECK_TRUE(class_body_has(body, "SpringAnimation"));
+    AURORA_TEST_CHECK_TRUE(class_body_has(body, "spring_anim_"));
+    AURORA_TEST_CHECK_TRUE(class_body_has(body, "animate_to"));
+    AURORA_TEST_CHECK_TRUE(class_body_has(body, "is_running"));
+
+    // 负向：自持求解器 / 自持收敛判定 / 自持模拟时间累加，一律不得再出现。
+    AURORA_TEST_CHECK_FALSE(class_body_has(body, "SpringSimulation"));
+    AURORA_TEST_CHECK_FALSE(class_body_has(body, "is_settled"));
+    AURORA_TEST_CHECK_FALSE(class_body_has(body, "settle_t"));
+    AURORA_TEST_CHECK_FALSE(class_body_has(body, "spring_active_"));
+
+    // 单一 dt 漏斗：折算只在 `SpringAnimation::tick` 内发生一次；本类只把折算值当「冻结」谓词，
+    // 故该符号仍应出现（出现位置是谓词而非步长——由冻结纪律用例反向钉住）。
+    AURORA_TEST_CHECK_TRUE(class_body_has(body, "scaled_frame_dt"));
+}
+
+// @brief 位移落点进响应式图但不触发重建：拖拽多帧后子项实例地址与数据都不变。
+AURORA_TEST_CASE(drag_follow_state_does_not_rebuild_items) {
+    auto items = make_items({0, 1, 2});
+    ReorderableList<int> list{items, make_builder({40.0F, 40.0F, 40.0F})};
+    list.set_drag_slop(4.0);
+    LayoutEngine::layout(list, bounded(200.0F, 200.0F));
+
+    const Widget *const first_before = &list.child_nodes()[0].widget();
+    AURORA_TEST_REQUIRE_TRUE(send(list, MouseAction::Press, 100.0F, 10.0F));
+    AURORA_TEST_REQUIRE_TRUE(send(list, MouseAction::Move, 100.0F, 30.0F));
+    AURORA_TEST_REQUIRE_TRUE(list.is_dragging());
+    // 跟手到 50dp（中心 70 → 插入位 2，目标位移 80dp）：松手时两者不相等，才走逐帧弹簧。
+    for (const float y : {45.0F, 60.0F}) {
+        AURORA_TEST_REQUIRE_TRUE(send(list, MouseAction::Move, 100.0F, y));
+    }
+
+    // 非空断言：逐帧写位移确实生效（否则下面的「未重建」是空转）。
+    AURORA_TEST_CHECK_GT(list.drag_follow(), 0.0F);
+    // 数据与子项实例均未被触碰：写位移不是重建信号（该状态不进 `collect_signals`）。
+    AURORA_TEST_CHECK_EQ(list.item_count(), std::size_t{3});
+    AURORA_TEST_CHECK_EQ(items.get(), std::vector<int>{0, 1, 2});
+    AURORA_TEST_CHECK_TRUE(&list.child_nodes()[0].widget() == first_before);
+
+    // 落位提交仍能正常收敛（提交走 `reorder` → `invalidate`，届时按新数据序重建子项是**预期**行为，
+    // 故地址判据只适用于拖拽期）。
+    send(list, MouseAction::Release, 100.0F, 130.0F);
+    AURORA_TEST_CHECK_TRUE(list.is_settling());
+    (void)drive_until_settled(list, std::chrono::steady_clock::now());
+    AURORA_TEST_CHECK_FALSE(list.is_settling());
+    AURORA_TEST_CHECK_EQ(list.item_count(), std::size_t{3});
 }
 
 }  // namespace aurora::test_cases::utest_reorderable_list
