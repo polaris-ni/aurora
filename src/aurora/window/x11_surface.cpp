@@ -154,6 +154,7 @@ struct X11Surface::Impl {
     Atom st_max_v = 0;
     Atom st_max_h = 0;
     Atom st_fullscreen = 0;
+    Atom st_above = 0;  ///< EWMH `_NET_WM_STATE_ABOVE`（运行期置顶四槽）
     Atom net_wm_name = 0;
     Atom utf8_string = 0;
     // 输入法（XIM，R6 公共头）：`ime_setup()` 协商 XIMPreeditCallbacks 风格（组合事件回推），
@@ -662,6 +663,7 @@ X11Surface::X11Surface(int w, int h, const std::string &title, const WindowStyle
     d.st_max_v = XInternAtom(d.dpy, "_NET_WM_STATE_MAXIMIZED_VERT", 0);
     d.st_max_h = XInternAtom(d.dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
     d.st_fullscreen = XInternAtom(d.dpy, "_NET_WM_STATE_FULLSCREEN", 0);
+    d.st_above = XInternAtom(d.dpy, "_NET_WM_STATE_ABOVE", 0);
     d.net_wm_name = XInternAtom(d.dpy, "_NET_WM_NAME", 0);
     d.utf8_string = XInternAtom(d.dpy, "UTF8_STRING", 0);
     d.apply_title(title);
@@ -1142,6 +1144,78 @@ auto X11Surface::cancel_close() -> void {
     if (!impl_->window_gone) {
         impl_->close_requested = false;
     }
+}
+
+auto X11Surface::set_visible(bool on) -> void {
+    Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone) {
+        return;
+    }
+    // 幂等先读原生 map_state：重复的 XMapWindow / XUnmapWindow 会引来无谓的 WM 重排与重绘。
+    XWindowAttributes attrs{};
+    if (XGetWindowAttributes(d.dpy, d.win, &attrs) != 0 && (attrs.map_state == IsViewable) == on) {
+        return;
+    }
+    if (on) {
+        XMapWindow(d.dpy, d.win);
+    } else {
+        XUnmapWindow(d.dpy, d.win);
+    }
+    XFlush(d.dpy);
+}
+
+auto X11Surface::is_visible() const -> bool {
+    const Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone) {
+        return false;
+    }
+    XWindowAttributes attrs{};
+    if (XGetWindowAttributes(d.dpy, d.win, &attrs) == 0) {
+        return false;
+    }
+    return attrs.map_state == IsViewable;
+}
+
+auto X11Surface::set_always_on_top(bool on) -> void {
+    Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone || d.st_above == 0) {
+        return;
+    }
+    // 与建窗期直接写 _NET_WM_STATE 属性不同：置顶是 WM 状态，必须走客户机消息请 WM 重排。
+    // WM 可不受理，故不设本地布尔——读回一律看属性实值。
+    if (is_always_on_top() == on) {
+        return;
+    }
+    d.send_net_wm_state(on ? 1 : 0, d.st_above, 0);
+}
+
+auto X11Surface::is_always_on_top() const -> bool {
+    const Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone || d.st_above == 0) {
+        return false;
+    }
+    Atom actual_type = 0;
+    int actual_format = 0;
+    unsigned long nitems = 0;
+    unsigned long bytes_after = 0;
+    unsigned char *prop = nullptr;
+    const Status ok = XGetWindowProperty(d.dpy, d.win, d.net_wm_state, 0L, 1024L, False, XA_ATOM, &actual_type,
+                                         &actual_format, &nitems, &bytes_after, &prop);
+    bool above = false;
+    if (ok == Success && actual_type == XA_ATOM && actual_format == 32 && prop != nullptr) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto *atoms = reinterpret_cast<const Atom *>(prop);
+        for (unsigned long i = 0; i < nitems; ++i) {
+            if (atoms[i] == d.st_above) {
+                above = true;
+                break;
+            }
+        }
+    }
+    if (prop != nullptr) {
+        XFree(prop);
+    }
+    return above;
 }
 
 auto X11Surface::set_window_mode(WindowMode m) -> void {

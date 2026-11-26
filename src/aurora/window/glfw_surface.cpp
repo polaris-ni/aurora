@@ -822,6 +822,45 @@ auto GlfwSurface::set_window_state_handler(WindowStateHandler h) -> void {
 }
 auto GlfwSurface::set_window_mode_handler(WindowModeHandler h) -> void { pimpl_->window_mode_handler = std::move(h); }
 
+auto GlfwSurface::set_visible(bool on) -> void {
+    GLFWwindow *window = pimpl_ != nullptr ? pimpl_->window : nullptr;
+    if (window == nullptr) {
+        return;
+    }
+    // 幂等先读 GLFW 实值：重复的 show/hide 会引来无谓的重绘与焦点事件。
+    if (glfwGetWindowAttrib(window, GLFW_VISIBLE) == (on ? GLFW_TRUE : GLFW_FALSE)) {
+        return;
+    }
+    if (on) {
+        glfwShowWindow(window);
+    } else {
+        glfwHideWindow(window);
+    }
+}
+
+auto GlfwSurface::is_visible() const -> bool {
+    GLFWwindow *window = pimpl_ != nullptr ? pimpl_->window : nullptr;
+    return window != nullptr && glfwGetWindowAttrib(window, GLFW_VISIBLE) == GLFW_TRUE;
+}
+
+auto GlfwSurface::set_always_on_top(bool on) -> void {
+    GLFWwindow *window = pimpl_ != nullptr ? pimpl_->window : nullptr;
+    if (window == nullptr) {
+        return;
+    }
+    const int target = on ? GLFW_TRUE : GLFW_FALSE;
+    if (glfwGetWindowAttrib(window, GLFW_FLOATING) == target) {
+        return;
+    }
+    // FLOATING 是 window attribute 而非 hint：只对已创建的窗口生效，不改动后续建窗缺省。
+    glfwSetWindowAttrib(window, GLFW_FLOATING, target);
+}
+
+auto GlfwSurface::is_always_on_top() const -> bool {
+    GLFWwindow *window = pimpl_ != nullptr ? pimpl_->window : nullptr;
+    return window != nullptr && glfwGetWindowAttrib(window, GLFW_FLOATING) == GLFW_TRUE;
+}
+
 auto GlfwSurface::set_window_mode(WindowMode m) -> void {
     if (pimpl_ != nullptr) {
         pimpl_->set_window_mode(m);

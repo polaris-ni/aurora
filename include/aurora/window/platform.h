@@ -56,10 +56,11 @@ struct PlatformCapabilities {
     /// 能力位只表「机制是否存在且已接线」：与运行期失败不互相替代（同 `system_drag_in` 口径）。
     /// **只在桥已落地的方向翻位**——Win32 / D3D11 共用同一 `Win32Host`
     /// （`ShowWindow(SW_SHOWNA / SW_HIDE)`），故同翻；`MacOS` 走 `MacOSSurface` 的 `orderOut:` /
-    /// `orderFrontRegardless`（显示不激活），读回原生 `isVisible`；wgpu 是**渲染后端偏好**而非独立
-    /// `SurfaceKind`（其宿主仍是 Win32），不在此单列。其余恒 false：`X11` 的 `XMapWindow` /
-    /// `XUnmapWindow` 与 `Glfw` 的 `glfwHideWindow` / `glfwShowWindow` 机制在但本库未接线，
-    /// `Wayland` 没有「隐藏顶层窗口」的核心协议（只有 minimize），`Wasm` 的
+    /// `orderFrontRegardless`（显示不激活），读回原生 `isVisible`；`X11` 走 `XMapWindow` /
+    /// `XUnmapWindow`，读回 `XGetWindowAttributes.map_state == IsViewable`（未映射 / 被上级遮挡
+    /// 均如实为 false）；`Glfw` 走 `glfwShowWindow` / `glfwHideWindow`，读回 `GLFW_VISIBLE` 属性。
+    /// wgpu 是**渲染后端偏好**而非独立 `SurfaceKind`（其宿主仍是 Win32 / X11），不在此单列。
+    /// 其余恒 false：`Wayland` 没有「隐藏顶层窗口」的核心协议（只有 minimize），`Wasm` 的
     /// canvas 没有窗口可见性概念，`Headless` 是记录值 seam 而非 OS 机制。缺位平台上
     /// `set_visible()` 是可观测的 no-op（`is_visible()` 保持基类默认 `true`），不静默。
     bool runtime_visibility = false;
@@ -68,9 +69,11 @@ struct PlatformCapabilities {
     /// 翻位口径同 `runtime_visibility`：Win32 / D3D11（同一宿主的 `SetWindowPos(HWND_TOPMOST /
     /// HWND_NOTOPMOST)`，wgpu 是渲染偏好而非独立 `SurfaceKind`，不另列）与 `MacOS`
     /// （`MacOSSurface` 的 `setLevel:`，Floating / Normal 两档，读回原生 `level`）；
+    /// `X11` 发 `_NET_WM_STATE_ABOVE` 客户机消息（**非**建窗期的属性直写），读回窗口
+    /// `_NET_WM_STATE` 属性实值——WM 可不受理，能力位只表入口接通不承诺每次必生效；
+    /// `Glfw` 走 `glfwSetWindowAttrib(GLFW_FLOATING)`，读回同一属性。
     /// `Wayland` 无核心协议对应（其置顶属 `xdg_window` 的扩展或 compositor 策略，本库不引），
-    /// `X11` 需 `_NET_WM_STATE_ABOVE` 客户机消息、`Glfw` 需 `glfwSetWindowAttrib(GLFW_FLOATING)`，
-    /// 两者机制在但未接线，故如实缺位。
+    /// `Wasm` / `Headless` 非 OS 能力，均恒 false。
     bool runtime_always_on_top = false;
     /// @brief 程序化窗控三原语（`minimize()` / `toggle_maximize()` / `set_window_mode()`）已接到 OS。
     ///
@@ -203,10 +206,16 @@ struct Platform {
         // `NSMenu`（`NSApp.mainMenu`）桥接线，不随窗口销毁而消失；其余方向无 OS 级机制，回落自绘 MenuBar。
         c.native_menu_bar =
             (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS);
+        // 运行期显隐 / 置顶四槽：Win32 / D3D11 共用 `Win32Host`，MacOS 走 AppKit，X11 走
+        // `XMapWindow` + `_NET_WM_STATE_ABOVE` 客户机消息，Glfw 走 `glfwShowWindow` +
+        // `glfwSetWindowAttrib(GLFW_FLOATING)`——五家桌面后端全接。Wayland 无隐藏顶层窗口的
+        // 核心协议、亦无核心置顶协议，Wasm / Headless 非 OS 能力，恒 false。
         c.runtime_visibility =
-            (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS);
+            (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS ||
+             surface == SurfaceKind::X11 || surface == SurfaceKind::Glfw);
         c.runtime_always_on_top =
-            (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS);
+            (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS ||
+             surface == SurfaceKind::X11 || surface == SurfaceKind::Glfw);
         // 程序化窗控三原语：Win32 / D3D11 接线（同一 `Win32Host` 的 `SC_*` 目标态 + `WM_SIZE`
         // 回报定档）；Wayland / MacOS 四槽原已齐全；X11 / Glfw 经本批落地（minimize 经
         // `XIconifyWindow` / `glfwIconifyWindow`，toggle_maximize 经 `_NET_WM_STATE_MAXIMIZED_*` /

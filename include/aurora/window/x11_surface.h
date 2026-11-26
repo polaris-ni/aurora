@@ -114,6 +114,21 @@ class X11Surface final : public Surface {
     /// @brief 是否已收到关闭窗口请求：`ClientMessage(WM_DELETE_WINDOW)` 置位。
     /// @return 收到关闭请求为 true，主循环据此退出。
     [[nodiscard]] auto should_close() const -> bool override;
+    /// @brief 运行期显隐：`XMapWindow` / `XUnmapWindow`。同值不重发 X 请求（幂等）。
+    /// @param on true 映射窗口，false 撤销映射。
+    auto set_visible(bool on) -> void override;
+    /// @brief 当前是否映射在屏（读回 `XGetWindowAttributes.map_state == IsViewable`）。
+    /// @return 映射且可见为 true；未映射或被上级遮挡为 false。
+    [[nodiscard]] auto is_visible() const -> bool override;
+    /// @brief 运行期置顶：发 EWMH `_NET_WM_STATE_ABOVE` 客户机消息（ADD / REMOVE）。
+    ///
+    /// 与建窗期 `style.always_on_top` 的 `XChangeProperty(PropModeAppend)` 不同——后者只反映
+    /// 建窗意图，WM 不据此调整层序。WM 可拒绝该请求，读回以属性实值为准。
+    /// @param on true 置顶，false 取消置顶。
+    auto set_always_on_top(bool on) -> void override;
+    /// @brief 当前是否置顶（读回窗口 `_NET_WM_STATE` 属性中的 `_NET_WM_STATE_ABOVE`）。
+    /// @return 属性含该状态为 true；WM 未受理或窗口失效为 false。
+    [[nodiscard]] auto is_always_on_top() const -> bool override;
     /// @brief 程序化设定几何态（幂等）：EWMH `_NET_WM_STATE` ADD / REMOVE 目标态请求
     /// （取代 CSD 钮的 TOGGLE 切换语义）；`Minimized` 走 `XIconifyWindow`。
     /// @param m 目标几何态。

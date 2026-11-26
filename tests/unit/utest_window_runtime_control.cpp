@@ -181,8 +181,10 @@ AURORA_TEST_CASE(compute_window_state_on_screen_matrix) {
 }
 
 AURORA_TEST_CASE(capability_matrix_pins_wired_backends) {
-    // 判据 4：能力位申报「机制存在且已接线」——Win32 / D3D11（同一宿主）与 MacOS 翻位；
-    // 其余后端为「可查询的不支持」，应用据此降级而不是以为热键坏了。
+    // 能力位申报「机制存在且已接线」：Win32 / D3D11（同一宿主）、MacOS（AppKit）、
+    // X11（XMapWindow + _NET_WM_STATE_ABOVE 客户机消息）、Glfw（glfwShowWindow +
+    // glfwSetWindowAttrib(GLFW_FLOATING)）五家桌面后端翻位。其余为「可查询的不支持」，
+    // 应用据此降级而不是以为开关坏了。
     auto visibility_bit = [](SurfaceKind kind) -> bool {
         Platform p;
         p.surface = kind;
@@ -193,17 +195,20 @@ AURORA_TEST_CASE(capability_matrix_pins_wired_backends) {
         p.surface = kind;
         return p.capabilities().runtime_always_on_top;
     };
-    AURORA_TEST_CHECK_TRUE(visibility_bit(SurfaceKind::Win32));
-    AURORA_TEST_CHECK_TRUE(topmost_bit(SurfaceKind::Win32));
-    AURORA_TEST_CHECK_TRUE(visibility_bit(SurfaceKind::D3D11));
-    AURORA_TEST_CHECK_TRUE(topmost_bit(SurfaceKind::D3D11));
-    AURORA_TEST_CHECK_TRUE(visibility_bit(SurfaceKind::MacOS));
-    AURORA_TEST_CHECK_TRUE(topmost_bit(SurfaceKind::MacOS));
     for (const SurfaceKind kind :
-         {SurfaceKind::X11, SurfaceKind::Wayland, SurfaceKind::Glfw, SurfaceKind::Wasm, SurfaceKind::Headless}) {
+         {SurfaceKind::Win32, SurfaceKind::D3D11, SurfaceKind::MacOS, SurfaceKind::X11, SurfaceKind::Glfw}) {
+        AURORA_TEST_CHECK_TRUE(visibility_bit(kind));
+        AURORA_TEST_CHECK_TRUE(topmost_bit(kind));
+    }
+    // Wayland 无隐藏顶层窗口 / 置顶核心协议；Wasm / Headless 非 OS 能力。
+    for (const SurfaceKind kind : {SurfaceKind::Wayland, SurfaceKind::Wasm, SurfaceKind::Headless}) {
         AURORA_TEST_CHECK_FALSE(visibility_bit(kind));
         AURORA_TEST_CHECK_FALSE(topmost_bit(kind));
     }
+    // 默认构造恒 false：未探测前不预先声称任何支持。
+    const PlatformCapabilities defaults;
+    AURORA_TEST_CHECK_FALSE(defaults.runtime_visibility);
+    AURORA_TEST_CHECK_FALSE(defaults.runtime_always_on_top);
 }
 
 AURORA_TEST_CASE(window_control_capability_matrix_pins_entry_wiring) {
