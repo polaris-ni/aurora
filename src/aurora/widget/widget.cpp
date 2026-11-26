@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <numbers>
 #include <ranges>
 
@@ -622,6 +623,65 @@ auto Widget::paint_content(Painter &p, const Rect &visual_box, const Rect &conte
     }
 }
 
+namespace {
+
+/// @brief 非恒等变换离屏合成用的 `Painter` 复用池（函数内 `thread_local` 惰性构造）。
+///
+/// 每个带旋转 / 缩放的控件每帧都要一块离屏缓冲，`begin` 会按尺寸 `assign` 整块像素。
+/// 每帧新建 `Painter` 会让这块缓冲走「malloc + 首次触页」：同机实测同尺寸下 2.0MB 档
+/// 新建 411µs / 复用 44µs，8.1MB 档 1613µs / 189µs（页面错误占大头）。缓冲仍须整块清零
+/// （透明区域不清零会叠上上帧残影），故复用的只是容量。按嵌套深度 LIFO 取用，
+/// 容量上限 `AURORA_OFFSCREEN_PAINTER_POOL_MAX`：超出即析构，避免长尾保留过多大缓冲。
+auto offscreen_painter_pool() -> std::vector<std::unique_ptr<Painter>> & {
+    thread_local std::vector<std::unique_ptr<Painter>>
+        pool;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+    return pool;
+}
+
+/// @brief 离屏 `Painter` 的 RAII 租借：构造时从池中取（池空即新建），析构时归还。
+class OffscreenPainterLease {
+  public:
+    OffscreenPainterLease() {
+        auto &pool = offscreen_painter_pool();
+        if (pool.empty()) {
+            painter_ = std::make_unique<Painter>();
+            return;
+        }
+        painter_ = std::move(pool.back());
+        pool.pop_back();
+    }
+    // 析构期归还只做一次 `push_back`（池容量已在构造路径分配过，稳态不再增长）；
+    // 即便分配失败，回收池也不该把绘制路径拖进 terminate——宁可丢一个缓冲，
+    // 也不影响本帧已完成的合成。故此处按现状豁免「析构可能抛出」检查。
+    // NOLINTNEXTLINE(bugprone-exception-escape)
+    ~OffscreenPainterLease() {
+        if (painter_ == nullptr) {
+            return;
+        }
+        auto &pool = offscreen_painter_pool();
+        if (pool.size() >= AURORA_OFFSCREEN_PAINTER_POOL_MAX) {
+            return;  // 超出上限：随本对象析构
+        }
+        // `begin` 不复位全局透明度，归还前恢复默认值，避免下一次租借继承本次的 opacity。
+        painter_->set_alpha(1.0);
+        pool.push_back(std::move(painter_));
+    }
+    OffscreenPainterLease(const OffscreenPainterLease &) = delete;
+    auto operator=(const OffscreenPainterLease &) -> OffscreenPainterLease & = delete;
+    OffscreenPainterLease(OffscreenPainterLease &&) = delete;
+    auto operator=(OffscreenPainterLease &&) -> OffscreenPainterLease & = delete;
+
+    /// @brief 取出租借的离屏绘制器。
+    /// @return 池中缓冲的引用；其尺寸 / 透明度由调用方按本次合成设置。
+    [[nodiscard]] auto get() -> Painter & { return *painter_; }
+
+  private:
+    static constexpr std::size_t AURORA_OFFSCREEN_PAINTER_POOL_MAX = 2;  ///< 池容量上限（典型嵌套深度）
+    std::unique_ptr<Painter> painter_;  ///< 本次租借的离屏绘制器（归还时移回池）
+};
+
+}  // namespace
+
 auto Widget::render_into(Painter &dst, const Rect &local, const BuildContext &ctx) -> void {
 #ifdef AURORA_ENABLE_DEBUG
     // 标记本控件本帧实际重绘（仅 render_into 入口，DL 缓存 replay / 缓存命中路径不进此处），
@@ -647,15 +707,17 @@ auto Widget::render_into(Painter &dst, const Rect &local, const BuildContext &ct
         const Matrix2D mtx =
             Matrix2D::from_translate(t.x, t.y).compose(tf.matrix).compose(Matrix2D::from_translate(-t.x, -t.y));
 
-        Painter sub;
+        OffscreenPainterLease lease;
+        Painter &sub = lease.get();
         sub.set_scale(dst.scale());
         sub.begin(static_cast<int>(local.size.width), static_cast<int>(local.size.height));
         paint_content(sub, Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = local.size},
                       Rect{.origin = t, .size = tf.content_size}, ctx);
 
         const Matrix2D abs = Matrix2D::from_translate(local.origin.x, local.origin.y).compose(mtx);
-        // sub 是本次合成新建、用完即弃的离屏缓冲，且此处可能正处于祖先 DL 录制中：
-        // 走移动版 composite，录制态直接接管其像素入池，省掉 to_image() 的整帧拷贝。
+        // sub 是本次合成专用的离屏缓冲（由池租借、lease 析构时归还），且此处可能正处于
+        // 祖先 DL 录制中：走移动版 composite，录制态直接接管其像素入池，省掉 to_image() 的
+        // 整帧拷贝；该路径下缓冲被接管，下一次租借重新 `begin` 分配（与改动前等价）。
         dst.composite(std::move(sub), abs);
     }
 

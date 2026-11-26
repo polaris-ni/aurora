@@ -2,7 +2,7 @@
 /// 目标单元: include/aurora/modifier/modifier.h
 /// 测试说明: 覆盖 Modifier 工厂链——链式追加顺序、负 padding 降级、flex_weight 读取、
 /// transform() 的 TransformInfo 汇总（平移/内容盒收缩/透明度累乘/矩阵组合）、
-/// paint_boxes() 的「Paint 节点作用于内侧那一段盒子」分段规则、
+/// paint_boxes() 的「Paint 节点作用于内侧那一段盒子」分段规则与分派缓存就地追加后的重建、
 /// 点击/拖拽/长按/Tooltip/上下文菜单的派发流水线与探测谓词
 
 #include <chrono>
@@ -207,6 +207,42 @@ AURORA_TEST_CASE(paint_boxes_ignore_padding_by_contract) {
 AURORA_TEST_CASE(transform_info_opacity_multiplies) {
     const auto info = Modifier{}.opacity(0.5F).opacity(0.4F).transform(size_of(10.0F, 10.0F));
     AURORA_TEST_CHECK_NEAR(info.opacity, 0.2F, 1e-6F);
+}
+
+AURORA_TEST_CASE(transform_info_rebuilds_cached_dispatch_after_in_place_append) {
+    // 分派缓存按「链长 + 逐项节点指针」校验：同一个 Modifier 先解释一次（落缓存），
+    // 再经可变接口 `.then` 就地追加节点，下一次 transform() 必须看到新节点。
+    Modifier m = Modifier{}.padding(4.0F);
+    const Size box = size_of(100.0F, 80.0F);
+    const auto before = m.transform(box);
+    AURORA_TEST_CHECK_NEAR(before.translation.x, 4.0F, 0.0F);
+
+    m.then(Padding(6.0F));
+    const auto after = m.transform(box);
+    AURORA_TEST_CHECK_NEAR(after.translation.x, 10.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(after.content_size.width, 80.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(after.content_size.height, 60.0F, 0.0F);  // 80 - 2×4 - 2×6 = 60
+}
+
+AURORA_TEST_CASE(paint_boxes_rebuilds_cached_dispatch_after_in_place_align_append) {
+    // 同上，但覆盖「无收缩节点 → 空表」缓存落定后追加 Align：必须从缓存重建出分段盒。
+    // 链序由外向内：背景（外）→ Align → 背景（内），故只有最内侧那张背景收缩到居中子盒。
+    Modifier m = Modifier{}.background(Color(1, 2, 3, 255));
+    const Rect widget_box{.origin = Point{.x = 10.0F, .y = 20.0F}, .size = size_of(100.0F, 80.0F)};
+    AURORA_TEST_CHECK(m.paint_boxes(widget_box).empty());
+
+    m.then(AlignNode(Alignment::Center));
+    m.then(Background(Color(4, 5, 6, 255)));
+    const Constraints c{.min = size_of(0.0F, 0.0F), .max = size_of(100.0F, 80.0F)};
+    (void)run_chain(m, c, size_of(50.0F, 20.0F));
+
+    const std::vector<Rect> boxes = m.paint_boxes(widget_box);
+    AURORA_TEST_REQUIRE_EQ(boxes.size(), 3U);
+    AURORA_TEST_CHECK_NEAR(boxes[0].size.width, 100.0F, 0.0F);  // 外侧背景仍是完整控件盒
+    AURORA_TEST_CHECK_NEAR(boxes[2].origin.x, 35.0F, 1e-4F);  // 10 + (100-50)/2
+    AURORA_TEST_CHECK_NEAR(boxes[2].origin.y, 50.0F, 1e-4F);  // 20 + (80-20)/2
+    AURORA_TEST_CHECK_NEAR(boxes[2].size.width, 50.0F, 0.0F);  // Align 内侧的 Paint 节点收缩到子盒
+    AURORA_TEST_CHECK_NEAR(boxes[2].size.height, 20.0F, 0.0F);
 }
 
 AURORA_TEST_CASE(transform_info_rotate_matrix_fixes_content_center) {

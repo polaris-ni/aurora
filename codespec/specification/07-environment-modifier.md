@@ -580,6 +580,8 @@ save_btn.modifier = au::Modifier{}
 
 `Transform` 切片累积为单个 `Matrix2D`（绕内容中心构造），绘制时累积的 `Matrix2D` 非恒等才走离屏合成（恒等走零离屏快速路径直接 paint_content）、命中测试用逆矩阵映射本地坐标；`Opacity` 复用 `Painter::set_alpha`。
 
+**分派缓存在链内维护**：`transform()` / `paint_boxes()` 不逐节点 `dynamic_cast`，改读 `Modifier` 的私有分派缓存——按链序记录「语义类型 + 节点指针」，以链长与逐项指针校验，经 `.then()` 就地追加节点后自动重建。缓存只改变解释方式，不改 `TransformInfo` 的累加次序、`hit_size` 仅被 `AlignNode` 收缩、`Padding` / `PaddingEdges` 不收缩等语义；`paint_boxes()` 在链上无 `AlignNode` / `OffsetNode` 时直接返回空表，不分配临时向量。
+
 ### 7.4 三段式修饰绘制
 
 `Widget::paint` 按以下顺序处理修饰：
@@ -588,7 +590,7 @@ save_btn.modifier = au::Modifier{}
 2. **再压栈裁剪**（Clip / ClipRounded，与既有裁剪栈取交集）。
 3. **随后绘背景 / 渐变背景**——因圆角裁剪已生效，背景随 `clip_rounded` 呈圆角（对齐 Flutter `ClipRRect` 语义：圆角裁剪作用于控件绘制的一切内容，含自身背景）。
 
-**作用范围**：Paint 切片（背景、边框、阴影、裁剪、后效）的作用盒由 `Modifier::paint_boxes(visual_box)` **逐节点**给出——链上没有改变盒形的 Transform 节点时，各 Paint 节点统一作用于完整视觉盒 `visual_box`（历史行为，逐位一致）；含外侧 `AlignNode` / `OffsetNode` 时，其**内侧**的 Paint 节点依次收缩到对齐后的子盒、平移到偏移后的盒。`Padding` / `PaddingEdges` **不**参与收缩：背景、边框、裁剪连内边距一起覆盖。子节点 `on_paint` 与内容后效则限定在 `content_box`（已扣除 Padding / Align 等布局内边距）。内容后弹栈并绘制边框。
+**作用范围**：Paint 切片（背景、边框、阴影、裁剪、后效）的作用盒由 `Modifier::paint_boxes(visual_box)` **逐节点**给出——链上没有改变盒形的 Transform 节点时，各 Paint 节点统一作用于完整视觉盒 `visual_box`（历史行为，逐位一致）且 `paint_boxes` 直接返回空表（调用方沿用 `visual_box`，不分配临时向量）；含外侧 `AlignNode` / `OffsetNode` 时，其**内侧**的 Paint 节点依次收缩到对齐后的子盒、平移到偏移后的盒。`Padding` / `PaddingEdges` **不**参与收缩：背景、边框、裁剪连内边距一起覆盖。子节点 `on_paint` 与内容后效则限定在 `content_box`（已扣除 Padding / Align 等布局内边距）。内容后弹栈并绘制边框。
 
 **命中盒与绘制盒同源**：`Widget::hit_test` / `hit_test_chain` 以 `Modifier::TransformInfo::hit_size` 判定自身盒，该尺寸**只**被 `AlignNode` 收缩（Padding 不收缩，与上面的内边距豁免同源）；链上无 Align 时 `hit_size` 等于布局盒，行为与历史逐位一致。于是外侧 Align 展开出的那段空间既不承载绘制，也不接收点击。
 

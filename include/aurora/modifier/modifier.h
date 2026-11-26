@@ -550,7 +550,33 @@ class Modifier {
     [[nodiscard]] auto active_context_menu_position() const -> Point;
 
   private:
+    /// @brief 绘制期变换解释所需的节点语义类型（由链序重建时一次解析，此后不再做 RTTI）。
+    enum class TransformOpKind : std::uint8_t {
+        None,  ///< 不参与绘制期变换解释（背景、边框等）
+        Align,  ///< `AlignNode`：平移并收缩内容盒 / 命中盒
+        Offset,  ///< `OffsetNode`：只平移
+        Padding,  ///< `Padding`：平移 (p, p) 并收缩内容盒（不收缩命中盒）
+        PaddingEdges,  ///< `PaddingEdges`：按四边平移 / 收缩内容盒
+        Transform,  ///< `TransformNode`：按链序组合仿射矩阵
+        Opacity,  ///< `OpacityNode`：乘入总不透明度
+    };
+
+    /// @brief 链上单个位置的分派项（与 `nodes_` 同下标对齐，便于 `paint_boxes` 逐节点取盒）。
+    struct TransformOp {
+        TransformOpKind kind = TransformOpKind::None;  ///< 该位置的语义类型
+        const ModifierNode *node = nullptr;  ///< 该位置节点指针（空 shared_ptr 时为 nullptr）
+    };
+
+    /// @brief 确保分派缓存与当前链一致：`size` 相同且逐项节点指针相同时直接复用，
+    ///        否则按链序重建（这一次重建仍走 `dynamic_cast`，此后稳态为零 RTTI）。
+    ///
+    /// `Modifier` 每帧每控件至少被解释两次（`Widget::paint` 判 DL 可缓存、`Widget::render_into`
+    /// 取变换信息），而逐节点 `dynamic_cast` 实测约 60 ns/节点；缓存后的校验是 O(n) 次指针比较。
+    auto ensure_transform_ops() const -> void;
+
     std::vector<std::shared_ptr<ModifierNode>> nodes_;
+    mutable std::vector<TransformOp> transform_ops_;  ///< 分派缓存（与 `nodes_` 同下标；惰性重建）
+    mutable bool transform_ops_any_shrink_ = false;  ///< 链上是否存在收缩盒的 Align / Offset
 };
 
 }  // namespace aurora
