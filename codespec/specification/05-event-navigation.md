@@ -735,7 +735,7 @@ au::nav.push(au::PageRouteBuilder{detail_page(), "detail"}
                  .build());
 ```
 
-可中断 / 交互式转场所需的原语已在动画层就位（`AnimationController::set_progress` 定位不改状态语义、`Keyframes` 分段曲线、`SpringAnimation` 的即插收敛），上述未兑现项属导航层接线，不属这些原语缺失。
+交互式转场（手势跟手 + 松手裁决）已在导航层接线，契约见 §7.5。动画层只提供两块原语：`AnimationController::set_progress` 的外部定位（定位不改状态语义）与 `stop` / `reverse` / `forward(-1)` 的中断续播；**进度由谁驱动、何时交还控制权**属导航层语义，动画层不做第二个真值源。
 
 ### 7.2 Navigator
 
@@ -802,6 +802,37 @@ nav.open_uri("home/detail/42", [](const std::string& name) { return build_route(
 
 // 共享元素转场：两页各放同 tag 的 Hero，转场自动「形变飞入」
 au::Hero("logo", au::Text("Aurora"));   // Hero(tag, Node)；Text 直接作为子节点，无需 Container 包裹
+```
+
+### 7.5 交互式返回与边缘手势
+
+`NavigatorHost`（`navigation/navigator_host.h`）的交互式返回是**三段式**：`begin_interactive_pop()` → `set_interactive_progress(t)` × N → `finish_interactive_pop(commit)`。它复用的仍是 §7.1 里那个 `TransitionLayer` 与同一条 `progress`，不新增第二套转场通道。
+
+- **装载不落栈**：`begin` 取栈顶为「离场页」、取 `stack()[depth-2]` 为「下层页」（两页都是既有实例，不重建），装好合成层并停在进度 0。栈没动，故取消路径不产生「退了又推回来」的历史痕迹，去重/埋点一类以栈变化为信号的消费者也不会看到假事件。
+- **跟手 1:1、不经曲线**：`set_interactive_progress` 直接写 `progress` 信号源，不经 `AnimationController` 也不套曲线——拖到哪就是哪。此时控制器没有被 `drive` 成播放态，`Animator::has_active()` 为假，帧由指针事件驱动（直接操作不额外起帧循环）。
+- **松手裁决二选一**：进度 ≥ 提交阈值（缺省 0.5）**或**离手速度达甩动判据（缺省 600 逻辑 dp/s）即判完成。速度按「本事件位移 / 固定 60Hz 采样假设」估计，与 `DragToDismiss` 同一口径（识别器不持时钟）。
+- **提交即落栈**：`commit = true` 当场 `Navigator::pop()`，`navigator().depth()` 立刻减一；视觉剩余行程由收尾段补完，不依赖后续帧——帧循环停摆也不会留下「手势已完成却仍在栈上」的中间态。
+- **收尾段按剩余行程建模**：补间重建为「当前进度 → 端点」，曲线只作用在剩余行程上，时长按剩余比例折算（拖到八成再松手不该再等一整个时长）。取消方向同理回到 0，收层后展示当前页。
+- **中途换页先中断**：`push` / `push_replacement` / `pop` / `pop_to_root` / `open_uri` 在入口先丢弃交互层并清交互标记，避免两条转场争同一条 `progress`。
+- **在途拒绝再入**：`begin` 在已有转场（含交互态自身）或栈内不足两页时返回 false。
+
+**内置左缘手势**（`set_edge_swipe_back_enabled`，缺省**关闭**）：
+
+- 开启后宿主左缘 `band_dp`（缺省 `AURORA_EDGE_SWIPE_BAND_DP` = 20 逻辑 dp）带内的按下由宿主接管命中链（不下降给页面）；带外照常下降。
+- 轴向在超 `DragRecognizer::slop`（8 逻辑 dp）瞬间锁定：纵向就地放弃，横向且向右位移才进入交互态，进度 = 位移 / 宿主宽度。
+- 触摸经 `TouchDispatcher` 合成的鼠标流走同一入口，不另开触摸通道。
+- **已知取舍**：带内按下被接管后，同一次手势内的纵向拖动不会转交页面（指针捕获已落在宿主）——这是接管式边缘手势的固有代价，不需要时保持关闭。
+- `reduce_motion`：跟手是直接操作，不干预；收尾段由 `AnimationController::tick` 的无障碍短路统一落到端点，导航层零特判。
+
+```cpp
+// 一行开启：左缘右滑返回（缺省关闭，不影响既有命中行为）
+host.set_edge_swipe_back_enabled(true);
+
+// 或自行驱动：任何手势源都可以喂这三段
+if (host.begin_interactive_pop()) {
+    host.set_interactive_progress(dx / width);   // 跟手
+    host.finish_interactive_pop(dx / width >= 0.5);  // 松手裁决
+}
 ```
 
 ---
