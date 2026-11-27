@@ -2142,7 +2142,7 @@ namespace au = aurora;
 auto grab_hotkey(au::Application &app) -> void {
     auto &hotkeys = app.os_hotkeys();              // 或自建：au::OsHotkeyRegistry hotkeys;
 
-    // 1) 注册前先看平台后端：Wayland / GLFW / macOS 无 OS 级热键接口，enabled() 为 false
+    // 1) 注册前先看平台后端：Wayland / GLFW 无 OS 级热键接口（X11 构建下还要求连得上 X server）
     if (!hotkeys.enabled()) {
         return;                                    // 降级：改走应用内提示，不要静默跳过
     }
@@ -2174,7 +2174,7 @@ auto grab_hotkey(au::Application &app) -> void {
 
 - **触发不在消息泵内同步回调**：`WM_HOTKEY` 到达时只把命中的 ID 推进内部队列，`drain_pending()` 才在主线程执行动作（最坏延迟一帧）。理由：动作可能重建页面 / 触发重排，在窗口过程帧内重入会把布局与绘制切到半途的状态。
 - **与 `ShortcutRegistry` 的分工**：后者是应用内快捷键（需窗口有焦点、经键盘事件派发命中）；本类是 OS 级，应用无焦点也触发。`ShortcutScope::Global` 仍是「应用内跨焦点」的标记，不因本节改写成 OS 级。
-- **平台矩阵**：Windows（`RegisterHotKey` + `WM_HOTKEY`）、X11（`xcb_grab_key`）支持；Wayland / GLFW / macOS 运行时降级——`enabled()==false`，`add()` 恒返回错误。
+- **平台矩阵**：Windows（`RegisterHotKey` + `WM_HOTKEY`）、macOS（Carbon `RegisterEventHotKey`）、X11（自开连接在根窗口 `XGrabKey`，`enabled()` 另要求连得上 X server）支持；Wayland / GLFW 运行时降级——`enabled()==false`，`add()` 恒返回错误。X11 在 Wayland 会话下经 XWayland 生效范围有限（只有 X11 窗口持焦点时收得到键），属平台事实，见 §8.6。
 - **失败一律机器可见**：主键无法映射到原生虚拟键、未指定主键、同一组合在本注册表内重复注册、被别的进程抢占，统一为 `ErrorCode::OsHotkeyRegisterFailed`（`detail` 给出成因）。判 `Result` 并给用户看得见的反馈，不要当静默 no-op 吞掉；`remove()` 对无效 / 非本表句柄返回 `false`（不抛、不报错）。
 - **句柄是值语义**：`OsHotkeyHandle`（`id == 0` 恒为无效句柄，有效 ID 自 1 起），与 `ShortcutRegistry::add()` 返回的 `int` 是不同类型，传错编译期即报错。
 - **测试**：`install_test_backend(bool)` 装进程内 inert 后端（不真的抢占系统热键），受 `AURORA_ENABLE_DEBUG` 双宏裁切，Release 下自动失效。

@@ -21,6 +21,8 @@
 
 #if defined(AURORA_PLATFORM_LINUX) && !defined(AURORA_PLATFORM_ANDROID) && defined(AURORA_BACKEND_X11)
 
+#include <cstdint>
+
 #include "aurora/event/event.h"
 
 namespace aurora::detail {
@@ -84,6 +86,44 @@ inline constexpr unsigned int AURORA_MOD4_MASK = 1U << 6U;
         m = m | ModifierKey::NumLock;
     }
     return m;
+}
+
+/// @brief 修饰键位组合 → X11 事件 `state` 掩码（`mods_from_x11_state` 的反向）。
+///
+/// 反向方向服务「把应用侧组合键交给一条独立通道去认键」的场景：OS 级全局热键要用
+/// `XGrabKey` 在根窗口上按**同一套位**抓取，注册侧与事件侧若不同源，症状是「组合注册成功
+/// 但永远不触发」——比抓取失败更难归因。故两个方向同处一文件、共用 `x11_state_mask` 常量。
+///
+/// 口径：
+/// - 只产出四个可按住的位与 `NumLock`（`Mod2`）。`ModifierKey` 里没有 `CapsLock` 语义位，
+///   故 `Lock` 位**恒不产出**——需要它的调用方（抓键的锁定态变体）自行叠加，见
+///   `os_hotkey.cpp` 的变体表。
+/// - `ModifierKey::None` 回 `0`，即「无修饰态」，是合法入参（X 允许裸主键抓取）。
+/// - `Mod1 = Alt` / `Mod4 = Meta` 与前向折算完全一致，不另立口径。
+///
+/// @param mods 修饰键位组合。
+/// @return 对应的 X11 `state` 位集。
+[[nodiscard]] constexpr auto mods_to_x11_state(ModifierKey mods) -> unsigned int {
+    // 按字节拆位再判：`ModifierKey` 的 `operator&` 是非 constexpr 的重载（event.h），
+    // 直接用会把这个折算函数拖成运行期，而它要能在常量上下文里被吃表。
+    const auto bits = static_cast<std::uint8_t>(mods);
+    unsigned int state = 0U;
+    if ((bits & static_cast<std::uint8_t>(ModifierKey::Shift)) != 0U) {
+        state |= x11_state_mask::AURORA_SHIFT_MASK;
+    }
+    if ((bits & static_cast<std::uint8_t>(ModifierKey::Control)) != 0U) {
+        state |= x11_state_mask::AURORA_CONTROL_MASK;
+    }
+    if ((bits & static_cast<std::uint8_t>(ModifierKey::Alt)) != 0U) {
+        state |= x11_state_mask::AURORA_MOD1_MASK;
+    }
+    if ((bits & static_cast<std::uint8_t>(ModifierKey::Meta)) != 0U) {
+        state |= x11_state_mask::AURORA_MOD4_MASK;
+    }
+    if ((bits & static_cast<std::uint8_t>(ModifierKey::NumLock)) != 0U) {
+        state |= x11_state_mask::AURORA_MOD2_MASK;
+    }
+    return state;
 }
 
 }  // namespace aurora::detail

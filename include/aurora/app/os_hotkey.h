@@ -40,29 +40,32 @@ struct OsHotkeyHandle {
 ///
 /// 与 `ShortcutRegistry` 的分工：后者是应用内快捷键（只在窗口有焦点、经事件派发命中），
 /// 本类走 OS 接口（Windows `RegisterHotKey` / `WM_HOTKEY`；macOS Carbon `RegisterEventHotKey` /
-/// `kEventHotKeyPressed`），焦点在别的进程里同样生效。
+/// `kEventHotKeyPressed`；Linux/X11 `XGrabKey` + 根窗口 `KeyPress`），焦点在别的进程里同样生效。
 ///
 /// **失败口径**（一律机器可见，不做静默 no-op）：
 ///
 /// | 情形 | 结果 |
 /// |:---|:---|
-/// | 本平台没有全局热键后端（Wayland / GLFW / WASM 等） | `OsHotkeyRegisterFailed` |
+/// | 本平台没有全局热键后端（Wayland / GLFW / WASM 等，或 X11 构建但连不上 X server） | `OsHotkeyRegisterFailed` |
 /// | 主键无法映射到原生虚拟键，或组合未指定主键 | `OsHotkeyRegisterFailed` |
 /// | 同一组合在本注册表内重复注册 | `OsHotkeyRegisterFailed` |
 /// | OS 侧注册失败（组合已被别的进程抢占 / 无桌面会话） | `OsHotkeyRegisterFailed` |
 ///
 /// **触发时机**：命中不在消息泵内同步执行回调。平台事件（Windows `WM_HOTKEY` / macOS
-/// `kEventHotKeyPressed`）到达时只把命中的 ID 推进内部队列，由 `drain_pending()` 在帧循环里
-/// （主线程、栈上没有窗口过程帧）排空并调用动作。
+/// `kEventHotKeyPressed` / X11 根窗口上抓来的 `KeyPress`）到达时只把命中的 ID 推进内部队列，
+/// 由 `drain_pending()` 在帧循环里（主线程、栈上没有窗口过程帧）排空并调用动作。
 /// 回调可能重建页面 / 触发重排，在消息泵内重入会把布局与绘制切到半途的状态。
+/// X11 的被动抓取没有回调入口，故那一路由 `drain_pending()` 先从自有连接取走已到达的事件
+/// 再排空——对调用方仍是「每帧调一次」，不需要额外的泵接口。
 ///
 /// @note Thread: main-thread only（注册、注销、排空必须在建窗与跑消息泵的同一线程）
 /// @note Side-effects: registers/unregisters OS-level hotkeys
 /// @note Rebuildable: no
 class OsHotkeyRegistry {
   public:
-    /// @brief 构造：接上本库的 OS 事件通道（Windows 共享隐藏消息窗口；macOS 应用事件目标）；
-    /// 平台不支持时为空注册表，`enabled()` 为 false。
+    /// @brief 构造：接上本库的 OS 事件通道（Windows 共享隐藏消息窗口；macOS 应用事件目标；
+    /// X11 在首次注册时自开一条 X 连接并抓根窗口），平台不支持时为空注册表，`enabled()` 为 false。
+    /// @note X11 的连接是本实例私有且懒打开的：X server 往返都发生在首次 `add()`，构造本身不阻塞。
     OsHotkeyRegistry();
     /// @brief 禁止拷贝：注册表持有 OS 资源与钩子 ID，拷贝会导致双重注销。
     OsHotkeyRegistry(const OsHotkeyRegistry &) = delete;
@@ -97,8 +100,11 @@ class OsHotkeyRegistry {
     [[nodiscard]] auto drain_pending() const -> std::size_t;
 
     /// @brief 本平台的 OS 级全局热键后端是否可用。
-    /// @return 平台提供全局热键能力时为 `true`（Windows / macOS）；Wayland / GLFW / WASM 等
-    /// 无后端时为 `false`，此时 `add()` 恒返回错误、`remove()` 恒返回 false。
+    /// @return 平台提供全局热键能力时为 `true`（Windows / macOS / Linux+X11）；Wayland / GLFW /
+    /// WASM 等无后端时为 `false`，此时 `add()` 恒返回错误、`remove()` 恒返回 false。
+    /// Linux+X11 构建下还要求当前会话连得上 X server：探测在进程内做，只缓存成功结果
+    /// （连不上时下次调用重试；纯 Wayland 且无 XWayland 的会话如实报 `false`，应用据此降级
+    /// 而不是等 `add()` 才失败）。
     [[nodiscard]] static auto enabled() -> bool;
 
     /// @brief 当前已注册的热键条数（不含已排空但尚未注销的命中）。

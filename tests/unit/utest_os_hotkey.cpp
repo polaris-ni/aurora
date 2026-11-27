@@ -37,7 +37,11 @@ auto require_unsupported_platform() -> void {
     if (OsHotkeyRegistry::install_test_backend(false)) {
         return;
     }
-#if defined(AURORA_PLATFORM_WINDOWS) || defined(AURORA_PLATFORM_MACOS)
+    // 装不上 inert 后端（Release 下 DEBUG 关）时，只有「本平台确实没有全局热键后端」才谈得上
+    // 继续断言降级行为；Windows / macOS / Linux+X11 三家都是有后端的平台，没有注入面就无从
+    // 复现「不支持」，故一律跳过而不是让断言去猜。
+#if defined(AURORA_PLATFORM_WINDOWS) || defined(AURORA_PLATFORM_MACOS) || \
+    (defined(AURORA_PLATFORM_LINUX) && !defined(AURORA_PLATFORM_ANDROID) && defined(AURORA_BACKEND_X11))
     AURORA_TEST_SKIP("cannot simulate an unsupported platform without the inert test backend");
 #endif
 }

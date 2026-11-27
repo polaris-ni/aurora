@@ -2,16 +2,20 @@
 // - AURORA_PLATFORM_WINDOWS：`RegisterHotKey` / `UnregisterHotKey` + 隐藏消息窗口接 `WM_HOTKEY`。
 // - AURORA_PLATFORM_MACOS：Carbon `RegisterEventHotKey` + 应用事件目标上的
 //   `kEventHotKeyPressed` 处理器（签名 + 进程内 ID 路由回注册表队列）。
+// - Linux + AURORA_BACKEND_X11：自开一条 X 连接，`XGrabKey` 在根窗口上抓组合（含锁定态变体），
+//   命中在泵里读成 `KeyPress` 后只入队；与任何 `Surface` 的连接无关（同 Win32 自持隐藏窗口、
+//   macOS 自挂事件目标的形态）。
 // - 其它平台（Wayland / GLFW / WASM 等）：`enabled()` 恒 false，`add()` 恒返回
 //   `OsHotkeyRegisterFailed`，`remove()` 恒 false——降级是显式失败，不是静默 no-op。
-// 与 `system_tray.cpp` 同口径：公共方法在所有目标上都定义，Win32 专有代码用内部
-// #ifdef（只用 `AURORA_PLATFORM_WINDOWS`，不写原生平台宏，见 core/platform.h）隔离。
+// 与 `system_tray.cpp` 同口径：公共方法在所有目标上都定义，平台专有代码用内部
+// #ifdef（只用 `AURORA_PLATFORM_*` / `AURORA_BACKEND_*`，不写原生平台宏，见 core/platform.h）。
 //
 // 命中不就地回调：`WM_HOTKEY` 到达时只把 ID 推入队列，等帧循环调 `drain_pending()` 再执行动作。
 // 消息泵内重入用户回调（重建页面 / 触发重排）会撞上半途的布局状态，故一律排队。
 #include "aurora/app/os_hotkey.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -26,6 +30,30 @@
 #include "aurora/core/log.h"
 #include "aurora/core/platform.h"
 #include "aurora/core/result.h"
+
+// X11 后端的门控：平台宏 ∧ 后端宏（与 `detail/x11_modifiers.h` 同款）。后端关闭时本 TU
+// 不得引入任何 X11 依赖，故此处只算一个布尔，不做包含。
+#if defined(AURORA_PLATFORM_LINUX) && !defined(AURORA_PLATFORM_ANDROID) && defined(AURORA_BACKEND_X11)
+// NOLINTNEXTLINE(*-macro-usage)
+#define AURORA_OS_HOTKEY_X11 1
+#endif
+
+#ifdef AURORA_OS_HOTKEY_X11
+#include "aurora/event/event.h"
+#include "aurora/event/keycode.h"
+#include "aurora/window/detail/x11_modifiers.h"
+#include "aurora/window/keysym_map.h"
+
+// aurora 头必须先于 Xlib：Xlib 会把 None / Bool / Status / True / False 定义成宏，先包含会污染
+// aurora 的枚举与类型名。本 TU 只用 Xlib 的少量符号，取值后立即解除这些通用词宏。
+#include <X11/Xlib.h>
+
+#undef None
+#undef Bool
+#undef Status
+#undef True
+#undef False
+#endif
 
 #ifdef AURORA_PLATFORM_WINDOWS
 #define WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming): Windows SDK 宏，不可改名
@@ -68,12 +96,38 @@ struct TestBackendState {
     return state;
 }
 
+#ifdef AURORA_OS_HOTKEY_X11
+/// @brief 本机是否连得上 X server（进程内探测，只缓存成功）。
+///
+/// 为什么探测：`enabled()` 的语义是「应用先查询再降级」。只看编译期后端宏会把「编了 X11 但
+/// 当前会话没有 X」（纯 Wayland 且无 XWayland、或无桌面会话）报成可用，应用便不会降级，
+/// 直到 `add()` 失败才发现——与 `X11Surface` 能力位「未接线的方向不预先声称」同一口径。
+///
+/// 探测开一条连接后立即关掉，不驻留。缓存形态取「函数局部 bool + 访问前判」而非 lambda
+/// 初始化的 `static const bool`（同 `macos_clipboard_ensure_registered` 的口径）：只钉住成功，
+/// 连不上时下次调用重试——X server 可能晚于进程起来（嵌套合成器 / 会话逐步就绪），把失败态
+/// 粘在 static 上会让后端永久停用。
+[[nodiscard]] auto x11_display_reachable() -> bool {
+    static bool reachable = false;
+    if (!reachable) {
+        Display *const dpy = XOpenDisplay(nullptr);
+        if (dpy != nullptr) {
+            XCloseDisplay(dpy);
+            reachable = true;
+        }
+    }
+    return reachable;
+}
+#endif
+
 /// @brief 本平台的 OS 级全局热键后端是否可用（inert 后端激活时以其模拟值为准）。
 [[nodiscard]] auto platform_supported() -> bool {
     if (test_backend().active) {
         return test_backend().supported;
     }
-#if defined(AURORA_PLATFORM_WINDOWS) || defined(AURORA_PLATFORM_MACOS)
+#ifdef AURORA_OS_HOTKEY_X11
+    return x11_display_reachable();
+#elif defined(AURORA_PLATFORM_WINDOWS) || defined(AURORA_PLATFORM_MACOS)
     return true;
 #else
     return false;
@@ -447,6 +501,38 @@ auto ensure_mac_hotkey_handler() -> void {
 }
 #endif
 
+#ifdef AURORA_OS_HOTKEY_X11
+/// @brief 抓键时要覆盖的锁定态变体（无 / CapsLock / NumLock / 两者）。
+///
+/// X 的被动抓取按修饰态**精确匹配**激活：只抓裸组合时，NumLock 或 CapsLock 开着的那一半
+/// 时间热键静默失效。四个变体是把「锁定态不影响命中」这条应用侧语义落到 X 协议上的唯一办法。
+constexpr std::array<unsigned int, 4> AURORA_X11_LOCK_VARIANTS = {
+    0U,
+    detail::x11_state_mask::AURORA_LOCK_MASK,
+    detail::x11_state_mask::AURORA_MOD2_MASK,
+    detail::x11_state_mask::AURORA_LOCK_MASK | detail::x11_state_mask::AURORA_MOD2_MASK,
+};
+
+/// @brief 抓键期间的 X 异步错误暂存槽（`XGrabKey` 被拒只能经错误处理器观测）。
+auto x11_grab_error_slot() -> int & {
+    static int code = 0;
+    return code;
+}
+
+/// @brief 抓键期间装上的错误处理器：只记录错误码。
+///
+/// 必须装：Xlib 的默认处理器对协议错误直接终止进程，一条被别的客户端占住的组合足以让
+/// `add()` 变成进程级崩溃。
+///
+/// 作用域说明：`XSetErrorHandler` 是进程级设置（没有 per-display 形态），故只在「自有连接 +
+/// 紧随其后的 `XSync`」这一窄窗口内生效并立即还原。该连接上除这几条 `XGrabKey` 没有别的
+/// 请求，窗口期内观察到的错误必属于它。
+auto x11_grab_error_handler([[maybe_unused]] Display *display, XErrorEvent *event) -> int {
+    x11_grab_error_slot() = (event == nullptr) ? 0 : static_cast<int>(event->error_code);
+    return 0;  // 吞掉：成败由调用方读槽判定
+}
+#endif
+
 }  // namespace
 
 struct OsHotkeyRegistry::Impl {
@@ -461,6 +547,23 @@ struct OsHotkeyRegistry::Impl {
     std::vector<std::uint32_t> pending;  ///< 已命中、待帧循环排空的 ID（单线程，无锁）
     std::uint32_t hook_id = 0;  ///< 挂在隐藏消息窗口上的钩子 ID（0 = 未挂上）
 
+#ifdef AURORA_OS_HOTKEY_X11
+    /// @brief 一条已抓的组合（注销时按原 keycode + 修饰态逐个 `XUngrabKey`）。
+    struct X11Grab {
+        std::uint32_t id = 0;  ///< 热键 ID
+        unsigned int keycode = 0;  ///< `XKeysymToKeycode` 换算出的物理键码
+        unsigned int mods = 0;  ///< `mods_to_x11_state` 产出的修饰态（不含锁定态变体）
+    };
+
+    Display *dpy = nullptr;  ///< 自有的 X 连接（首次注册时懒打开；与任何 Surface 的连接无关）
+    Window root = 0;  ///< 抓键的根窗口（`DefaultRootWindow`）
+    std::vector<X11Grab> grabs;  ///< 已抓的组合（按注册序）
+
+    /// @brief 懒打开自有 X 连接并缓存根窗口。
+    /// @return 连接可用时为 `true`（打不开时保留 `dpy == nullptr`，下次注册会重试）。
+    auto ensure_display() -> bool;
+#endif
+
     /// @brief 把热键注册到 OS（inert 后端激活时调用方不走到这里）。
     /// @param id 待注册的热键 ID（同时是 `WM_HOTKEY` 的 wParam / Carbon `EventHotKeyID.id`）。
     /// @param combo 键组合。
@@ -470,7 +573,13 @@ struct OsHotkeyRegistry::Impl {
     /// @param id 热键 ID。
     auto unregister_native(std::uint32_t id) -> void;
 
-    /// @brief 收到一条 `WM_HOTKEY`：只做「确认归属 + 入队」，不执行动作。
+    /// @brief 取走平台侧已到达的命中，只入队、不执行动作（`drain_pending()` 在排空前调用）。
+    ///
+    /// X11 之前，命中由系统主动投递（Win32 消息钩子 / Carbon 事件处理器），本函数无事可做；
+    /// X11 的被动抓取没有回调入口，只能由本库在自己的连接上轮询 `KeyPress`，故该平台在此读。
+    auto pump_native() -> void;
+
+    /// @brief 收到一条热键命中：只做「确认归属 + 入队」，不执行动作。
     /// @param id 命中 ID（`wParam`）。
     /// @return ID 属于本注册表（消息已消费）时为真。
     auto on_hotkey(std::uint32_t id) -> bool;
@@ -509,6 +618,60 @@ auto OsHotkeyRegistry::Impl::on_hotkey(std::uint32_t id) -> bool {
     return true;
 }
 
+#ifdef AURORA_OS_HOTKEY_X11
+auto OsHotkeyRegistry::Impl::ensure_display() -> bool {
+    if (dpy != nullptr) {
+        return true;
+    }
+    dpy = XOpenDisplay(nullptr);
+    if (dpy == nullptr) {
+        AURORA_LOG_WARN("hotkey", "XOpenDisplay(nullptr) failed: no reachable X server");
+        return false;
+    }
+    root = DefaultRootWindow(dpy);
+    // 刻意**不**在根窗口选 `KeyPressMask`：被动抓取激活后事件按「主动键盘抓取」的语义直接
+    // 报给发起抓取的客户端，与抓取窗口的事件掩码无关（X11 协议 GrabKey 一节即如此）。
+    // 选上掩码反而会在焦点落在根窗口时把**全部**普通按键也拉到本连接上，纯属噪声。
+    // 该判据经真机（WSLg/XWayland + XTEST）实测：不选掩码时抓来的组合照样收得到。
+    XSync(dpy, 0);
+    return true;
+}
+#endif
+
+auto OsHotkeyRegistry::Impl::pump_native() -> void {
+#ifdef AURORA_OS_HOTKEY_X11
+    if (dpy == nullptr) {
+        return;
+    }
+    // `XPending` 只冲刷待发的输出、不阻塞，故每帧调用无往返代价。
+    while (XPending(dpy) > 0) {
+        XEvent event{};
+        XNextEvent(dpy, &event);
+        if ((event.type != KeyPress) || (event.xkey.window != root)) {
+            continue;  // 自有连接上只会有抓来的键事件；意外类型直接丢弃
+        }
+        const KeyCode key = detail::keysym_to_keycode(static_cast<unsigned long>(XLookupKeysym(&event.xkey, 0)));
+        if (key == KeyCode::Unknown) {
+            continue;
+        }
+        // 用 `KeyCombo::matches` 匹配而非自写位比较：它是「组合相等」的唯一口径
+        // （可按住位掩码 + macOS 折叠），在此另写一份就会与该口径漂移。
+        KeyEvent synthesized;
+        synthesized.key = static_cast<int>(key);
+        synthesized.action = KeyAction::Down;
+        synthesized.modifiers = detail::mods_from_x11_state(event.xkey.state);
+        for (const auto &entry : entries) {
+            if (entry.combo.matches(synthesized)) {
+                pending.push_back(entry.id);
+                break;
+            }
+        }
+    }
+#else
+    // 其余平台：命中由系统在消息泵内投递（Win32 消息钩子 / Carbon 事件处理器），无需轮询。
+#endif
+}
+
 auto OsHotkeyRegistry::Impl::register_native(std::uint32_t id, const KeyCombo &combo) -> bool {
 #ifdef AURORA_PLATFORM_MACOS
     const std::uint32_t virtual_key = to_macos_virtual_key(combo.key);
@@ -544,6 +707,41 @@ auto OsHotkeyRegistry::Impl::register_native(std::uint32_t id, const KeyCombo &c
         return false;
     }
     return true;
+#elif defined(AURORA_OS_HOTKEY_X11)
+    if (!ensure_display()) {
+        return false;
+    }
+    const unsigned long keysym = detail::keycode_to_keysym(combo.key);
+    if (keysym == 0UL) {
+        return false;  // Unknown / 修饰键：X 侧只认它们作修饰位，不成主键
+    }
+    const auto keycode = static_cast<unsigned int>(XKeysymToKeycode(dpy, static_cast<KeySym>(keysym)));
+    if (keycode == 0U) {
+        return false;  // 当前键盘映射里没有该 keysym（非常见布局 / 键位不存在）
+    }
+    const unsigned int mods = detail::mods_to_x11_state(combo.modifiers);
+    auto &grab_error = x11_grab_error_slot();
+    grab_error = 0;
+    auto *const previous_handler = XSetErrorHandler(&x11_grab_error_handler);
+    for (const unsigned int lock : AURORA_X11_LOCK_VARIANTS) {
+        // owner_events 传 0（即 Xlib 的 `False`，本 TU 已解除该宏）：键事件报给抓取窗口
+        // 而不是焦点窗口，故本客户端在自己的连接上收得到，无需另选输入掩码。
+        XGrabKey(dpy, static_cast<int>(keycode), mods | lock, root, 0, GrabModeAsync, GrabModeAsync);
+    }
+    XSync(dpy, 0);
+    (void)XSetErrorHandler(previous_handler);
+    if (grab_error != 0) {
+        // 已被别的客户端占用（BadAccess）或组合非法：撤掉本次已抓到的变体，如实报失败。
+        for (const unsigned int lock : AURORA_X11_LOCK_VARIANTS) {
+            XUngrabKey(dpy, static_cast<int>(keycode), mods | lock, root);
+        }
+        XSync(dpy, 0);
+        AURORA_LOG_WARN("hotkey", "XGrabKey rejected, id=", id, ", x_error=", grab_error,
+                        ", combo=", combo.to_string());
+        return false;
+    }
+    grabs.push_back(X11Grab{.id = id, .keycode = keycode, .mods = mods});
+    return true;
 #else
     (void)id;
     (void)combo;
@@ -566,6 +764,23 @@ void OsHotkeyRegistry::Impl::unregister_native(std::uint32_t id) {
             bindings.erase(it);
             return;
         }
+    }
+#elif defined(AURORA_OS_HOTKEY_X11)
+    for (auto it = grabs.begin(); it != grabs.end(); ++it) {
+        if (it->id != id) {
+            continue;
+        }
+        const unsigned int keycode = it->keycode;
+        const unsigned int mods = it->mods;
+        grabs.erase(it);
+        if (dpy == nullptr) {
+            return;
+        }
+        for (const unsigned int lock : AURORA_X11_LOCK_VARIANTS) {
+            XUngrabKey(dpy, static_cast<int>(keycode), mods | lock, root);
+        }
+        XSync(dpy, 0);  // 让释放立刻到达服务器：紧接着的重新注册不该撞上自己刚放的组合
+        return;
     }
 #else
     (void)id;
@@ -596,6 +811,12 @@ OsHotkeyRegistry::~OsHotkeyRegistry() {
     clear();
 #ifdef AURORA_PLATFORM_WINDOWS
     internal::remove_message_hook(impl_->hook_id);
+#endif
+#ifdef AURORA_OS_HOTKEY_X11
+    if (impl_->dpy != nullptr) {
+        XCloseDisplay(impl_->dpy);
+        impl_->dpy = nullptr;
+    }
 #endif
 }
 
@@ -661,6 +882,7 @@ auto OsHotkeyRegistry::drain_pending() const -> std::size_t {
     if (impl_ == nullptr) {
         return 0;
     }
+    impl_->pump_native();  // X11：先取走自有连接上已到的 KeyPress（其余平台为空操作）
     // 先把队列整体搬走：动作里可能再次命中（入队）或注销热键，边遍历边改容器都不安全。
     std::vector<std::uint32_t> batch;
     batch.swap(impl_->pending);

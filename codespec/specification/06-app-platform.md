@@ -948,7 +948,7 @@ macOS 原生腿以 `runModal` 在调用线程内阻塞到用户作答；桌面�
 
 `ShortcutScope::Global` 的语义**不变**：它仍是「应用内跨焦点作用域」的标记，不因本节新增而改写为 OS 级。
 
-**触发时机 —— 排队到帧循环排空，不在消息泵内同步回调**：`WM_HOTKEY`（macOS 为 Carbon `kEventHotKeyPressed`）到达时只把命中的 ID 推进内部队列，由 `Application::step_frame()` 每帧调 `os_hotkeys().drain_pending()` 在主线程排空并调用动作。理由：动作可能重建页面 / 触发重排，在窗口过程帧内重入会把布局与绘制切到半途的状态。代价是最坏延迟一帧（约 16ms），对热键这类低频触发无感。
+**触发时机 —— 排队到帧循环排空，不在消息泵内同步回调**：`WM_HOTKEY`（macOS 为 Carbon `kEventHotKeyPressed`）到达时只把命中的 ID 推进内部队列，由 `Application::step_frame()` 每帧调 `os_hotkeys().drain_pending()` 在主线程排空并调用动作。理由：动作可能重建页面 / 触发重排，在窗口过程帧内重入会把布局与绘制切到半途的状态。代价是最坏延迟一帧（约 16ms），对热键这类低频触发无感。X11 没有「系统替你把事件送进来」的回调入口，故 `drain_pending()` 在那一路会先从自有连接取走已到达的 `KeyPress` 再排空——**对调用方仍是每帧一次**，不新增泵接口（`XPending` 只冲刷输出不阻塞，无往返代价）。
 
 **平台矩阵**：
 
@@ -956,9 +956,11 @@ macOS 原生腿以 `runModal` 在调用线程内阻塞到用户作答；桌面�
 |:---|:---|:---|
 | Windows | `RegisterHotKey` + `WM_HOTKEY`，经共享的内部隐藏消息窗口 `src/aurora/app/detail/platform_shell_win32.{h,cpp}` 收消息 | 支持 |
 | macOS | Carbon `RegisterEventHotKey` + 应用事件目标上的 `kEventHotKeyPressed` 处理器（签名 `'AURA'` + 进程内 ID 路由回注册表队列）；无需辅助功能授权 | 支持 |
-| X11 | 无已落地实现（本矩阵此前误记 `xcb_grab_key`，代码中无该后端） | 运行时降级：`enabled()==false`，`add()` 返回错误 |
+| X11 | 自开一条 X 连接，`XGrabKey` 在根窗口上抓组合（不另选输入掩码——被动抓取激活后事件按主动抓取语义直接报给发起抓取的客户端）；每次抓取覆盖四个锁定态变体（无 / CapsLock / NumLock / 两者），否则锁定位开着时组合静默失效；命中由 `drain_pending()` 在自己的连接上轮询 `KeyPress` 后入队 | 支持（`AURORA_BACKEND_X11=ON` 且会话连得上 X server；`enabled()` 在进程内首次调用时探测一次） |
 | Wayland | 无全局热键协议 | 运行时降级：`enabled()==false`，`add()` 返回错误 |
 | GLFW | 无对应能力 | 不支持 |
+
+**X11 两支边界（如实申报）**：① **Wayland 会话下的 XWayland**——抓取登记在 X server 一侧，只有 X11 窗口持焦点（或焦点为 `PointerRoot`）时才收得到键，纯 Wayland 前台窗口期间的按键不会触发；需要真正跨会话生效的全局热键在 Wayland 上没有公开协议（同表的 Wayland 行）。② **组合被别的客户端占住**时 `XGrabKey` 回 `BadAccess`，本库经临时错误处理器捕获后按 `OsHotkeyRegisterFailed` 上报并撤掉本次已抓的变体——不静默当作注册成功（Xlib 默认处理器对协议错误直接终止进程，故该处理器是必需的，不是可选优化）。③ 抓取按 keysym 换算 keycode，当前键盘映射里没有该 keysym 时注册失败（与 Win32 的虚拟键映射失败同口径）。
 
 **失败口径一律机器可见，不做静默 no-op**：主键无法映射到原生虚拟键、组合未指定主键、注册表内重复注册、OS 侧被抢占，统一为 `ErrorCode::OsHotkeyRegisterFailed`，`detail` 给出具体成因。`remove()` 对无效 / 非本表的句柄返回 `false`（不抛、不报错）。
 
