@@ -1,6 +1,6 @@
 /// 测试类型: integration
 /// 目标单元: include/aurora/window/wgpu_win32_surface.h + wgpu_x11_surface.h + wgpu_wayland_surface.h
-///           + src/aurora/window/window_factory.cpp
+///           + wgpu_macos_surface.h + src/aurora/window/window_factory.cpp
 /// 测试说明: wgpu GPU 栅格真实窗口 smoke——create_window(WgpuOptions) 开窗后经
 ///           Window::present_root 帧调度连续出帧（gpu_backend 标识 "gpu-wgpu"、
 ///           gpu_active 恒真不回退、frame_count 递增、software_present_count 恒 0
@@ -25,8 +25,8 @@
 
 namespace au = aurora;
 
-#if defined(AURORA_BACKEND_GPU_WGPU) && \
-    (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND))
+#if defined(AURORA_BACKEND_GPU_WGPU) && (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || \
+                                         defined(AURORA_BACKEND_WAYLAND) || defined(AURORA_BACKEND_MACOS))
 
 #include "aurora/aurora.h"
 #include "aurora/window/native_surfaces.h"
@@ -36,16 +36,19 @@ namespace au = aurora;
 namespace aurora::test_cases::itest_wgpu_present {
 
 // 宿主切换（与 create_window(WgpuOptions) 的编译期择一序一致）：Windows → WgpuWin32Surface
-// (Win32Options)；Linux/X11 → WgpuX11Surface(X11Options)；仅 Wayland → WgpuWaylandSurface
-// (WaylandOptions)。Linux 下 X11/Wayland 宏可并开，本别名取 X11；Wayland 宿主的强制路由
-// 由 create_native_window 会话选择与专属工厂覆盖（X11+Wayland 并开构建下亦可经
-// WaylandOptions+GpuWgpu 直达，见 gpu_wgpu_preference_routing 的宿主注）。
+// (Win32Options)；Linux/X11 → WgpuX11Surface(X11Options)；macOS → WgpuMacOSSurface(MacOSOptions)；
+// 仅 Wayland → WgpuWaylandSurface(WaylandOptions)。Linux 下 X11/Wayland 宏可并开，本别名取 X11；
+// Wayland 宿主的强制路由由 create_native_window 会话选择与专属工厂覆盖（X11+Wayland 并开构建下
+// 亦可经 WaylandOptions+GpuWgpu 直达，见 gpu_wgpu_preference_routing 的宿主注）。
 #ifdef AURORA_BACKEND_WIN32
 using HostWgpuSurface = au::WgpuWin32Surface;
 using HostOptions = au::Win32Options;
 #elif defined(AURORA_BACKEND_X11)
 using HostWgpuSurface = au::WgpuX11Surface;
 using HostOptions = au::X11Options;
+#elif defined(AURORA_BACKEND_MACOS)
+using HostWgpuSurface = au::WgpuMacOSSurface;
+using HostOptions = au::MacOSOptions;
 #else
 using HostWgpuSurface = au::WgpuWaylandSurface;
 using HostOptions = au::WaylandOptions;

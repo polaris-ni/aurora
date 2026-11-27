@@ -213,14 +213,14 @@ struct D3D11Options : WindowOptions {
 };
 #endif
 
-#if defined(AURORA_BACKEND_GPU_WGPU) && \
-    (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND))
-/// @brief wgpu GPU 栅格后端专属选项（宿主：Win32 / X11 / Wayland）。
+#if defined(AURORA_BACKEND_GPU_WGPU) && (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || \
+                                         defined(AURORA_BACKEND_WAYLAND) || defined(AURORA_BACKEND_MACOS))
+/// @brief wgpu GPU 栅格后端专属选项（宿主：Win32 / X11 / Wayland / macOS）。
 /// 仅当 `AURORA_BACKEND_GPU_WGPU` 且任一宿主宏（`AURORA_BACKEND_WIN32`/`AURORA_BACKEND_X11`/
-/// `AURORA_BACKEND_WAYLAND`）定义时可用。Linux 上 X11/Wayland 宏可并开：本选项的专属工厂
-/// 按 Win32 → X11 → Wayland 编译期择一（X11 与 Wayland 并开时取 X11，经 XWayland 亦可跑）；
-/// 要直达 Wayland 宿主请用 `create_window(WaylandOptions)` + `RendererPreference::GpuWgpu`，
-/// 或 `create_native_window` 的 `GpuWgpu` 运行期会话选择。
+/// `AURORA_BACKEND_WAYLAND`/`AURORA_BACKEND_MACOS`）定义时可用。Linux 上 X11/Wayland 宏可并开：
+/// 本选项的专属工厂按 Win32 → X11 → macOS → Wayland 编译期择一（X11 与 Wayland 并开时取 X11，
+/// 经 XWayland 亦可跑）；要直达 Wayland 宿主请用 `create_window(WaylandOptions)` +
+/// `RendererPreference::GpuWgpu`，或 `create_native_window` 的 `GpuWgpu` 运行期会话选择。
 struct WgpuOptions : WindowOptions {
     /// @brief 垂直同步（wgpu FIFO）：true = present 阻塞到 vblank（后端自带帧节拍）；
     /// false = immediate 提交，交还 CPU 端帧预算节流。
@@ -286,9 +286,9 @@ struct WasmOptions : WindowOptions {
 [[nodiscard]] auto create_window(const D3D11Options &opts) -> Result<std::unique_ptr<Window>>;
 #endif
 
-#if defined(AURORA_BACKEND_GPU_WGPU) && \
-    (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND))
-/// @brief wgpu GPU 栅格专属工厂（接受 `WgpuOptions`；Win32/X11/Wayland 宿主编译期择一，
+#if defined(AURORA_BACKEND_GPU_WGPU) && (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || \
+                                         defined(AURORA_BACKEND_WAYLAND) || defined(AURORA_BACKEND_MACOS))
+/// @brief wgpu GPU 栅格专属工厂（接受 `WgpuOptions`；Win32/X11/Wayland/macOS 宿主编译期择一，
 /// 口径见 `WgpuOptions` 注）。仅 `AURORA_BACKEND_GPU_WGPU` + 对应宿主宏开启时可用。
 /// @param opts wgpu 选项（通用字段 + vsync）。
 /// @return 成功返回窗口所有权；GPU 宿主不可用时返回 Error（不降级）。

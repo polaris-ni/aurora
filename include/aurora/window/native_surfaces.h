@@ -42,6 +42,10 @@
 #include "aurora/window/wgpu_wayland_surface.h"  // wgpu GPU 栅格（Wayland 宿主，组合内嵌 WaylandSurface）
 #endif
 
+#if defined(AURORA_BACKEND_GPU_WGPU) && defined(AURORA_BACKEND_MACOS)
+#include "aurora/window/wgpu_macos_surface.h"  // wgpu GPU 栅格（AppKit 宿主，组合内嵌 MacOSSurface）
+#endif
+
 #ifdef AURORA_BACKEND_GLFW
 #include "aurora/window/glfw_surface.h"
 #endif

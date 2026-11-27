@@ -107,6 +107,10 @@ AURORA_TEST_CASE(backend_surface_set_cursor_contract) {
     static_assert(!std::is_same_v<decltype(&WgpuX11Surface::set_cursor), void (Surface::*)(CursorShape)>,
                   "WgpuX11Surface must override set_cursor (forwards to the embedded X11Surface host)");
 #endif
+#ifdef AURORA_BACKEND_MACOS
+    static_assert(!std::is_same_v<decltype(&WgpuMacOSSurface::set_cursor), void (Surface::*)(CursorShape)>,
+                  "WgpuMacOSSurface must override set_cursor (forwards to the embedded MacOSSurface host)");
+#endif
 #endif
     AURORA_TEST_CHECK_TRUE(true);
 #else

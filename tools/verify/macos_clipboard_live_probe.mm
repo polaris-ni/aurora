@@ -7,8 +7,9 @@
 //   ✅ `set_files` / `get_files` 往返（原生 `public.file-url` + `text/uri-list` 双档）；
 //   ✅ 惰性提供：`set_offer` 后 `get_payload` 触发 `provide`，读回字节一致；
 //   ✅ 所有权丢失：持有要约时被本进程的立即写入接管，`on_event`（`OwnershipLost`）回调被触发
-//      一次，要约状态归零；`on_event` 请求 `ContentChanged` 时如实返回
-//      `clipboard-listen-unsupported`（NSPasteboard 无变更通知）。
+//      一次，要约状态归零；
+//   ✅ 变更监听：`on_event`（`ContentChanged`）注册成功，经外壳工具（pbcopy）真实改写剪贴板后，
+//      changeCount 轮询在稳定确认后派发一次（CHG-099）。
 //
 //   ❌ 不证明**另一个应用**读取本进程的惰性要约（跨进程场景需要人手动复制粘贴）；本探针用
 //      同进程读取触发真实的 data provider 回调，不冒充跨应用验收。
@@ -176,11 +177,25 @@ auto main() -> int {
         check(ownership_lost == 1, "ownership-lost callback fired once",
               "count=" + aurora_verify::format_int(ownership_lost));
 
-        // ---- 无变更监听的如实申报 ----
-        const auto listener = aurora::Clipboard::on_event(aurora::ClipboardEventKind::ContentChanged,
-                                                          [](aurora::ClipboardEventKind) -> void {});
-        check(!listener.ok() && listener.error().code_enum == aurora::ErrorCode::ClipboardListenUnsupported,
-              "on_event reports clipboard-listen-unsupported for content changes on macOS");
+        // ---- 变更监听（changeCount 轮询，CHG-099）----
+        // 探针没有帧循环，节拍由本探针手动驱动（与 MacOSSurface::poll_platform_events 同一入口）。
+        int content_changed = 0;
+        auto change_subscription =
+            aurora::Clipboard::on_event(aurora::ClipboardEventKind::ContentChanged,
+                                        [&content_changed](aurora::ClipboardEventKind) -> void { ++content_changed; });
+        check(change_subscription.ok(), "on_event registers content-changed on macOS");
+        aurora::detail::macos_clipboard_poll_tick();  // 先取基线：基线之前的既有内容不派发
+        // 经 pbcopy 外壳进程真实改写 pasteboard（跨进程写入，changeCount 真实增量）。
+        static_cast<void>(aurora::Clipboard::set_text("aurora-polling-probe"));
+        for (int i = 0; i < 100 && content_changed == 0; ++i) {
+            [NSThread sleepForTimeInterval:0.02];
+            aurora::detail::macos_clipboard_poll_tick();
+        }
+        check(content_changed == 1, "content-changed fires exactly once after a real pasteboard write",
+              "count=" + aurora_verify::format_int(content_changed));
+        if (change_subscription.ok()) {
+            change_subscription.value().reset();  // 退位：后续写入不再派发
+        }
 
         // ---- 清空 ----
         check(aurora::Clipboard::clear().ok(), "clear succeeds");

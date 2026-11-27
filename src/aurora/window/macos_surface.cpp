@@ -28,7 +28,9 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/app/detail/macos_clipboard.h"  // 剪贴板 changeCount 轮询的节拍挂点
 #include "aurora/core/log.h"
+#include "aurora/core/time.h"
 #include "aurora/event/event.h"
 #include "aurora/event/keycode.h"
 #include "aurora/window/detail/ime_composition.h"
@@ -1273,6 +1275,7 @@ auto MacOSSurface::poll_platform_events() -> void {
         if (impl_->drag) {
             impl_->drag->tick();
         }
+        aurora::detail::macos_clipboard_poll_tick();  // changeCount 轮询（无订阅者时零开销直返）
         for (;;) {
             NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                                 untilDate:[NSDate distantPast]
@@ -1292,7 +1295,14 @@ auto MacOSSurface::wait_events(double timeout_ms) -> void {
         return;
     }
     // 无限等待按 1000ms 分段兜底：即便跨线程唤醒通道失效，主循环也不会永久睡死。
-    const double capped = timeout_ms < 0.0 ? 1000.0 : std::min(timeout_ms, 1000.0);
+    // 剪贴板轮询武装时把分段收敛到下一拍（与 X11 / Wayland 的 poll deadline 收敛同构），
+    // 空闲期也按节拍醒来感知外部复制；未武装保持既有口径，不为轮询多醒。
+    double capped = timeout_ms < 0.0 ? 1000.0 : std::min(timeout_ms, 1000.0);
+    if (const auto poll_deadline = aurora::detail::macos_clipboard_poll_deadline(); poll_deadline != 0) {
+        const auto now = current_timestamp();
+        const auto until_poll = poll_deadline > now ? static_cast<double>(poll_deadline - now) : 0.0;
+        capped = std::min(capped, until_poll);
+    }
     @autoreleasepool {
         NSDate *until = [NSDate dateWithTimeIntervalSinceNow:capped / 1000.0];
         NSEvent *event =
@@ -1696,6 +1706,10 @@ auto MacOSSurface::capture_window(const std::string &path) -> Result<bool> {
 
 auto MacOSSurface::native_handle() const -> void * {
     return (impl_ && impl_->window != nil) ? (void *)impl_->window : nullptr;
+}
+
+auto MacOSSurface::content_view() const -> void * {
+    return (impl_ && impl_->view != nil) ? (void *)impl_->view : nullptr;
 }
 
 auto MacOSSurface::frame_count() const -> int { return impl_ ? impl_->presented : 0; }

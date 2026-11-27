@@ -1222,11 +1222,11 @@ inline constexpr std::array<ErrorMeta, 166> AURORA_ERROR_TABLE = {
             .severity = ErrorSeverity::Error,
             .retryable = false,
             .message_tpl = "This platform cannot listen for clipboard changes: '{detail}'",
-            .hint = "No clipboard-change listener mechanism exists here (the platform anchors are "
-                    "AddClipboardFormatListener on Win32, QClipboard::dataChanged, and GdkClipboard::changed; AppKit "
-                    "only exposes changeCount polling, which this library deliberately does not turn into a listener). "
-                    "The absence is stable, so retrying cannot create it - sample available_formats() at the moments "
-                    "that matter instead of registering a listener that would never fire",
+            .hint = "No clipboard-change listener mechanism exists on this backend (Win32 anchors "
+                    "AddClipboardFormatListener, X11 anchors XFIXES events, Wayland anchors selection events; macOS "
+                    "anchors changeCount polling driven by the frame loop). The absence is stable, so retrying cannot "
+                    "create it - sample available_formats() at the moments that matter instead of registering a "
+                    "listener that would never fire",
         },
         {
             .code = ErrorCode::SystemDragNotSupported,

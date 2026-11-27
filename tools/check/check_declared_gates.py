@@ -33,7 +33,9 @@ EXEMPTIONS_FILE = CHECK_DIR / "declared_gates_exemptions.txt"
 TESTFILE_NAME = "CTestTestfile.cmake"
 
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-ADD_TEST_RE = re.compile(r'^\s*add_test\(\s*"([^"]+)"')
+# CTest 注册行两种形态都认：add_test("name" ... 与 add_test([=[name]=] ...（CMake ≥ 3.29 生成的
+# bracket 引号格式，见同仓 MacPorts cmake 3.31 的 CTestTestfile.cmake）。
+ADD_TEST_RE = re.compile(r'^\s*add_test\(\s*(?:"(?P<q>[^"]+)"|\[=\[(?P<b>[^\]]+)\]\])')
 SUBDIR_RE = re.compile(r'"([^"]+)"')
 SHARD_RE = re.compile(r"_s\d+$")
 
@@ -77,7 +79,7 @@ def registered_names(root):
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             matched = ADD_TEST_RE.match(line)
             if matched:
-                names.add(matched.group(1))
+                names.add(matched.group("q") or matched.group("b"))
             elif line.lstrip().startswith("subdirs("):
                 for sub in SUBDIR_RE.findall(line):
                     pending.append(path.parent / sub / TESTFILE_NAME)

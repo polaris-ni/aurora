@@ -196,6 +196,12 @@ class MacOSSurface : public Surface {
     [[nodiscard]] auto capture_window(const std::string &path) -> Result<bool> override;
     /// @brief 原生窗口句柄（`NSWindow *`，以 `void *` 承载）。
     [[nodiscard]] auto native_handle() const -> void * override;
+    /// @brief 内容视图句柄（`NSView *`，以 `void *` 承载；宿主组合与 Metal 层装配的挂载点）。
+    ///
+    /// 供 GPU 宿主面（`WgpuMacOSSurface`）在内容视图上挂专用 Metal 子视图：句柄同源于
+    /// `Impl::view`，`void *` 口径与 `native_handle()` / X11 `native_display()` 一致，公共头
+    /// 零 AppKit 依赖。窗口壳不存在时返回 `nullptr`。
+    [[nodiscard]] auto content_view() const -> void *;
     /// @brief 已成功上屏的帧数。
     /// @return `present()` 成功次数。
     [[nodiscard]] auto frame_count() const -> int override;

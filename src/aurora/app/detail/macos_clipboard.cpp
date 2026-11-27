@@ -20,10 +20,12 @@
 
 #include "aurora/app/clipboard.h"
 #include "aurora/app/detail/clipboard_backend.h"
+#include "aurora/app/detail/clipboard_change_poll.h"
 #include "aurora/app/mime_types.h"
 #include "aurora/app/uri_list.h"
 #include "aurora/core/log.h"
 #include "aurora/core/result.h"
+#include "aurora/core/time.h"
 
 namespace aurora::detail {
 
@@ -39,6 +41,18 @@ struct ClipboardBridgeState {
 /// @brief 进程唯一状态（函数内 static，规避静态初始化顺序问题）。
 auto clipboard_state() -> ClipboardBridgeState & {
     static ClipboardBridgeState s;
+    return s;
+}
+
+/// @brief changeCount 轮询的进程级状态（单线程 UI 契约；帧循环与 wait_events 同在主线程）。
+struct ClipboardPollState {
+    clipboard::detail::ClipboardChangePoll poll;  ///< 纯时序状态机（节拍 + 稳定确认）
+    bool armed = false;  ///< 是否已武装（有订阅者且已取基线）
+};
+
+/// @brief 进程唯一轮询状态（函数内 static，同上）。
+auto clipboard_poll_state() -> ClipboardPollState & {
+    static ClipboardPollState s;
     return s;
 }
 
@@ -395,26 +409,61 @@ auto install_platform_backend() -> void {
         .get_html = platform_get_html,
         .set_offer = platform_set_offer,
         .available_formats = platform_available_formats,
-        // 不填 set_change_listener：NSPasteboard 无变更通知机制，注册监听如实报不支持。
+        // 能力探针槽位：门面从不调用本字段（纯存在性判据），真正的派发走轮询壳的 fire_change()。
+        .set_change_listener = [](std::function<void()> /*callback*/) { return Result<void>{}; },
     });
 }
 
 }  // namespace
 
 auto macos_clipboard_ensure_registered() -> bool {
-    // 进程级一次性登记：NSPasteboard 是应用级资源，与窗口宿主无关。
-    // 登记位取「函数局部 bool + 访问前判」形态（同 `macos_menu_bar_ensure_registered` 的口径），
-    // 而非 lambda 初始化的 `static const bool`：后者会被 naming 检查归入静态常量（要求全大写），
-    // 且登记抛出时 lambda 把失败态粘在 static 上，本形态下次调用可重试。
-    static bool registered = false;
-    if (!registered) {
-        install_platform_backend();
-        registered = true;
-    }
-    return registered;
+    // 每次调用即一次安装尝试（调用方 active_backend 以 slot 未填充为闸门，重复安装不可能发生；
+    // 测试后端经 remove_backend 卸下后重新问讯也应能补回平台后端，故不做进程级一次性粘滞）。
+    // 安装体不抛出：PlatformBackend 只装函数表与惰性句柄，无早失败资源。
+    install_platform_backend();
+    return true;
 }
 
 auto macos_clipboard_has_offer() -> bool { return clipboard_state().has_offer; }
+
+namespace {
+
+/// @brief 当前 general pasteboard 的 changeCount（轮询壳的唯一样本源）。
+auto current_change_count() -> std::uint64_t {
+    return static_cast<std::uint64_t>([[NSPasteboard generalPasteboard] changeCount]);
+}
+
+}  // namespace
+
+auto macos_clipboard_poll_tick() -> void {
+    @autoreleasepool {
+        auto &ps = clipboard_poll_state();
+        if (!clipboard::detail::has_content_changed_listeners()) {
+            ps.armed = false;  // 订阅全退：退位停拍，下次注册重新取基线
+            return;
+        }
+        const auto now = current_timestamp();
+        if (!ps.armed) {
+            ps.armed = true;
+            ps.poll.arm(now, current_change_count());  // 首拍只取基线：既有内容不触发派发
+            return;
+        }
+        if (!ps.poll.due(now)) {
+            return;  // 节拍闸门未到：帧循环每帧调用，重读由状态机限频
+        }
+        if (ps.poll.tick(now, current_change_count())) {
+            clipboard::detail::fire_change();
+        }
+    }
+}
+
+auto macos_clipboard_poll_deadline() -> std::uint64_t {
+    const auto &ps = clipboard_poll_state();
+    if (!ps.armed || !clipboard::detail::has_content_changed_listeners()) {
+        return 0;  // 未武装：wait_events 保持既有分段兜底，不为轮询收敛
+    }
+    return ps.poll.deadline(current_timestamp());
+}
 
 }  // namespace aurora::detail
 

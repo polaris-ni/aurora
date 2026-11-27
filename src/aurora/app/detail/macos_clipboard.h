@@ -11,12 +11,14 @@
 // - 所有权丢失：`pasteboardFinishedWithDataProvider:` 在「全部数据已提供」**或「剪贴板所有权易主」**
 //   时送达，用写入后记录的 `changeCount` 区分两者——只有后者才触发 `fire_ownership_lost`。
 //
-// 两处如实申报的平台差异：
-// 1) **无变更监听**：`NSPasteboard` 只有 `changeCount` 轮询，没有系统变更通知，故本后端不填
-//    `set_change_listener`，`Clipboard::on_event` 请求 `ContentChanged` 时在 macOS 上照旧返回
-//    `clipboard-listen-unsupported`
-//    （轮询不是通知机制，填上便是谎报）。
-// 2) **整块替换**：每次写入都先 `clearContents`（与 Win32 平台路径「后写者接管整块剪贴板」同口径），
+// 变更感知（CHG-099）：`NSPasteboard` 没有系统变更通知，本桥以 `changeCount` 轮询补齐
+// `ContentChanged`——纯时序裁决收在 `clipboard_change_poll.h`（节拍 + 稳定确认），NSPasteboard
+// 读取与派发壳在本 TU；节拍由 `MacOSSurface::poll_platform_events` 每帧驱动
+// （`macos_clipboard_poll_tick`），空闲期由 `wait_events` 收敛到下一拍（`macos_clipboard_poll_deadline`）。
+// 无订阅者时零读取零唤醒（判据为门面的 `has_content_changed_listeners()`）。
+//
+// 如实申报的平台差异：
+// 1) **整块替换**：每次写入都先 `clearContents`（与 Win32 平台路径「后写者接管整块剪贴板」同口径），
 //    `clear()` 仍走 `pbcopy` 空输入重写（门面既有实现）。
 //
 // 门控与 `macos_recent_documents.h` 同款：macOS 平台宏 ∧ 后端宏；其它平台本文件编译为空 TU。
@@ -33,6 +35,17 @@ namespace aurora::detail {
 /// @brief 当前是否持有惰性提供要约（真机探针与诊断观测点，非公共 API）。
 /// @return 存在未撤销的惰性要约时为 true。
 [[nodiscard]] auto macos_clipboard_has_offer() -> bool;
+
+/// @brief 驱动一次 changeCount 轮询节拍（`MacOSSurface` 帧循环挂点，非公共 API）。
+///
+/// 无订阅者时直接退位（零读取）；首次武装只取基线快照不派发；到期读数经稳定确认后派发一次
+/// `ContentChanged`（经 `clipboard::detail::fire_change()` 与其它平台桥同一条派发路径）。
+auto macos_clipboard_poll_tick() -> void;
+
+/// @brief 下一次轮询重读时刻（`wait_events` 超时收敛点，非公共 API）。
+/// @return 下次重读的时间戳（毫秒，与 `current_timestamp()` 同源）；无订阅者 / 未武装时为 0
+///         （`wait_events` 保持既有分段兜底口径）。
+[[nodiscard]] auto macos_clipboard_poll_deadline() -> std::uint64_t;
 
 }  // namespace aurora::detail
 

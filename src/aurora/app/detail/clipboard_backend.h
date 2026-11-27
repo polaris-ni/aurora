@@ -86,6 +86,12 @@ auto fire_ownership_lost() -> void;
 /// @brief 触发一次「内容变化」回调（同上，供平台桥与测试入口共用）。
 auto fire_change() -> void;
 
+/// @brief 当前是否存在订阅 `ContentChanged` 的条目（轮询型后端的武装判据）。
+///
+/// 轮询型平台（macOS `changeCount`）据此决定是否驱动节拍：无订阅者时零读取零唤醒，有订阅者才
+/// 开始按节拍重读。计数与监听注册表同源（注册 / 注销 / 清扫三路维护），仅为「有没有」的粗判据。
+[[nodiscard]] auto has_content_changed_listeners() -> bool;
+
 /// @brief 当前后端是否提供剪贴板变更监听机制（供 `install_backend` 同步 `listen_supported`）。
 [[nodiscard]] auto backend_has_listener() -> bool;
 

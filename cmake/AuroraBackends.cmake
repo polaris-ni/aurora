@@ -503,6 +503,7 @@ if (AURORA_BACKEND_MACOS)
     # 全部文件的门控都在自身 `#if` 内，非 Apple 平台编译为空 TU——与 x11_drag.cpp /
     # wayland_drag.cpp 在别的平台上的处置同构。
     foreach(_macos_objc_src "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/macos_surface.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/wgpu_macos_surface.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/detail/macos_ax_bridge.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/detail/macos_drag.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/macos_platform.cpp"

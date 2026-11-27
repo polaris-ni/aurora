@@ -1070,6 +1070,19 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
                 reinterpret_cast<std::uintptr_t>(options.native_window));  // NOLINT(*-pro-type-reinterpret-cast)
             create_with(src.chain);
         }
+#elif defined(AURORA_PLATFORM_MACOS)
+        // Metal：层由宿主面装配（AuroraMacMetalView 的 CAMetalLayer），RHI 只持指针不解引用。
+        if (options.metal_layer == nullptr) {
+            AURORA_LOG_ERROR("gpu-wgpu", "native surface requires metal_layer (CAMetalLayer*)");
+            return false;
+        }
+        WGPUSurfaceSourceMetalLayer src;  // sType 无 0 枚举项：字段就地赋值，勿零初始化
+        src.chain.next = nullptr;
+        src.chain.sType = WGPUSType_SurfaceSourceMetalLayer;
+        src.layer = options.metal_layer;
+        WGPUSurfaceDescriptor desc{};
+        desc.nextInChain = &src.chain;
+        surface = wgpuInstanceCreateSurface(instance, &desc);
 #else
         AURORA_LOG_ERROR("gpu-wgpu", "native window surface not supported on this platform yet");
         return false;

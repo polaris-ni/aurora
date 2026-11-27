@@ -42,6 +42,9 @@
 #if defined(AURORA_BACKEND_GPU_WGPU) && defined(AURORA_BACKEND_WAYLAND)
 #include "aurora/window/wgpu_wayland_surface.h"
 #endif
+#if defined(AURORA_BACKEND_GPU_WGPU) && defined(AURORA_BACKEND_MACOS)
+#include "aurora/window/wgpu_macos_surface.h"
+#endif
 
 // 无障碍偏好播种（`os_accessibility_settings`）跨后端共用，故本头必须在下面的条件块之外。
 #include "aurora/window/platform.h"
@@ -194,10 +197,10 @@ auto create_window(const D3D11Options &opts) -> Result<std::unique_ptr<Window>> 
 }
 #endif
 
-#if defined(AURORA_BACKEND_GPU_WGPU) && \
-    (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND))
+#if defined(AURORA_BACKEND_GPU_WGPU) && (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || \
+                                         defined(AURORA_BACKEND_WAYLAND) || defined(AURORA_BACKEND_MACOS))
 auto create_window(const WgpuOptions &opts) -> Result<std::unique_ptr<Window>> {
-    // 宿主编译期择一：Win32 → X11 → Wayland（Linux 两宏并开时取 X11，经 XWayland 亦可跑；
+    // 宿主编译期择一：Win32 → X11 → macOS → Wayland（Linux 两宏并开时取 X11，经 XWayland 亦可跑；
     // 直达 Wayland 宿主走 create_window(WaylandOptions)+GpuWgpu 或本函数下方的运行期口径——
     // WindowOptions 侧由 create_native_window 按会话选择）。
 #ifdef AURORA_BACKEND_WIN32
@@ -207,6 +210,10 @@ auto create_window(const WgpuOptions &opts) -> Result<std::unique_ptr<Window>> {
 #elif defined(AURORA_BACKEND_X11)
     auto surf = std::make_unique<WgpuX11Surface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
                                                  opts.title, opts.style, opts.vsync, opts.visibility);
+#elif defined(AURORA_BACKEND_MACOS)
+    auto surf =
+        std::make_unique<WgpuMacOSSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
+                                           opts.title, opts.style, opts.vsync, opts.visibility);
 #else
     auto surf =
         std::make_unique<WgpuWaylandSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
@@ -335,6 +342,31 @@ auto create_window(const WaylandOptions &opts) -> Result<std::unique_ptr<Window>
 
 #ifdef AURORA_BACKEND_MACOS
 auto create_window(const MacOSOptions &opts) -> Result<std::unique_ptr<Window>> {
+#ifdef AURORA_BACKEND_GPU_WGPU
+    if (opts.renderer == RendererPreference::GpuWgpu) {
+        // wgpu GPU 栅格路径（AppKit 宿主）：Auto 不隐式选择本路径，仅显式强制时启用（X11/Wayland 同口径）。
+        auto gpu =
+            std::make_unique<WgpuMacOSSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
+                                               opts.title, opts.style, true, opts.visibility);
+        if (!gpu->is_available()) {
+            // 强制 GPU 栅格：init 失败不静默降级，错误归属调用方。
+            return make_error(ErrorCode::RendererUnavailable,
+                              "create_window: RendererPreference::GpuWgpu requested but WgpuMacOSSurface init failed.",
+                              "Use RendererPreference::Auto to fall back to the CGImage software presenter.",
+                              "aurora/window/window.h");
+        }
+        return make_window(std::move(gpu), opts);
+    }
+#else
+    if (opts.renderer == RendererPreference::GpuWgpu) {
+        // 未编译 wgpu 后端：强制 GPU 栅格时报错（Auto 不会隐式选它）。
+        return make_error(
+            ErrorCode::RendererUnavailable,
+            "create_window: RendererPreference::GpuWgpu requested but AURORA_BACKEND_GPU_WGPU is not compiled in.",
+            "Rebuild with -DAURORA_BACKEND_GPU_WGPU=ON, or use RendererPreference::Auto/Software.",
+            "aurora/window/window.h");
+    }
+#endif
     auto surf = std::make_unique<MacOSSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
                                                opts.title, opts.style, opts.visibility);
     return make_window(std::move(surf), opts);

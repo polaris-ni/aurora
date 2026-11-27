@@ -69,6 +69,7 @@ struct ClipboardListeners {
     std::mutex mutex;  ///< 保护以下成员
     std::vector<std::shared_ptr<ClipboardListenerEntry>> entries;  ///< 注册序（FIFO 派发）
     std::atomic<std::size_t> guarded{0};  ///< 带 owner 守卫的条目数（为 0 时任何入口都不清扫）
+    std::atomic<std::size_t> content_changed{0};  ///< 订阅 ContentChanged 的条目数（macOS 轮询的武装判据）
     std::uint64_t last_sweep_ms = 0;  ///< 上次整表清扫时间（0 = 尚未清扫）
 };
 
@@ -97,16 +98,21 @@ auto maybe_sweep_listeners() -> void {
     }
     listeners.last_sweep_ms = now;
     std::size_t guarded = 0;
-    std::erase_if(listeners.entries, [&guarded](const std::shared_ptr<ClipboardListenerEntry> &entry) {
+    std::size_t content_changed = 0;
+    std::erase_if(listeners.entries, [&](const std::shared_ptr<ClipboardListenerEntry> &entry) {
         if (entry->cancelled || (entry->guard.has_value() && entry->guard->expired())) {
             return true;
         }
         if (entry->guard.has_value()) {
             ++guarded;
         }
+        if (clipboard_event_has(entry->kinds, ClipboardEventKind::ContentChanged)) {
+            ++content_changed;
+        }
         return false;
     });
     listeners.guarded.store(guarded, std::memory_order_relaxed);
+    listeners.content_changed.store(content_changed, std::memory_order_relaxed);
 }
 
 /// @brief 按命中类别派发一轮：先持锁取快照，再锁外逐条调用。
@@ -197,6 +203,10 @@ auto fire_ownership_lost() -> void {
 }
 
 auto fire_change() -> void { dispatch_clipboard_event(ClipboardEventKind::ContentChanged); }
+
+auto has_content_changed_listeners() -> bool {
+    return clipboard_listeners().content_changed.load(std::memory_order_relaxed) > 0;
+}
 }  // namespace clipboard::detail
 
 namespace {
@@ -231,6 +241,9 @@ auto add_clipboard_listener(ClipboardEventKind kinds, std::function<void(Clipboa
         if (entry->guard.has_value()) {
             listeners.guarded.fetch_add(1, std::memory_order_relaxed);
         }
+        if (clipboard_event_has(kinds, ClipboardEventKind::ContentChanged)) {
+            listeners.content_changed.fetch_add(1, std::memory_order_relaxed);
+        }
     }
     return Subscription{[entry, &listeners]() {
         const std::scoped_lock lock{listeners.mutex};
@@ -240,6 +253,9 @@ auto add_clipboard_listener(ClipboardEventKind kinds, std::function<void(Clipboa
         entry->cancelled = true;
         if (entry->guard.has_value()) {
             listeners.guarded.fetch_sub(1, std::memory_order_relaxed);
+        }
+        if (clipboard_event_has(entry->kinds, ClipboardEventKind::ContentChanged)) {
+            listeners.content_changed.fetch_sub(1, std::memory_order_relaxed);
         }
         std::erase(listeners.entries, entry);
     }};

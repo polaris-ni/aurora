@@ -58,6 +58,13 @@ struct WgpuRhiOptions {
     /// 判别；Win32 忽略）。
     void *native_display = nullptr;
 
+    /// @brief Metal 层（macOS `CAMetalLayer *`，以 `void *` 承载；其余平台忽略）。
+    ///
+    /// surface 创建走 `WGPUSurfaceSourceMetalLayer`，层由宿主面（`WgpuMacOSSurface`）装配——
+    /// RHI 层只持指针不解引用，零 ObjC 语法。`nullptr` = 离屏模式（macOS 上同其余平台口径，
+    /// 渲染目标为内部纹理）。
+    void *metal_layer = nullptr;
+
     /// @brief 离屏模式初始尺寸（设备像素；非离屏模式忽略，`begin_frame` 可再重设）。
     int offscreen_width = 0;
     int offscreen_height = 0;  ///< 离屏模式初始高度（设备像素；口径同 `offscreen_width`）。

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "aurora/app/clipboard.h"
+#include "aurora/app/detail/clipboard_backend.h"
 #include "aurora/app/mime_types.h"
 #include "aurora/core/platform.h"
 #include "aurora/event/event.h"
@@ -736,6 +737,27 @@ AURORA_TEST_CASE(content_changed_requires_a_listener_mechanism) {
 
     // 恢复监听机制，避免把「无机制」状态泄漏给同进程后继用例。
     clipboard_memory::set_listen_supported(true);
+}
+
+// macOS 真后端：NSPasteboard 后端自举登记后监听能力申报成立（CHG-099，changeCount 轮询）——
+// 注册成功、订阅计数随之翻转；注销后计数归零。只断言登记面，不做内容断言（系统剪贴板禁断言）。
+AURORA_TEST_CASE(macos_backend_declares_content_changed_capability) {
+#if defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
+    namespace cb_detail = aurora::clipboard::detail;
+    clipboard_memory::remove();  // 卸下测试后端：本例钉的是平台桥自身的能力申报
+
+    static_cast<void>(Clipboard::available_formats());  // 门面首次问后端即自举登记
+    AURORA_TEST_CHECK_FALSE(cb_detail::has_content_changed_listeners());
+    int changes = 0;
+    auto registered =
+        Clipboard::on_event(ClipboardEventKind::ContentChanged, [&changes](ClipboardEventKind) -> void { ++changes; });
+    AURORA_TEST_REQUIRE(registered.ok());  // macOS 不再报 clipboard-listen-unsupported
+    AURORA_TEST_CHECK_TRUE(cb_detail::has_content_changed_listeners());
+    static_cast<void>(registered.value().reset());
+    AURORA_TEST_CHECK_FALSE(cb_detail::has_content_changed_listeners());  // 退位后计数归零
+#else
+    AURORA_TEST_SKIP("the changeCount polling capability declaration is macOS-specific");
+#endif
 }
 
 // owner 守卫：非 shared_ptr 托管的 owner 无法建立弱守卫，注册如实失败（不静默退化为强引用）。
