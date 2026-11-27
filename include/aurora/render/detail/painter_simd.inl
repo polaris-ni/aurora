@@ -1102,45 +1102,82 @@ inline AURORA_SSE41_TARGET auto blur_div4_sse2(__m128i a, __m128i magic) -> __m1
     return _mm_unpacklo_epi64(lo, hi);                               // [q0,q1,q2,q3]
 }
 
-/// @brief 单条线（n 个 RGBA 元组）整数 box blur 的 SSE2 滑动窗口实现，与标量全窗求和逐位一致（整数加法结合律）。
-/// src_step/dst_step = 线内相邻元素的字节步长：水平遍为 4（同行像素紧邻）；
-/// 垂直遍为行步长（tmp 行宽 rw*4 / 帧缓冲行宽 full_width*4）。调用方已把 src/dst 定位到正确线基址。
-/// 窗口计数除法改用魔数乘移（blur_div4_sse2），与标量 /n 逐位一致，避免每像素 4 次整数除法与落栈存储转发。
-/// @param dst 输出线首字节指针；就地写入各像素模糊结果，A 通道同样参与。
-/// @param dst_step 输出线内相邻像素的字节步长。
-/// @param src 输入线首字节指针。
-/// @param src_step 输入线内相邻像素的字节步长。
-/// @param n  线上像素个数。
-/// @param r  窗口半径；计数 n_win = 2r+1 恒定，clamp 仅改变采样源不改计数；结果为 acc/2r+1 正整数截断。
-/// @param magic_bits 窗口计数 2r+1 对应的魔数 floor(2^32/(2r+1))+1（以标量传入，向量在此就地构造）。
-inline AURORA_SSE41_TARGET AURORA_NOINLINE auto box_blur_line_sse2(std::uint8_t *dst, int dst_step,
-                                                                   const std::uint8_t *src, int src_step, int n, int r,
-                                                                   std::uint32_t magic_bits) -> void {
+/// @brief 发射单个像素：把 4 路 int32 累加值做精确魔数除法并装配为 4 字节直写（水平遍用）。
+/// @param d 目标像素首字节指针。
+/// @param acc 4 路 int32 累加值（R/G/B/A 各一路）。
+/// @param magic 广播到 4 路的魔数 floor(2^32/(2r+1))+1。
+inline AURORA_SSE41_TARGET auto blur_emit4_sse2(std::uint8_t *d, __m128i acc, __m128i magic) -> void {
+    const __m128i q = blur_div4_sse2(acc, magic);
+    const __m128i w = _mm_packus_epi32(q, q);
+    const __m128i b = _mm_packus_epi16(w, w);
+    *reinterpret_cast<std::uint32_t *>(d) = static_cast<std::uint32_t>(_mm_cvtsi128_si32(b));
+}
+
+/// @brief 水平遍整行整数 box blur 的 SSE2 实现：边界逐像素 + 内区按 4 像素块前缀和向量化。
+/// 与标量全窗求和逐位一致（整数加法结合律）：滑窗递推 `acc[x]=acc[x-1]+src[clamp(x+r)]−src[clamp(x-1-r)]`
+/// 在内区等价于「上一块 acc + 块内差值前缀和」，除法仍走精确魔数乘移。
+/// 左边界 `x<r+1`、右边界 `x≥n−r` 采样需 clamp，保持逐像素；内区 `[r+1,n−r)` 双索引在界内，一次装载 4 像素。
+/// @param dst 输出行首像素指针（就地写入 n 个像素）。
+/// @param src 输入行首像素指针（n 个像素紧邻）。
+/// @param n  行内像素个数。
+/// @param r  窗口半径；计数 n_win = 2r+1 恒定，clamp 仅改变采样源不改计数。
+/// @param magic_bits 窗口计数 2r+1 对应的魔数 floor(2^32/(2r+1))+1。
+inline AURORA_SSE41_TARGET AURORA_NOINLINE auto box_blur_row_sse2(std::uint8_t *dst, const std::uint8_t *src, int n,
+                                                                 int r, std::uint32_t magic_bits) -> void {
     const __m128i magic = _mm_set1_epi32(static_cast<int>(magic_bits));
     alignas(16) int seed[4] = {0, 0, 0, 0};
     for (int k = -r; k <= r; ++k) {
         const int idx = std::clamp(k, 0, n - 1);
-        const std::uint8_t *p = src + (static_cast<std::size_t>(idx) * src_step);
+        const std::uint8_t *p = src + (static_cast<std::size_t>(idx) * 4);
         seed[0] += p[0];
         seed[1] += p[1];
         seed[2] += p[2];
         seed[3] += p[3];
     }
     __m128i acc = _mm_loadu_si128(reinterpret_cast<__m128i *>(seed));
-    for (int x = 0; x < n; ++x) {
-        if (x > 0) {
-            const int ridx = std::clamp(x + r, 0, n - 1);
-            const int lidx = std::clamp(x - 1 - r, 0, n - 1);
-            const __m128i rv = blur_load4(src + (static_cast<std::size_t>(ridx) * src_step));
-            const __m128i lv = blur_load4(src + (static_cast<std::size_t>(lidx) * src_step));
-            acc = _mm_sub_epi32(acc, lv);
-            acc = _mm_add_epi32(acc, rv);
-        }
-        const __m128i q = blur_div4_sse2(acc, magic);
-        const __m128i w = _mm_packus_epi32(q, q);
-        const __m128i b = _mm_packus_epi16(w, w);
-        std::uint8_t *d = dst + (static_cast<std::size_t>(x) * dst_step);
-        *reinterpret_cast<std::uint32_t *>(d) = static_cast<std::uint32_t>(_mm_cvtsi128_si32(b));
+    blur_emit4_sse2(dst, acc, magic);  // x = 0
+    const int left_end = std::min(n, r + 1);         // [1, left_end)：左界需 clamp
+    int x = 1;
+    for (; x < left_end; ++x) {
+        const int ridx = std::clamp(x + r, 0, n - 1);
+        const int lidx = std::clamp(x - 1 - r, 0, n - 1);
+        acc = _mm_sub_epi32(acc, blur_load4(src + (static_cast<std::size_t>(lidx) * 4)));
+        acc = _mm_add_epi32(acc, blur_load4(src + (static_cast<std::size_t>(ridx) * 4)));
+        blur_emit4_sse2(dst + (static_cast<std::size_t>(x) * 4), acc, magic);
+    }
+    const int right_begin = std::max(left_end, n - r);  // [left_end, right_begin)：双索引在界内，块前缀和
+    for (; x + 4 <= right_begin; x += 4) {
+        const __m128i ba =
+            _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + (static_cast<std::size_t>(x + r) * 4)));
+        const __m128i bs =
+            _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + (static_cast<std::size_t>(x - 1 - r) * 4)));
+        const __m128i d0 = _mm_sub_epi32(_mm_cvtepu8_epi32(ba), _mm_cvtepu8_epi32(bs));
+        const __m128i d1 =
+            _mm_sub_epi32(_mm_cvtepu8_epi32(_mm_srli_si128(ba, 4)), _mm_cvtepu8_epi32(_mm_srli_si128(bs, 4)));
+        const __m128i d2 =
+            _mm_sub_epi32(_mm_cvtepu8_epi32(_mm_srli_si128(ba, 8)), _mm_cvtepu8_epi32(_mm_srli_si128(bs, 8)));
+        const __m128i d3 =
+            _mm_sub_epi32(_mm_cvtepu8_epi32(_mm_srli_si128(ba, 12)), _mm_cvtepu8_epi32(_mm_srli_si128(bs, 12)));
+        const __m128i p0 = _mm_add_epi32(acc, d0);
+        const __m128i p1 = _mm_add_epi32(p0, d1);
+        const __m128i p2 = _mm_add_epi32(p1, d2);
+        const __m128i p3 = _mm_add_epi32(p2, d3);
+        const __m128i w0 = _mm_packus_epi32(blur_div4_sse2(p0, magic), blur_div4_sse2(p1, magic));
+        const __m128i w1 = _mm_packus_epi32(blur_div4_sse2(p2, magic), blur_div4_sse2(p3, magic));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + (static_cast<std::size_t>(x) * 4)), _mm_packus_epi16(w0, w1));
+        acc = p3;
+    }
+    for (; x < right_begin; ++x) {  // 块尾（<4 像素），双索引仍在界内
+        acc = _mm_sub_epi32(acc, blur_load4(src + (static_cast<std::size_t>(x - 1 - r) * 4)));
+        acc = _mm_add_epi32(acc, blur_load4(src + (static_cast<std::size_t>(x + r) * 4)));
+        blur_emit4_sse2(dst + (static_cast<std::size_t>(x) * 4), acc, magic);
+    }
+    for (; x < n; ++x) {  // 右界需 clamp
+        const int ridx = std::clamp(x + r, 0, n - 1);
+        const int lidx = std::clamp(x - 1 - r, 0, n - 1);
+        acc = _mm_sub_epi32(acc, blur_load4(src + (static_cast<std::size_t>(lidx) * 4)));
+        acc = _mm_add_epi32(acc, blur_load4(src + (static_cast<std::size_t>(ridx) * 4)));
+        blur_emit4_sse2(dst + (static_cast<std::size_t>(x) * 4), acc, magic);
     }
 }
 
@@ -1264,7 +1301,7 @@ inline AURORA_SSE41_TARGET AURORA_NOINLINE auto blur_region_sse2(std::uint8_t *p
     for (int y = 0; y < rh; ++y) {
         std::uint8_t *dst = tmp.data() + (static_cast<std::size_t>(y) * tmp_stride);
         const std::uint8_t *src = pixels + (((static_cast<std::size_t>(y0 + y) * full_width) + x0) * 4);
-        box_blur_line_sse2(dst, 4, src, 4, rw, r, magic_bits);
+        box_blur_row_sse2(dst, src, rw, r, magic_bits);
     }
     // 第二遍：垂直（tmp → 帧缓冲）。按行主序整行累加，避免列优先的跨行步长访存。
     std::uint8_t *vert_out = pixels + (((static_cast<std::size_t>(y0) * full_width) + x0) * 4);
@@ -1303,45 +1340,100 @@ inline AURORA_AVX2_TARGET auto blur_div8_avx2(__m256i a, __m256i magic) -> __m25
     return _mm256_unpacklo_epi64(lo, hi);                              // [q0,q1,q2,q3 | q4,q5,q6,q7]
 }
 
-/// @brief 单条线整数 box blur 的 AVX2 滑动窗口实现：与 SSE2 版同构，acc 用 __m256i 低 4 路
-/// int32（单线模式），逐位一致；窗口计数除法改魔数乘移（blur_div8_avx2），避免每像素整数除法。
-/// @param dst 输出线首字节指针；就地写入各像素模糊结果。
-/// @param dst_step 输出线内相邻像素的字节步长。
-/// @param src 输入线首字节指针。
-/// @param src_step 输入线内相邻像素的字节步长。
-/// @param n  线上像素个数。
+/// @brief 发射单个像素：把 AVX2 累加器低 4 路做精确魔数除法并装配为 4 字节直写（水平遍边界的逐像素路径）。
+/// @param d 目标像素首字节指针。
+/// @param acc __m256i 累加值（仅低 128 位的 4 路有效）。
+/// @param magic 广播到 8 路的魔数 floor(2^32/(2r+1))+1。
+inline AURORA_AVX2_TARGET auto blur_emit4_avx2(std::uint8_t *d, __m256i acc, __m256i magic) -> void {
+    const __m256i q = blur_div8_avx2(acc, magic);
+    const __m256i w = _mm256_packus_epi32(q, q);
+    const __m256i b = _mm256_packus_epi16(w, w);
+    *reinterpret_cast<std::uint32_t *>(d) =
+        static_cast<std::uint32_t>(_mm_cvtsi128_si32(_mm256_castsi256_si128(b)));
+}
+
+/// @brief 水平遍整行整数 box blur 的 AVX2 实现：边界逐像素 + 内区按 8 像素块前缀和向量化，与标量逐位一致。
+/// 内区一次装载 8 个像素（32 字节）解包为 4 个 __m256i（各含 2 像素），算块内差值 `d_i` 后沿块前缀累加，
+/// 再逐组魔数除法 + `packus` 一次写 8 个像素；左/右边界采样需 clamp，保持逐像素。
+/// @param dst 输出行首像素指针（就地写入 n 个像素）。
+/// @param src 输入行首像素指针（n 个像素紧邻）。
+/// @param n  行内像素个数。
 /// @param r  窗口半径；计数 n_win = 2r+1 恒定，clamp 仅改变采样源不改计数。
-/// @param magic_bits 窗口计数 2r+1 对应的魔数 floor(2^32/(2r+1))+1（以标量传入，向量在此就地构造，
+/// @param magic_bits 窗口计数 2r+1 对应的魔数 floor(2^32/(2r+1))+1（标量传入，向量在此就地构造，
 ///        避免 256 位值跨函数调用被 GCC 以 vmovdqa 溢出到仅 16 字节对齐的栈槽）。
-inline AURORA_AVX2_TARGET AURORA_NOINLINE auto box_blur_line_avx2(std::uint8_t *dst, int dst_step,
-                                                                  const std::uint8_t *src, int src_step, int n, int r,
-                                                                  std::uint32_t magic_bits) -> void {
+inline AURORA_AVX2_TARGET AURORA_NOINLINE auto box_blur_row_avx2(std::uint8_t *dst, const std::uint8_t *src, int n,
+                                                                 int r, std::uint32_t magic_bits) -> void {
     const __m256i magic = _mm256_set1_epi32(static_cast<int>(magic_bits));
     alignas(32) int seed[8] = {};
     for (int k = -r; k <= r; ++k) {
         const int idx = std::clamp(k, 0, n - 1);
-        const std::uint8_t *p = src + (static_cast<std::size_t>(idx) * src_step);
+        const std::uint8_t *p = src + (static_cast<std::size_t>(idx) * 4);
         seed[0] += p[0];
         seed[1] += p[1];
         seed[2] += p[2];
         seed[3] += p[3];
     }
     __m256i acc = _mm256_loadu_si256(reinterpret_cast<__m256i *>(seed));
-    for (int x = 0; x < n; ++x) {
-        if (x > 0) {
-            const int ridx = std::clamp(x + r, 0, n - 1);
-            const int lidx = std::clamp(x - 1 - r, 0, n - 1);
-            const __m256i rv = blur_load4_avx2(src + (static_cast<std::size_t>(ridx) * src_step));
-            const __m256i lv = blur_load4_avx2(src + (static_cast<std::size_t>(lidx) * src_step));
-            acc = _mm256_sub_epi32(acc, lv);
-            acc = _mm256_add_epi32(acc, rv);
-        }
-        const __m256i q = blur_div8_avx2(acc, magic);
-        const __m256i w = _mm256_packus_epi32(q, q);
-        const __m256i b = _mm256_packus_epi16(w, w);
-        std::uint8_t *d = dst + (static_cast<std::size_t>(x) * dst_step);
-        *reinterpret_cast<std::uint32_t *>(d) =
-            static_cast<std::uint32_t>(_mm_cvtsi128_si32(_mm256_castsi256_si128(b)));
+    blur_emit4_avx2(dst, acc, magic);  // x = 0
+    const int left_end = std::min(n, r + 1);
+    int x = 1;
+    for (; x < left_end; ++x) {
+        const int ridx = std::clamp(x + r, 0, n - 1);
+        const int lidx = std::clamp(x - 1 - r, 0, n - 1);
+        acc = _mm256_sub_epi32(acc, blur_load4_avx2(src + (static_cast<std::size_t>(lidx) * 4)));
+        acc = _mm256_add_epi32(acc, blur_load4_avx2(src + (static_cast<std::size_t>(ridx) * 4)));
+        blur_emit4_avx2(dst + (static_cast<std::size_t>(x) * 4), acc, magic);
+    }
+    const int right_begin = std::max(left_end, n - r);
+    for (; x + 8 <= right_begin; x += 8) {
+        const std::uint8_t *pa = src + (static_cast<std::size_t>(x + r) * 4);
+        const std::uint8_t *ps = src + (static_cast<std::size_t>(x - 1 - r) * 4);
+        const __m128i a_lo = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pa));
+        const __m128i a_hi = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pa + 16));
+        const __m128i s_lo = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ps));
+        const __m128i s_hi = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ps + 16));
+        const __m256i d0 = _mm256_sub_epi32(_mm256_cvtepu8_epi32(a_lo), _mm256_cvtepu8_epi32(s_lo));
+        const __m256i d1 = _mm256_sub_epi32(_mm256_cvtepu8_epi32(_mm_srli_si128(a_lo, 8)),
+                                            _mm256_cvtepu8_epi32(_mm_srli_si128(s_lo, 8)));
+        const __m256i d2 = _mm256_sub_epi32(_mm256_cvtepu8_epi32(a_hi), _mm256_cvtepu8_epi32(s_hi));
+        const __m256i d3 = _mm256_sub_epi32(_mm256_cvtepu8_epi32(_mm_srli_si128(a_hi, 8)),
+                                            _mm256_cvtepu8_epi32(_mm_srli_si128(s_hi, 8)));
+        // 每个 d 含 2 像素（低 128 位=前一像素，高 128 位=后一像素）：先组内前缀（后像素 += 前像素），
+        // 再按组间进位（上一组末像素累计广播到两半道）累加，得到 8 个像素的独立滑窗值。
+        const __m256i g0 = _mm256_add_epi32(d0, _mm256_permute2x128_si256(d0, d0, 0x08));
+        const __m256i g1 = _mm256_add_epi32(d1, _mm256_permute2x128_si256(d1, d1, 0x08));
+        const __m256i g2 = _mm256_add_epi32(d2, _mm256_permute2x128_si256(d2, d2, 0x08));
+        const __m256i g3 = _mm256_add_epi32(d3, _mm256_permute2x128_si256(d3, d3, 0x08));
+        const __m256i base2 = _mm256_broadcastsi128_si256(_mm256_castsi256_si128(acc));
+        const __m256i p0 = _mm256_add_epi32(base2, g0);
+        const __m256i p1 = _mm256_add_epi32(_mm256_permute2x128_si256(p0, p0, 0x11), g1);
+        const __m256i p2 = _mm256_add_epi32(_mm256_permute2x128_si256(p1, p1, 0x11), g2);
+        const __m256i p3 = _mm256_add_epi32(_mm256_permute2x128_si256(p2, p2, 0x11), g3);
+        // 每个 q 含 2 像素（8 路 int32）：取 128 半道配对 packus → 8 word → 逐对合成字节。
+        const __m256i q0 = blur_div8_avx2(p0, magic);
+        const __m256i q1 = blur_div8_avx2(p1, magic);
+        const __m256i q2 = blur_div8_avx2(p2, magic);
+        const __m256i q3 = blur_div8_avx2(p3, magic);
+        const __m128i w0 = _mm_packus_epi32(_mm256_castsi256_si128(q0), _mm256_extracti128_si256(q0, 1));
+        const __m128i w1 = _mm_packus_epi32(_mm256_castsi256_si128(q1), _mm256_extracti128_si256(q1, 1));
+        const __m128i w2 = _mm_packus_epi32(_mm256_castsi256_si128(q2), _mm256_extracti128_si256(q2, 1));
+        const __m128i w3 = _mm_packus_epi32(_mm256_castsi256_si128(q3), _mm256_extracti128_si256(q3, 1));
+        std::uint8_t *d = dst + (static_cast<std::size_t>(x) * 4);
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(d), _mm_packus_epi16(w0, w1));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(d + 16), _mm_packus_epi16(w2, w3));
+        acc = _mm256_zextsi128_si256(_mm256_extracti128_si256(p3, 1));  // 下一块基准 = 本块末像素（x+7）
+    }
+    for (; x < right_begin; ++x) {  // 块尾（<8 像素），双索引仍在界内
+        acc = _mm256_sub_epi32(acc, blur_load4_avx2(src + (static_cast<std::size_t>(x - 1 - r) * 4)));
+        acc = _mm256_add_epi32(acc, blur_load4_avx2(src + (static_cast<std::size_t>(x + r) * 4)));
+        blur_emit4_avx2(dst + (static_cast<std::size_t>(x) * 4), acc, magic);
+    }
+    for (; x < n; ++x) {  // 右界需 clamp
+        const int ridx = std::clamp(x + r, 0, n - 1);
+        const int lidx = std::clamp(x - 1 - r, 0, n - 1);
+        acc = _mm256_sub_epi32(acc, blur_load4_avx2(src + (static_cast<std::size_t>(lidx) * 4)));
+        acc = _mm256_add_epi32(acc, blur_load4_avx2(src + (static_cast<std::size_t>(ridx) * 4)));
+        blur_emit4_avx2(dst + (static_cast<std::size_t>(x) * 4), acc, magic);
     }
 }
 
@@ -1369,7 +1461,7 @@ inline AURORA_AVX2_TARGET AURORA_NOINLINE auto blur_region_avx2(std::uint8_t *pi
     for (int y = 0; y < rh; ++y) {
         std::uint8_t *dst = tmp.data() + (static_cast<std::size_t>(y) * tmp_stride);
         const std::uint8_t *src = pixels + (((static_cast<std::size_t>(y0 + y) * full_width) + x0) * 4);
-        box_blur_line_avx2(dst, 4, src, 4, rw, r, magic_bits);
+        box_blur_row_avx2(dst, src, rw, r, magic_bits);
     }
     // 第二遍：垂直（tmp → 帧缓冲）。复用行主序 SSE4.1 内核：该遍历受内存带宽约束，
     // 16 通道除法已接近带宽上限，横向遍历仍走 AVX2 水平遍，避免再写一套 256 位 pack 交错代码。

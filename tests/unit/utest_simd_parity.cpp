@@ -152,7 +152,7 @@ auto check_linear_blend() -> void {
 auto check_box_blur() -> void {
     constexpr int full_width = 19;
     constexpr int full_height = 13;
-    const std::array<std::array<int, 5>, 8> regions{{
+    const std::array<std::array<int, 5>, 9> regions{{
         {2, 1, 13, 9, 1},
         {0, 0, 11, 7, 2},
         {3, 2, 7, 5, 3},
@@ -160,6 +160,7 @@ auto check_box_blur() -> void {
         {0, 0, 6, 5, 5},  // 窗口大于区域短边
         {2, 3, 10, 6, 6},  // 大半径 + 非对齐宽高
         {0, 0, 17, 10, 4},  // 较宽区域：整行分块（16 通道多块 + 4 通道尾块）的垂直行主序
+        {0, 0, 19, 9, 3},  // 宽 19：水平遍 8 像素块 + 尾块（非 8 整数倍）
         {0, 0, 5, 4, 2050},  // n = 4101 > 4096：回落标量整数除法
     }};
     for (const auto &region : regions) {
