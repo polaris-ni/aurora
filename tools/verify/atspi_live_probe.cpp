@@ -51,6 +51,9 @@
 //   static-found                       —— role=static 且 Name=订单总额（Text→STATIC 折算）
 //   relation-labelled-by               —— Accessible.GetRelationSet 回 LABELLED_BY，且目标
 //                                        Name=订单总额（entry 经 set_labelled_by 指向该 caption）
+//   relation-label-for                 —— 同一关系的**反向**：caption 的 GetRelationSet 回
+//                                        LABEL_FOR，目标 role=entry（断言角色而非名字：entry 的
+//                                        Name 已跟随 caption，按名字分不开两侧）
 //
 // 事件段验收项（同上 RES 行；全部由桥**主动推送**，客户端只被动收取）：
 //   evt-focus / evt-state-focused      —— Event.Focus 与 state-changed:focused(on=1)，
@@ -266,6 +269,26 @@ else:
 st = find_one(Atspi.Role.STATIC, '\u8ba2\u5355\u603b\u989d')
 res('pass' if st is not None else 'fail', 'static-found',
     'role=static name=\u8ba2\u5355\u603b\u989d')
+
+# Reverse relation: the caption is somebody's label, so GetRelationSet on it must carry a
+# LABEL_FOR (type 1) pointing back at the entry. Assert the target's *role* rather than its
+# name: the entry's Name follows the caption (referential labelling), so a name check cannot
+# tell the two apart. GI enum name may be absent => fall back to the protocol value 1.
+if st is None:
+    res('fail', 'relation-label-for', 'caption static not found')
+else:
+    label_for_type = int(safe(lambda: Atspi.RelationType.LABEL_FOR, 1) or 1)
+    back_roles = []
+    for rel in safe(lambda: Atspi.Accessible.get_relation_set(st), None) or []:
+        if int(safe(rel.get_relation_type, -1) or -1) != label_for_type:
+            continue
+        for i in range(int(safe(rel.get_n_targets, 0) or 0)):
+            tgt = safe(lambda i=i: rel.get_target(i), None)
+            if tgt is not None:
+                back_roles.append(int(safe(tgt.get_role, -1) or -1))
+    entry_role = int(safe(lambda: Atspi.Role.ENTRY, -1) or -1)
+    res('pass' if entry_role in back_roles else 'fail', 'relation-label-for',
+        'LABEL_FOR target roles=%s (entry=%d)' % (back_roles, entry_role))
 
 # ---- event phase: register exact listeners -> LISTENING -> GLib loop (events are pushed, never queried) ----
 from gi.repository import GLib

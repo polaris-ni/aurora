@@ -338,9 +338,9 @@ btn.set_on_click(au::TODO("handle_click"));   // 编译通过，运行时留可�
 - `set_stable_key` / `set_labelled_by` 同样「未声明不写键」，键名 `stable_key` / `labelled_by` 随基类 props 往返（可过 `to_json` / `from_json`）；`set_stable_key` 不动名字故不上报事件，`set_labelled_by` 变化上报 `NameChanged`。名字跟随的失效面：目标改名 ⇒ 引用者的 `name` 随之变化，`TreeDiff` 对**两侧节点各报一次** `FieldChange::Name`（判据在 `utest_a11y_diff.referenced_label_rename_propagates_name_to_dependent`）。
 - **动态性的边界（如实申报）**：名字跟随发生在「下一次语义树投影」，而投影是拉取式惰性的（事件只 `mark_dirty()`）。`Text::content` 等控件自带文案的变化**不上报** a11y 事件，故若一帧内再无其他脏源，读屏读到的仍是旧名。要即时跟随，请用 `set_accessibility_label()` 改标签源（上报 `NameChanged`）或让目标随任一已接线事件（取值 / 焦点 / 结构变化）一起更新。
 
-**三桥投影口径**：`set_labelled_by` 的关系对象在三条平台桥**均已投影**——Windows UIA（`UIA_LabeledByPropertyId`，真机判据见 `tools/verify/win32_ua_live_probe.cpp` #21）、浏览器 ARIA（`aria-labelledby` IDREF）、Linux AT-SPI（`GetRelationSet` 的 `LABELLED_BY` 项，签名 `a(ua(so))`，目标取 `labelled_by_id` 对应的对象路径）。投影的是**前向**关系（引用方 → 目标）；反向的 `LABEL_FOR`（目标 → 引用方）尚未投影——它要求全树反查「谁以我为目标」，属独立增量。
+**三桥投影口径**：`set_labelled_by` 的关系对象在三条平台桥**均已投影**——Windows UIA（`UIA_LabeledByPropertyId`，真机判据见 `tools/verify/win32_ua_live_probe.cpp` #21）、浏览器 ARIA（`aria-labelledby` IDREF）、Linux AT-SPI（`GetRelationSet` 的 `LABELLED_BY` 与 `LABEL_FOR` 两项，签名 `a(ua(so))`）。两向都投影：**前向** `LABELLED_BY`（引用方 → 目标）取 `labelled_by_id` 对应的对象路径；**反向** `LABEL_FOR`（目标 → 引用方）由折算层在快照同步时建的目标 → 引用方索引应答，不逐查询全树扫描。同一关系按类型聚成一行，类型升序（反向 1 在前、前向 2 在后），多个引用方聚成一行多目标。
 
-名字与关系共用同一判据 `labelled_by_id`，故不会出现「名字跟随了但关系说没有」的分叉。一处平台差异：AT-SPI 折算会裁剪装饰节点（`!is_control && !is_content`），若关系目标恰是被裁剪的那个，该节点没有可解析的对象路径，整条关系不投影（投影出去就是客户端无法解析的坏链）；此时引用方的 `name` 仍是目标的文案，只是失去「由 … 标注」这条可导航边。
+名字与关系共用同一判据 `labelled_by_id`，故不会出现「名字跟随了但关系说没有」的分叉。一处平台差异：AT-SPI 折算会裁剪装饰节点（`!is_control && !is_content`），没有可解析对象路径的节点不参与关系——前向看目标是否被裁剪、反向看引用方是否被裁剪，涉及它的那一侧整条不投影（投影出去就是客户端无法解析的坏链）；此时引用方的 `name` 仍是目标的文案，只是失去「由 … 标注」这条可导航边。
 
 **事件通道（两条并列，互不覆盖）。** 事件处理器在 `accessibility.h` 内是**进程级单槽**（`current_accessibility_event_handler()`，宿主用）；桥另经 `detail::a11y_broadcast_hook` 独立接收同一批事件。两条通道**并列**而非链式：宿主处理器永远被调用，桥广播独立生效，安装顺序无关（历史上「保存旧处理器 + 链式包裹」会让先安装者失效）。另有第三条并列通道 `detail::a11y_widget_destroy_hook`：控件实例销毁前**带上其指针**广播一次，供桥判定「我缓存的根是不是没了」（语义树事件只能给出宿主容器，无法承载这一判定）。
 

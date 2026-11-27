@@ -1508,8 +1508,8 @@ agree->set_labelled_by("sum-caption");             // 对标 `aria-labelledby`�
 所以引用只认键；② 引用方向任意（可指向树序更靠前的控件），链式（A→B→C）逐层解析，环与自引用在闭合处
 断掉；③ 未命中、目标自身无名 ⇒ **保留本控件原名**并降级申报一次，绝不念空；④ 同树重名取先序第一个；
 ⑤ 三桥都吃这个解析结果：Windows 投 `UIA_LabeledByPropertyId`、浏览器投 `aria-labelledby`、
-Linux 投 `GetRelationSet` 的 `LABELLED_BY`（签名 `a(ua(so))`；反向的 `LABEL_FOR` 未投影，属独立
-增量）；⑥ 跟随发生在下一次语义树投影，而投影是
+Linux 投 `GetRelationSet` 的 `LABELLED_BY` 与 `LABEL_FOR` 两向（签名 `a(ua(so))`；反向关系由
+模型在快照同步时建的目标 → 引用方索引应答）；⑥ 跟随发生在下一次语义树投影，而投影是
 惰性的——若目标经 `set_accessibility_label()` 改名会即时上报 `NameChanged` 触发投影，若只改 `Text`
 自带文案则等下一次脏源（见 `01-core.md` §7.2 的动态性边界）。
 

@@ -342,6 +342,7 @@ auto AtspiModel::sync(const a11y::TreeSnapshot &snap) -> void {
     order_.clear();
     by_id_.clear();
     kids_.clear();
+    labelled_by_rev_.clear();
     std::unordered_map<std::uint64_t, std::string> old_paths;
     old_paths.swap(by_path_id_cache_);
     // 注：old_paths 用成员缓存中转（见 header 的 by_path_id_cache_）——保留「同 id ⇒ 同路径」
@@ -371,6 +372,11 @@ auto AtspiModel::sync(const a11y::TreeSnapshot &snap) -> void {
         order_.push_back(LiveNode{.id = ns.id, .parent_id = parent, .path = std::move(path)});
         kids_[parent].push_back(ns.id);
         eff_parent[ns.id] = ns.id;
+        // 反关系索引只收存活节点作引用方（被裁剪的节点不在树上，不会有人查它的关系）：
+        // 目标一侧是否存活留给查询时的 `ref_of` 判，与前向共用同一条裁剪判据。
+        if (ns.node.labelled_by_id != 0) {
+            labelled_by_rev_[ns.node.labelled_by_id].push_back(ns.id);
+        }
     }
     by_id_.clear();
     by_path_.clear();
@@ -660,19 +666,40 @@ auto AtspiModel::do_action(std::uint64_t id, std::int32_t index) const -> bool {
 
 auto AtspiModel::relations(std::uint64_t id) const -> std::vector<AtspiRelationRow> {
     const a11y::NodeSnapshot *n = node(id);
-    if (n == nullptr || n->node.labelled_by_id == 0) {
-        return {};
+    if (n == nullptr) {
+        return {};  // 合成 App/Frame 与未知 id：无关系（空表是合法结果，不是错误）
     }
-    // 目标被裁剪（!is_control && !is_content 的装饰节点）⇒ 无对象路径可引用，整条关系不投影：
-    // 投影成空引用比投影成「指向 null path 的关系」更安全，后者会被 libatspi 当成坏链静默丢。
-    const AtspiRef target = ref_of(n->node.labelled_by_id);
-    if (target.is_null()) {
-        return {};
+    std::vector<AtspiRelationRow> rows;
+
+    // 反向 `LABEL_FOR`（类型 1）：本节点是别人的标签 ⇒ 指回引用方。索引在 `sync` 建好，
+    // 这里只做存活过滤——引用方被裁剪时 `ref_of` 回 null 引用，同前向的裁剪判据对称。
+    if (const auto it = labelled_by_rev_.find(id); it != labelled_by_rev_.end()) {
+        AtspiRelationRow row;
+        row.type = atspi::relation_label_for;
+        for (const std::uint64_t src : it->second) {
+            const AtspiRef source = ref_of(src);
+            if (!source.is_null()) {
+                row.targets.push_back(source);
+            }
+        }
+        if (!row.targets.empty()) {
+            rows.push_back(std::move(row));
+        }
     }
-    AtspiRelationRow row;
-    row.type = atspi::relation_labelled_by;
-    row.targets.push_back(target);
-    return {std::move(row)};
+
+    // 前向 `LABELLED_BY`（类型 2）：读语义树解析结果，不重新解析控件上的键。
+    if (n->node.labelled_by_id != 0) {
+        // 目标被裁剪（!is_control && !is_content 的装饰节点）⇒ 无对象路径可引用，整条关系不投影：
+        // 投影成空引用比投影成「指向 null path 的关系」更安全，后者会被 libatspi 当成坏链静默丢。
+        const AtspiRef target = ref_of(n->node.labelled_by_id);
+        if (!target.is_null()) {
+            AtspiRelationRow row;
+            row.type = atspi::relation_labelled_by;
+            row.targets.push_back(target);
+            rows.push_back(std::move(row));
+        }
+    }
+    return rows;
 }
 
 auto AtspiModel::extents(std::uint64_t id, std::uint32_t coord) const -> AtspiRectI {

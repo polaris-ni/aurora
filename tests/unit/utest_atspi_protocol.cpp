@@ -610,12 +610,99 @@ AURORA_TEST_CASE(model_relation_set_projects_labelled_by) {
     AURORA_TEST_CHECK_STREQ(rows[0].targets[0].path.c_str(), model.path_of_id(11).c_str());
     AURORA_TEST_CHECK_NE(rows[0].targets[0].path, model.path_of_id(12));  // 目标不是自身
 
+    // 目标一侧（11）不是空表：反向 `LABEL_FOR` 指回引用方 —— 这是「由 X 标注」的镜像导航，
+    // 详情见 `model_relation_set_projects_label_for`。合成 App / Frame 与未知 id 仍一律空表。
+    const auto reverse = model.relations(11);
+    AURORA_TEST_REQUIRE_EQ(reverse.size(), std::size_t{1});
+    AURORA_TEST_CHECK_EQ(reverse[0].type, std::uint32_t{relation_label_for});
+    AURORA_TEST_REQUIRE_EQ(reverse[0].targets.size(), std::size_t{1});
+    AURORA_TEST_CHECK_STREQ(reverse[0].targets[0].path.c_str(), model.path_of_id(12).c_str());
+
     // 未声明关系、合成节点（App/Frame）、未知 id：一律空表 —— 「有关系集接口但为空」不是错误，
     // 故这里断言的是「无关系」，桥据此写空数组而非回错误。
-    AURORA_TEST_CHECK_TRUE(model.relations(11).empty());
     AURORA_TEST_CHECK_TRUE(model.relations(AURORA_ATSPI_APP_ID).empty());
     AURORA_TEST_CHECK_TRUE(model.relations(AURORA_ATSPI_FRAME_ID).empty());
     AURORA_TEST_CHECK_TRUE(model.relations(9999).empty());
+}
+
+AURORA_TEST_CASE(model_relation_set_projects_label_for) {
+    // 反关系不能从单节点字段读出：目标节点上没有「谁以我为标签」的字段，只能全树反查。
+    // 本用例钉两件事：反向行落在**目标**节点上、目标引用指向**引用方**（不是自身）。
+    TreeSnapshot snap = snapshot({
+        leaf(10, 0, AccessibilityRole::Generic, "root"),
+        leaf(11, 10, AccessibilityRole::Text, "User name"),
+        leaf(12, 10, AccessibilityRole::TextInput, ""),
+        leaf(13, 10, AccessibilityRole::TextInput, ""),
+    });
+    snap.flat[2].node.labelled_by_id = 11;
+    snap.flat[3].node.labelled_by_id = 11;  // 两个控件共用同一标签
+
+    AtspiModel model{test_env()};
+    model.sync(snap);
+
+    const auto rows = model.relations(11);
+    AURORA_TEST_REQUIRE_EQ(rows.size(), std::size_t{1});
+    AURORA_TEST_CHECK_EQ(rows[0].type, std::uint32_t{relation_label_for});
+    // 一条关系、多目标：AT-SPI 的关系集按类型聚合，不是「每对一条」。
+    AURORA_TEST_REQUIRE_EQ(rows[0].targets.size(), std::size_t{2});
+    AURORA_TEST_CHECK_STREQ(rows[0].targets[0].path.c_str(), model.path_of_id(12).c_str());
+    AURORA_TEST_CHECK_STREQ(rows[0].targets[1].path.c_str(), model.path_of_id(13).c_str());
+    AURORA_TEST_CHECK_NE(rows[0].targets[0].path, model.path_of_id(11));  // 目标不是自身
+    AURORA_TEST_CHECK_STREQ(rows[0].targets[0].bus.c_str(), ":1.42");
+
+    // 引用方自身没有反向行（它只是「被标注者」，不是别人的标签）。
+    const auto entry_rows = model.relations(12);
+    AURORA_TEST_REQUIRE_EQ(entry_rows.size(), std::size_t{1});
+    AURORA_TEST_CHECK_EQ(entry_rows[0].type, std::uint32_t{relation_labelled_by});
+}
+
+AURORA_TEST_CASE(model_relation_set_orders_label_for_before_labelled_by) {
+    // 中间节点同时是「别人的标签」与「有标签的控件」：两向都要投影，且顺序确定为类型升序
+    // （LABEL_FOR=1 在前、LABELLED_BY=2 在后）——顺序漂移会让按索引读行的客户端取错关系。
+    TreeSnapshot snap = snapshot({
+        leaf(10, 0, AccessibilityRole::Generic, "root"),
+        leaf(11, 10, AccessibilityRole::Text, "Group"),
+        leaf(12, 10, AccessibilityRole::TextInput, ""),  // 以 11 为标签
+        leaf(13, 10, AccessibilityRole::Text, "Outer"),  // 11 以 13 为标签
+    });
+    snap.flat[2].node.labelled_by_id = 11;
+    snap.flat[1].node.labelled_by_id = 13;
+
+    AtspiModel model{test_env()};
+    model.sync(snap);
+
+    const auto rows = model.relations(11);
+    AURORA_TEST_REQUIRE_EQ(rows.size(), std::size_t{2});
+    AURORA_TEST_CHECK_EQ(rows[0].type, std::uint32_t{relation_label_for});
+    AURORA_TEST_CHECK_EQ(rows[1].type, std::uint32_t{relation_labelled_by});
+    AURORA_TEST_CHECK_STREQ(rows[0].targets[0].path.c_str(), model.path_of_id(12).c_str());
+    AURORA_TEST_CHECK_STREQ(rows[1].targets[0].path.c_str(), model.path_of_id(13).c_str());
+}
+
+AURORA_TEST_CASE(model_relation_set_drops_trimmed_referencing_node) {
+    // 反向的裁剪判据与前向对称：引用方被裁掉（装饰节点不入存活表）⇒ 它的路径无从解析，
+    // 目标节点上那条 LABEL_FOR 就不该投影 —— 否则客户端会拿到指向空引用的坏链。
+    TreeSnapshot snap = snapshot({
+        leaf(10, 0, AccessibilityRole::Generic, "root"),
+        leaf(11, 10, AccessibilityRole::Text, "User name"),
+        leaf(12, 11, AccessibilityRole::TextInput, ""),
+    });
+    snap.flat[2].node.labelled_by_id = 11;
+    snap.flat[2].node.is_control = false;
+    snap.flat[2].node.is_content = false;
+
+    AtspiModel model{test_env()};
+    model.sync(snap);
+    AURORA_TEST_CHECK_FALSE(model.exists(12));  // 已在裁剪中出表
+    AURORA_TEST_CHECK_TRUE(model.relations(11).empty());
+
+    // 反向对照：引用方存活时同一条反关系照常投影（证明空表来自裁剪判据，不是用例没装配）。
+    snap.flat[2].node.is_control = true;
+    AtspiModel model2{test_env()};
+    model2.sync(snap);
+    const auto rows = model2.relations(11);
+    AURORA_TEST_REQUIRE_EQ(rows.size(), std::size_t{1});
+    AURORA_TEST_CHECK_EQ(rows[0].type, std::uint32_t{relation_label_for});
 }
 
 AURORA_TEST_CASE(model_relation_set_drops_unresolvable_target) {
