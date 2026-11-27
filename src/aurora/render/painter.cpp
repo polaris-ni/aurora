@@ -1970,6 +1970,21 @@ struct GradientSpan {
     std::size_t seg;
     bool increasing;
 
+    /// @brief 按 sample 的同一条件推进色标段号并返回；仅在 0 < t < 1 时调用（饱和端点不推进）。
+    auto locate(float t) -> std::size_t {
+        const std::size_t n = stops->size();
+        if (increasing) {
+            while (seg + 2U < n && t > (*stops)[seg + 1U]) {
+                ++seg;
+            }
+        } else {
+            while (seg > 0U && t <= (*stops)[seg]) {
+                --seg;
+            }
+        }
+        return seg;
+    }
+
     auto sample(float t) -> Color {
         if (colors->size() == 1 || t <= 0.0F) {
             return colors->front();
@@ -2358,6 +2373,11 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
     }
     const bool radial_segmented =
         !normalized_stops.empty() && normalized_stops.front() <= 0.0F && normalized_stops.back() >= 1.0F;
+    // 按段复用扫描线内核的守卫：全不透明色 + 全局透明度为 1 + 无圆角裁剪（全覆写区即行区间）。
+    // 成立时同段连续 run 交给 gradient_radial_fill；否则逐像素采样，写出口径不变。
+    const bool span_batch =
+        radial_segmented && global_alpha_ == 1.0 && grad_rounded_count == 0 &&
+        std::all_of(normalized_colors.begin(), normalized_colors.end(), [](const Color &c) { return c.a == 255; });
 
     // 行内全覆写区的像素写入：分段与回退两路共用，量化与混合口径逐字一致。
     const auto write_opaque_pixel = [&](std::uint8_t *row_ptr, int x_base, int x, const Color &c) -> void {
@@ -2403,24 +2423,72 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
             if (radial_segmented) {
                 // t = dist/r 在 x 方向呈 V 形：cx 左侧随 x 递减、右侧递增。按 cx 拆两段，
                 // 各自单向推进色标索引；sqrt 几何与量化口径与回退路径逐字一致。
+                // 守卫成立时，把同段且 t 严格在 (0,1) 内的连续 run 交给扫描线内核（RGB+A=255），
+                // t 饱和端点仍走逐像素采样以保留 front()/back() 早退与段号不推进的语义。
                 const std::size_t n = normalized_stops.size();
                 const int left_end = std::min(safe_x1, std::max(safe_x0, static_cast<int>(std::floor(cx))));
-                GradientSpan left{
-                    .colors = &normalized_colors, .stops = &normalized_stops, .seg = n - 2U, .increasing = false};
-                for (int x = safe_x0; x < left_end; ++x) {
-                    const float px = static_cast<float>(x) - cx;
-                    const float dist = std::sqrt((px * px) + (py * py));
-                    const float t = std::max(0.0F, std::min(1.0F, dist * inv_r));
-                    write_opaque_pixel(row, x0, x, left.sample(t));
-                }
-                GradientSpan right{
-                    .colors = &normalized_colors, .stops = &normalized_stops, .seg = 0U, .increasing = true};
-                for (int x = left_end; x < safe_x1; ++x) {
-                    const float px = static_cast<float>(x) - cx;
-                    const float dist = std::sqrt((px * px) + (py * py));
-                    const float t = std::max(0.0F, std::min(1.0F, dist * inv_r));
-                    write_opaque_pixel(row, x0, x, right.sample(t));
-                }
+                const float py2 = py * py;
+                const auto fill_half = [&](int xa, int xb, bool increasing) {
+                    if (xa >= xb) {
+                        return;
+                    }
+                    GradientSpan span{.colors = &normalized_colors,
+                                      .stops = &normalized_stops,
+                                      .seg = increasing ? 0U : n - 2U,
+                                      .increasing = increasing};
+                    int x = xa;
+                    while (x < xb) {
+                        const float px = static_cast<float>(x) - cx;
+                        const float dist = std::sqrt((px * px) + py2);
+                        const float t = std::max(0.0F, std::min(1.0F, dist * inv_r));
+                        const bool interior = t > 0.0F && t < 1.0F;
+                        if (!interior) {
+                            write_opaque_pixel(row, x0, x, span.sample(t));
+                            ++x;
+                            continue;
+                        }
+                        if (!span_batch) {
+                            write_opaque_pixel(row, x0, x, span.sample(t));
+                            ++x;
+                            continue;
+                        }
+                        const std::size_t seg = span.locate(t);
+                        int run_end = x + 1;
+                        while (run_end < xb) {
+                            const float rpx = static_cast<float>(run_end) - cx;
+                            const float rdist = std::sqrt((rpx * rpx) + py2);
+                            const float rt = std::max(0.0F, std::min(1.0F, rdist * inv_r));
+                            const bool rinterior = rt > 0.0F && rt < 1.0F;
+                            if (!rinterior) {
+                                break;
+                            }
+                            std::size_t probe = seg;
+                            if (increasing) {
+                                while (probe + 2U < n && rt > normalized_stops[probe + 1U]) {
+                                    ++probe;
+                                }
+                            } else {
+                                while (probe > 0U && rt <= normalized_stops[probe]) {
+                                    --probe;
+                                }
+                            }
+                            if (probe != seg) {
+                                break;  // 段切换：当前 run 在此收口，下一轮从新段开始
+                            }
+                            ++run_end;
+                        }
+                        const Color &ca = normalized_colors[seg];
+                        const Color &cb = normalized_colors[seg + 1U];
+                        const std::uint8_t g0[4] = {ca.r, ca.g, ca.b, 255};
+                        const std::uint8_t g1[4] = {cb.r, cb.g, cb.b, 255};
+                        const float stop0 = normalized_stops[seg];
+                        gradient_radial_fill(row + (static_cast<std::size_t>(x - x0) * 4U), x, run_end - x, cx, py2,
+                                             inv_r, g0, g1, stop0, normalized_stops[seg + 1U] - stop0);
+                        x = run_end;
+                    }
+                };
+                fill_half(safe_x0, left_end, false);
+                fill_half(left_end, safe_x1, true);
             } else {
                 for (int x = safe_x0; x < safe_x1; ++x) {
                     const float px = static_cast<float>(x) - cx;

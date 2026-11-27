@@ -449,7 +449,9 @@ au::Column{}
 | `blend_region(Rect, BlendMode, Color, float)` | 区域混合模式 |
 | `mask_region(Rect, ShaderMaskKind, float)` | 遮罩 |
 
-**羽化带与渐变的取整口径**：`draw_line` / `stroke_polyline` 的包围盒空像素以 `dist² > (hw+0.5)²`（含小幅余量）提前剔除，等价于原「`cov<=0` 后 `continue`」——被剔除的像素本就不写入；带内仍逐像素求距离、`saturate(hw+0.5−dist)` 与 `lround` 量化，圆帽 / 连接语义不变。`draw_radial_gradient` 的多色标行内全覆写区在色标已规范化（等长、非降、首标 ≤0）时按 `t = dist/r` 沿 x 的 V 形拆两段单调推进色标索引，免掉逐像素 `sample_gradient` 的线性搜索；`dist` 的 `sqrt`、插值表达式与 alpha 量化逐字不变，末标 <1 时补同色尾平台（与 `t>` 末标回退尾色逐位一致）。乱序 / 长度不符等形态一律回落原逐像素采样。两处均受 §8.1 的逐位对照与变异自证约束。
+**羽化带与渐变的取整口径**：`draw_line` / `stroke_polyline` 的包围盒空像素以 `dist² > (hw+0.5)²`（含小幅余量）提前剔除，等价于原「`cov<=0` 后 `continue`」——被剔除的像素本就不写入；带内仍逐像素求距离、`saturate(hw+0.5−dist)` 与 `lround` 量化，圆帽 / 连接语义不变。`draw_radial_gradient` 的多色标行内全覆写区在色标已规范化（等长、非降、首标 ≤0）时按 `t = dist/r` 沿 x 的 V 形拆两段单调推进色标索引，免掉逐像素 `sample_gradient` 的线性搜索；`dist` 的 `sqrt`、插值表达式与 alpha 量化逐字不变，末标 <1 时补同色尾平台（与 `t>` 末标回退尾色逐位一致）。乱序 / 长度不符等形态一律回落原逐像素采样。在此基础上，各色标全不透明（`a == 255`）、`global_alpha == 1` 且无圆角裁剪时，把同一色标段且 `t` 严格在 `(0,1)` 内的连续 run 交给 `render/detail/painter_simd.h` 的 `gradient_radial_fill`（标量 / SSE2 / AVX2 运行时分发）；`t <= 0` / `t >= 1` 的饱和端点仍逐像素取首 / 尾色且不推进段索引，与 `GradientSpan::sample` 的早退语义逐位一致。守卫不成立或带圆角裁剪时回落原逐像素路径。两处均受 §8.1 的逐位对照与变异自证约束。
+
+**区域模糊的窗口计数除法**：`blur_region` 的分离式两遍 box blur 窗口计数 `n = 2r+1` 恒定（越界侧钳制到区域内只改变采样源、不改计数），结果定义为 `acc/n` 的正整数截断。SSE2 / AVX2 内核以精确魔数乘移 `q = (acc·m) >> 32`（`m = floor(2^32/n)+1`）替代逐像素逐通道的整数除法，对 `acc ≤ 255·n` 且 `n ≤ 4096` 与标量整除逐位一致；`n > 4096`（病理级大半径）回落标量整数除法路径。滑动窗口求和、钳制与两遍分离语义不变，标量黄金 / SSE2 / AVX2 逐位一致由 `utest_simd_parity` 钉住。**垂直遍按行主序实现**：维护一行 int32 累加器按行序读写 tmp 与帧缓冲（种子为 `Σ tmp[clamp(k,0,rh-1)]` 的整行累加，之后逐行 `acc += 下行 − 上行`），按 16 通道做精确魔数除法 + `packus` 整行直写，消除列优先遍历在大区域上的跨行步长缓存抖动；整数加法重排与列优先逐位一致。
 
 **gamma 混合的取整形式**：`linear_to_srgb`（`render/detail/gamma_lut.h`）的 12 位量化取整一律用 `v × 4095 + 0.5` 后向零截断再夹取，标量与 SSE2 / AVX2 共用同一形式；**不得**改回 `std::lroundf`——它在优化构建下不被内联，每通道一次 libm 调用（单像素三次），既拖慢所有 1 像素混合（`set_pixel` / `blend_pixel` / 半透明合成 / 线条羽化 / 文本降级），又与 SIMD 形式分叉。两者在非负域逐位相同（`x + 0.5` 在 float 中精确可表示，截断即四舍五入），越界差异被夹取吸收；由 `utest_gamma_lut` 的参考比对用例钉住。
 

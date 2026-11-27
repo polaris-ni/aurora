@@ -482,6 +482,46 @@ AURORA_TEST_CASE(radial_gradient_segmented_matches_per_pixel_reference) {
     }
 }
 
+// 守卫成立时多色标径向的全覆写区按段复用扫描线内核；把 global_alpha 取略小于 1（量化后 alpha
+// 仍为 255、守卫失败）即走逐像素回退。两条路径的写出口径相同，缓冲必须逐字节一致。
+AURORA_TEST_CASE(radial_gradient_span_batch_matches_per_pixel_fallback) {
+    struct Scene {
+        Point center;
+        float radius;
+        std::vector<Color> colors;
+        std::vector<float> stops;
+    };
+    const Scene scenes[] = {
+        {
+            .center = Point{.x = 20.0F, .y = 21.0F},
+            .radius = 34.0F,
+            .colors = {Color{12, 32, 52, 255}, Color{80, 120, 160, 255}, Color{210, 190, 170, 255},
+                       Color{250, 40, 30, 255}},
+            .stops = {0.0F, 0.2F, 0.55F, 1.0F},
+        },
+        {
+            .center = Point{.x = 11.5F, .y = 16.25F},
+            .radius = 24.0F,
+            .colors = {Color{5, 15, 25, 255}, Color{70, 100, 130, 255}, Color{230, 220, 210, 255}},
+            .stops = {0.0F, 0.35F, 0.8F},  // 末标 < 1：触发补尾平台，仍是分段路径
+        },
+    };
+    const Rect canvas = rect_at(0.0F, 0.0F, 48.0F, 48.0F);
+    for (const Scene &s : scenes) {
+        Painter batched;
+        batched.begin(48, 48);
+        batched.set_alpha(1.0);
+        batched.draw_radial_gradient(canvas, s.center, s.radius, s.colors, s.stops);
+
+        Painter fallback;
+        fallback.begin(48, 48);
+        fallback.set_alpha(0.999999);
+        fallback.draw_radial_gradient(canvas, s.center, s.radius, s.colors, s.stops);
+
+        AURORA_TEST_REQUIRE_TRUE(buffers_equal(batched, fallback));
+    }
+}
+
 AURORA_TEST_CASE(draw_line_covers_diagonal) {
     Painter p;
     p.begin(6, 6);
