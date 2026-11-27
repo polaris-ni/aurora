@@ -658,6 +658,23 @@ auto AtspiModel::do_action(std::uint64_t id, std::int32_t index) const -> bool {
     return env_.perform(w, AccessibilityActionRequest{.action = rows[static_cast<std::size_t>(index)].action});
 }
 
+auto AtspiModel::relations(std::uint64_t id) const -> std::vector<AtspiRelationRow> {
+    const a11y::NodeSnapshot *n = node(id);
+    if (n == nullptr || n->node.labelled_by_id == 0) {
+        return {};
+    }
+    // 目标被裁剪（!is_control && !is_content 的装饰节点）⇒ 无对象路径可引用，整条关系不投影：
+    // 投影成空引用比投影成「指向 null path 的关系」更安全，后者会被 libatspi 当成坏链静默丢。
+    const AtspiRef target = ref_of(n->node.labelled_by_id);
+    if (target.is_null()) {
+        return {};
+    }
+    AtspiRelationRow row;
+    row.type = atspi::relation_labelled_by;
+    row.targets.push_back(target);
+    return {std::move(row)};
+}
+
 auto AtspiModel::extents(std::uint64_t id, std::uint32_t coord) const -> AtspiRectI {
     if (id == AURORA_ATSPI_FRAME_ID) {
         const a11y::NodeSnapshot *root = ((snap_ != nullptr) && !snap_->flat.empty()) ? snap_->flat.data() : nullptr;

@@ -49,6 +49,8 @@
 //   button-extents                     —— Component.GetExtents(SCREEN) 非空盒
 //   entry-found / entry-text / entry-char-count  —— role=entry + Text 接口（码点口径）
 //   static-found                       —— role=static 且 Name=订单总额（Text→STATIC 折算）
+//   relation-labelled-by               —— Accessible.GetRelationSet 回 LABELLED_BY，且目标
+//                                        Name=订单总额（entry 经 set_labelled_by 指向该 caption）
 //
 // 事件段验收项（同上 RES 行；全部由桥**主动推送**，客户端只被动收取）：
 //   evt-focus / evt-state-focused      —— Event.Focus 与 state-changed:focused(on=1)，
@@ -242,6 +244,25 @@ if ent is not None:
     n = int(safe(lambda: Atspi.Text.get_character_count(ent), -1) or -1)
     res('pass' if n == 3 else 'fail', 'entry-char-count', 'count=%d' % n)
 
+# Relation set: the forward LABELLED_BY declared by set_labelled_by (entry -> caption).
+# Fall back to raw 2 when the GI enum name is missing: the protocol value is the judge,
+# and an absent Python name must not silently turn the check into a pass.
+labelled_by_type = int(safe(lambda: Atspi.RelationType.LABELLED_BY, 2) or 2)
+rels = safe(lambda: Atspi.Accessible.get_relation_set(ent), None)
+if rels is None:
+    res('fail', 'relation-labelled-by', 'Atspi.Accessible.get_relation_set unavailable')
+else:
+    labelled = []
+    for rel in rels:
+        if int(safe(rel.get_relation_type, -1) or -1) != labelled_by_type:
+            continue
+        for i in range(int(safe(rel.get_n_targets, 0) or 0)):
+            tgt = safe(lambda i=i: rel.get_target(i), None)
+            if tgt is not None:
+                labelled.append(safe(tgt.get_name, ''))
+    res('pass' if '\u8ba2\u5355\u603b\u989d' in labelled else 'fail', 'relation-labelled-by',
+        'LABELLED_BY targets=%s' % labelled)
+
 st = find_one(Atspi.Role.STATIC, '\u8ba2\u5355\u603b\u989d')
 res('pass' if st is not None else 'fail', 'static-found',
     'role=static name=\u8ba2\u5355\u603b\u989d')
@@ -358,13 +379,20 @@ struct ProbeWidgets {
     probe.entry = static_cast<aurora::TextInput *>(&entry_node.widget());
     probe.list = static_cast<aurora::ReorderableList<std::string> *>(&list_node.widget());
     // NOLINTEND(cppcoreguidelines-pro-type-static-cast-downcast)
+    // 关系集夹具：caption 声明稳定键，entry 以 `set_labelled_by` 指向它 ⇒ entry 的
+    // GetRelationSet 应回一条 LABELLED_BY，目标路径解析到 caption 的对象。代价是 entry 的
+    // Name 跟随成「订单总额」（引用式关联的最高优先级），故 entry 只按角色查找、不断言名字。
+    auto caption =
+        // CJK-LITERAL: cjk-fixture - the client asserts the STATIC node and the LABELLED_BY target by this Han Name
+        aurora::Node{aurora::Text{aurora::TextProps().set_content(aurora::LocalizedString{"订单总额"})}};
+    caption.widget().set_stable_key("sum-caption");
+    probe.entry->set_labelled_by("sum-caption");
     probe.items = std::move(items);
     probe.root = aurora::Node{aurora::Column{
         std::move(button),
         entry_node,
         list_node,
-        // CJK-LITERAL: cjk-fixture - the client asserts the STATIC node by this exact Han Name
-        aurora::Text{aurora::TextProps().set_content(aurora::LocalizedString{"订单总额"})},
+        std::move(caption),
     }};
     return probe;
 }

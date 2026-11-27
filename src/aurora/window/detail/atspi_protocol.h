@@ -131,6 +131,17 @@ enum State : std::uint32_t {
     state_read_only = 43,
 };
 
+// AtspiRelationType 序号（本桥用到的子集）。
+// 同 Role：上游 AtspiRelationType 常量与 D-Bus 线协议值域（签名 `u`）的逐字镜像，底层类型须保持
+// std::uint32_t、刻意 unscoped 以便与上游常量直接互转——官方名镜像豁免（CODING_STANDARDS.md §2）。
+// 两者互为反关系：A 的 LABELLED_BY 目标 B，等价于 B 的 LABEL_FOR 目标 A。本桥目前只投影前向
+// （`set_labelled_by` 显式声明的那一侧）；反关系须全树反查「谁以我为目标」，属独立增量。
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class,performance-enum-size)
+enum RelationType : std::uint32_t {
+    relation_label_for = 1,
+    relation_labelled_by = 2,
+};
+
 // AtspiCoordType（Component/Text 几何坐标系参数）。
 // 同 Role：上游 AtspiCoordType 常量与 D-Bus 线协议值域（签名 `u`）的逐字镜像，底层类型须保持
 // std::uint32_t、刻意 unscoped 以便与上游常量直接互转——官方名镜像豁免（CODING_STANDARDS.md §2）。
@@ -180,6 +191,12 @@ struct AtspiActionRow {
     std::string localized;  ///< 本地化显示名（当前同名；i18n 接入后替换）
     std::string keybinding;  ///< 键绑定（Aurora 控件语义未导出 ⇒ 恒空）
     AccessibilityAction action = AccessibilityAction::None;
+};
+
+/// @brief Relation 接口的一行（GetRelationSet 的元素 `(ua(so))` 的中立值形态）。
+struct AtspiRelationRow {
+    std::uint32_t type = 0;  ///< AtspiRelationType 序号
+    std::vector<AtspiRef> targets;  ///< 目标对象引用（至少一项；空表的关系没有投影意义）
 };
 
 /// @brief Cache.GetItems 的一行（签名 `((so)(so)(so)iiassusau)` 的中立值形态）。
@@ -296,6 +313,17 @@ class AtspiModel {
     // ---- org.a11y.atspi.Action ----
     [[nodiscard]] auto actions(std::uint64_t id) const -> std::vector<AtspiActionRow>;
     [[nodiscard]] auto do_action(std::uint64_t id, std::int32_t index) const -> bool;
+
+    // ---- org.a11y.atspi.Accessible（关系集）----
+    /// @brief 该节点的关系集（目前只有 `set_labelled_by` 声明的 LABELLED_BY 一条）。
+    ///
+    /// 关系的存在性以语义树解析结果 `labelled_by_id` 为准，而不是控件上声明的键：目标未入树、
+    /// 目标无名、引用成环三种情形在语义树层就已把 `labelled_by_id` 归零（见
+    /// `apply_labelled_by_relations`），此处只补一道「目标被 AT-SPI 树裁剪」的判据——被裁剪的
+    /// 节点没有可解析的对象路径，投影出去就是一条指向空引用的关系，客户端会当成坏链。
+    /// @param id 节点 id（合成 App/Frame 无关系，返回空表）。
+    /// @return 关系行表；无关系返回空表（桥据此写空数组，而非错误）。
+    [[nodiscard]] auto relations(std::uint64_t id) const -> std::vector<AtspiRelationRow>;
 
     // ---- org.freedesktop.DBus.Properties ----
     [[nodiscard]] auto prop_get(std::uint64_t id, const std::string &iface, const std::string &prop) const

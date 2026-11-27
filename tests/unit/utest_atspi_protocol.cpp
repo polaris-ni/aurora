@@ -38,6 +38,7 @@ using aurora::detail::AtspiEnv;
 using aurora::detail::AtspiModel;
 using aurora::detail::AtspiPropValue;
 using aurora::detail::AtspiRef;
+using aurora::detail::AtspiRelationRow;
 using aurora::detail::AURORA_ATSPI_APP_ID;
 using aurora::detail::AURORA_ATSPI_FRAME_ID;
 using aurora::detail::atspi::coord_screen;
@@ -52,6 +53,8 @@ using aurora::detail::atspi::k_iface_text;
 using aurora::detail::atspi::k_iface_value;
 using aurora::detail::atspi::k_null_path;
 using aurora::detail::atspi::k_registry_root_path;
+using aurora::detail::atspi::relation_label_for;
+using aurora::detail::atspi::relation_labelled_by;
 using aurora::detail::atspi::state_defunct;
 using aurora::detail::atspi::state_editable;
 using aurora::detail::atspi::state_enabled;
@@ -581,6 +584,62 @@ AURORA_TEST_CASE(model_properties_get_set) {
     AURORA_TEST_CHECK_FALSE(model.prop_set(11, k_iface_value, "CurrentValue", dv));  // 无活控件 ⇒ 设值失败
 
     AURORA_TEST_CHECK_TRUE(model.prop_get(11, "org.freedesktop.DBus.Foo", "Bar").kind == AtspiPropValue::Kind::None);
+}
+
+AURORA_TEST_CASE(model_relation_set_projects_labelled_by) {
+    // 序号是协议面：客户端按数字比对关系类型，错一位就成了「由…描述」而非「由…标注」。
+    AURORA_TEST_CHECK_EQ(std::uint32_t{relation_label_for}, std::uint32_t{1});
+    AURORA_TEST_CHECK_EQ(std::uint32_t{relation_labelled_by}, std::uint32_t{2});
+
+    TreeSnapshot snap = snapshot({
+        leaf(10, 0, AccessibilityRole::Generic, "root"),
+        leaf(11, 10, AccessibilityRole::Text, "User name"),
+        leaf(12, 10, AccessibilityRole::TextInput, "User name"),  // 名字已跟随目标
+    });
+    // 语义树解析结果（`apply_labelled_by_relations` 的写回值）：引用方 → 目标节点 id。
+    snap.flat[2].node.labelled_by_id = 11;
+
+    AtspiModel model{test_env()};
+    model.sync(snap);
+
+    const auto rows = model.relations(12);
+    AURORA_TEST_REQUIRE_EQ(rows.size(), std::size_t{1});
+    AURORA_TEST_CHECK_EQ(rows[0].type, std::uint32_t{relation_labelled_by});
+    AURORA_TEST_REQUIRE_EQ(rows[0].targets.size(), std::size_t{1});
+    AURORA_TEST_CHECK_STREQ(rows[0].targets[0].bus.c_str(), ":1.42");
+    AURORA_TEST_CHECK_STREQ(rows[0].targets[0].path.c_str(), model.path_of_id(11).c_str());
+    AURORA_TEST_CHECK_NE(rows[0].targets[0].path, model.path_of_id(12));  // 目标不是自身
+
+    // 未声明关系、合成节点（App/Frame）、未知 id：一律空表 —— 「有关系集接口但为空」不是错误，
+    // 故这里断言的是「无关系」，桥据此写空数组而非回错误。
+    AURORA_TEST_CHECK_TRUE(model.relations(11).empty());
+    AURORA_TEST_CHECK_TRUE(model.relations(AURORA_ATSPI_APP_ID).empty());
+    AURORA_TEST_CHECK_TRUE(model.relations(AURORA_ATSPI_FRAME_ID).empty());
+    AURORA_TEST_CHECK_TRUE(model.relations(9999).empty());
+}
+
+AURORA_TEST_CASE(model_relation_set_drops_unresolvable_target) {
+    // 目标被 AT-SPI 树裁剪（装饰节点不入存活表）⇒ 无对象路径可引用，整条关系不投影。
+    // 语义树层不会替我们兜这一手：裁剪发生在 AT-SPI 折算，`labelled_by_id` 仍是有效语义 id。
+    TreeSnapshot snap = snapshot({
+        leaf(10, 0, AccessibilityRole::Generic, "root"),
+        leaf(20, 10, AccessibilityRole::Image, ""),
+        leaf(21, 20, AccessibilityRole::TextInput, "text"),
+    });
+    snap.flat[1].node.is_control = false;
+    snap.flat[1].node.is_content = false;
+    snap.flat[2].node.labelled_by_id = 20;
+
+    AtspiModel model{test_env()};
+    model.sync(snap);
+    AURORA_TEST_CHECK_FALSE(model.exists(20));  // 已在裁剪中出表
+    AURORA_TEST_CHECK_TRUE(model.relations(21).empty());
+
+    // 反向对照：目标存活时同一条关系照常投影（证明上面的空表来自裁剪判据，不是用例本身没装配）。
+    snap.flat[2].node.labelled_by_id = 10;
+    AtspiModel model2{test_env()};
+    model2.sync(snap);
+    AURORA_TEST_REQUIRE_EQ(model2.relations(21).size(), std::size_t{1});
 }
 
 AURORA_TEST_CASE(model_cache_rows_shape) {
