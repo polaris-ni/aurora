@@ -49,6 +49,8 @@
 namespace aurora::test_cases::utest_system_drag_translate {
 
 using aurora::drag::action_from_macos_drag_operation;
+using aurora::drag::action_from_wasm_drop_effect;
+using aurora::drag::action_from_wasm_effect_bits;
 using aurora::drag::action_from_wayland_dnd_action;
 using aurora::drag::action_from_win32_drop_effect;
 using aurora::drag::AURORA_DRAG_SYNC_PAYLOAD_LIMIT;
@@ -61,6 +63,7 @@ using aurora::drag::macos_supported_drag_operations;
 using aurora::drag::MacOSDragOperation;
 using aurora::drag::make_drop_event;
 using aurora::drag::mime_from_macos_pasteboard_type;
+using aurora::drag::mime_from_wasm_data_transfer_type;
 using aurora::drag::mime_from_wayland_offer_name;
 using aurora::drag::mime_from_win32_clip_format;
 using aurora::drag::mime_from_x11_target_name;
@@ -68,9 +71,14 @@ using aurora::drag::mimes_from_macos_pasteboard_types;
 using aurora::drag::mimes_from_wayland_offer_names;
 using aurora::drag::mimes_from_win32_clip_formats;
 using aurora::drag::mimes_from_x11_target_names;
+using aurora::drag::modifiers_from_wasm_drag_flags;
 using aurora::drag::modifiers_from_win32_mk_flags;
 using aurora::drag::png_bytes_from_dibv5;
 using aurora::drag::result_from_win32_drag_out;
+using aurora::drag::wasm_data_transfer_type_from_mime;
+using aurora::drag::wasm_drop_effect_from_action;
+using aurora::drag::wasm_effect_bits_from_action;
+using aurora::drag::WasmEffectBit;
 using aurora::drag::wayland_dnd_action_from;
 using aurora::drag::wayland_offer_names_from_mime;
 using aurora::drag::wayland_registered_offer_names;
@@ -757,6 +765,63 @@ AURORA_TEST_CASE(translate_dibv5_rejects_malformed_blocks) {
         const std::vector<std::uint8_t> stored = {0, 0, 255, 255, 0, 255, 0, 255};
         AURORA_TEST_CHECK_FALSE(png_bytes_from_dibv5(make_dibv5_block(2, 2, stored, true)).ok());
     }
+}
+
+AURORA_TEST_CASE(wasm_drag_modifiers_and_types_map_both_ways) {
+    // DOM 只给四枚 bool 且有 Meta（Mac Command），与 Win32 的 MK_*（无 Meta）不是同一张表。
+    AURORA_TEST_CHECK_EQ(modifiers_from_wasm_drag_flags(true, false, false, false), ModifierKey::Shift);
+    AURORA_TEST_CHECK_EQ(modifiers_from_wasm_drag_flags(false, true, false, false), ModifierKey::Control);
+    AURORA_TEST_CHECK_EQ(modifiers_from_wasm_drag_flags(false, false, true, false), ModifierKey::Alt);
+    AURORA_TEST_CHECK_EQ(modifiers_from_wasm_drag_flags(false, false, false, true), ModifierKey::Meta);
+    AURORA_TEST_CHECK_EQ(modifiers_from_wasm_drag_flags(true, true, false, true),
+                         ModifierKey::Shift | ModifierKey::Control | ModifierKey::Meta);
+    AURORA_TEST_CHECK_EQ(modifiers_from_wasm_drag_flags(false, false, false, false), ModifierKey::None);
+
+    // 两条 HTML 遗留别名必须归一到规范 MIME；`Files` 是「有文件项」不是 MIME，绝不兜底。
+    AURORA_TEST_CHECK_STREQ(require_value(mime_from_wasm_data_transfer_type("text")).c_str(), "text/plain");
+    AURORA_TEST_CHECK_STREQ(require_value(mime_from_wasm_data_transfer_type("url")).c_str(), "text/uri-list");
+    AURORA_TEST_CHECK_STREQ(require_value(mime_from_wasm_data_transfer_type("image/png")).c_str(), "image/png");
+    AURORA_TEST_CHECK_FALSE(mime_from_wasm_data_transfer_type("Files").has_value());
+    AURORA_TEST_CHECK_FALSE(mime_from_wasm_data_transfer_type("application/x-custom").has_value());
+    AURORA_TEST_CHECK_FALSE(mime_from_wasm_data_transfer_type("TEXT").has_value());  // DOM 规范给小写
+
+    // 正向只出规范名，进程内 `aurora/widget` 不外泄到浏览器。
+    AURORA_TEST_CHECK_STREQ(require_value(wasm_data_transfer_type_from_mime(AURORA_MIME_TEXT_PLAIN)).c_str(),
+                            "text/plain");
+    AURORA_TEST_CHECK_STREQ(require_value(wasm_data_transfer_type_from_mime(AURORA_MIME_IMAGE_PNG)).c_str(),
+                            "image/png");
+    AURORA_TEST_CHECK_FALSE(wasm_data_transfer_type_from_mime(AURORA_MIME_WIDGET).has_value());
+}
+
+AURORA_TEST_CASE(wasm_drag_actions_pick_copy_before_move_before_link) {
+    // 复合值按固定优先序取一：与另外三平台的「复制最不易丢数据」同口径。
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("copy"), DragAction::Copy);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("move"), DragAction::Move);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("link"), DragAction::Link);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("copyMove"), DragAction::Copy);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("copyLink"), DragAction::Copy);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("linkMove"), DragAction::Move);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("all"), DragAction::Copy);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("uninitialized"), DragAction::None);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("none"), DragAction::None);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_drop_effect("Copy"), DragAction::None);  // 不折叠大小写
+
+    AURORA_TEST_CHECK_STREQ(wasm_drop_effect_from_action(DragAction::Copy).data(), "copy");
+    AURORA_TEST_CHECK_STREQ(wasm_drop_effect_from_action(DragAction::Move).data(), "move");
+    AURORA_TEST_CHECK_STREQ(wasm_drop_effect_from_action(DragAction::Link).data(), "link");
+    AURORA_TEST_CHECK_STREQ(wasm_drop_effect_from_action(DragAction::None).data(), "none");
+
+    // 桥与 JS 之间过整位的紧凑形态，与串值同义且同样按 Copy→Move→Link 取一。
+    constexpr auto copy_bit = static_cast<std::uint32_t>(WasmEffectBit::Copy);
+    constexpr auto move_bit = static_cast<std::uint32_t>(WasmEffectBit::Move);
+    constexpr auto link_bit = static_cast<std::uint32_t>(WasmEffectBit::Link);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_effect_bits(copy_bit), DragAction::Copy);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_effect_bits(move_bit | link_bit), DragAction::Move);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_effect_bits(link_bit), DragAction::Link);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_effect_bits(copy_bit | move_bit), DragAction::Copy);
+    AURORA_TEST_CHECK_EQ(action_from_wasm_effect_bits(0U), DragAction::None);
+    AURORA_TEST_CHECK_EQ(wasm_effect_bits_from_action(DragAction::Move), move_bit);
+    AURORA_TEST_CHECK_EQ(wasm_effect_bits_from_action(DragAction::None), 0U);
 }
 
 }  // namespace aurora::test_cases::utest_system_drag_translate

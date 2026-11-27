@@ -461,6 +461,112 @@ auto macos_registered_pasteboard_types() -> const std::vector<std::string> & {
     return FLAT;
 }
 
+/// @brief DOM `DataTransfer` 格式名 ↔ 规范 MIME 的唯表（别名在前、规范名在后）。
+struct WasmTypeEntry {
+    std::string_view type;
+    std::string_view mime;
+};
+
+[[nodiscard]] auto wasm_type_table() -> const std::array<WasmTypeEntry, 9> & {
+    // `aurora/widget` 刻意不在表内：它是进程内词汇，出浏览器拖放就成了对端解不了的私有格式。
+    static constexpr std::array<WasmTypeEntry, 9> TABLE{{
+        {.type = "text", .mime = AURORA_MIME_TEXT_PLAIN},
+        {.type = AURORA_MIME_TEXT_PLAIN, .mime = AURORA_MIME_TEXT_PLAIN},
+        {.type = "url", .mime = AURORA_MIME_URI_LIST},
+        {.type = AURORA_MIME_URI_LIST, .mime = AURORA_MIME_URI_LIST},
+        {.type = AURORA_MIME_IMAGE_PNG, .mime = AURORA_MIME_IMAGE_PNG},
+        {.type = AURORA_MIME_IMAGE_JPEG, .mime = AURORA_MIME_IMAGE_JPEG},
+        {.type = AURORA_MIME_IMAGE_SVG, .mime = AURORA_MIME_IMAGE_SVG},
+        {.type = AURORA_MIME_TEXT_HTML, .mime = AURORA_MIME_TEXT_HTML},
+        {.type = AURORA_MIME_APPLICATION_PDF, .mime = AURORA_MIME_APPLICATION_PDF},
+    }};
+    return TABLE;
+}
+
+auto modifiers_from_wasm_drag_flags(const bool shift, const bool ctrl, const bool alt, const bool meta) -> ModifierKey {
+    ModifierKey out = ModifierKey::None;
+    out = with_bit(out, ModifierKey::Shift, shift);
+    out = with_bit(out, ModifierKey::Control, ctrl);
+    out = with_bit(out, ModifierKey::Alt, alt);
+    out = with_bit(out, ModifierKey::Meta, meta);
+    return out;
+}
+
+auto mime_from_wasm_data_transfer_type(const std::string_view type) -> std::optional<std::string> {
+    for (const WasmTypeEntry &entry : wasm_type_table()) {
+        if (type == entry.type) {
+            return std::string{entry.mime};
+        }
+    }
+    return std::nullopt;
+}
+
+auto wasm_data_transfer_type_from_mime(const std::string_view mime) -> std::optional<std::string> {
+    for (const WasmTypeEntry &entry : wasm_type_table()) {
+        if (mime == entry.mime) {
+            return std::string{entry.mime};
+        }
+    }
+    return std::nullopt;
+}
+
+auto action_from_wasm_drop_effect(const std::string_view effect) -> DragAction {
+    // DOM 的复合值是 camelCase（`copyMove` / `copyLink` / `linkMove`），`all` 另算。
+    // 按 Copy → Move → Link 取一，与另外三平台同口径；只认规范字面量，`Copy` 这类
+    // 大小写错误不兜底，免得掩盖宿主写错。
+    if (effect == "copy" || effect == "copyMove" || effect == "copyLink" || effect == "all") {
+        return DragAction::Copy;
+    }
+    if (effect == "move" || effect == "linkMove") {
+        return DragAction::Move;
+    }
+    if (effect == "link") {
+        return DragAction::Link;
+    }
+    return DragAction::None;
+}
+
+auto wasm_drop_effect_from_action(const DragAction action) -> std::string_view {
+    switch (action) {
+        case DragAction::Copy:
+            return "copy";
+        case DragAction::Move:
+            return "move";
+        case DragAction::Link:
+            return "link";
+        case DragAction::None:
+        default:
+            return "none";
+    }
+}
+
+auto action_from_wasm_effect_bits(const std::uint32_t bits) -> DragAction {
+    if ((bits & static_cast<std::uint32_t>(WasmEffectBit::Copy)) != 0U) {
+        return DragAction::Copy;
+    }
+    if ((bits & static_cast<std::uint32_t>(WasmEffectBit::Move)) != 0U) {
+        return DragAction::Move;
+    }
+    if ((bits & static_cast<std::uint32_t>(WasmEffectBit::Link)) != 0U) {
+        return DragAction::Link;
+    }
+    return DragAction::None;
+}
+
+auto wasm_effect_bits_from_action(const DragAction action) -> std::uint32_t {
+    switch (action) {
+        case DragAction::Copy:
+            return static_cast<std::uint32_t>(WasmEffectBit::Copy);
+        case DragAction::Move:
+            return static_cast<std::uint32_t>(WasmEffectBit::Move);
+        case DragAction::Link:
+            return static_cast<std::uint32_t>(WasmEffectBit::Link);
+        case DragAction::None:
+        default:
+            return static_cast<std::uint32_t>(WasmEffectBit::None);
+    }
+}
+
 auto make_drop_event(const SystemDropPhase phase, const DragInFrame &frame) -> SystemDropEvent {
     SystemDropEvent event;
     event.phase = phase;

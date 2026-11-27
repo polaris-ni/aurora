@@ -711,6 +711,13 @@ if (AURORA_BUILD_VERIFY_TOOLS)
             target_link_options(aurora_verify_wasm_audio PRIVATE
                     "--shell-file=${_aurora_verify_dir}/wasm_audio_shell.html")
         endif ()
+        # ---- WASM HTML5 DataTransfer 拖放桥（浏览器）：四态事件 / dropEffect 回写 /
+        # 文件按 MIME 暴露字节 / dragstart 要约与 dragend 终态。判据由随库的
+        # `wasm_drag_cdp_drive.mjs` 派发，浏览器产物不进聚合目标（口径同上）。
+        aurora_add_verify_probe(aurora_verify_wasm_drag "${_aurora_verify_dir}/wasm_drag_live_probe.cpp")
+        set_target_properties(aurora_verify_wasm_drag PROPERTIES SUFFIX ".html")
+        target_link_options(aurora_verify_wasm_drag PRIVATE
+                "--shell-file=${_aurora_verify_dir}/wasm_drag_shell.html")
     endif ()
     if (_aurora_verify_targets)
         add_custom_target(aurora_verify DEPENDS ${_aurora_verify_targets})

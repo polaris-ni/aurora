@@ -288,6 +288,63 @@ enum class MacOSDragOperation : std::uint32_t {
 /// @return 去重的粘贴板类型清单（顺序同 `macos_pasteboard_types_from_mime` 各表项的拼接序）。
 [[nodiscard]] auto macos_registered_pasteboard_types() -> const std::vector<std::string> &;
 
+/// @brief DOM `DragEvent` 的修饰键快照 → `ModifierKey` 位集（WASM 桥唯一翻译点）。
+///
+/// 只置可按住的四位，锁定态不在 DOM 事件里出现（浏览器无 CapsLock / NumLock 状态位），
+/// 与 Win32 `MK_*` 折算同口径。
+/// @param shift Shift 是否按下。
+/// @param ctrl Control 是否按下。
+/// @param alt Alt 是否按下。
+/// @param meta Meta（Mac 上即 Command）是否按下。
+/// @return 按下的修饰位并集；无修饰键时为 `ModifierKey::None`。
+[[nodiscard]] auto modifiers_from_wasm_drag_flags(bool shift, bool ctrl, bool alt, bool meta) -> ModifierKey;
+
+/// @brief DOM `DataTransfer.types` 的格式名 → 规范 MIME（WASM 桥唯一翻译点）。
+///
+/// 除规范名外只认两条 HTML 遗留别名：`text` → `text/plain`、`url` → `text/uri-list`。
+/// `Files` 表示「有文件项」而**不是**一种 MIME，一律返回 `std::nullopt`（文件按各自
+/// `File.type` 单独处理）。未登记项同样返回 `std::nullopt`——不猜、不兜底成空串。
+/// @param type DOM 格式名（大小写敏感，DOM 规范给小写）。
+/// @return 对应规范 MIME；未登记时为 `std::nullopt`。
+[[nodiscard]] auto mime_from_wasm_data_transfer_type(std::string_view type) -> std::optional<std::string>;
+
+/// @brief 规范 MIME → DOM `DataTransfer.setData` 的格式名（上一函数的正向表）。
+///
+/// 只登记本库会跨进程消费的 MIME；`aurora/widget` 是进程内词汇，**不**出浏览器拖放。
+/// @param mime 规范 MIME。
+/// @return DOM 格式名（即规范 MIME 本身）；未登记时为 `std::nullopt`。
+[[nodiscard]] auto wasm_data_transfer_type_from_mime(std::string_view mime) -> std::optional<std::string>;
+
+/// @brief DOM `dropEffect` / `effectAllowed` 串 → `DragAction`（WASM 桥唯一翻译点）。
+///
+/// 复合值（`copyMove` / `all` 等）按固定优先序 **Copy → Move → Link** 取一，与
+/// `action_from_win32_drop_effect` 同源；`uninitialized` / `none` / 未知串为 `None`。
+/// @param effect DOM 动作串（小写）。
+/// @return 译出的动作；无已知动作时为 `DragAction::None`。
+[[nodiscard]] auto action_from_wasm_drop_effect(std::string_view effect) -> DragAction;
+
+/// @brief `DragAction` → DOM `dropEffect` 串（回写光标反馈与源侧 `effectAllowed` 用）。
+/// @param action 待映射的动作。
+/// @return `copy` / `move` / `link` / `none` 之一。
+[[nodiscard]] auto wasm_drop_effect_from_action(DragAction action) -> std::string_view;
+
+/// @brief DOM `effectAllowed` / `dropEffect` 的位形（桥与 JS 之间过整型的紧凑表达）。
+///
+/// 与 DOM 串值同义（copy=1 / move=2 / link=4）；JS 侧按 `includes` 拼位、C++ 侧按同一优先序
+/// 取一，避免让 EM_JS 边界再搬一个字符串。
+enum class WasmEffectBit : std::uint8_t {
+    None = 0U,
+    Copy = 1U,
+    Move = 2U,
+    Link = 4U,
+};
+
+/// @brief 位形 → `DragAction`（复合值按 Copy → Move → Link 取一）。
+[[nodiscard]] auto action_from_wasm_effect_bits(std::uint32_t bits) -> DragAction;
+
+/// @brief `DragAction` → 位形（单一动作，不是复合值）。
+[[nodiscard]] auto wasm_effect_bits_from_action(DragAction action) -> std::uint32_t;
+
 /// @brief 客户区**物理像素** → 窗口**逻辑 dp**（拖放坐标契约的唯一折算入口）。
 ///
 /// 与 `Win32Host::Impl::to_logical` 同款但可无头验证：`scale` 由调用方（宿主）给出，本函数不读

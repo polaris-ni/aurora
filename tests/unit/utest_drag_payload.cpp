@@ -270,6 +270,7 @@ AURORA_TEST_CASE(capability_bits_for_system_drag_track_wired_backends_per_direct
     // MacOS 两个方向同批接线（`NSDraggingDestination` 五方法 / `NSDraggingSource` +
     // `beginDraggingSessionWithItems:event:source:`，取数同步发生在 `performDragOperation` 内）。
     // 三个平台的会话都跑在 UI 线程上（不阻塞事件泵），与 Win32 的嵌套模态循环不同。
+    // Wasm 两方向走 HTML5 `DataTransfer` 桥；文件按 MIME 暴露字节，`files()` 恒空（浏览器不提供宿主路径）。
     const Expectation table[] = {
         {.kind = SurfaceKind::Headless, .drag_in = false, .drag_out = false},
         {.kind = SurfaceKind::Win32, .drag_in = true, .drag_out = true},
@@ -278,7 +279,7 @@ AURORA_TEST_CASE(capability_bits_for_system_drag_track_wired_backends_per_direct
         {.kind = SurfaceKind::X11, .drag_in = true, .drag_out = true},
         {.kind = SurfaceKind::Wayland, .drag_in = true, .drag_out = true},
         {.kind = SurfaceKind::MacOS, .drag_in = true, .drag_out = true},
-        {.kind = SurfaceKind::Wasm, .drag_in = false, .drag_out = false},
+        {.kind = SurfaceKind::Wasm, .drag_in = true, .drag_out = true},
     };
     for (const Expectation &row : table) {
         Platform p;

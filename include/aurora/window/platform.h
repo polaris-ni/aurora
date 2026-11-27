@@ -146,7 +146,7 @@ struct Platform {
     /// @brief 由设备形态与 Surface 后端类别推导平台能力标志。
     /// @return 聚合结果：desktop/mobile 按 DeviceKind 判定；multitouch 与 high_frequency_pointer
     /// 在 Win32/Glfw/X11/Wayland/MacOS 五类真实显示 Surface 下为 true；`system_drag_in` / `system_drag_out`
-    /// 仅在已接线的后端下为 true（当前为 Win32 / D3D11 / X11 / Wayland / MacOS，两方向同口径；
+    /// 仅在已接线的后端下为 true（当前为 Win32 / D3D11 / X11 / Wayland / MacOS / Wasm，两方向同口径；
     /// 未接线的方向不预先声称支持）；`recent_documents_os_projection` 仅在已落 OS 投影桥的后端下为
     /// true；`native_menu_bar` 与之同口径（当前均为 Win32 / D3D11 / MacOS，macOS 两条桥同批落地）；
     /// `runtime_visibility` 与 `runtime_always_on_top` 同样仅在已接运行期窗口开关的后端下为 true
@@ -175,7 +175,8 @@ struct Platform {
             (surface == SurfaceKind::Win32 || surface == SurfaceKind::Glfw || surface == SurfaceKind::X11 ||
              surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS);
         // 系统拖入：Win32 OLE 桥 / X11 Xdnd 桥 / Wayland `wl_data_device` 桥 / macOS
-        // `NSDraggingDestination` 桥已接线。D3D11 与 Win32
+        // `NSDraggingDestination` 桥 / Wasm HTML5 `DataTransfer` 桥已接线。Wasm 侧文件按 MIME
+        // 暴露字节（`files()` 恒空，浏览器给的是内存 File 而非宿主路径）。D3D11 与 Win32
         // 共用同一个 `Win32Host`（与同一桥实例），只是上屏形态不同，故同翻；wgpu 是**渲染后端偏好**
         // 而非独立的 `SurfaceKind`（其宿主仍是 Win32 / X11 / Wayland / MacOS 之一），不在此单列。Glfw 恒 false：
         // 零 `#ifdef` 公共头无法按宿主 OS 分叉，且 GLFW 自持 drop 不承载四态协商。
@@ -186,16 +187,17 @@ struct Platform {
         // 的真实 AppKit 视图负责登记拖放类型，运行期 install 失败仍由宿主记日志降级。
         c.system_drag_in =
             (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::X11 ||
-             surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS);
+             surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS || surface == SurfaceKind::Wasm);
         // 系统拖出：同批接线（Win32 走 `IDropSource` + `DoDragDrop` + 库自管拖拽线程；X11 走指针
         // grab + `XdndSelection` 所有权 + 消息序列；Wayland 走 `wl_data_source` + `start_drag`；
         // macOS 走 `NSDraggingSource` + `beginDraggingSessionWithItems:event:source:`，后三者的会话
-        // 都跑在 UI 线程上）。翻位口径与拖入完全相同：D3D11 与 Win32 共用同一
+        // 都跑在 UI 线程上；Wasm 走 `dragstart` + `dataTransfer.setData/items.add`，要约字节在
+        // dragstart 同步写入，终态在 `dragend` 登记）。翻位口径与拖入完全相同：D3D11 与 Win32 共用同一
         // `Win32Host`（拖出机制与窗口句柄无关，注册面进程级常驻）；wgpu 是渲染后端偏好而非独立
         // `SurfaceKind`；Glfw 恒 false（自持 drop 不承载四态协商，同拖入）。
         c.system_drag_out =
             (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::X11 ||
-             surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS);
+             surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS || surface == SurfaceKind::Wasm);
         // OS 级最近文档投影：Win32 / D3D11 走 `SHAddToRecentDocs`（共用同一宿主故同翻）；
         // MacOS 走 `NSDocumentController`（应用级集合，随窗口宿主接线、无窗口也可自举）。
         // Linux 三形态与 Glfw / Wasm / Headless 恒 false：OS 侧无该机制
