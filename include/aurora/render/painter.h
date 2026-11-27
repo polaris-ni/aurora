@@ -504,8 +504,8 @@ class Painter {
     std::vector<int> image_i0_;  ///< 源列左下标（已钳制到图宽内）
     std::vector<int> image_i1_;  ///< 源列右下标（已钳制到图宽内）
     std::vector<float> image_tx_;  ///< 列内插值权重
-    /// @brief `composite_pixels` 一般仿射路径的列中心 x 暂存（逻辑 dp，含像素中心的 0.5）；
-    /// 按容量复用，把「每像素一次除法」降为「每次调用一次」。
+    /// @brief `composite_pixels` 一般仿射路径的列暂存：前半为 `inv.m11 * xc`、后半为
+    /// `inv.m21 * xc`（含像素中心的 0.5）。按容量复用，把逐像素的两次乘法降为每次调用一次。
     std::vector<float> composite_x_;
     std::vector<ClipRegion> clip_stack_;  ///< 裁剪栈（矩形 + 圆角，滚动/圆角容器用）
     bool has_rounded_clip_ = false;  ///< 裁剪栈中是否存在圆角裁剪（blend_pixel 快速路径判定）

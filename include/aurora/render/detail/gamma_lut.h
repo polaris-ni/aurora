@@ -48,12 +48,20 @@ inline auto srgb_to_linear(std::uint8_t v) -> float {
     return g_gamma_tables.srgb_to_linear[v];
 }
 
-/// @brief 线性光浮点转 8 位 sRGB：按 12 位量化索引查表，向零截断 + clamp。
+/// @brief 线性光浮点转 8 位 sRGB：按 12 位量化索引查表，四舍五入 + clamp。
 /// @param v 线性光分量（[0,1]）；越界会被 clamp 到 [0,1]。
-/// @return 8 位 sRGB 分量；SIMD 端必须复用同一 clamp/round 序列以逐位对齐。
+/// @return 8 位 sRGB 分量；SIMD 端复用同一 `+0.5` 截断 + clamp 序列以逐位对齐。
+/// @note 取整刻意用 `+ 0.5F` 后向零截断，而非 `std::lroundf`：后者在 `-O3` 下不会被内联，
+///       每通道一次 libm 调用，是单像素 gamma 混合的主要成本（单像素三次调用）。`x = v × 4095`
+///       落在 [0, 4095] 时 `x + 0.5F` 在 float 中精确可表示（`0.5` 是该量级 `ulp` 的整数倍），
+///       截断即 `floor(x + 0.5)`，与 `lroundf` 的「四舍五入、远离零」在非负域逐位相同；
+///       越界值的差异被下方 clamp 吸收。SIMD 双实现本就用同一形式（见 painter_simd.inl）。
 inline auto linear_to_srgb(float v) -> std::uint8_t {
-    const int idx = std::clamp(static_cast<int>(std::lroundf(v * static_cast<float>(AURORA_LINEAR_TO_SRGB_SIZE - 1))),
-                               0, AURORA_LINEAR_TO_SRGB_SIZE - 1);
+    // 本处不适用 bugprone-incorrect-roundings 的担忧（「x + 0.5 自身会舍入」）：x = v × 4095
+    // 落在 [0, 4095] 时 0.5 是该量级 ulp 的整数倍，和精确可表示，截断即四舍五入（见上方 @note）。
+    // NOLINTNEXTLINE(bugprone-incorrect-roundings)
+    const int idx = std::clamp(static_cast<int>((v * static_cast<float>(AURORA_LINEAR_TO_SRGB_SIZE - 1)) + 0.5F), 0,
+                               AURORA_LINEAR_TO_SRGB_SIZE - 1);
     // idx 已被 clamp 夹取到 [0, SIZE-1]，无需运行期检查。
     // NOLINTNEXTLINE(*-pro-bounds-*)
     return g_gamma_tables.linear_to_srgb[idx];

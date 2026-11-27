@@ -1869,14 +1869,23 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
 
     // ---- 一般仿射（旋转 / 斜切）：逐像素映射 ----
     // 与旧实现逐位一致：坐标表达式与 `apply_to_point` / `set_pixel` 的分支次序逐字相同，
-    // 只把可安全提升的量提出循环——列中心 x 每次调用算一遍（旧实现每行每像素一次除法），
-    // 行中心 y 与它的两个乘项每行一遍。不改成增量累加：浮点结合律差异会让边缘像素跳 1 格。
+    // 只把可安全提升的量提出循环——列中心 x 及其两个线性乘项每次调用算一遍（旧实现每行每像素
+    // 一次除法 + 两次乘法），行中心 y 与它的两个乘项每行一遍。不改成增量累加：浮点结合律差异会
+    // 让边缘像素跳 1 格。暂存布局：[0, cols) 为 `inv.m11 * xc`，[cols, 2·cols) 为 `inv.m21 * xc`。
     const std::size_t cols = static_cast<std::size_t>(maxx) - static_cast<std::size_t>(minx) + 1U;
-    composite_x_.resize(cols);
+    composite_x_.resize(cols * 2U);
+    float *const prod_x = composite_x_.data();
+    float *const prod_y = composite_x_.data() + cols;
     for (int x = minx; x <= maxx; ++x) {
-        composite_x_[static_cast<std::size_t>(x - minx)] = (x + 0.5F) / scale_;
+        const float xc = (x + 0.5F) / scale_;
+        const std::size_t i = static_cast<std::size_t>(x - minx);
+        prod_x[i] = inv.m11 * xc;
+        prod_y[i] = inv.m21 * xc;
     }
     const bool inline_write = !has_rounded_clip_;  // 有圆角裁剪时仍由 set_pixel 施加 SDF 覆盖度
+    // `global_alpha == 1` 时 `quantize_global_alpha` 是恒等（lround(a) 夹取后仍是 a），
+    // 直接取源 alpha，省掉逐像素的 float→double 提升与 lround。谓词不变量，分支可预测。
+    const bool ga_one = inline_write && global_alpha_ == 1.0;
     const std::size_t dst_stride = static_cast<std::size_t>(width_) * 4U;
     for (int y = miny; y <= maxy; ++y) {
         const float yc = (y + 0.5F) / scale_;
@@ -1884,9 +1893,9 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
         const float row_y = inv.m22 * yc;
         std::uint8_t *drow = pixels_.data() + (static_cast<std::size_t>(y) * dst_stride);
         for (int x = minx; x <= maxx; ++x) {
-            const float xc = composite_x_[static_cast<std::size_t>(x - minx)];
-            const float lpx = (inv.m11 * xc) + row_x + inv.tx;
-            const float lpy = (inv.m21 * xc) + row_y + inv.ty;
+            const std::size_t i = static_cast<std::size_t>(x - minx);
+            const float lpx = prod_x[i] + row_x + inv.tx;
+            const float lpy = prod_y[i] + row_y + inv.ty;
             // 与旧实现同序：先判界（NaN 落到「不写」一侧）再取样。
             if (lpx >= 0.0F && lpx < lw && lpy >= 0.0F && lpy < lh) {
                 const int sx = static_cast<int>(std::floor(lpx * sscale));
@@ -1901,7 +1910,7 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
                         // 内联 set_pixel 的无圆角分支：clips 已由 shrink_to_clips 收缩、coverage 恒 1，
                         // 先按唯一口径量化全局透明度，再走「a == 255 直写 / 否则线性光混合」。
                         std::uint8_t *dp = drow + (static_cast<std::size_t>(x) * 4U);
-                        const std::uint8_t a = detail::quantize_global_alpha(sp[3], global_alpha_);
+                        const std::uint8_t a = ga_one ? sp[3] : detail::quantize_global_alpha(sp[3], global_alpha_);
                         if (a == 255) {
                             dp[0] = sp[0];
                             dp[1] = sp[1];
