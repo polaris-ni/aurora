@@ -48,6 +48,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1205,8 +1206,9 @@ auto X11Surface::is_always_on_top() const -> bool {
     if (ok == Success && actual_type == XA_ATOM && actual_format == 32 && prop != nullptr) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         const auto *atoms = reinterpret_cast<const Atom *>(prop);
-        for (unsigned long i = 0; i < nitems; ++i) {
-            if (atoms[i] == d.st_above) {
+        const std::span<const Atom> atoms_view{atoms, static_cast<std::size_t>(nitems)};
+        for (const Atom atom : atoms_view) {
+            if (atom == d.st_above) {
                 above = true;
                 break;
             }
