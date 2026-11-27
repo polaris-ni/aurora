@@ -1287,25 +1287,26 @@ inline AURORA_SSE41_TARGET AURORA_NOINLINE auto blur_vertical_rowmajor_sse2(std:
 /// @param rh 区域高（像素）。
 /// @param r  窗口半径；计数 n = 2r+1 恒定，结果 = acc[c]/n 正整数截断。
 inline AURORA_SSE41_TARGET AURORA_NOINLINE auto blur_region_sse2(std::uint8_t *pixels, int full_width, int x0, int y0,
-                                                                 int rw, int rh, int r) -> void {
+                                                                 int rw, int rh, int r, std::uint8_t *scratch) -> void {
     const int denom = (2 * r) + 1;
     if (denom > 4096) {  // 魔数乘移的精确域上界（逐值校验 n ≤ 4096 恒等式成立）；超出回落标量整除
         blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r);
         return;
     }
     const auto magic_bits = static_cast<std::uint32_t>((0x100000000ULL / static_cast<unsigned long long>(denom)) + 1ULL);
-    std::vector<std::uint8_t> tmp(static_cast<std::size_t>(rw) * rh * 4);
+    // scratch 由调用方提供（容量 ≥ rw*rh*4）：水平遍整块覆写，无需零初始化。
+    std::uint8_t *const tmp = scratch;
     const int fb_stride = full_width * 4;
     const int tmp_stride = rw * 4;
     // 第一遍：水平（帧缓冲 → tmp）。同行像素紧邻，线内步长均为 4。
     for (int y = 0; y < rh; ++y) {
-        std::uint8_t *dst = tmp.data() + (static_cast<std::size_t>(y) * tmp_stride);
+        std::uint8_t *dst = tmp + (static_cast<std::size_t>(y) * tmp_stride);
         const std::uint8_t *src = pixels + (((static_cast<std::size_t>(y0 + y) * full_width) + x0) * 4);
         box_blur_row_sse2(dst, src, rw, r, magic_bits);
     }
     // 第二遍：垂直（tmp → 帧缓冲）。按行主序整行累加，避免列优先的跨行步长访存。
     std::uint8_t *vert_out = pixels + (((static_cast<std::size_t>(y0) * full_width) + x0) * 4);
-    blur_vertical_rowmajor_sse2(vert_out, fb_stride, tmp.data(), tmp_stride, rw, rh, r, magic_bits);
+    blur_vertical_rowmajor_sse2(vert_out, fb_stride, tmp, tmp_stride, rw, rh, r, magic_bits);
 }
 #endif  // AURORA_SIMD_X86 (SSE2 blur)
 
@@ -1447,26 +1448,27 @@ inline AURORA_AVX2_TARGET AURORA_NOINLINE auto box_blur_row_avx2(std::uint8_t *d
 /// @param rh 区域高（像素）。
 /// @param r  窗口半径；计数 n = 2r+1 恒定，结果 = acc[c]/n 正整数截断。
 inline AURORA_AVX2_TARGET AURORA_NOINLINE auto blur_region_avx2(std::uint8_t *pixels, int full_width, int x0, int y0,
-                                                                int rw, int rh, int r) -> void {
+                                                                int rw, int rh, int r, std::uint8_t *scratch) -> void {
     const int denom = (2 * r) + 1;
     if (denom > 4096) {  // 魔数乘移的精确域上界（逐值校验 n ≤ 4096 恒等式成立）；超出回落标量整除
         blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r);
         return;
     }
     const auto magic_bits = static_cast<std::uint32_t>((0x100000000ULL / static_cast<unsigned long long>(denom)) + 1ULL);
-    std::vector<std::uint8_t> tmp(static_cast<std::size_t>(rw) * rh * 4);
+    // scratch 由调用方提供（容量 ≥ rw*rh*4）：水平遍整块覆写，无需零初始化。
+    std::uint8_t *const tmp = scratch;
     const int fb_stride = full_width * 4;
     const int tmp_stride = rw * 4;
     // 第一遍：水平（帧缓冲 → tmp）。线内步长均为 4。
     for (int y = 0; y < rh; ++y) {
-        std::uint8_t *dst = tmp.data() + (static_cast<std::size_t>(y) * tmp_stride);
+        std::uint8_t *dst = tmp + (static_cast<std::size_t>(y) * tmp_stride);
         const std::uint8_t *src = pixels + (((static_cast<std::size_t>(y0 + y) * full_width) + x0) * 4);
         box_blur_row_avx2(dst, src, rw, r, magic_bits);
     }
     // 第二遍：垂直（tmp → 帧缓冲）。复用行主序 SSE4.1 内核：该遍历受内存带宽约束，
     // 16 通道除法已接近带宽上限，横向遍历仍走 AVX2 水平遍，避免再写一套 256 位 pack 交错代码。
     std::uint8_t *vert_out = pixels + (((static_cast<std::size_t>(y0) * full_width) + x0) * 4);
-    blur_vertical_rowmajor_sse2(vert_out, fb_stride, tmp.data(), tmp_stride, rw, rh, r, magic_bits);
+    blur_vertical_rowmajor_sse2(vert_out, fb_stride, tmp, tmp_stride, rw, rh, r, magic_bits);
 }
 #endif  // AURORA_SIMD_X86 (AVX2 blur)
 #endif  // GNUC/Clang

@@ -158,7 +158,9 @@ auto blend_linear_region_avx2(std::uint8_t *px, std::uint8_t sr, std::uint8_t sg
 /// @param rw 区域宽（像素）。
 /// @param rh 区域高（像素）。
 /// @param r 窗口半径；计数 n = 2r+1 恒定，最终 /n 走标量整数除法。
-auto blur_region_sse2(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r) -> void;
+/// @param scratch 中间缓冲（容量 ≥ rw*rh*4 字节），由调用方复用提供，函数内不再分配。
+auto blur_region_sse2(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r,
+                      std::uint8_t *scratch) -> void;
 /// @brief 显式 AVX2 实现：分离式两遍整数 box blur，同 SSE2 版逐位镜像标量黄金（累加器仅用低 4 路）。
 /// @param pixels 帧缓冲指针（步长 full_width*4 字节）。
 /// @param full_width 帧缓冲宽（像素）。
@@ -167,7 +169,9 @@ auto blur_region_sse2(std::uint8_t *pixels, int full_width, int x0, int y0, int 
 /// @param rw 区域宽（像素）。
 /// @param rh 区域高（像素）。
 /// @param r 窗口半径；计数 n = 2r+1 恒定，最终 /n 走标量整数除法。
-auto blur_region_avx2(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r) -> void;
+/// @param scratch 中间缓冲（容量 ≥ rw*rh*4 字节），由调用方复用提供，函数内不再分配。
+auto blur_region_avx2(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r,
+                      std::uint8_t *scratch) -> void;
 /// @brief 显式 SSE2 实现：线性渐变扫描线的标量黄金逐位镜像，4 像素一组。
 /// @param row 该行 x0 处首字节指针；直接写 RGB + A(=255)，不读帧缓冲。
 /// @param x0 首像素的 x 坐标。
@@ -366,20 +370,23 @@ inline auto blend_linear_region(std::uint8_t *px, std::uint8_t sr, std::uint8_t 
 /// @param rw 区域宽（像素）。
 /// @param rh 区域高（像素）。
 /// @param r 窗口半径；计数 n = 2r+1 恒定。
-inline auto blur_region(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r) -> void {
+/// @param scratch 中间缓冲（容量 ≥ rw*rh*4 字节），由调用方复用提供；SIMD 路径用它避免每帧分配与清零。
+inline auto blur_region(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r,
+                        std::uint8_t *scratch) -> void {
     ensure_simd_init();
 #ifdef AURORA_SIMD_X86
     switch (g_simd_level) {
         case SimdLevel::AVX2:
-            blur_region_avx2(pixels, full_width, x0, y0, rw, rh, r);
+            blur_region_avx2(pixels, full_width, x0, y0, rw, rh, r, scratch);
             return;
         case SimdLevel::SSE2:
-            blur_region_sse2(pixels, full_width, x0, y0, rw, rh, r);
+            blur_region_sse2(pixels, full_width, x0, y0, rw, rh, r, scratch);
             return;
         default:
             break;
     }
 #endif
+    (void)scratch;  // 非 SIMD 标量路径自带中间缓冲，不使用外部 scratch。
     blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r);
 }
 

@@ -499,6 +499,9 @@ class Painter {
     float scale_ = 1.0F;  ///< device pixel ratio（dp → 物理像素）
     float begin_scale_ = 0.0F;  ///< 最近一次 `begin` 时的 scale（0 = 尚未分配，首帧必清零）
     std::vector<std::uint8_t> pixels_;  ///< RGBA8 帧缓冲（宽 × 高 × 4 字节）
+    /// @brief `blur_region` 分离式两遍的中间缓冲（容量 ≥ 区域宽×高×4 字节）；按容量复用，
+    /// 避免每帧分配与零初始化（水平遍会整块覆写，无需预清零）。
+    std::vector<std::uint8_t> blur_scratch_;
     /// @brief `draw_image` 缩放路径的列映射暂存（按列分解为三个并列数组，供 SIMD 内核连续读取）；
     /// 按容量复用，避免每次调用分配临时表。
     std::vector<int> image_i0_;  ///< 源列左下标（已钳制到图宽内）

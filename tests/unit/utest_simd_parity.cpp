@@ -168,12 +168,14 @@ auto check_box_blur() -> void {
         auto golden = seed;
         auto sse2 = seed;
         auto avx2 = seed;
+        std::vector<std::uint8_t> scratch(static_cast<std::size_t>(region[2]) * static_cast<std::size_t>(region[3]) *
+                                          4U);
         aurora::detail::blur_region_scalar(golden.data(), full_width, region[0], region[1], region[2], region[3],
                                            region[4]);
-        aurora::detail::blur_region_sse2(sse2.data(), full_width, region[0], region[1], region[2], region[3],
-                                         region[4]);
-        aurora::detail::blur_region_avx2(avx2.data(), full_width, region[0], region[1], region[2], region[3],
-                                         region[4]);
+        aurora::detail::blur_region_sse2(sse2.data(), full_width, region[0], region[1], region[2], region[3], region[4],
+                                         scratch.data());
+        aurora::detail::blur_region_avx2(avx2.data(), full_width, region[0], region[1], region[2], region[3], region[4],
+                                         scratch.data());
         const std::string label = "blur rw=" + std::to_string(region[2]) + " r=" + std::to_string(region[4]);
         expect_identical(label + " sse2", golden, sse2);
         expect_identical(label + " avx2", golden, avx2);

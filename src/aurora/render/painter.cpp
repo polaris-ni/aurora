@@ -2668,9 +2668,14 @@ auto Painter::blur_region(const Rect &region, float radius) -> void {
     const int rh = y1 - y0;
 
     // 分离式两遍 box blur（水平 → 垂直），边缘采样钳制到区域内（不漏采区外像素，
-    // 毛玻璃语义下区域外背景不参与）。临时缓冲避免读写串扰。
+    // 毛玻璃语义下区域外背景不参与）。中间缓冲按容量复用（水平遍整块覆写，无需清零），
+    // 避免每帧分配与零初始化。
     // SIMD 双实现：标量黄金 / SSE2 / AVX2 逐位一致，分发由 g_simd_level 决定。
-    aurora::detail::blur_region(pixels_.data(), width_, x0, y0, rw, rh, r);
+    const std::size_t scratch_bytes = static_cast<std::size_t>(rw) * static_cast<std::size_t>(rh) * 4U;
+    if (blur_scratch_.size() < scratch_bytes) {
+        blur_scratch_.resize(scratch_bytes);
+    }
+    aurora::detail::blur_region(pixels_.data(), width_, x0, y0, rw, rh, r, blur_scratch_.data());
 }
 
 auto Painter::blend_region(const Rect &region, BlendMode mode, Color tint, float strength) -> void {
