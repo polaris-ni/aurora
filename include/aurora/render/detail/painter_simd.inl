@@ -112,8 +112,10 @@ inline auto blend_linear_region_scalar(std::uint8_t *px, std::uint8_t sr, std::u
 /// @param rw 区域宽（像素）。
 /// @param rh 区域高（像素）。
 /// @param r 窗口半径。
-inline auto blur_region_scalar(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r) -> void {
-    std::vector<std::uint8_t> tmp(static_cast<std::size_t>(rw) * rh * 4);
+/// @param scratch 中间缓冲（容量 ≥ rw*rh*4 字节），由调用方复用提供；水平遍整块覆写，无需零初始化。
+inline auto blur_region_scalar(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r,
+                               std::uint8_t *scratch) -> void {
+    std::uint8_t *const tmp = scratch;
     const int n = (2 * r) + 1;
     // 第一遍：水平模糊（帧缓冲 → tmp）
     for (int y = 0; y < rh; ++y) {
@@ -1290,7 +1292,7 @@ inline AURORA_SSE41_TARGET AURORA_NOINLINE auto blur_region_sse2(std::uint8_t *p
                                                                  int rw, int rh, int r, std::uint8_t *scratch) -> void {
     const int denom = (2 * r) + 1;
     if (denom > 4096) {  // 魔数乘移的精确域上界（逐值校验 n ≤ 4096 恒等式成立）；超出回落标量整除
-        blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r);
+        blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r, scratch);
         return;
     }
     const auto magic_bits = static_cast<std::uint32_t>((0x100000000ULL / static_cast<unsigned long long>(denom)) + 1ULL);
@@ -1451,7 +1453,7 @@ inline AURORA_AVX2_TARGET AURORA_NOINLINE auto blur_region_avx2(std::uint8_t *pi
                                                                 int rw, int rh, int r, std::uint8_t *scratch) -> void {
     const int denom = (2 * r) + 1;
     if (denom > 4096) {  // 魔数乘移的精确域上界（逐值校验 n ≤ 4096 恒等式成立）；超出回落标量整除
-        blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r);
+        blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r, scratch);
         return;
     }
     const auto magic_bits = static_cast<std::uint32_t>((0x100000000ULL / static_cast<unsigned long long>(denom)) + 1ULL);

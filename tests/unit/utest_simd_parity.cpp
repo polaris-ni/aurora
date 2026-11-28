@@ -171,7 +171,7 @@ auto check_box_blur() -> void {
         std::vector<std::uint8_t> scratch(static_cast<std::size_t>(region[2]) * static_cast<std::size_t>(region[3]) *
                                           4U);
         aurora::detail::blur_region_scalar(golden.data(), full_width, region[0], region[1], region[2], region[3],
-                                           region[4]);
+                                           region[4], scratch.data());
         aurora::detail::blur_region_sse2(sse2.data(), full_width, region[0], region[1], region[2], region[3], region[4],
                                          scratch.data());
         aurora::detail::blur_region_avx2(avx2.data(), full_width, region[0], region[1], region[2], region[3], region[4],

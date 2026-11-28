@@ -72,7 +72,9 @@ auto blend_linear_region_scalar(std::uint8_t *px, std::uint8_t sr, std::uint8_t 
 /// @param rw 区域宽（像素）。
 /// @param rh 区域高（像素）。
 /// @param r 窗口半径；计数 n = 2r+1 恒定（越界侧 clamp 重复采样不改计数），结果 = acc[c]/n 正整数截断。
-auto blur_region_scalar(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r) -> void;
+/// @param scratch 中间缓冲（容量 ≥ rw*rh*4 字节），由调用方复用提供；函数内不再分配。
+auto blur_region_scalar(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r,
+                        std::uint8_t *scratch) -> void;
 
 /// @brief 渐变扫描线标量黄金参考（单行，真·逐像素公式，与 SIMD 逐位一致）；不透明双色标线性渐变。
 /// 浮点运算序列刻意与 SIMD 版本逐位一致（-ffp-contract=off，无 FMA；sqrt/min/max/div/截断 1:1 映射）。
@@ -370,10 +372,9 @@ inline auto blend_linear_region(std::uint8_t *px, std::uint8_t sr, std::uint8_t 
 /// @param rw 区域宽（像素）。
 /// @param rh 区域高（像素）。
 /// @param r 窗口半径；计数 n = 2r+1 恒定。
-/// @param scratch 中间缓冲（容量 ≥ rw*rh*4 字节），由调用方复用提供；SIMD 路径用它避免每帧分配与清零。
-/// @note x86 SIMD 两遍会写入 scratch；非 x86 口径只走自带中间缓冲的标量路径，配置裁剪后该检查误判为可 const。
+/// @param scratch 中间缓冲（容量 ≥ rw*rh*4 字节），由调用方复用提供；各档内核共用它，免每帧分配与清零。
 inline auto blur_region(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r,
-                        std::uint8_t *scratch) -> void {  // NOLINT(readability-non-const-parameter)
+                        std::uint8_t *scratch) -> void {
     ensure_simd_init();
 #ifdef AURORA_SIMD_X86
     switch (g_simd_level) {
@@ -387,8 +388,7 @@ inline auto blur_region(std::uint8_t *pixels, int full_width, int x0, int y0, in
             break;
     }
 #endif
-    (void)scratch;  // 非 SIMD 标量路径自带中间缓冲，不使用外部 scratch。
-    blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r);
+    blur_region_scalar(pixels, full_width, x0, y0, rw, rh, r, scratch);
 }
 
 /// @brief 线性渐变扫描线分发入口（生产路径调用）：SIMD 填充向量宽度整数倍像素，尾部由标量黄金补齐；
