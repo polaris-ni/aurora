@@ -1,8 +1,8 @@
-# CHG-098 wgpu macOS Metal 宿主表面：WgpuMacOSSurface 补齐第四腿
+# CHG-104 wgpu macOS Metal 宿主表面：WgpuMacOSSurface 补齐第四腿
 
 | 字段 | 值 |
 |:---|:---|
-| 变更编号 | CHG-098 |
+| 变更编号 | CHG-104 |
 | 提出日期 | 2026-11-27 |
 | 当前状态 | 已归档 |
 | 关联需求 | 无 |

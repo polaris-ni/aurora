@@ -1,8 +1,8 @@
-# CHG-099 macOS 剪贴板变更监听：changeCount 轮询节拍补齐 ContentChanged
+# CHG-105 macOS 剪贴板变更监听：changeCount 轮询节拍补齐 ContentChanged
 
 | 字段 | 值 |
 |:---|:---|
-| 变更编号 | CHG-099 |
+| 变更编号 | CHG-105 |
 | 提出日期 | 2026-11-27 |
 | 当前状态 | 已归档 |
 | 关联需求 | 无 |

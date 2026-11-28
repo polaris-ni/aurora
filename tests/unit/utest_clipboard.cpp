@@ -739,7 +739,7 @@ AURORA_TEST_CASE(content_changed_requires_a_listener_mechanism) {
     clipboard_memory::set_listen_supported(true);
 }
 
-// macOS 真后端：NSPasteboard 后端自举登记后监听能力申报成立（CHG-099，changeCount 轮询）——
+// macOS 真后端：NSPasteboard 后端自举登记后监听能力申报成立（CHG-105，changeCount 轮询）——
 // 注册成功、订阅计数随之翻转；注销后计数归零。只断言登记面，不做内容断言（系统剪贴板禁断言）。
 AURORA_TEST_CASE(macos_backend_declares_content_changed_capability) {
 #if defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)

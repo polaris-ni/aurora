@@ -11,7 +11,7 @@
 // - 所有权丢失：`pasteboardFinishedWithDataProvider:` 在「全部数据已提供」**或「剪贴板所有权易主」**
 //   时送达，用写入后记录的 `changeCount` 区分两者——只有后者才触发 `fire_ownership_lost`。
 //
-// 变更感知（CHG-099）：`NSPasteboard` 没有系统变更通知，本桥以 `changeCount` 轮询补齐
+// 变更感知（CHG-105）：`NSPasteboard` 没有系统变更通知，本桥以 `changeCount` 轮询补齐
 // `ContentChanged`——纯时序裁决收在 `clipboard_change_poll.h`（节拍 + 稳定确认），NSPasteboard
 // 读取与派发壳在本 TU；节拍由 `MacOSSurface::poll_platform_events` 每帧驱动
 // （`macos_clipboard_poll_tick`），空闲期由 `wait_events` 收敛到下一拍（`macos_clipboard_poll_deadline`）。
