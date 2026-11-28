@@ -60,7 +60,7 @@ struct PendingOffer {
 
 // ⚠️ wasm 堆交接：JS 侧 `UTF8ToString` / `HEAPU8.set` 认的就是这段线性内存，地址以
 // `std::intptr_t` 过界，手工分配与 reinterpret_cast 是该边界的固有形态。
-// NOLINTBEGIN(cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc, cppcoreguidelines-pro-type-reinterpret-cast, performance-no-int-to-ptr, -warnings-as-errors)
+// NOLINTBEGIN(*owning-memory, *no-malloc, *reinterpret-cast, performance-no-int-to-ptr, -warnings-as-errors)
 
 // @brief JS 侧申请交接缓冲（仅用于拖入条目；JS 用完即经 `aurora_wasm_drag_free` 归还）。
 extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_alloc(int bytes) -> std::intptr_t {
@@ -79,9 +79,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_free(std::intptr_t address
 //
 // 文本条目的 DOM 格式名在此折算成规范 MIME（未登记的别名 / 私有格式直接丢弃）；文件条目的
 // MIME 由浏览器 `File.type` 给出，按原样收下——它不是 MIME 表词汇，而是浏览器自己的类型标识。
-extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_add_entry(std::intptr_t surface, int kind,
-                                                                 std::intptr_t mime_ptr, int mime_len,
-                                                                 std::intptr_t data_ptr, int data_len) -> void {
+extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_add_entry(std::intptr_t surface, int kind, std::intptr_t mime_ptr,
+                                                                int mime_len, std::intptr_t data_ptr, int data_len)
+    -> void {
     if (mime_ptr == 0 || data_ptr == 0 || mime_len <= 0 || data_len < 0) {
         return;
     }
@@ -106,7 +106,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_add_entry(std::intptr_t su
     wasm_drag_scratch()[surface].push_back(std::move(entry));
 }
 
-// NOLINTEND(cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc, cppcoreguidelines-pro-type-reinterpret-cast, performance-no-int-to-ptr, -warnings-as-errors)
+// NOLINTEND(*owning-memory, *no-malloc, *reinterpret-cast, performance-no-int-to-ptr, -warnings-as-errors)
 
 // @brief 把一组条目写成 JS 侧要约（由 `aurora_wasm_drag_take_offer` 在 dragstart 同步调用）。
 // clang-format off
@@ -347,7 +347,7 @@ EM_JS(void, au_wasm_drag_unlisten_js, (std::intptr_t surface, const char *select
 
 // @brief JS 提交一次四态相位；返回目标写定的允许动作位（供 JS 回写 dropEffect）。
 extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_phase(std::intptr_t surface, int phase, int x, int y,
-                                                             int modifier_flags, int effect_bits) -> int {
+                                                            int modifier_flags, int effect_bits) -> int {
     SystemDropPhase mapped = SystemDropPhase::Leave;  // 未知相位由上方 default 提前返回，此处仅初始化
     switch (phase) {
         case 0:
@@ -369,7 +369,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_phase(std::intptr_t surfac
     event.phase = mapped;
     event.position = Point{.x = static_cast<float>(x), .y = static_cast<float>(y)};
     event.modifiers = drag::modifiers_from_wasm_drag_flags((modifier_flags & 1) != 0, (modifier_flags & 2) != 0,
-                                                            (modifier_flags & 4) != 0, (modifier_flags & 8) != 0);
+                                                           (modifier_flags & 4) != 0, (modifier_flags & 8) != 0);
     event.proposed = system_drag::proposed_action_for(
         event.modifiers, drag::action_from_wasm_effect_bits(static_cast<std::uint32_t>(effect_bits)));
 
@@ -406,7 +406,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_take_offer(std::intptr_t s
         return 0;  // 没有要约：JS 侧 preventDefault，不发起无数据的拖放
     }
     au_wasm_drag_offer_begin_js(surface);
-    // NOLINTBEGIN(cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc, cppcoreguidelines-pro-type-reinterpret-cast, performance-no-int-to-ptr, -warnings-as-errors)
+    // NOLINTBEGIN(*owning-memory, *no-malloc, *reinterpret-cast, performance-no-int-to-ptr, -warnings-as-errors)
     for (const WasmDragEntry &entry : offer.entries) {
         const int mime_len = static_cast<int>(entry.mime.size());
         const int data_len = static_cast<int>(entry.bytes.size());
@@ -423,7 +423,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_take_offer(std::intptr_t s
         std::free(reinterpret_cast<void *>(mime_ptr));
         std::free(reinterpret_cast<void *>(data_ptr));
     }
-    // NOLINTEND(cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc, cppcoreguidelines-pro-type-reinterpret-cast, performance-no-int-to-ptr, -warnings-as-errors)
+    // NOLINTEND(*owning-memory, *no-malloc, *reinterpret-cast, performance-no-int-to-ptr, -warnings-as-errors)
     const auto bits = drag::wasm_effect_bits_from_action(offer.default_action);
     au_wasm_drag_offer_end_js(surface, static_cast<int>(bits));
     offer = PendingOffer{};
@@ -436,7 +436,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE auto aurora_wasm_drag_end(std::intptr_t /*surfac
         complete_drag_out_session(SystemDragOutcome::Cancelled, DragAction::None);
         return;
     }
-    complete_drag_out_session(SystemDragOutcome::Succeeded, drag::action_from_wasm_effect_bits(static_cast<std::uint32_t>(effect_bits)));
+    complete_drag_out_session(SystemDragOutcome::Succeeded,
+                              drag::action_from_wasm_effect_bits(static_cast<std::uint32_t>(effect_bits)));
 }
 
 }  // namespace

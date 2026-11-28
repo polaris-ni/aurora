@@ -24,8 +24,8 @@
 #include <string>
 #include <vector>
 
-#include "aurora/aurora.h"
 #include "aurora/app/mime_types.h"
+#include "aurora/aurora.h"
 
 namespace au = aurora;
 
@@ -68,7 +68,8 @@ class DropProbe final : public au::LeafWidget {
     auto on_layout(const au::Constraints & /*c*/, const au::BuildContext & /*ctx*/) -> au::Size override {
         return au::Size{.width = 600.0F, .height = 400.0F};
     }
-    auto on_paint(au::Painter & /*p*/, const au::Rect & /*bounds*/, const au::BuildContext & /*ctx*/) -> void override {}
+    auto on_paint(au::Painter & /*p*/, const au::Rect & /*bounds*/, const au::BuildContext & /*ctx*/) -> void override {
+    }
 
     [[nodiscard]] auto query_system_drag_accept(const std::vector<std::string> &formats) -> au::DragAction override {
         (void)formats;
