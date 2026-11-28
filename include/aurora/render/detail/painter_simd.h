@@ -371,8 +371,9 @@ inline auto blend_linear_region(std::uint8_t *px, std::uint8_t sr, std::uint8_t 
 /// @param rh 区域高（像素）。
 /// @param r 窗口半径；计数 n = 2r+1 恒定。
 /// @param scratch 中间缓冲（容量 ≥ rw*rh*4 字节），由调用方复用提供；SIMD 路径用它避免每帧分配与清零。
+/// @note x86 SIMD 两遍会写入 scratch；非 x86 口径只走自带中间缓冲的标量路径，配置裁剪后该检查误判为可 const。
 inline auto blur_region(std::uint8_t *pixels, int full_width, int x0, int y0, int rw, int rh, int r,
-                        std::uint8_t *scratch) -> void {
+                        std::uint8_t *scratch) -> void {  // NOLINT(readability-non-const-parameter)
     ensure_simd_init();
 #ifdef AURORA_SIMD_X86
     switch (g_simd_level) {
