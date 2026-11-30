@@ -90,13 +90,33 @@ inline auto blend_srgb_over(std::uint8_t dst, std::uint8_t src, float alpha) -> 
     return linear_to_srgb((srgb_to_linear(src) * alpha) + (srgb_to_linear(dst) * inv));
 }
 
+/// @brief 非负值的半整舍入（float）：`floor(x + 0.5)`，与 `std::lround` 在非负域逐值相同。
+/// @param x 待取整值（调用侧保证 ∈ [0, 255]）。
+/// @return 取整结果。
+/// @note 调用侧保证 `x ∈ [0, 255]`：该量级下 `0.5` 恰是 ulp 的整数倍，`x + 0.5` 精确可表示，
+///       截断即四舍五入；`std::lround` 在优化构建下不被内联，逐像素调用是 AA 边缘带的固定成本。
+inline auto round_half_up(float x) -> int {
+    // NOLINTNEXTLINE(bugprone-incorrect-roundings) x ∈ [0,255]，+0.5 精确，截断即四舍五入。
+    return static_cast<int>(x + 0.5F);
+}
+
+/// @brief 非负值的半整舍入（double），语义与 float 重载相同。
+/// @param x 待取整值（调用侧保证 ∈ [0, 255]）。
+/// @return 取整结果。
+inline auto round_half_up(double x) -> int {
+    // NOLINTNEXTLINE(bugprone-incorrect-roundings) x ∈ [0,255]，+0.5 精确，截断即四舍五入。
+    return static_cast<int>(x + 0.5);
+}
+
 /// @brief 全局透明度作用后的 alpha 整数化（标量黄金与梯度批量路径共用唯一口径）。
 /// @param a 源 alpha（8 位）。
 /// @param ga 全局透明度（0..1；调用侧把单精度提升为 double 后传入）。
 /// @return 四舍五入并夹取到 0..255 的 8 位 alpha。
+/// @note 取整走 `round_half_up`：`scaled ∈ [0, 255]` 时与 `std::lround` 的非负域口径逐位相同，
+///       但省去逐像素一次 libm 调用。
 inline auto quantize_global_alpha(std::uint8_t a, double ga) -> std::uint8_t {
     const auto scaled = static_cast<double>(a) * ga;
-    const auto rounded = static_cast<int>(std::lround(scaled));
+    const auto rounded = round_half_up(scaled);
     if (rounded <= 0) {
         return 0;
     }

@@ -11,7 +11,8 @@
 // - Usage: ./bench_render
 //
 // Dimension matrix: logical sizes 1280x720 / 1920x1080 / 2560x1440; scales 1.0 / 1.5 / 2.0.
-// Primitive scenes: full-screen opaque/translucent fill_rect, linear/radial gradient, shadow, blur
+// Primitive scenes: full-screen opaque/translucent fill_rect, linear/radial gradient, gradient under a
+// large-radius rounded clip (broad anti-aliased band), shadow, blur
 // (multiple radii), composite (rotate + scale), rounded-clip fill, text (incl. CJK); end-to-end:
 // widget-tree whole frame, single-control dirtying (dirty-region clip path), single hit_test, plus a
 // paint-free unicode_cell_width per-code-point scan (isolates the width-decision cost itself).
@@ -253,6 +254,27 @@ auto main() -> int {
                        [&]() -> void {
                            p.push_clip_rounded(full, 24.0F);
                            p.fill_rect(full, aurora::Color{80, 160, 90, 255});
+                           p.pop_clip();
+                       },
+                       warmup, fast_iters));
+
+            // 8b) gradient under a large-radius rounded clip (stadium: every row carries a broad
+            // anti-aliased band; the transition band must stay bounded to it).
+            report("linear_gradient_pill_clip", size_label, s, dw, dh,
+                   aurora::bench::time_ms(
+                       [&]() -> void {
+                           p.push_clip_rounded(full, h * 0.5F);
+                           p.draw_linear_gradient(full, aurora::Point{.x = 0, .y = 0}, aurora::Point{.x = w, .y = h},
+                                                  mcolors, mstops);
+                           p.pop_clip();
+                       },
+                       warmup, fast_iters));
+            report("radial_gradient_pill_clip", size_label, s, dw, dh,
+                   aurora::bench::time_ms(
+                       [&]() -> void {
+                           p.push_clip_rounded(full, h * 0.5F);
+                           p.draw_radial_gradient(full, aurora::Point{.x = w * 0.5F, .y = h * 0.5F}, w * 0.5F, mcolors,
+                                                  mstops);
                            p.pop_clip();
                        },
                        warmup, fast_iters));

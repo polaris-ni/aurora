@@ -41,6 +41,8 @@ class DisplayList;  // 前向声明（完整定义见 display_list.h）；录制
 
 namespace detail {
 struct FrameBaseAccess;  // 前向声明（定义于 src/aurora/render/detail/frame_base.h）：帧基底内部通道
+struct GlyphBlitAccess;  // 前向声明（定义于 src/aurora/render/detail/glyph_blit.h）：字形位图整块混合通道
+struct ScrollShiftAccess;  // 前向声明（定义于 render/detail/scroll_shift.h）：离屏缓冲可见行段搬移通道
 }  // namespace detail
 
 /// @brief 软件栅格绘制器：在 RGBA8 像素缓冲上绘制矩形/文本/图像。
@@ -424,6 +426,8 @@ class Painter {
 
   private:
     friend struct detail::FrameBaseAccess;  ///< 帧基底内部通道（引擎/窗口后端专用，不属于公共 API 面）
+    friend struct detail::GlyphBlitAccess;  ///< 字形位图整块混合通道（文本引擎专用，不属于公共 API 面）
+    friend struct detail::ScrollShiftAccess;  ///< 离屏缓冲可见行段搬移通道（滚动重锚专用，不属于公共 API 面）
 
     /// @brief `begin` 的实现：按需跳过整缓冲清零。
     /// @param width 画布宽（逻辑 dp）。
@@ -431,6 +435,20 @@ class Painter {
     /// @param skip_clear true 时在「尺寸未变、scale 未变、缓冲容量吻合」的前提下保留既有像素，
     ///        由调用方保证本帧紧接着以不透明底色铺满整块缓冲；其余情况一律回到全零基底。
     auto begin_with_base(int width, int height, bool skip_clear) -> void;
+
+    /// @brief 字形位图整块混合的内部实现（`detail::GlyphBlitAccess` 转发，不属于公共 API 面）。
+    ///        多行覆盖率位图一次进入：入口检查、裁剪判定与源色查表按块做一次，逐行只跑像素循环。
+    /// @param x0 位图左上角 x（物理像素）。
+    /// @param y0 位图左上角 y（物理像素）。
+    /// @param c 文字颜色。
+    /// @param src 位图首字节（Gray 每像素 1 字节 / LCD 每像素 3 字节）。
+    /// @param w 位图宽（像素列数）。
+    /// @param h 位图行数。
+    /// @param pitch 位图行步长（字节）。
+    /// @param lcd true = LCD 三通道子像素覆盖率。
+    /// @param src_alpha 源 alpha 归一因子。
+    auto blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *src, int w, int h, int pitch, bool lcd,
+                              float src_alpha) -> void;
 
     struct ClipRegion {
         Rect rect;  ///< 裁剪矩形（物理像素）

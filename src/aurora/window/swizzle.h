@@ -33,6 +33,12 @@ namespace aurora {
 
 // NOLINTBEGIN(*-pro-bounds-pointer-arithmetic)
 
+/// @brief 非临时存储（流写）启用门：单次调用像素数达到该值才切换。
+/// 整幅帧上屏（约 640×480 起）落在门之上，逐行脏区转换（行宽量级）远在门之下。门以下目的行仍在缓存里、
+/// 上屏侧紧接着就要读它，流写会多走一趟内存并多付一次屏障，实测更慢（8k 像素 81.9 vs 109.2 GB/s、
+/// 64k 像素 84.6 vs 119.2 GB/s）；门以上则相反（256k 像素起流写反超，2560×1440 整幅 35.2 → 83.2 GB/s）。
+inline constexpr std::size_t AURORA_SWIZZLE_NT_MIN_PIXELS = 262144U;
+
 // ---- 标量黄金参考（与显式 SIMD 内核逐字节一致）----
 
 /// @brief RGBA（Painter 内存序，小端：R,G,B,A）→ BGRA 标量参考：交换 R/B，保留 G/A。
@@ -129,6 +135,23 @@ AURORA_SWIZZLE_AVX2_TARGET inline auto swap_rb_avx2(const std::uint32_t *src, st
     // 每 4 字节组内按 [2,1,0,3] 重排：R,G,B,A → B,G,R,A（两半各一份掩码）。
     const __m256i order = _mm256_setr_epi8(2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15, 2, 1, 0, 3, 6, 5, 4, 7,
                                            10, 9, 8, 11, 14, 13, 12, 15);
+    if (count >= AURORA_SWIZZLE_NT_MIN_PIXELS) {
+        // 整幅量级：目的缓冲此后只由 GDI / 合成器读取、不再回读，流写可绕开写分配（RFO）多出的一倍读流量。
+        std::size_t i = 0;
+        // `_mm256_stream_si256` 要求 32 字节对齐：头部按标量补齐（至多 7 像素）。
+        while ((reinterpret_cast<std::uintptr_t>(dst + i) & 31U) != 0U) {
+            const std::uint32_t px = src[i];
+            dst[i] = (px & 0xFF00FF00U) | ((px & 0xFFU) << 16U) | ((px >> 16U) & 0xFFU);
+            ++i;
+        }
+        for (; i + 8 <= count; i += 8) {
+            const __m256i px = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(src + i));
+            _mm256_stream_si256(reinterpret_cast<__m256i *>(dst + i), _mm256_shuffle_epi8(px, order));
+        }
+        _mm_sfence();  // 流写不经缓存，须显式屏障后才对上屏侧的读取可见
+        swizzle_rgba_to_bgra_scalar(src + i, dst + i, count - i);
+        return;
+    }
     std::size_t i = 0;
     for (; i + 8 <= count; i += 8) {
         const __m256i px = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(src + i));
@@ -145,6 +168,36 @@ AURORA_SWIZZLE_AVX2_TARGET inline auto premul_bgra_avx2(const std::uint32_t *src
     -> void {
     const __m256i c255 = _mm256_set1_epi32(255);
     const __m256i byte_mask = _mm256_set1_epi32(0xFF);
+    if (count >= AURORA_SWIZZLE_NT_MIN_PIXELS) {
+        // 同 `swap_rb_avx2` 的整幅分支：预乘算式不变，仅把存储换成流写。
+        std::size_t i = 0;
+        while ((reinterpret_cast<std::uintptr_t>(dst + i) & 31U) != 0U) {
+            const std::uint32_t px = src[i];
+            const std::uint32_t r = px & 0xFFU;
+            const std::uint32_t g = (px >> 8U) & 0xFFU;
+            const std::uint32_t b = (px >> 16U) & 0xFFU;
+            const std::uint32_t a = (px >> 24U) & 0xFFU;
+            dst[i] = (a << 24U) | ((((r * a) + 0xFFU) >> 8) << 16U) | ((((g * a) + 0xFFU) >> 8) << 8U) |
+                     (((b * a) + 0xFFU) >> 8);
+            ++i;
+        }
+        for (; i + 8 <= count; i += 8) {
+            const __m256i px = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(src + i));
+            const __m256i a = _mm256_srli_epi32(px, 24);
+            const __m256i r = _mm256_and_si256(px, byte_mask);
+            const __m256i g = _mm256_and_si256(_mm256_srli_epi32(px, 8), byte_mask);
+            const __m256i b = _mm256_and_si256(_mm256_srli_epi32(px, 16), byte_mask);
+            const __m256i rp = _mm256_srli_epi32(_mm256_add_epi32(_mm256_mullo_epi32(r, a), c255), 8);
+            const __m256i gp = _mm256_srli_epi32(_mm256_add_epi32(_mm256_mullo_epi32(g, a), c255), 8);
+            const __m256i bp = _mm256_srli_epi32(_mm256_add_epi32(_mm256_mullo_epi32(b, a), c255), 8);
+            const __m256i out = _mm256_or_si256(_mm256_or_si256(_mm256_slli_epi32(a, 24), _mm256_slli_epi32(rp, 16)),
+                                                _mm256_or_si256(_mm256_slli_epi32(gp, 8), bp));
+            _mm256_stream_si256(reinterpret_cast<__m256i *>(dst + i), out);
+        }
+        _mm_sfence();
+        swizzle_rgba_premul_to_bgra_scalar(src + i, dst + i, count - i);
+        return;
+    }
     std::size_t i = 0;
     for (; i + 8 <= count; i += 8) {
         const __m256i px = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(src + i));

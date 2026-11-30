@@ -391,7 +391,7 @@ compute_wait_timeout(has_dirty, anim_active, next_deadline_ms, frame_budget_ms, 
 
 ### 3.4 Win32 上屏与系统重绘
 
-**上屏性能契约**：`Win32Surface::present()` 经常驻 BGRA（GDI 原生序）DIB section + `BitBlt` 上屏（全量帧整幅 RGBA→BGRA swizzle，脏区帧仅 swizzle + blit 脏矩形），**禁止退回 RGBA 掩码（`BI_BITFIELDS`）直推**——非原生掩码会迫使 GDI 逐像素慢速转换。整幅转换走 `window/swizzle.h` 的分发入口：运行时探测到 AVX2 且本行像素数足够一组（8 像素）时走 `pshufb` 显式内核，否则回落编译器向量化的标量循环；两路逐字节相同（`utest_window_swizzle` 逐字比对），Wayland 的预乘变体同一分发口径。`WM_SIZE` 同步重渲染后 `ValidateRect`，免去紧跟 `WM_PAINT` 的重复全量上屏。
+**上屏性能契约**：`Win32Surface::present()` 经常驻 BGRA（GDI 原生序）DIB section + `BitBlt` 上屏（全量帧整幅 RGBA→BGRA swizzle，脏区帧仅 swizzle + blit 脏矩形），**禁止退回 RGBA 掩码（`BI_BITFIELDS`）直推**——非原生掩码会迫使 GDI 逐像素慢速转换。整幅转换走 `window/swizzle.h` 的分发入口：运行时探测到 AVX2 且本行像素数足够一组（8 像素）时走 `pshufb` 显式内核，否则回落编译器向量化的标量循环；两路逐字节相同（`utest_window_swizzle` 逐字比对），Wayland 的预乘变体同一分发口径。**单次调用像素数达 `AURORA_SWIZZLE_NT_MIN_PIXELS`（262144，1 MiB）时，内核主体改用非临时存储（`_mm256_stream_si256` + `_mm_sfence`）**：整幅帧的目的缓冲此后只由 GDI `BitBlt` / 合成器读取、不再由 CPU 回读，流写可省掉逐行冷写触发写分配（RFO）带来的额外一倍读流量——真实 DIB 缓冲实测 5760×3132 整幅 22.4 → 35.2 GB/s（-36%），与等量 `memcpy` 持平；阈值以下（逐行脏区转换）仍用缓存写，因为此时目的行仍在缓存里、上屏侧紧接着要读它，流写反而多走一趟内存并多付一次屏障（8k 像素 81.9 vs 109.2 GB/s）。`WM_SIZE` 同步重渲染后 `ValidateRect`，免去紧跟 `WM_PAINT` 的重复全量上屏。
 
 **系统重绘处理**：窗口类背景刷 `wc.hbrBackground` 用浅灰实心刷 `RGB(245,245,247)`（而非默认黑色擦除）；`wnd_proc` 处理 `WM_PAINT`，在系统要求重绘时立即 `present()` 当前已就绪帧缓冲。
 

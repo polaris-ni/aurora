@@ -7,6 +7,7 @@
 //  - 默认 g_simd_level = SSE2（x86-64 基线恒可用）；AVX2 走运行时 CPUID 分发；
 //    ARM/NEON 本轮暂缓，回落 Scalar。
 #pragma once
+#include <algorithm>
 #include <cstdint>
 
 #include "aurora/core/platform.h"
@@ -187,7 +188,7 @@ auto blur_region_avx2(std::uint8_t *pixels, int full_width, int x0, int y0, int 
 /// @param c1 终点色 RGB 三字节指针。
 /// @param stop0 首色标的归一化停止位置。
 /// @param range 两色标间跨度（<=0 时插值系数取 0）。
-/// @return SIMD 已填充的像素数（4 的整数倍，可为 0）；余下尾部由调用方以标量黄金补齐。
+/// @return 已填充像素数（恒为 n；尾部以「与前一组重叠的整组」重写同值补齐，不足一组时内部回落标量黄金）。
 auto gradient_linear_scanline_sse2(std::uint8_t *row, int x0, int n, float sx, float py, float dx, float dy,
                                    float inv_len_sq, const std::uint8_t *c0, const std::uint8_t *c1, float stop0,
                                    float range) -> int;
@@ -204,10 +205,29 @@ auto gradient_linear_scanline_sse2(std::uint8_t *row, int x0, int n, float sx, f
 /// @param c1 终点色 RGB 三字节指针。
 /// @param stop0 首色标的归一化停止位置。
 /// @param range 两色标间跨度（<=0 时插值系数取 0）。
-/// @return SIMD 已填充的像素数（8 的整数倍，可为 0）；余下尾部由调用方以标量黄金补齐。
+/// @return 已填充像素数（恒为 n；尾部以「与前一组重叠的整组」重写同值补齐，不足一组时内部回落标量黄金）。
 auto gradient_linear_scanline_avx2(std::uint8_t *row, int x0, int n, float sx, float py, float dx, float dy,
                                    float inv_len_sq, const std::uint8_t *c0, const std::uint8_t *c1, float stop0,
                                    float range) -> int;
+/// @brief 显式 SSE2 实现：按调用方给定的 t 序列写 4 像素（后接 4 个 RGBA），与标量黄金逐位一致。
+/// 供分段批量路径使用：t 由调用方以 `t += t_step` 顺序递推，本函数只做钳位、插值、截断与打包。
+/// @param base 首像素指针（4 像素共 16 字节）。
+/// @param lanes 4 个像素的 t 值（前 4 个 float 有效）。
+/// @param c0 本段起点色 RGB 三字节指针。
+/// @param c1 本段终点色 RGB 三字节指针。
+/// @param stop0 本段首色标位置。
+/// @param range 本段色标跨度（>0）。
+auto gradient_linear_lanes4_sse2(std::uint8_t *base, const float *lanes, const std::uint8_t *c0, const std::uint8_t *c1,
+                                 float stop0, float range) -> void;
+/// @brief 显式 AVX2 实现：按调用方给定的 t 序列写 8 像素（后接 8 个 RGBA），与标量黄金逐位一致。
+/// @param base 首像素指针（8 像素共 32 字节）。
+/// @param lanes 8 个像素的 t 值（前 8 个 float 有效）。
+/// @param c0 本段起点色 RGB 三字节指针。
+/// @param c1 本段终点色 RGB 三字节指针。
+/// @param stop0 本段首色标位置。
+/// @param range 本段色标跨度（>0）。
+auto gradient_linear_lanes8_avx2(std::uint8_t *base, const float *lanes, const std::uint8_t *c0, const std::uint8_t *c1,
+                                 float stop0, float range) -> void;
 /// @brief 显式 SSE2 实现：径向渐变扫描线的标量黄金逐位镜像（_mm_sqrt_ps），4 像素一组。
 /// @param row 该行 x0 处首字节指针；直接写 RGB + A(=255)，不读帧缓冲。
 /// @param x0 首像素的 x 坐标。
@@ -219,7 +239,7 @@ auto gradient_linear_scanline_avx2(std::uint8_t *row, int x0, int n, float sx, f
 /// @param c1 终点色 RGB 三字节指针。
 /// @param stop0 首色标的归一化停止位置。
 /// @param range 两色标间跨度（<=0 时插值系数取 0）。
-/// @return SIMD 已填充的像素数（4 的整数倍，可为 0）；余下尾部由调用方以标量黄金补齐。
+/// @return 已填充像素数（恒为 n；尾部以「与前一组重叠的整组」重写同值补齐，不足一组时内部回落标量黄金）。
 auto gradient_radial_scanline_sse2(std::uint8_t *row, int x0, int n, float cx, float py, float inv_r,
                                    const std::uint8_t *c0, const std::uint8_t *c1, float stop0, float range) -> int;
 /// @brief 显式 AVX2 实现：径向渐变扫描线的标量黄金逐位镜像（_mm256_sqrt_ps），8 像素一组。
@@ -233,7 +253,7 @@ auto gradient_radial_scanline_sse2(std::uint8_t *row, int x0, int n, float cx, f
 /// @param c1 终点色 RGB 三字节指针。
 /// @param stop0 首色标的归一化停止位置。
 /// @param range 两色标间跨度（<=0 时插值系数取 0）。
-/// @return SIMD 已填充的像素数（8 的整数倍，可为 0）；余下尾部由调用方以标量黄金补齐。
+/// @return 已填充像素数（恒为 n；尾部以「与前一组重叠的整组」重写同值补齐，不足一组时内部回落标量黄金）。
 auto gradient_radial_scanline_avx2(std::uint8_t *row, int x0, int n, float cx, float py, float inv_r,
                                    const std::uint8_t *c0, const std::uint8_t *c1, float stop0, float range) -> int;
 
@@ -324,13 +344,21 @@ inline auto blend_srgb_over_region(std::uint8_t *px, std::uint8_t sr, std::uint8
     init_gamma_tables();
     ensure_simd_init();
 #ifdef AURORA_SIMD_X86
+    // 短段直接走标量黄金：内核尾部本就是同一标量实现，省掉内核的向量常量装配——逐像素过渡带
+    // （AA 边缘、圆角覆盖带，n=1）的装配开销与真正混合相当。
     switch (g_simd_level) {
         case SimdLevel::AVX2:
-            blend_srgb_over_region_avx2(px, sr, sg, sb, ar, ag, ab, n);
-            return;
+            if (n >= 8) {
+                blend_srgb_over_region_avx2(px, sr, sg, sb, ar, ag, ab, n);
+                return;
+            }
+            [[fallthrough]];
         case SimdLevel::SSE2:
-            blend_srgb_over_region_sse2(px, sr, sg, sb, ar, ag, ab, n);
-            return;
+            if (n >= 4) {
+                blend_srgb_over_region_sse2(px, sr, sg, sb, ar, ag, ab, n);
+                return;
+            }
+            break;
         default:
             break;
     }
@@ -350,13 +378,20 @@ inline auto blend_linear_region(std::uint8_t *px, std::uint8_t sr, std::uint8_t 
                                 float finv, int n) -> void {
     ensure_simd_init();
 #ifdef AURORA_SIMD_X86
+    // 短段直接走标量黄金（同 blend_srgb_over_region）：内核尾部本就是标量实现。
     switch (g_simd_level) {
         case SimdLevel::AVX2:
-            blend_linear_region_avx2(px, sr, sg, sb, fa, finv, n);
-            return;
+            if (n >= 8) {
+                blend_linear_region_avx2(px, sr, sg, sb, fa, finv, n);
+                return;
+            }
+            [[fallthrough]];
         case SimdLevel::SSE2:
-            blend_linear_region_sse2(px, sr, sg, sb, fa, finv, n);
-            return;
+            if (n >= 4) {
+                blend_linear_region_sse2(px, sr, sg, sb, fa, finv, n);
+                return;
+            }
+            break;
         default:
             break;
     }
@@ -413,16 +448,20 @@ inline auto gradient_linear_fill(std::uint8_t *row, int x0, int n, float sx, flo
     switch (g_simd_level) {
         case SimdLevel::AVX2: {
             const int d = gradient_linear_scanline_avx2(row, x0, n, sx, py, dx, dy, inv_len_sq, c0, c1, stop0, range);
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            gradient_linear_scanline_scalar(row + (static_cast<std::size_t>(d) * 4U), x0 + d, n - d, sx, py, dx, dy,
-                                            inv_len_sq, c0, c1, stop0, range);
+            if (d < n) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+                gradient_linear_scanline_scalar(row + (static_cast<std::size_t>(d) * 4U), x0 + d, n - d, sx, py, dx, dy,
+                                                inv_len_sq, c0, c1, stop0, range);
+            }
             return;
         }
         case SimdLevel::SSE2: {
             const int d = gradient_linear_scanline_sse2(row, x0, n, sx, py, dx, dy, inv_len_sq, c0, c1, stop0, range);
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            gradient_linear_scanline_scalar(row + (static_cast<std::size_t>(d) * 4U), x0 + d, n - d, sx, py, dx, dy,
-                                            inv_len_sq, c0, c1, stop0, range);
+            if (d < n) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+                gradient_linear_scanline_scalar(row + (static_cast<std::size_t>(d) * 4U), x0 + d, n - d, sx, py, dx, dy,
+                                                inv_len_sq, c0, c1, stop0, range);
+            }
             return;
         }
         default:
@@ -430,6 +469,67 @@ inline auto gradient_linear_fill(std::uint8_t *row, int x0, int n, float sx, flo
     }
 #endif
     gradient_linear_scanline_scalar(row, x0, n, sx, py, dx, dy, inv_len_sq, c0, c1, stop0, range);
+}
+
+/// @brief 线性渐变「外部 t 序列」批量写入的向量宽度（AVX2 为 8，SSE2 为 4，标量构建为 1）。
+/// 调用方据此准备 lanes 数组并按同一宽度校验 t 是否全部落在本段内。
+/// @return 单次批量写入的像素数。
+inline auto gradient_linear_lanes_width() -> int {
+    ensure_simd_init();
+#ifdef AURORA_SIMD_X86
+    return g_simd_level == SimdLevel::AVX2 ? 8 : 4;
+#else
+    return 1;
+#endif
+}
+
+/// @brief 线性渐变「外部 t 序列」分发入口：按 lanes 中的 t 写 count 个 RGBA（A=255）。
+/// t 由调用方按标量递推给出（每像素一次 `t = t + t_step`），本函数只做钳位、插值、截断与打包，
+/// 故与逐像素标量黄金逐位一致；count 应为 gradient_linear_lanes_width() 的返回值。
+/// @param base 首像素指针。
+/// @param lanes t 值数组（前 count 个有效）。
+/// @param count 像素个数。
+/// @param c0 本段起点色 RGB 三字节指针。
+/// @param c1 本段终点色 RGB 三字节指针。
+/// @param stop0 本段首色标位置。
+/// @param range 本段色标跨度（>0）。
+inline auto gradient_linear_lanes_fill(std::uint8_t *base, const float *lanes, int count, const std::uint8_t *c0,
+                                       const std::uint8_t *c1, float stop0, float range) -> void {
+    ensure_simd_init();
+    int i = 0;
+#ifdef AURORA_SIMD_X86
+    if (g_simd_level == SimdLevel::AVX2) {
+        for (; i + 8 <= count; i += 8) {
+            // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): 按 8 像素块步进
+            gradient_linear_lanes8_avx2(base + (static_cast<std::size_t>(i) * 4U), lanes + i, c0, c1, stop0, range);
+            // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        }
+    } else if (g_simd_level == SimdLevel::SSE2) {
+        for (; i + 4 <= count; i += 4) {
+            // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): 按 4 像素块步进
+            gradient_linear_lanes4_sse2(base + (static_cast<std::size_t>(i) * 4U), lanes + i, c0, c1, stop0, range);
+            // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        }
+    }
+#endif
+    // NOLINTBEGIN(*-pro-bounds-*, *-narrowing-*): 尾段逐像素写入与标量黄金同口径（见 .inl 头部说明）
+    for (; i < count; ++i) {
+        const float t = std::max(0.0F, std::min(1.0F, lanes[static_cast<std::size_t>(i)]));
+        const float frac = (range > 0.0F) ? (t - stop0) / range : 0.0F;
+        std::uint8_t *p = base + (static_cast<std::size_t>(i) * 4U);
+        for (int c = 0; c < 3; ++c) {
+            const float val = static_cast<float>(c0[c]) + (static_cast<float>(c1[c] - c0[c]) * frac);
+            int iv = static_cast<int>(val);
+            if (iv < 0) {
+                iv = 0;
+            } else if (iv > 255) {
+                iv = 255;
+            }
+            p[c] = static_cast<std::uint8_t>(iv);
+        }
+        p[3] = 255;
+    }
+    // NOLINTEND(*-pro-bounds-*, *-narrowing-*)
 }
 
 /// @brief 径向渐变扫描线分发入口（生产路径调用）：SIMD
@@ -451,16 +551,20 @@ inline auto gradient_radial_fill(std::uint8_t *row, int x0, int n, float cx, flo
     switch (g_simd_level) {
         case SimdLevel::AVX2: {
             const int d = gradient_radial_scanline_avx2(row, x0, n, cx, py, inv_r, c0, c1, stop0, range);
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            gradient_radial_scanline_scalar(row + (static_cast<std::size_t>(d) * 4U), x0 + d, n - d, cx, py, inv_r, c0,
-                                            c1, stop0, range);
+            if (d < n) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+                gradient_radial_scanline_scalar(row + (static_cast<std::size_t>(d) * 4U), x0 + d, n - d, cx, py, inv_r,
+                                                c0, c1, stop0, range);
+            }
             return;
         }
         case SimdLevel::SSE2: {
             const int d = gradient_radial_scanline_sse2(row, x0, n, cx, py, inv_r, c0, c1, stop0, range);
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            gradient_radial_scanline_scalar(row + (static_cast<std::size_t>(d) * 4U), x0 + d, n - d, cx, py, inv_r, c0,
-                                            c1, stop0, range);
+            if (d < n) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+                gradient_radial_scanline_scalar(row + (static_cast<std::size_t>(d) * 4U), x0 + d, n - d, cx, py, inv_r,
+                                                c0, c1, stop0, range);
+            }
             return;
         }
         default:

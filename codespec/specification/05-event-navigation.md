@@ -278,6 +278,10 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 | `Widget::covers_extra_hit_box(local, ctx)`（public，非虚） | 聚合入口：自身申报 ∪ 子树申报。祖先下降闸只调这一个 |
 | `Widget::covers_own_extra_hit_box(local, ctx)`（public，非虚） | 只问自身申报，恒 O(1)。`Widget::hit_test_chain` 判定「自身是否入链」用**它**而非聚合入口——自身入链意为「本控件接管这一个点」，把中间容器一并拽进链会改变链的组成 |
 | `Widget::covers_descendant_extra_hit_box(local, ctx)`（**protected virtual**） | 聚合的递归下降段，只管后代。缺省遍历 `child_nodes()` 折算下探 |
+| `Widget::may_declare_extra_hit_box()`（public 非虚）→ protected virtual `may_declare_extra_hit_box_at`（缺省 `true`） | 子树申报位：为假时聚合入口整段返回 `false`。`LeafWidget` 恒 `false`，`Container` / `SingleChild` 按任一直接子节点聚合，**不缓存** |
+
+**申报位是保守下界，且必须可证**：缺省 `true` 保证任何不覆写者的聚合结果逐位不变；`false` 是「本子树永远不会有追加盒」的断言，判错会让覆盖区**静默**不可点。故凡覆写 `extra_hit_box` 的类（含 `LeafWidget` 派生）**必须**把 `may_declare_extra_hit_box_at` 覆写为 `true`。聚合值每次查询现算而不缓存：`children_` 是 protected 成员，派生容器有若干直接增删点（构造、整体换子、虚拟化回收），缓存失效点收不全——漏失效只会在**新增**申报型子节点后留下陈旧的 `false`，正是最坏的一类静默失败。收益口径：普通卡片表（`Column → Row → Leaf`）每次命中对每个不含该点的兄弟行省下一次全子树递归（`hit_test_x1000` 1920×1080@1.0 0.562 → 0.332 ms），详见 `03-layout-render.md` §8.1。
+
 
 **覆写场景仅两类**（新增控件时按此二选一，不必逐处重写闸）：
 

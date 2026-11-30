@@ -216,17 +216,9 @@ auto check_linear_gradient() -> void {
         const int avx2_done = aurora::detail::gradient_linear_scanline_avx2(
             avx2.data(), 0, n, params.sx, params.py, params.dx, params.dy, params.inv_len_sq, params.c0.data(),
             params.c1.data(), params.stop0, params.range);
-        AURORA_TEST_CHECK_EQ(sse2_done % AURORA_SSE2_LANES, 0);
-        AURORA_TEST_CHECK_EQ(avx2_done % AURORA_AVX2_LANES, 0);
-        AURORA_TEST_CHECK_MSG(sse2_done >= 0 && sse2_done <= n, "sse2 filled count out of range");
-        AURORA_TEST_CHECK_MSG(avx2_done >= 0 && avx2_done <= n, "avx2 filled count out of range");
-        // 生产分发在 SIMD 返回值之后以标量补齐尾部；同形补齐后整行才可与标量黄金逐字节对齐。
-        aurora::detail::gradient_linear_scanline_scalar(
-            &sse2[sse2_done * AURORA_BYTES_PER_PIXEL], sse2_done, n - sse2_done, params.sx, params.py, params.dx,
-            params.dy, params.inv_len_sq, params.c0.data(), params.c1.data(), params.stop0, params.range);
-        aurora::detail::gradient_linear_scanline_scalar(
-            &avx2[avx2_done * AURORA_BYTES_PER_PIXEL], avx2_done, n - avx2_done, params.sx, params.py, params.dx,
-            params.dy, params.inv_len_sq, params.c0.data(), params.c1.data(), params.stop0, params.range);
+        // 扫描线内核自己补齐尾部（余数以前一组重叠重写、不足一组回落标量），故填满整行。
+        AURORA_TEST_CHECK_EQ(sse2_done, n);
+        AURORA_TEST_CHECK_EQ(avx2_done, n);
         expect_identical("linear-gradient n=" + std::to_string(n) + " sse2", golden, sse2);
         expect_identical("linear-gradient n=" + std::to_string(n) + " avx2", golden, avx2);
     }
@@ -247,16 +239,9 @@ auto check_radial_gradient() -> void {
         const int avx2_done = aurora::detail::gradient_radial_scanline_avx2(
             avx2.data(), 0, n, params.cx, params.py, params.inv_r, params.c0.data(), params.c1.data(), params.stop0,
             params.range);
-        AURORA_TEST_CHECK_EQ(sse2_done % AURORA_SSE2_LANES, 0);
-        AURORA_TEST_CHECK_EQ(avx2_done % AURORA_AVX2_LANES, 0);
-        AURORA_TEST_CHECK_MSG(sse2_done >= 0 && sse2_done <= n, "radial sse2 filled count out of range");
-        AURORA_TEST_CHECK_MSG(avx2_done >= 0 && avx2_done <= n, "radial avx2 filled count out of range");
-        aurora::detail::gradient_radial_scanline_scalar(&sse2[sse2_done * AURORA_BYTES_PER_PIXEL], sse2_done,
-                                                        n - sse2_done, params.cx, params.py, params.inv_r,
-                                                        params.c0.data(), params.c1.data(), params.stop0, params.range);
-        aurora::detail::gradient_radial_scanline_scalar(&avx2[avx2_done * AURORA_BYTES_PER_PIXEL], avx2_done,
-                                                        n - avx2_done, params.cx, params.py, params.inv_r,
-                                                        params.c0.data(), params.c1.data(), params.stop0, params.range);
+        // 扫描线内核自己补齐尾部（余数以前一组重叠重写、不足一组回落标量），故填满整行。
+        AURORA_TEST_CHECK_EQ(sse2_done, n);
+        AURORA_TEST_CHECK_EQ(avx2_done, n);
         expect_identical("radial-gradient n=" + std::to_string(n) + " sse2", golden, sse2);
         expect_identical("radial-gradient n=" + std::to_string(n) + " avx2", golden, avx2);
     }

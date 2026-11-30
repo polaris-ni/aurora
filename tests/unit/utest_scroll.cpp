@@ -13,6 +13,7 @@
 /// 应用内全局时间缩放的 Scroll 消费点（到位帧数按倍率折半且终值不变 / 冻结段零重绘请求且解冻续跑 /
 /// 近边缘自动滚边不受倍率影响的反向项）
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <functional>
@@ -328,6 +329,124 @@ AURORA_TEST_CASE(set_offset_jump_composites_correct_content_band) {
     AURORA_TEST_CHECK_EQ(static_cast<int>(jumped.r), 255);
     AURORA_TEST_CHECK_EQ(static_cast<int>(jumped.g), 255);
     AURORA_TEST_CHECK_EQ(static_cast<int>(jumped.b), 0);
+}
+
+AURORA_TEST_CASE(incremental_reanchor_keeps_viewport_content_correct) {
+    // 连续小步滚动 / 回滚：重锚只搬可见行段、前导条带补齐；每帧视口采样点必须等于内容条带色。
+    // 覆盖顶部夹取（offset<overscan，锚点不动）、自由段（锚点随偏移移动）与底部夹取三种阶段。
+    Scroll s;
+    s.add(Node{std::make_shared<BandBox>(100.0F, 400.0F)});
+    LayoutEngine::layout(s, bounded(100.0F, 100.0F));
+
+    constexpr BuildContext ctx;
+    const Rect view{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 100.0F, .height = 100.0F}};
+    Painter p;
+    p.begin(100, 100);
+    s.paint(p, view, ctx);
+
+    auto expected = [](float content_y) {
+        const int band = std::min(3, static_cast<int>(content_y / 100.0F));
+        const Color colors[4] = {Color{255, 0, 0, 255}, Color{0, 255, 0, 255}, Color{0, 0, 255, 255},
+                                 Color{255, 255, 0, 255}};
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index): band 已夹到 [0,3]
+        return colors[band];
+    };
+    constexpr float k_samples[] = {3.0F, 50.0F, 96.0F};
+
+    auto verify_frame = [&](const char *phase) {
+        p.begin(100, 100);
+        s.paint(p, view, ctx);
+        for (const float sy : k_samples) {
+            const Color got = p.get_pixel(50, static_cast<int>(sy));
+            const Color want = expected(s.offset_y() + sy);
+            AURORA_TEST_CHECK_MSG(got.r == want.r && got.g == want.g && got.b == want.b,
+                                  std::string{"band mismatch at "} + phase);
+        }
+    };
+
+    verify_frame("initial");
+    for (int i = 0; i < 30; ++i) {  // 12dp/步，直到底部夹取（max = 300）
+        if (!s.set_offset(s.offset_y() + 12.0F)) {
+            break;
+        }
+        verify_frame("scrolling down");
+    }
+    AURORA_TEST_CHECK_NEAR(s.offset_y(), 300.0F, 1e-4F);
+    for (int i = 0; i < 30; ++i) {  // 回滚到顶，覆盖反向搬移与顶部夹取
+        if (!s.set_offset(s.offset_y() - 12.0F)) {
+            break;
+        }
+        verify_frame("scrolling up");
+    }
+    AURORA_TEST_CHECK_NEAR(s.offset_y(), 0.0F, 1e-4F);
+}
+
+AURORA_TEST_CASE(incremental_scroll_matches_one_shot_jump_pixels) {
+    // 逐帧小步滚到底与一次跳到同一偏移，最终整幅必须逐像素相同（右侧 12px 的滚动条浮层按时间淡入，
+    // 不参与比较）：这是「增量重锚 + 局部条带重绘」不丢内容、不重复混合的直接判据。
+    const auto make_scroll = [] {
+        auto s = std::make_shared<Scroll>();
+        s->add(Node{std::make_shared<BandBox>(100.0F, 400.0F)});
+        LayoutEngine::layout(*s, bounded(100.0F, 100.0F));
+        return s;
+    };
+
+    constexpr BuildContext ctx;
+    const Rect view{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 100.0F, .height = 100.0F}};
+    auto diff_pixels = [](const Painter &a, const Painter &b) {
+        int diff = 0;
+        for (int y = 0; y < 100; ++y) {
+            for (int x = 0; x < 88; ++x) {
+                const Color ca = a.get_pixel(x, y);
+                const Color cb = b.get_pixel(x, y);
+                if (ca.r != cb.r || ca.g != cb.g || ca.b != cb.b || ca.a != cb.a) {
+                    ++diff;
+                }
+            }
+        }
+        return diff;
+    };
+
+    const auto incremental = make_scroll();
+    const auto jumped = make_scroll();
+    Painter pa;
+    Painter pb;
+    pa.begin(100, 100);
+    pb.begin(100, 100);
+    incremental->paint(pa, view, ctx);
+    jumped->paint(pb, view, ctx);
+
+    for (int i = 0; i < 25; ++i) {  // 12dp/步 × 25 = 300（底部夹取）
+        if (!incremental->set_offset(incremental->offset_y() + 12.0F)) {
+            break;
+        }
+        pa.begin(100, 100);
+        incremental->paint(pa, view, ctx);
+    }
+    AURORA_TEST_CHECK_NEAR(incremental->offset_y(), 300.0F, 1e-4F);
+    jumped->set_offset(300.0F);
+    pb.begin(100, 100);
+    jumped->paint(pb, view, ctx);
+    AURORA_TEST_CHECK_EQ(diff_pixels(pa, pb), 0);
+
+    // 亚像素步进（2.5dp/步）走逐帧重锚分支（blit 位移非整数时不原位补绘），最终整幅仍须与
+    // 一次跳转相同：这是「原位补绘只在整数位移下启用」这条守卫的像素判据。
+    const auto smooth = make_scroll();
+    Painter ps;
+    ps.begin(100, 100);
+    smooth->paint(ps, view, ctx);
+    for (int i = 0; i < 120; ++i) {
+        if (!smooth->set_offset(smooth->offset_y() + 2.5F)) {
+            break;
+        }
+        ps.begin(100, 100);
+        smooth->paint(ps, view, ctx);
+    }
+    AURORA_TEST_CHECK_NEAR(smooth->offset_y(), 300.0F, 1e-4F);
+    jumped->set_offset(smooth->offset_y());
+    pb.begin(100, 100);
+    jumped->paint(pb, view, ctx);
+    AURORA_TEST_CHECK_EQ(diff_pixels(ps, pb), 0);
 }
 
 AURORA_TEST_CASE(restore_key_restores_offset_on_first_scrollable_layout) {

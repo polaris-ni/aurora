@@ -392,6 +392,26 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
                                                 const Point &ancestor_offset = Point{.x = 0.0F, .y = 0.0F}) const
         -> bool;
 
+    /// @brief 判定以本控件为根的**子树**是否可能申报追加命中盒（保守下界，缺省 `true`）。
+    ///
+    /// 用途：`covers_extra_hit_box` 的聚合在「整棵子树都不申报」时可整段跳过。一张普通卡片表
+    /// （`Column → Row → Chip`）每次命中要对每个不含该点的兄弟行各做一次全子树扫描，而这类
+    /// 子树里没有任何覆盖绘制控件——扫描注定全假，却按节点逐个付虚调用与 `optional<Rect>` 构造。
+    /// 本入口是那份扫描的 O(1) 前置闸：为假时 `covers_extra_hit_box` 直接返回 `false`。
+    ///
+    /// **判定是保守下界**：返回 `true` 只表示「可能」，不保证真有盒；返回 `false` 则是
+    /// 「本子树永远不会有追加盒」的**断言**，判错会让覆盖区静默不可点。故：
+    /// - 缺省 `true`：任何不覆写的类保持既有行为，`covers_extra_hit_box` 结果逐位不变；
+    /// - `LeafWidget` 覆写为 `false`（叶控件无子树，库内叶控件均不申报）；
+    /// - `Container` / `SingleChild` 覆写为「任一直接子节点可能申报」的聚合（每次查询现算，
+    ///   不缓存：子表可由派生类直接增删，缓存失效点无法收全）；
+    /// - **自行覆写 `extra_hit_box` 的控件必须把本入口覆写为 `true`**（`LeafWidget` 派生亦然），
+    ///   否则其声明会被祖先闸整段跳过。
+    ///
+    /// @return 本控件或其子树可能申报追加盒为 `true`；可证明必然不申报为 `false`。
+    /// @note Side-effects: pure
+    [[nodiscard]] auto may_declare_extra_hit_box() const -> bool;
+
     /// @brief 挂载：注册响应式依赖并递归挂载子树（由 build 后一次性调用）。
     ///
     /// 幂等判据是**宿主身份**（`ctx.host_id`），不是「是否已挂载」这一个布尔：
@@ -1521,6 +1541,20 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     [[nodiscard]] virtual auto covers_descendant_extra_hit_box(const Point &local, const BuildContext &ctx,
                                                                const Point &ancestor_offset) const -> bool;
 
+    /// @brief 子类可覆写：本控件子树是否**可能**申报追加命中盒（`may_declare_extra_hit_box` 的虚实现段）。
+    ///
+    /// 缺省 `true`（保守：不覆写者行为逐位不变）。覆写分两类，语义见 public 入口的说明：
+    /// - `LeafWidget` 返回 `false`——叶控件无子树；
+    /// - `Container` / `SingleChild` 返回「任一直接子节点可能申报」的聚合，让不含申报型后代的
+    ///   普通容器整段跳过聚合下降。
+    ///
+    /// ⚠️ 返回 `false` 是断言而非常规优化开关：凡覆写 `extra_hit_box` 的类都必须返回 `true`，
+    /// 否则覆盖区会静默不可点。
+    ///
+    /// @return 本控件或子树可能申报追加盒为 `true`。
+    /// @note Side-effects: pure
+    [[nodiscard]] virtual auto may_declare_extra_hit_box_at() const -> bool { return true; }
+
     /// @brief 子类可覆写：判定本地坐标点是否落在**坐标系被重映射的子树内容**上。
     ///
     /// 由 public 转发入口 `covers_remapped_descendant` 调用（后者是容器下降闸唯一能问到的入口）。
@@ -2174,6 +2208,17 @@ class Container : public Widget {
         return {};
     }
 
+    /// @brief 子树申报位：任一直接子节点可能申报追加盒即为真。
+    ///
+    /// 现算不缓存：`children_` 是 protected 成员，派生容器有若干直接增删点（构造、整体换子、
+    /// 虚拟化回收），缓存失效点收不全 ⇒ 漏失效会把覆盖区静默判成不可点。逐次扫描的量级与
+    /// 被省掉的全子树聚合下降同阶，仍是净收益。
+    /// @return 任一直接子节点的 `may_declare_extra_hit_box()` 为 true 时为 true。
+    [[nodiscard]] auto may_declare_extra_hit_box_at() const -> bool override {
+        return std::ranges::any_of(
+            children_, [](const Node &child) -> bool { return child.widget().may_declare_extra_hit_box(); });
+    }
+
     auto on_mount(const BuildContext &ctx) -> void override { flush_pending_mounts(ctx); }
 
     /// @brief 递归卸载子树（与 `on_mount` 逐字对称）。
@@ -2363,6 +2408,13 @@ class LeafWidget : public Widget {
 #ifdef AURORA_COMPILER_GCC
 #pragma GCC diagnostic pop
 #endif
+
+    /// @brief 叶控件无子树，且库内叶控件均不申报追加盒：聚合下降可整段跳过。
+    ///
+    /// ⚠️ 派生叶控件若覆写 `extra_hit_box`（在自身布局盒外接管命中），必须把本入口覆写为
+    /// `true`，否则其追加盒会被祖先闸静默跳过。
+    /// @return 恒 `false`。
+    [[nodiscard]] auto may_declare_extra_hit_box_at() const -> bool override { return false; }
 };
 
 /// @brief 单子 widget 基类（Provider / 装饰器使用）。
@@ -2433,6 +2485,12 @@ class SingleChild : public Widget {
     auto on_hit_test_chain(const Point &local, const Rect &bounds, const BuildContext &ctx)
         -> std::vector<HitNode> override {
         return child_ ? child_.widget().hit_test_chain(local, bounds, ctx) : std::vector<HitNode>{};
+    }
+
+    /// @brief 子树申报位：唯一子节点可能申报追加盒即为真（理由与 `Container` 的同名覆写相同）。
+    /// @return 子节点存在且其 `may_declare_extra_hit_box()` 为 true 时为 true。
+    [[nodiscard]] auto may_declare_extra_hit_box_at() const -> bool override {
+        return child_ && child_.widget().may_declare_extra_hit_box();
     }
     auto on_mount(const BuildContext &ctx) -> void override {
         if (child_) {

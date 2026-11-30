@@ -64,8 +64,9 @@ auto count_word_diffs(const std::vector<std::uint32_t> &lhs, const std::vector<s
     return diffs;
 }
 
-/// @brief 覆盖整组边界与不足一组的尾部：1/7 为纯尾部，8 为恰好一组，9 与 1031 为「整组 + 尾部」。
-constexpr std::size_t AURORA_SWIZZLE_PARITY_LENGTHS[] = {1, 7, 8, 9, 1031};
+/// @brief 覆盖整组边界与不足一组的尾部：1/7 为纯尾部，8 为恰好一组，9 与 1031 为「整组 + 尾部」，
+/// 262153 跨过非临时存储（流写）门，使整幅分支也参与逐字节比对。
+constexpr std::size_t AURORA_SWIZZLE_PARITY_LENGTHS[] = {1, 7, 8, 9, 1031, 262153};
 
 }  // namespace
 

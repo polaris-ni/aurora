@@ -173,15 +173,14 @@ class DisplayList {
 
     /// @brief 图像入池（移动版）：接管调用方的像素缓冲，避免整图再拷贝一次。
     ///
-    /// 与 `const Image &` 版语义相同（预热内容摘要 + 追加池尾并返回下标），差别仅在
-    /// 池内元素由移动构造而来。离屏合成（`Painter::composite` 录制态）等「图像是本
-    /// 次调用临时产物、调用后不再使用」的场合应改走本重载，省掉一份整帧缓冲拷贝。
+    /// 与 `const Image &` 版语义相同（追加池尾并返回下标），差别有两点：池内元素由移动
+    /// 构造而来；且**不预热内容摘要**。本重载专供「图像是本次调用临时产物、调用后不再
+    /// 使用」的场合（离屏合成 `Painter::composite` 录制态），这类缓冲每帧重建，预计算
+    /// 摘要无法被后续拷贝摊薄，只会在纯软件栅格路径上无条件付一次全量 FNV 扫描；摘要
+    /// 改由消费方（GPU 纹理上传）首次取用时惰性求值，值不变、GPU 每帧总成本不变。
     /// @param img 待入池的图像（调用后其像素缓冲被移走，内容未定义，仅可析构或重新赋值）。
     /// @return 该图像在 image_pool_ 中的下标。
     auto add_image(Image &&img) -> int {
-        if (img.stream_key == 0) {
-            (void)img.content_hash();
-        }
         image_pool_.push_back(std::move(img));
         return static_cast<int>(image_pool_.size()) - 1;
     }

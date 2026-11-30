@@ -319,28 +319,25 @@ inline AURORA_SSE41_TARGET AURORA_NOINLINE auto blend_linear_region_sse2(std::ui
     int i = 0;
     for (; i + 4 <= n; i += 4) {
         std::uint8_t *base = px + (static_cast<std::size_t>(i) * 4U);
+        // 16 字节一次载入 4 个 RGBA8 像素，按 32 位通道提取（移位 + 掩码）后逐通道混合，
+        // 再整组装配回 32 位像素一次存储——取代逐字节取放与栈往返。
+        const __m128i vraw = _mm_loadu_si128(reinterpret_cast<const __m128i *>(base));
+        const __m128i raw[3] = {_mm_and_si128(vraw, v255i), _mm_and_si128(_mm_srli_epi32(vraw, 8), v255i),
+                                _mm_and_si128(_mm_srli_epi32(vraw, 16), v255i)};
+        __m128i ch[3];
         for (int c = 0; c < 3; ++c) {
-            const std::uint8_t d0 = base[(0 * 4) + c], d1 = base[(1 * 4) + c];
-            const std::uint8_t d2 = base[(2 * 4) + c], d3 = base[(3 * 4) + c];
-            const __m128i db = _mm_setr_epi8(static_cast<char>(d0), static_cast<char>(d1), static_cast<char>(d2),
-                                             static_cast<char>(d3), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-            const __m128 df = _mm_cvtepi32_ps(_mm_cvtepu8_epi32(db));
+            const __m128 df = _mm_cvtepi32_ps(raw[c]);
             const float scf = static_cast<float>(c == 0 ? sr : (c == 1 ? sg : sb));
             const __m128 v = _mm_add_ps(_mm_mul_ps(df, vfinv), _mm_mul_ps(_mm_set1_ps(scf), vfa));
             __m128i o = _mm_cvttps_epi32(v);
             o = _mm_max_epi32(o, v0);
             o = _mm_min_epi32(o, v255i);
-            alignas(16) int iarr[4];
-            _mm_storeu_si128(reinterpret_cast<__m128i *>(iarr), o);
-            base[(0 * 4) + c] = static_cast<std::uint8_t>(iarr[0]);
-            base[(1 * 4) + c] = static_cast<std::uint8_t>(iarr[1]);
-            base[(2 * 4) + c] = static_cast<std::uint8_t>(iarr[2]);
-            base[(3 * 4) + c] = static_cast<std::uint8_t>(iarr[3]);
+            ch[c] = o;
         }
-        base[(0 * 4) + 3] = 255;
-        base[(1 * 4) + 3] = 255;
-        base[(2 * 4) + 3] = 255;
-        base[(3 * 4) + 3] = 255;
+        const __m128i vout = _mm_or_si128(
+            _mm_or_si128(ch[0], _mm_slli_epi32(ch[1], 8)),
+            _mm_or_si128(_mm_slli_epi32(ch[2], 16), _mm_set1_epi32(static_cast<int>(0xFF000000U))));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(base), vout);
     }
     if (i < n) {
         blend_linear_region_scalar(px + (static_cast<std::size_t>(i) * 4U), sr, sg, sb, fa, finv, n - i);
@@ -383,8 +380,8 @@ inline AURORA_SSE41_TARGET AURORA_NOINLINE auto gradient_linear_scanline_sse2(st
     const __m128 vdiff[3] = {_mm_set1_ps(static_cast<float>(c1[0] - c0[0])),
                              _mm_set1_ps(static_cast<float>(c1[1] - c0[1])),
                              _mm_set1_ps(static_cast<float>(c1[2] - c0[2]))};
-    int i = 0;
-    for (; i + 4 <= n; i += 4) {
+    // 一组 4 像素只依赖本组首列 x，同一起点重复执行写出的字节相同（见尾部处理）。
+    const auto step4 = [&](int i) AURORA_SSE41_TARGET {
         const __m128 vx = _mm_setr_ps(static_cast<float>(x0 + i), static_cast<float>(x0 + i + 1),
                                       static_cast<float>(x0 + i + 2), static_cast<float>(x0 + i + 3));
         const __m128 vpx = _mm_add_ps(_mm_mul_ps(_mm_sub_ps(vx, vsx), vdx), vpy);
@@ -392,28 +389,70 @@ inline AURORA_SSE41_TARGET AURORA_NOINLINE auto gradient_linear_scanline_sse2(st
         t = _mm_max_ps(vzero, _mm_min_ps(vone, t));
         const __m128 frac = (range > 0.0F) ? _mm_div_ps(_mm_sub_ps(t, vstop0), vrange) : vzero;
         std::uint8_t *base = row + (static_cast<std::size_t>(i) * 4U);
+        __m128i ch[3];
         for (int c = 0; c < 3; ++c) {
             const __m128 val = _mm_add_ps(vc0[c], _mm_mul_ps(vdiff[c], frac));
             __m128i iv = _mm_cvttps_epi32(val);
             iv = _mm_max_epi32(iv, vi0);
             iv = _mm_min_epi32(iv, vi255);
-            alignas(16) int iarr[4];
-            _mm_storeu_si128(reinterpret_cast<__m128i *>(iarr), iv);
-            base[(0 * 4) + c] = static_cast<std::uint8_t>(iarr[0]);
-            base[(1 * 4) + c] = static_cast<std::uint8_t>(iarr[1]);
-            base[(2 * 4) + c] = static_cast<std::uint8_t>(iarr[2]);
-            base[(3 * 4) + c] = static_cast<std::uint8_t>(iarr[3]);
+            ch[c] = iv;
         }
-        base[(0 * 4) + 3] = 255;
-        base[(1 * 4) + 3] = 255;
-        base[(2 * 4) + 3] = 255;
-        base[(3 * 4) + 3] = 255;
+        // 32 位整组装配（小端字节序即 RGBA8）：一次 16 字节存储，替代逐通道回栈再散写字节。
+        const __m128i vpix = _mm_or_si128(
+            _mm_or_si128(ch[0], _mm_slli_epi32(ch[1], 8)),
+            _mm_or_si128(_mm_slli_epi32(ch[2], 16), _mm_set1_epi32(static_cast<int>(0xFF000000U))));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(base), vpix);
+    };
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        step4(i);
     }
     if (i < n) {
-        gradient_linear_scanline_scalar(row + (static_cast<std::size_t>(i) * 4U), x0 + i, n - i, sx, py, dx, dy,
-                                        inv_len_sq, c0, c1, stop0, range);
+        if (n >= 4) {
+            // 尾段与前一组重叠，同一公式重写重叠像素得同值，省去逐像素标量尾。
+            step4(n - 4);
+        } else {
+            gradient_linear_scanline_scalar(row, x0, n, sx, py, dx, dy, inv_len_sq, c0, c1, stop0, range);
+        }
     }
-    return i;
+    return n;
+}
+
+/// @brief 按外部 t 序列写 4 像素的 SSE2 实现：颜色口径与 gradient_linear_scanline_sse2 完全相同，
+/// 只是 t 不再由 x 直接求值，而由调用方按标量递推给出（分段批量路径必须与标量黄金逐位一致）。
+/// 钳位对调用方的 (0,1) 前置条件恒等，保留只为与扫描线实现逐字对齐。
+/// @param base 首像素指针（4 像素共 16 字节）。
+/// @param lanes 4 个像素的 t 值。
+/// @param c0 本段起点色 RGB 三字节指针。
+/// @param c1 本段终点色 RGB 三字节指针。
+/// @param stop0 本段首色标位置。
+/// @param range 本段色标跨度（>0）。
+AURORA_SSE41_TARGET AURORA_NOINLINE inline auto gradient_linear_lanes4_sse2(std::uint8_t *base, const float *lanes,
+                                                                            const std::uint8_t *c0,
+                                                                            const std::uint8_t *c1, float stop0,
+                                                                            float range) -> void {
+    const __m128 vstop0 = _mm_set1_ps(stop0);
+    const __m128 vrange = _mm_set1_ps(range);
+    const __m128 vzero = _mm_setzero_ps();
+    const __m128 vone = _mm_set1_ps(1.0F);
+    const __m128i vi0 = _mm_setzero_si128();
+    const __m128i vi255 = _mm_set1_epi32(255);
+    __m128 t = _mm_max_ps(vzero, _mm_min_ps(vone, _mm_loadu_ps(lanes)));
+    const __m128 frac = _mm_div_ps(_mm_sub_ps(t, vstop0), vrange);
+    __m128i ch[3];
+    for (int c = 0; c < 3; ++c) {
+        const __m128 val =
+            _mm_add_ps(_mm_set1_ps(static_cast<float>(c0[c])),
+                       _mm_mul_ps(_mm_set1_ps(static_cast<float>(c1[c] - c0[c])), frac));
+        __m128i iv = _mm_cvttps_epi32(val);
+        iv = _mm_max_epi32(iv, vi0);
+        iv = _mm_min_epi32(iv, vi255);
+        ch[c] = iv;
+    }
+    const __m128i vpix = _mm_or_si128(
+        _mm_or_si128(ch[0], _mm_slli_epi32(ch[1], 8)),
+        _mm_or_si128(_mm_slli_epi32(ch[2], 16), _mm_set1_epi32(static_cast<int>(0xFF000000U))));
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(base), vpix);
 }
 
 /// @brief 径向渐变扫描线 SSE2 实现：镜像 gradient_radial_scanline_scalar（_mm_sqrt_ps），4 像素一组，不读取帧缓冲。
@@ -447,8 +486,8 @@ inline AURORA_SSE41_TARGET AURORA_NOINLINE auto gradient_radial_scanline_sse2(st
     const __m128 vdiff[3] = {_mm_set1_ps(static_cast<float>(c1[0] - c0[0])),
                              _mm_set1_ps(static_cast<float>(c1[1] - c0[1])),
                              _mm_set1_ps(static_cast<float>(c1[2] - c0[2]))};
-    int i = 0;
-    for (; i + 4 <= n; i += 4) {
+    // 一组 4 像素只依赖本组首列 x，同一起点重复执行写出的字节相同（见尾部处理）。
+    const auto step4 = [&](int i) AURORA_SSE41_TARGET {
         const __m128 vx = _mm_setr_ps(static_cast<float>(x0 + i), static_cast<float>(x0 + i + 1),
                                       static_cast<float>(x0 + i + 2), static_cast<float>(x0 + i + 3));
         const __m128 vpx = _mm_sub_ps(vx, vcx);
@@ -457,28 +496,33 @@ inline AURORA_SSE41_TARGET AURORA_NOINLINE auto gradient_radial_scanline_sse2(st
         t = _mm_max_ps(vzero, _mm_min_ps(vone, t));
         const __m128 frac = (range > 0.0F) ? _mm_div_ps(_mm_sub_ps(t, vstop0), vrange) : vzero;
         std::uint8_t *base = row + (static_cast<std::size_t>(i) * 4U);
+        __m128i ch[3];
         for (int c = 0; c < 3; ++c) {
             const __m128 val = _mm_add_ps(vc0[c], _mm_mul_ps(vdiff[c], frac));
             __m128i iv = _mm_cvttps_epi32(val);
             iv = _mm_max_epi32(iv, vi0);
             iv = _mm_min_epi32(iv, vi255);
-            alignas(16) int iarr[4];
-            _mm_storeu_si128(reinterpret_cast<__m128i *>(iarr), iv);
-            base[(0 * 4) + c] = static_cast<std::uint8_t>(iarr[0]);
-            base[(1 * 4) + c] = static_cast<std::uint8_t>(iarr[1]);
-            base[(2 * 4) + c] = static_cast<std::uint8_t>(iarr[2]);
-            base[(3 * 4) + c] = static_cast<std::uint8_t>(iarr[3]);
+            ch[c] = iv;
         }
-        base[(0 * 4) + 3] = 255;
-        base[(1 * 4) + 3] = 255;
-        base[(2 * 4) + 3] = 255;
-        base[(3 * 4) + 3] = 255;
+        // 32 位整组装配（小端字节序即 RGBA8）：一次 16 字节存储，替代逐通道回栈再散写字节。
+        const __m128i vpix = _mm_or_si128(
+            _mm_or_si128(ch[0], _mm_slli_epi32(ch[1], 8)),
+            _mm_or_si128(_mm_slli_epi32(ch[2], 16), _mm_set1_epi32(static_cast<int>(0xFF000000U))));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(base), vpix);
+    };
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        step4(i);
     }
     if (i < n) {
-        gradient_radial_scanline_scalar(row + (static_cast<std::size_t>(i) * 4U), x0 + i, n - i, cx, py, inv_r, c0, c1,
-                                        stop0, range);
+        if (n >= 4) {
+            // 尾段与前一组重叠，同一公式重写重叠像素得同值（见 linear 版的同款处理）。
+            step4(n - 4);
+        } else {
+            gradient_radial_scanline_scalar(row, x0, n, cx, py, inv_r, c0, c1, stop0, range);
+        }
     }
-    return i;
+    return n;
 }
 
 #endif  // AURORA_SIMD_X86 (SSE2 implementations)
@@ -569,40 +613,25 @@ AURORA_AVX2_TARGET AURORA_NOINLINE inline auto blend_linear_region_avx2(std::uin
     int i = 0;
     for (; i + 8 <= n; i += 8) {
         std::uint8_t *base = px + (static_cast<std::size_t>(i) * 4U);
+        // 32 字节一次载入 8 个 RGBA8 像素，按 32 位通道提取（移位 + 掩码）后逐通道混合，
+        // 再整组装配回 32 位像素一次存储——取代逐字节取放与栈往返。
+        const __m256i vraw = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(base));
+        const __m256i raw[3] = {_mm256_and_si256(vraw, v255i), _mm256_and_si256(_mm256_srli_epi32(vraw, 8), v255i),
+                                _mm256_and_si256(_mm256_srli_epi32(vraw, 16), v255i)};
+        __m256i ch[3];
         for (int c = 0; c < 3; ++c) {
-            const std::uint8_t d0 = base[(0 * 4) + c], d1 = base[(1 * 4) + c];
-            const std::uint8_t d2 = base[(2 * 4) + c], d3 = base[(3 * 4) + c];
-            const std::uint8_t d4 = base[(4 * 4) + c], d5 = base[(5 * 4) + c];
-            const std::uint8_t d6 = base[(6 * 4) + c], d7 = base[(7 * 4) + c];
-            // 8 字节无符号扩展为 8 个 float：分两组 128 位（d0..d3 与 d4..d7）各自做
-            // SSE4.1 零扩展，再用 _mm256_set_m128i 拼成 8 路（低 128 位 d0..d3，高 128 位 d4..d7）。
-            const __m128i lo4 =
-                _mm_cvtepu8_epi32(_mm_setr_epi8(static_cast<char>(d0), static_cast<char>(d1), static_cast<char>(d2),
-                                                static_cast<char>(d3), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
-            const __m128i hi4 =
-                _mm_cvtepu8_epi32(_mm_setr_epi8(static_cast<char>(d4), static_cast<char>(d5), static_cast<char>(d6),
-                                                static_cast<char>(d7), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
-            const __m256i i_all = _mm256_set_m128i(hi4, lo4);
-            const __m256 df = _mm256_cvtepi32_ps(i_all);
+            const __m256 df = _mm256_cvtepi32_ps(raw[c]);
             const float scf = static_cast<float>(c == 0 ? sr : (c == 1 ? sg : sb));
             const __m256 v = _mm256_add_ps(_mm256_mul_ps(df, vfinv), _mm256_mul_ps(_mm256_set1_ps(scf), vfa));
             __m256i o = _mm256_cvttps_epi32(v);
             o = _mm256_max_epi32(o, v0);
             o = _mm256_min_epi32(o, v255i);
-            alignas(32) int iarr[8];
-            _mm256_storeu_si256(reinterpret_cast<__m256i *>(iarr), o);
-            base[(0 * 4) + c] = static_cast<std::uint8_t>(iarr[0]);
-            base[(1 * 4) + c] = static_cast<std::uint8_t>(iarr[1]);
-            base[(2 * 4) + c] = static_cast<std::uint8_t>(iarr[2]);
-            base[(3 * 4) + c] = static_cast<std::uint8_t>(iarr[3]);
-            base[(4 * 4) + c] = static_cast<std::uint8_t>(iarr[4]);
-            base[(5 * 4) + c] = static_cast<std::uint8_t>(iarr[5]);
-            base[(6 * 4) + c] = static_cast<std::uint8_t>(iarr[6]);
-            base[(7 * 4) + c] = static_cast<std::uint8_t>(iarr[7]);
+            ch[c] = o;
         }
-        for (int k = 0; k < 8; ++k) {
-            base[(k * 4) + 3] = 255;
-        }
+        const __m256i vout = _mm256_or_si256(
+            _mm256_or_si256(ch[0], _mm256_slli_epi32(ch[1], 8)),
+            _mm256_or_si256(_mm256_slli_epi32(ch[2], 16), _mm256_set1_epi32(static_cast<int>(0xFF000000U))));
+        _mm256_storeu_si256(reinterpret_cast<__m256i *>(base), vout);
     }
     if (i < n) {
         blend_linear_region_scalar(px + (static_cast<std::size_t>(i) * 4U), sr, sg, sb, fa, finv, n - i);
@@ -643,8 +672,8 @@ AURORA_AVX2_TARGET AURORA_NOINLINE inline auto gradient_linear_scanline_avx2(std
     const __m256 vdiff[3] = {_mm256_set1_ps(static_cast<float>(c1[0] - c0[0])),
                              _mm256_set1_ps(static_cast<float>(c1[1] - c0[1])),
                              _mm256_set1_ps(static_cast<float>(c1[2] - c0[2]))};
-    int i = 0;
-    for (; i + 8 <= n; i += 8) {
+    // 一组 8 像素只依赖本组首列 x，故对同一起点重复执行写出的字节完全相同（见尾部处理）。
+    const auto step8 = [&](int i) AURORA_AVX2_TARGET {
         const __m256 vx = _mm256_setr_ps(static_cast<float>(x0 + i), static_cast<float>(x0 + i + 1),
                                          static_cast<float>(x0 + i + 2), static_cast<float>(x0 + i + 3),
                                          static_cast<float>(x0 + i + 4), static_cast<float>(x0 + i + 5),
@@ -654,31 +683,70 @@ AURORA_AVX2_TARGET AURORA_NOINLINE inline auto gradient_linear_scanline_avx2(std
         t = _mm256_max_ps(vzero, _mm256_min_ps(vone, t));
         const __m256 frac = (range > 0.0F) ? _mm256_div_ps(_mm256_sub_ps(t, vstop0), vrange) : vzero;
         std::uint8_t *base = row + (static_cast<std::size_t>(i) * 4U);
+        __m256i ch[3];
         for (int c = 0; c < 3; ++c) {
             const __m256 val = _mm256_add_ps(vc0[c], _mm256_mul_ps(vdiff[c], frac));
             __m256i iv = _mm256_cvttps_epi32(val);
             iv = _mm256_max_epi32(iv, vi0);
             iv = _mm256_min_epi32(iv, vi255);
-            alignas(32) int iarr[8];
-            _mm256_storeu_si256(reinterpret_cast<__m256i *>(iarr), iv);
-            base[(0 * 4) + c] = static_cast<std::uint8_t>(iarr[0]);
-            base[(1 * 4) + c] = static_cast<std::uint8_t>(iarr[1]);
-            base[(2 * 4) + c] = static_cast<std::uint8_t>(iarr[2]);
-            base[(3 * 4) + c] = static_cast<std::uint8_t>(iarr[3]);
-            base[(4 * 4) + c] = static_cast<std::uint8_t>(iarr[4]);
-            base[(5 * 4) + c] = static_cast<std::uint8_t>(iarr[5]);
-            base[(6 * 4) + c] = static_cast<std::uint8_t>(iarr[6]);
-            base[(7 * 4) + c] = static_cast<std::uint8_t>(iarr[7]);
+            ch[c] = iv;
         }
-        for (int k = 0; k < 8; ++k) {
-            base[(k * 4) + 3] = 255;
-        }
+        // 32 位整组装配（小端字节序即 RGBA8）：一次 32 字节存储，替代逐通道回栈再散写字节。
+        const __m256i vpix = _mm256_or_si256(
+            _mm256_or_si256(ch[0], _mm256_slli_epi32(ch[1], 8)),
+            _mm256_or_si256(_mm256_slli_epi32(ch[2], 16), _mm256_set1_epi32(static_cast<int>(0xFF000000U))));
+        _mm256_storeu_si256(reinterpret_cast<__m256i *>(base), vpix);
+    };
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        step8(i);
     }
     if (i < n) {
-        gradient_linear_scanline_scalar(row + (static_cast<std::size_t>(i) * 4U), x0 + i, n - i, sx, py, dx, dy,
-                                        inv_len_sq, c0, c1, stop0, range);
+        if (n >= 8) {
+            // 尾段与前一组重叠（起点前移 8−余数），同一公式重写重叠像素得同值，省去逐像素标量尾；
+            // 每个 run 只有一次这样的重写，总量远小于原「逐 run 标量补齐」。
+            step8(n - 8);
+        } else {
+            gradient_linear_scanline_scalar(row, x0, n, sx, py, dx, dy, inv_len_sq, c0, c1, stop0, range);
+        }
     }
-    return i;
+    return n;
+}
+
+/// @brief 按外部 t 序列写 8 像素的 AVX2 实现：颜色口径与 gradient_linear_scanline_avx2 完全相同，
+/// 只是 t 由调用方按标量递推给出（分段批量路径必须与标量黄金逐位一致）。
+/// @param base 首像素指针（8 像素共 32 字节）。
+/// @param lanes 8 个像素的 t 值。
+/// @param c0 本段起点色 RGB 三字节指针。
+/// @param c1 本段终点色 RGB 三字节指针。
+/// @param stop0 本段首色标位置。
+/// @param range 本段色标跨度（>0）。
+AURORA_AVX2_TARGET AURORA_NOINLINE inline auto gradient_linear_lanes8_avx2(std::uint8_t *base, const float *lanes,
+                                                                           const std::uint8_t *c0,
+                                                                           const std::uint8_t *c1, float stop0,
+                                                                           float range) -> void {
+    const __m256 vstop0 = _mm256_set1_ps(stop0);
+    const __m256 vrange = _mm256_set1_ps(range);
+    const __m256 vzero = _mm256_setzero_ps();
+    const __m256 vone = _mm256_set1_ps(1.0F);
+    const __m256i vi0 = _mm256_setzero_si256();
+    const __m256i vi255 = _mm256_set1_epi32(255);
+    __m256 t = _mm256_max_ps(vzero, _mm256_min_ps(vone, _mm256_loadu_ps(lanes)));
+    const __m256 frac = _mm256_div_ps(_mm256_sub_ps(t, vstop0), vrange);
+    __m256i ch[3];
+    for (int c = 0; c < 3; ++c) {
+        const __m256 val =
+            _mm256_add_ps(_mm256_set1_ps(static_cast<float>(c0[c])),
+                          _mm256_mul_ps(_mm256_set1_ps(static_cast<float>(c1[c] - c0[c])), frac));
+        __m256i iv = _mm256_cvttps_epi32(val);
+        iv = _mm256_max_epi32(iv, vi0);
+        iv = _mm256_min_epi32(iv, vi255);
+        ch[c] = iv;
+    }
+    const __m256i vpix = _mm256_or_si256(
+        _mm256_or_si256(ch[0], _mm256_slli_epi32(ch[1], 8)),
+        _mm256_or_si256(_mm256_slli_epi32(ch[2], 16), _mm256_set1_epi32(static_cast<int>(0xFF000000U))));
+    _mm256_storeu_si256(reinterpret_cast<__m256i *>(base), vpix);
 }
 
 /// @brief 径向渐变扫描线 AVX2 实现：镜像标量浮点运算序列（_mm256_sqrt_ps），8 像素一组，不读取帧缓冲。
@@ -712,8 +780,8 @@ AURORA_AVX2_TARGET AURORA_NOINLINE inline auto gradient_radial_scanline_avx2(std
     const __m256 vdiff[3] = {_mm256_set1_ps(static_cast<float>(c1[0] - c0[0])),
                              _mm256_set1_ps(static_cast<float>(c1[1] - c0[1])),
                              _mm256_set1_ps(static_cast<float>(c1[2] - c0[2]))};
-    int i = 0;
-    for (; i + 8 <= n; i += 8) {
+    // 一组 8 像素只依赖本组首列 x，同一起点重复执行写出的字节相同（见尾部处理）。
+    const auto step8 = [&](int i) AURORA_AVX2_TARGET {
         const __m256 vx = _mm256_setr_ps(static_cast<float>(x0 + i), static_cast<float>(x0 + i + 1),
                                          static_cast<float>(x0 + i + 2), static_cast<float>(x0 + i + 3),
                                          static_cast<float>(x0 + i + 4), static_cast<float>(x0 + i + 5),
@@ -724,31 +792,33 @@ AURORA_AVX2_TARGET AURORA_NOINLINE inline auto gradient_radial_scanline_avx2(std
         t = _mm256_max_ps(vzero, _mm256_min_ps(vone, t));
         const __m256 frac = (range > 0.0F) ? _mm256_div_ps(_mm256_sub_ps(t, vstop0), vrange) : vzero;
         std::uint8_t *base = row + (static_cast<std::size_t>(i) * 4U);
+        __m256i ch[3];
         for (int c = 0; c < 3; ++c) {
             const __m256 val = _mm256_add_ps(vc0[c], _mm256_mul_ps(vdiff[c], frac));
             __m256i iv = _mm256_cvttps_epi32(val);
             iv = _mm256_max_epi32(iv, vi0);
             iv = _mm256_min_epi32(iv, vi255);
-            alignas(32) int iarr[8];
-            _mm256_storeu_si256(reinterpret_cast<__m256i *>(iarr), iv);
-            base[(0 * 4) + c] = static_cast<std::uint8_t>(iarr[0]);
-            base[(1 * 4) + c] = static_cast<std::uint8_t>(iarr[1]);
-            base[(2 * 4) + c] = static_cast<std::uint8_t>(iarr[2]);
-            base[(3 * 4) + c] = static_cast<std::uint8_t>(iarr[3]);
-            base[(4 * 4) + c] = static_cast<std::uint8_t>(iarr[4]);
-            base[(5 * 4) + c] = static_cast<std::uint8_t>(iarr[5]);
-            base[(6 * 4) + c] = static_cast<std::uint8_t>(iarr[6]);
-            base[(7 * 4) + c] = static_cast<std::uint8_t>(iarr[7]);
+            ch[c] = iv;
         }
-        for (int k = 0; k < 8; ++k) {
-            base[(k * 4) + 3] = 255;
-        }
+        // 32 位整组装配（小端字节序即 RGBA8）：一次 32 字节存储，替代逐通道回栈再散写字节。
+        const __m256i vpix = _mm256_or_si256(
+            _mm256_or_si256(ch[0], _mm256_slli_epi32(ch[1], 8)),
+            _mm256_or_si256(_mm256_slli_epi32(ch[2], 16), _mm256_set1_epi32(static_cast<int>(0xFF000000U))));
+        _mm256_storeu_si256(reinterpret_cast<__m256i *>(base), vpix);
+    };
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        step8(i);
     }
     if (i < n) {
-        gradient_radial_scanline_scalar(row + (static_cast<std::size_t>(i) * 4U), x0 + i, n - i, cx, py, inv_r, c0, c1,
-                                        stop0, range);
+        if (n >= 8) {
+            // 尾段与前一组重叠，同一公式重写重叠像素得同值（见 linear 版的同款处理）。
+            step8(n - 8);
+        } else {
+            gradient_radial_scanline_scalar(row, x0, n, cx, py, inv_r, c0, c1, stop0, range);
+        }
     }
-    return i;
+    return n;
 }
 
 #endif  // AURORA_SIMD_X86 (AVX2 implementations)

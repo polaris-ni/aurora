@@ -2,17 +2,21 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 #include "aurora/core/math.h"
 #include "aurora/perf/counters.h"
 #include "aurora/render/detail/frame_base.h"
 #include "aurora/render/detail/gamma_lut.h"
+#include "aurora/render/detail/glyph_blit.h"
 #include "aurora/render/detail/paint_timing.h"
 #include "aurora/render/detail/painter_simd.h"
 #include "aurora/render/detail/painter_simd.inl"
+#include "aurora/render/detail/scroll_shift.h"
 #include "aurora/render/display_list.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/glyph_emit.h"
@@ -32,6 +36,18 @@ namespace {
 auto scale_rect(const Rect &r, float s) -> Rect {
     return Rect{.origin = Point{.x = r.origin.x * s, .y = r.origin.y * s},
                 .size = Size{.width = r.size.width * s, .height = r.size.height * s}};
+}
+
+// 像素边界取整：与 std::ceil / std::floor 对 float 逐位等价（|x| < 2^23 内精确）。
+// 直接转 int 是向零截断，按差值补一即得；圆角填充每行每裁剪都要算一次边界，
+// 而基线构建（SSE2，无 roundsd）下 std::ceil / std::floor 会落到 libm 调用。
+auto ceil_to_int(float x) -> int {
+    const int t = static_cast<int>(x);
+    return (static_cast<float>(t) < x) ? t + 1 : t;
+}
+auto floor_to_int(float x) -> int {
+    const int t = static_cast<int>(x);
+    return (static_cast<float>(t) > x) ? t - 1 : t;
 }
 
 }  // namespace
@@ -61,15 +77,29 @@ detail::PaintTiming g_pt_last;  // 上一完成绘制帧快照
 
 // 覆盖率恒为 1 的行区间整段写入：与 set_pixel 在「无圆角裁剪、coverage == 1」下逐位一致
 // （不透明直写；半透明走与 set_pixel 同一批量混合）。row 指向该行区间首像素。
+/// @brief 不透明整段写入的源模式像素数（16 像素 = 64 字节，编译为定长 SSE 存储）。
+constexpr int AURORA_OPAQUE_PATTERN_PIXELS = 16;
+/// @brief 不透明整段写入的源模式字节数。
+constexpr int AURORA_OPAQUE_PATTERN_BYTES = AURORA_OPAQUE_PATTERN_PIXELS * 4;
 auto fill_opaque_span(std::uint8_t *row, int count, Color c) -> void {
     if (c.a == 255) {
-        for (int i = 0; i < count; ++i) {
-            std::uint8_t *p = row + (static_cast<std::size_t>(i) * 4U);
+        // 逐字节写是每像素 4 次存储；圆角填充的整行区间窄（数十到数百像素）且行行不同，
+        // 拼不出跨行复用，于是每行都付满这份存储成本。改为先拼 16 像素（64 字节）的源模式，
+        // 再按 64 字节整块复制（编译为定长 SSE 存储），尾部复制剩余像素。
+        std::uint8_t pattern[AURORA_OPAQUE_PATTERN_BYTES];
+        for (int i = 0; i < AURORA_OPAQUE_PATTERN_PIXELS; ++i) {
+            std::uint8_t *p = pattern + (static_cast<std::size_t>(i) * 4U);
             p[0] = c.r;
             p[1] = c.g;
             p[2] = c.b;
             p[3] = 255;
         }
+        int written = 0;
+        for (; written + AURORA_OPAQUE_PATTERN_PIXELS <= count; written += AURORA_OPAQUE_PATTERN_PIXELS) {
+            std::memcpy(row + (static_cast<std::size_t>(written) * 4U), pattern, AURORA_OPAQUE_PATTERN_BYTES);
+        }
+        std::memcpy(row + (static_cast<std::size_t>(written) * 4U), pattern,
+                    static_cast<std::size_t>(count - written) * 4U);
         return;
     }
     const float a = static_cast<float>(c.a) / 255.0F;
@@ -100,6 +130,81 @@ constexpr AlphaNormLut AURORA_ALPHA_NORM{};
 
 /// @brief 缩放图像 SIMD 采样分块列数：把采样缓冲固定在栈上（每列 8 字节），整行按块连续处理。
 constexpr int AURORA_IMAGE_ROW_CHUNK = 256;
+
+/// @brief 扫描线与胶囊体（线段 ⊕ 半径 r 圆盘）交叠的 x 包络：lo/hi 为采样点相对线段起点的
+/// x 闭区间（可能比真实交集略宽，多出的列仍由调用方既有平方判据复核），valid 为 false 表示该行无交。
+struct CapsuleRowSpan {
+    float lo;
+    float hi;
+    bool valid;
+};
+
+/// @brief 求扫描线与胶囊体交叠的 x 包络（线段坐标以 a 为原点、b − a 为方向）。
+/// 胶囊体是「t 钳到 [0,1] 的到线段距离 ≤ r」的点集，为凸集，故与扫描线的交集是连续区间；
+/// 这里按「斜带段（两个关于 wx 的线性不等式求交）+ 两个圆帽」三段求并再取 min/max。
+/// 只用于收窄逐列求距离的范围：被排除的列在调用方必然 `dist² > r²`，输出逐位不变。
+/// @param ay 线段起点 y（物理像素）。
+/// @param dx 线段方向 x 分量。
+/// @param dy 线段方向 y 分量。
+/// @param len_sq 线段长度平方。
+/// @param r 包络半径（羽化带外沿）。
+/// @param py 扫描线中心的 y 坐标。
+/// @return 该行的 x 包络；无交时 valid 为 false。
+auto capsule_row_span(float ay, float dx, float dy, float len_sq, float r, float py) -> CapsuleRowSpan {
+    constexpr float k_inf = std::numeric_limits<float>::infinity();
+    const float wy = py - ay;
+    float lo = k_inf;
+    float hi = -k_inf;
+    // 两个圆帽：|wx| ≤ h_a 与 |wx − dx| ≤ h_b；纵向偏移各自相对 a / b 取，无实根时该帽不贡献。
+    const float disc_a = (r * r) - (wy * wy);
+    if (disc_a >= 0.0F) {
+        const float h = std::sqrt(disc_a);
+        lo = std::min(lo, -h);
+        hi = std::max(hi, h);
+    }
+    const float wy_b = wy - dy;
+    const float disc_b = (r * r) - (wy_b * wy_b);
+    if (disc_b >= 0.0F) {
+        const float h = std::sqrt(disc_b);
+        lo = std::min(lo, dx - h);
+        hi = std::max(hi, dx + h);
+    }
+    // 斜带段：垂直距约束 |wx·dy − wy·dx| ≤ r·len 与投影约束 0 ≤ wx·dx + wy·dy ≤ len²。
+    if (len_sq > 0.0F) {
+        const float len = std::sqrt(len_sq);
+        const float lim = r * len;
+        float band_lo = -k_inf;
+        float band_hi = k_inf;
+        if (dy != 0.0F) {
+            // |wx·dy − wy·dx| ≤ lim  ⇔  wx ∈ [(−lim + dx·wy) / dy, (lim + dx·wy) / dy]（端点按 dy 符号排序取
+            // min/max）。
+            const float v0 = ((-lim) + (dx * wy)) / dy;
+            const float v1 = (lim + (dx * wy)) / dy;
+            band_lo = std::max(band_lo, std::min(v0, v1));
+            band_hi = std::min(band_hi, std::max(v0, v1));
+        } else if (std::fabs(dx * wy) > lim) {
+            band_lo = k_inf;  // 整行均不满足垂直距约束
+            band_hi = -k_inf;
+        }
+        if (dx != 0.0F) {
+            const float v0 = ((-wy) * dy) / dx;
+            const float v1 = (len_sq - (wy * dy)) / dx;
+            band_lo = std::max(band_lo, std::min(v0, v1));
+            band_hi = std::min(band_hi, std::max(v0, v1));
+        } else if ((wy * dy) < 0.0F || (wy * dy) > len_sq) {
+            band_lo = k_inf;  // 整行均不满足投影约束
+            band_hi = -k_inf;
+        }
+        if (band_lo <= band_hi) {
+            lo = std::min(lo, band_lo);
+            hi = std::max(hi, band_hi);
+        }
+    }
+    if (lo > hi) {
+        return CapsuleRowSpan{.lo = 0.0F, .hi = 0.0F, .valid = false};
+    }
+    return CapsuleRowSpan{.lo = lo, .hi = hi, .valid = true};
+}
 
 }  // namespace
 
@@ -211,10 +316,10 @@ auto Painter::rounded_full_x_range(const ClipRegion &cr, int y, float t) -> std:
     // （首个落入区间的像素）、右界取 floor+1（末个落入者再加一，构成半开区间）。
     // 旧式右界用 ceil(cx+half_range)+1，当锚点非整数时会多含一个采样点——该点覆盖率
     // 恒小于 1，被误当全覆写会硬化边缘；此处按 floor 精确收口。
-    int x0 = static_cast<int>(std::ceil(cx - half_range));
-    int x1 = static_cast<int>(std::floor(cx + half_range)) + 1;
-    x0 = std::max(x0, static_cast<int>(std::ceil(left)));
-    x1 = std::min(x1, static_cast<int>(std::floor(right)) + 1);
+    int x0 = ceil_to_int(cx - half_range);
+    int x1 = floor_to_int(cx + half_range) + 1;
+    x0 = std::max(x0, ceil_to_int(left));
+    x1 = std::min(x1, floor_to_int(right) + 1);
     return {x0, x1};
 }
 
@@ -407,9 +512,48 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
     }
     // 预计算各圆角裁剪的 coverage=1 阈值：anti_alias 时 SDF≤-0.5 → cov=1，
     // 硬边时 SDF≤0 → cov=1。
+    // 圆角裁剪的 y 无关几何：逐行求区间时只有 py 随 y 变，其余常量在进入行循环前算一次。
+    struct RoundedGeom {
+        float cx;
+        float cy;
+        float hw;
+        float hh;
+        float rad;
+        int clamp_x0;
+        int clamp_x1;
+    };
     struct RoundedInfo {
-        const ClipRegion *cr;
         float threshold;
+        RoundedGeom geom;
+        // 直边段（SDF 的 py ≤ 0）行窗口：窗口内全覆写区间与 y 无关，预计算一次复用，
+        // 省掉每行两次解析求根（小圆角矩形几乎全部行都落在窗口内）。
+        int straight_y0;
+        int straight_y1;
+        std::pair<int, int> straight_full;
+        std::pair<int, int> straight_aa;
+    };
+    // 单行单阈值的 x 区间：算式与 Painter::rounded_full_x_range 逐位同式同序，几何取自预计算值。
+    const auto row_range = [](const RoundedGeom &g, int y, float t) -> std::pair<int, int> {
+        const float py = std::fabs(static_cast<float>(y) - g.cy) - g.hh + g.rad;
+        const float rr = g.rad + t;  // 有效半径：AA 阈值把全覆写边界外扩 |t|
+        if (py > rr) {
+            return {0, 0};
+        }
+        float half_range = NAN;
+        if (py <= 0.0F) {
+            half_range = g.hw + t;
+        } else {
+            const float disc = (rr * rr) - (py * py);
+            if (disc < 0.0F) {
+                return {0, 0};
+            }
+            half_range = g.hw - g.rad + std::sqrt(disc);
+        }
+        int x0 = ceil_to_int(g.cx - half_range);
+        int x1 = floor_to_int(g.cx + half_range) + 1;
+        x0 = std::max(x0, g.clamp_x0);
+        x1 = std::min(x1, g.clamp_x1);
+        return {x0, x1};
     };
     // 常规裁剪栈（≤8 层圆角）完全走栈上定长缓冲，省掉每次填充的一次 new/delete；
     // 仅在异常深的裁剪栈下才回落 vector，行为与原来一致。
@@ -417,16 +561,48 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
     std::array<RoundedInfo, static_cast<std::size_t>(rounded_stack_cap)> rounded_buf{};
     std::vector<RoundedInfo> rounded_heap;
     int rounded_n = 0;
+    const ClipRegion *rounded_clip = nullptr;  // 唯一带半径的圆角裁剪（rounded_count == 1 时有效）
     for (const ClipRegion &cr : clip_stack_) {
         if (cr.rounded && cr.radius > 0.0F) {
-            const RoundedInfo info{.cr = &cr, .threshold = cr.anti_alias ? -0.5F : 0.0F};
+            if (rounded_clip == nullptr) {
+                rounded_clip = &cr;
+            }
+            const Rect &rr = cr.rect;
+            const float left = rr.origin.x;
+            const float right = rr.right();
+            const float top = rr.origin.y;
+            const float bottom = rr.bottom();
+            const RoundedGeom geom{.cx = (left + right) * 0.5F,
+                                   .cy = (top + bottom) * 0.5F,
+                                   .hw = (right - left) * 0.5F,
+                                   .hh = (bottom - top) * 0.5F,
+                                   .rad = std::min(cr.radius, std::min(rr.size.width, rr.size.height) * 0.5F),
+                                   .clamp_x0 = ceil_to_int(left),
+                                   .clamp_x1 = floor_to_int(right) + 1};
+            const RoundedInfo info{.threshold = cr.anti_alias ? -0.5F : 0.0F,
+                                   .geom = geom,
+                                   .straight_y0 = 0,
+                                   .straight_y1 = -1,
+                                   .straight_full = {0, 0},
+                                   .straight_aa = {0, 0}};
+            // 直边段窗口保守收缩两行：窗口内 py 严格 ≤ 0（区间与 y 无关），边界行仍逐行走公式。
+            RoundedInfo built = info;
+            const int y_lo = ceil_to_int(geom.cy - (geom.hh - geom.rad)) + 2;
+            const int y_hi = floor_to_int(geom.cy + (geom.hh - geom.rad)) - 2;
+            if (y_lo <= y_hi) {
+                const int yc = std::clamp(static_cast<int>(geom.cy), y_lo, y_hi);
+                built.straight_y0 = y_lo;
+                built.straight_y1 = y_hi;
+                built.straight_full = row_range(geom, yc, built.threshold);
+                built.straight_aa = row_range(geom, yc, 0.5F);
+            }
             if (rounded_n < rounded_stack_cap) {
-                rounded_buf[static_cast<std::size_t>(rounded_n)] = info;
+                rounded_buf[static_cast<std::size_t>(rounded_n)] = built;
             } else {
                 if (rounded_heap.empty()) {
                     rounded_heap.assign(rounded_buf.begin(), rounded_buf.end());
                 }
-                rounded_heap.push_back(info);
+                rounded_heap.push_back(built);
             }
             ++rounded_n;
         }
@@ -437,34 +613,150 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
     // 否则 set_alpha(<1) 淡入淡出对矩形填充无效（转场/全局淡变）。
     const float fa = (static_cast<float>(c.a) * static_cast<float>(global_alpha_)) / 255.0F;
     const float finv = 1.0F - fa;
+    // 行内全覆写的跨行复用：圆角矩形绝大多数行的全覆写区间相同，且区间内像素与源色逐字节相同，
+    // 故与快速路径同法——先写一行，后续同起点同长度的行直接整段 memcpy（省掉逐像素字节写）。
+    // 过渡带只改各自行的两端，区间内不被动到，故任一已写行都可作为复制源。
+    std::uint8_t *opaque_row_src = nullptr;
+    int opaque_row_count = 0;
+    // 唯一圆角裁剪（chip / 卡片背景的最常见形态）的过渡带像素：覆盖度乘积只有一项，
+    // 全局透明度量化与像素下标都可与 set_pixel 分离——量化结果提到循环外，按下标直写，
+    // 省掉 set_pixel 的判界、裁剪栈遍历与圆角分支。取整、gamma 混合与 A 通道写法与
+    // set_pixel 的圆角裁剪分支逐字相同。其余裁剪层都是矩形裁剪，而 x0..y1 已被
+    // shrink_to_clips 收缩进它们的包围矩形（含边界），故其 coverage 恒为 1、无需再查。
+    const bool single_rounded_clip = rounded_count == 1;
+    const ClipRegion *band_cr = single_rounded_clip ? rounded_clip : nullptr;
+    const std::uint8_t band_base_a = single_rounded_clip ? detail::quantize_global_alpha(c.a, global_alpha_) : 0;
+    // 覆盖度 → 生效 alpha：逐像素与外层循环的常覆盖度整段混合共用同一量化式，保证两条路径
+    // 对同一点给出逐位相同的 a8（set_pixel 的圆角分支也是这一式，只是多乘了一层 cov）。
+    const auto band_alpha = [&](float cov) -> float {
+        const auto a8 = static_cast<std::uint8_t>(
+            std::max(0.0, std::min(255.0, static_cast<double>(band_base_a) * static_cast<double>(cov))));
+        return static_cast<float>(a8) / 255.0F;
+    };
+    // 圆弧过渡带每像素的混合：源色三通道的线性光值与 `1 − a` 都是循环不变量，但写入 `pixels_`
+    // 与 `g_gamma_tables` 在编译器眼里可能别名，逐像素重算会反复回读三张表。这里一次算好源色
+    // 线性值，逐像素只算 `1 − a` 与目标通道查表——与 blend_srgb_over 同式同序，逐位不变。
+    const float band_lin_r = detail::srgb_to_linear(c.r);
+    const float band_lin_g = detail::srgb_to_linear(c.g);
+    const float band_lin_b = detail::srgb_to_linear(c.b);
+    const auto put_band_pixel = [&](int x, int y) {
+        if (band_cr == nullptr) {
+            set_pixel(x, y, c);
+            return;
+        }
+        const float cov = band_cr->coverage(static_cast<float>(x), static_cast<float>(y));
+        if (cov <= 0.0F) {
+            return;
+        }
+        const float a = band_alpha(cov);
+        const float inv = 1.0F - a;
+        std::uint8_t *px =
+            pixels_.data() +
+            (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x)) * 4U);
+        px[0] = detail::linear_to_srgb((band_lin_r * a) + (detail::srgb_to_linear(px[0]) * inv));
+        px[1] = detail::linear_to_srgb((band_lin_g * a) + (detail::srgb_to_linear(px[1]) * inv));
+        px[2] = detail::linear_to_srgb((band_lin_b * a) + (detail::srgb_to_linear(px[2]) * inv));
+        px[3] = 255;
+    };
     for (int y = y0; y < y1; ++y) {
-        // 全覆写 x 范围 = 所有圆角裁剪各行全覆写范围的交集
+        // 全覆写 x 范围 = 所有圆角裁剪各行全覆写范围的交集；AA 支持区间（coverage > 0 的列，
+        // 外扩 1 像素兜住解析界与逐像素 SDF 的最后一位取整差）在同一次遍历里求——两者共用
+        // 预计算的 y 无关几何与同一 py。区间外任一裁剪 coverage 已为 0、乘积必为 0，
+        // set_pixel 也必然早退不写任何字节，故只扫支持区间逐位不变。大半径圆角（胶囊按钮 /
+        // 大卡片）每行有上百列落在区间外，全被扫空，这是圆角背景的主要耗时。**支持区间不得
+        // 改由全覆写界外扩推得**：SDF 只是对 x 1-Lipschitz，圆弧顶部 1 个阈值单位对应最多
+        // √(2r) 列（r=24 时 7 列），固定外扩会漏掉部分覆盖像素。
         int safe_x0 = x0;
         int safe_x1 = x1;
+        int aa_x0 = x0;
+        int aa_x1 = x1;
         for (int ci = 0; ci < rounded_count; ++ci) {
             const RoundedInfo &ri = rounded_infos[ci];
-            const auto [fx0, fx1] = rounded_full_x_range(*ri.cr, y, ri.threshold);
+            const bool straight = y >= ri.straight_y0 && y <= ri.straight_y1;
+            const auto [fx0, fx1] = straight ? ri.straight_full : row_range(ri.geom, y, ri.threshold);
             safe_x0 = std::max(safe_x0, fx0);
             safe_x1 = std::min(safe_x1, fx1);
+            const auto [bx0, bx1] = straight ? ri.straight_aa : row_range(ri.geom, y, 0.5F);
+            aa_x0 = std::max(aa_x0, bx0 - 1);
+            aa_x1 = std::min(aa_x1, bx1 + 1);
         }
-        if (safe_x0 > safe_x1) {
-            safe_x0 = safe_x1 = x0;  // 退化：全行走逐像素
+        // 半开区间 [safe_x0, safe_x1) 为空即本行没有 coverage == 1 的列（圆弧顶 / 底行的长弦）。
+        if (safe_x0 >= safe_x1) {
+            // 退化行（圆弧顶 / 底行的长弦）：本行没有任何 coverage == 1 的列，整条 AA 支持区间若
+            // 逐像素求 coverage（含 sqrt），宽度越大越贵——宽胶囊 / 整行条带的整帧开销几乎全在这里。
+            // 唯一圆角裁剪下弦中段 |x − cx| ≤ hw − rad 内 qx ≤ 0，SDF 只剩 qy 一项、与 x 无关，
+            // coverage 是常量：整段按同一 a8 批量混合，仅两端圆弧逐像素。两端各收 2 列使 qx 严格
+            // 为负，吸收「hw − rad」与坐标相减的浮点舍入。
+            const int sx0 = std::max(x0, aa_x0);
+            const int sx1 = std::min(x1, aa_x1);
+            int bx0 = 0;
+            int bx1 = 0;
+            float band_cov = 0.0F;
+            if (band_cr != nullptr && sx0 < sx1) {
+                const RoundedGeom &g = rounded_infos[0].geom;
+                const float inner = g.hw - g.rad;
+                bx0 = std::max(sx0, ceil_to_int(g.cx - inner) + 2);
+                bx1 = std::min(sx1, floor_to_int(g.cx + inner) - 1);
+                if (bx0 < bx1) {
+                    band_cov = band_cr->coverage(static_cast<float>(bx0), static_cast<float>(y));
+                }
+            }
+            // 覆盖度为 0 或弦中段为空（细长条）：原逐像素路径会逐点早退，行为与耗时都保持原样。
+            if (bx0 >= bx1 || band_cov <= 0.0F) {
+                for (int x = sx0; x < sx1; ++x) {
+                    put_band_pixel(x, y);
+                }
+                continue;
+            }
+            for (int x = sx0; x < bx0; ++x) {
+                put_band_pixel(x, y);
+            }
+            std::uint8_t *band_row =
+                pixels_.data() +
+                (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(bx0)) *
+                 4U);
+            const float band_a = band_alpha(band_cov);
+            blend_srgb_over_region(band_row, c.r, c.g, c.b, band_a, band_a, band_a, bx1 - bx0);
+            for (int x = bx1; x < sx1; ++x) {
+                put_band_pixel(x, y);
+            }
+            continue;
         }
-        // 左过渡区（圆弧）：逐像素 coverage
-        for (int x = x0; x < safe_x0; ++x) {
-            set_pixel(x, y, c);
+        // 左过渡区（圆弧）：只扫 [x0, safe_x0) 与支持区间的交集
+        for (int x = std::max(x0, aa_x0); x < std::min(safe_x0, aa_x1); ++x) {
+            put_band_pixel(x, y);
         }
-        // 行内快速路径：coverage 恒为 1，直接 source-over（与 set_pixel 位级一致）
+        // 行内快速路径：coverage 恒为 1。
+        // 不透明源（fa == 1、finv == 0）下 blend_linear_region 每像素做的是
+        // linear_to_srgb(srgb_to_linear(src) × 1 + dst × 0)，即一次无意义的伽马往返；
+        // 该往返对 8 位分量穷举恒等，故与 set_pixel 的 a == 255 分支同为覆写，直接整段写入即可
+        // （全屏圆角卡片背景的主要耗时就在这里）。
         if (safe_x0 < safe_x1) {
-            std::uint8_t *row = pixels_.data() + (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) +
-                                                   static_cast<std::size_t>(safe_x0)) *
-                                                  4U);
-            const int count = safe_x1 - safe_x0;
-            blend_linear_region(row, c.r, c.g, c.b, fa, finv, count);
+            if (fa == 1.0F) {
+                const int count = safe_x1 - safe_x0;
+                std::uint8_t *row =
+                    pixels_.data() + (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) +
+                                       static_cast<std::size_t>(safe_x0)) *
+                                      4U);
+                if (opaque_row_src != nullptr && count == opaque_row_count) {
+                    std::memcpy(row, opaque_row_src, static_cast<std::size_t>(count) * 4U);
+                } else {
+                    fill_opaque_span(row, count, c);
+                }
+                opaque_row_src = row;
+                opaque_row_count = count;
+            } else {
+                std::uint8_t *row =
+                    pixels_.data() + (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) +
+                                       static_cast<std::size_t>(safe_x0)) *
+                                      4U);
+                const int count = safe_x1 - safe_x0;
+                blend_linear_region(row, c.r, c.g, c.b, fa, finv, count);
+            }
         }
-        // 右过渡区（圆弧）：逐像素 coverage
-        for (int x = safe_x1; x < x1; ++x) {
-            set_pixel(x, y, c);
+        // 右过渡区（圆弧）：只扫 [safe_x1, x1) 与支持区间的交集
+        for (int x = std::max(safe_x1, aa_x0); x < std::min(x1, aa_x1); ++x) {
+            put_band_pixel(x, y);
         }
     }
 }
@@ -538,17 +830,87 @@ auto Painter::draw_line(Point a, Point b, float width, Color c) -> void {
     // 羽化带外沿的平方上界：dist > hw+0.5 时 cov 必为 0。先以平方比较剔除这些像素，
     // 仅真正跨界的像素才求 sqrt；平方判据用 (hw+0.5)² 的 1% 余量，与 saturate 口径不交叉。
     const float feather_outer_sq = (hw + 0.5F) * (hw + 0.5F) * 1.01F;
+    // 羽化带外沿半径：与上面的平方判据同一常量，故包络外被跳过的列必然 dist² > feather_outer_sq。
+    const float feather_outer_r = std::sqrt(feather_outer_sq);
+    // 集合判定用的近似投影：内区 / 羽化外沿都留 1% 半径余量，而乘倒数的相对误差比它小三个数量级，
+    // 故近似投影给出的分类与精确除法完全一致；真正写覆盖率的带内像素仍逐字用精确除法，
+    // cov 与 lround 口径不变（每像素一次除法只留给带宽内的少数像素）。
+    const float inv_len_sq = len_sq > 0.0F ? 1.0F / len_sq : 0.0F;
+    // 宽线的内区在每行上是一个连续区间：用同一胶囊包络解析求出端点，整段一次写入，
+    // 逐像素算术只留给两侧羽化带（各约 1~2 列）。包络半径取 0.98×内区半径、两端再各收 1 列，
+    // 保证写入区间严格是 coverage 恒为 1 的像素子集；带内仍走精确除法 + lround，口径不变。
+    const bool core_span_ok = batch_ok && r_core >= 3.0F;
+    const float r_core_span = r_core * 0.98F;
     for (int y = y0; y < y1; ++y) {
-        int run_start = -1;
-        for (int x = x0; x < x1; ++x) {
-            // 点到线段距离（像素中心采样）：投影参数 t 钳到 [0,1] 得圆帽。
+        const float cy = static_cast<float>(y) + 0.5F;
+        // 斜线的包围盒等于整幅画布：先解析求出该行与胶囊体的 x 包络，把内层从整行收窄到带内。
+        // 包络外 ±1 列为浮点余量，越界列仍由下面的平方判据剔除，语义与整行扫描逐位一致。
+        const CapsuleRowSpan span = capsule_row_span(ay, dx, dy, len_sq, feather_outer_r, cy);
+        if (!span.valid) {
+            continue;
+        }
+        // 包络换算成像素列：留 1 列余量并先钳进包围盒（顺带避免 ±inf 转 int）。
+        const float lo_x = ax + span.lo - 0.5F;
+        const float hi_x = ax + span.hi - 0.5F;
+        const int xs =
+            std::max(x0, floor_to_int(std::clamp(lo_x, static_cast<float>(x0) - 2.0F, static_cast<float>(x1))) - 1);
+        const int xe =
+            std::min(x1, ceil_to_int(std::clamp(hi_x, static_cast<float>(x0), static_cast<float>(x1) + 1.0F)) + 2);
+        // 带内单像素：精确除法求投影与距离，覆盖率口径与逐像素原路径逐字一致。
+        const auto paint_band = [&](int x) {
             const float px = static_cast<float>(x) + 0.5F - ax;
-            const float py = static_cast<float>(y) + 0.5F - ay;
-            const float t = len_sq > 0.0F ? aurora::saturate(((px * dx) + (py * dy)) / len_sq) : 0.0F;
+            const float py = cy - ay;
+            const float proj = (px * dx) + (py * dy);
+            const float t = len_sq > 0.0F ? aurora::saturate(proj / len_sq) : 0.0F;
             const float ex = px - (t * dx);
             const float ey = py - (t * dy);
-            const float dist_sq = (ex * ex) + (ey * ey);
-            if (batch_ok && dist_sq <= r_core_sq) {
+            const float dist = std::sqrt((ex * ex) + (ey * ey));
+            const float cov = aurora::saturate(hw + 0.5F - dist);  // 1px 羽化
+            if (cov <= 0.0F) {
+                return;
+            }
+            Color pc = c;
+            // `c.a * cov ∈ [0, 255]`，`+ 0.5` 在该量级精确可表示，截断即 lround（非负域同值）。
+            pc.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(c.a) * cov));
+            set_pixel(x, y, pc);  // set_pixel 另行应用裁剪 coverage 与全局透明度
+        };
+        if (core_span_ok) {
+            // run_lo == run_hi == xe 表示本行无内区（或内区不足 1 列）：两侧带合并为整行。
+            int run_lo = xe;
+            int run_hi = xe;
+            const CapsuleRowSpan core = capsule_row_span(ay, dx, dy, len_sq, r_core_span, cy);
+            if (core.valid) {
+                const int ilo = ceil_to_int(ax + core.lo - 0.5F) + 1;
+                const int ihi = floor_to_int(ax + core.hi - 0.5F) - 1;
+                if (ihi >= ilo) {
+                    const int lo = std::max(xs, ilo);
+                    const int hi = std::min(xe, ihi + 1);
+                    if (lo < hi) {
+                        fill_opaque_row(pixels_.data(), width_, y, lo, hi, c);
+                        run_lo = lo;
+                        run_hi = hi;
+                    }
+                }
+            }
+            for (int x = xs; x < run_lo; ++x) {
+                paint_band(x);
+            }
+            for (int x = run_hi; x < xe; ++x) {
+                paint_band(x);
+            }
+            continue;
+        }
+        int run_start = -1;
+        for (int x = xs; x < xe; ++x) {
+            // 点到线段距离（像素中心采样）：投影参数先钳到 [0,1] 得圆帽。
+            const float px = static_cast<float>(x) + 0.5F - ax;
+            const float py = cy - ay;
+            const float proj = (px * dx) + (py * dy);
+            const float t_apx = aurora::saturate(proj * inv_len_sq);
+            const float aex = px - (t_apx * dx);
+            const float aey = py - (t_apx * dy);
+            const float adist_sq = (aex * aex) + (aey * aey);
+            if (batch_ok && adist_sq <= r_core_sq) {
                 if (run_start < 0) {
                     run_start = x;
                 }
@@ -561,20 +923,12 @@ auto Painter::draw_line(Point a, Point b, float width, Color c) -> void {
             // 羽化外沿：dist > hw+0.5 时 cov 必为 0，原路径也要 sqrt 后才 continue。
             // 这里的阈值略大于真正的 (hw+0.5)²（1% 余量），只会把「本就写不进」的像素
             // 提前剔除，不会越过 cov>0 的边界；带内仍逐字走原 sqrt / lround。
-            if (dist_sq > feather_outer_sq) {
-                continue;
+            if (adist_sq <= feather_outer_sq) {
+                paint_band(x);
             }
-            const float dist = std::sqrt(dist_sq);
-            const float cov = aurora::saturate(hw + 0.5F - dist);  // 1px 羽化
-            if (cov <= 0.0F) {
-                continue;
-            }
-            Color pc = c;
-            pc.a = static_cast<std::uint8_t>(std::lround(static_cast<float>(c.a) * cov));
-            set_pixel(x, y, pc);  // set_pixel 另行应用裁剪 coverage 与全局透明度
         }
         if (run_start >= 0) {
-            fill_opaque_row(pixels_.data(), width_, y, run_start, x1, c);
+            fill_opaque_row(pixels_.data(), width_, y, run_start, xe, c);
         }
     }
 }
@@ -689,7 +1043,8 @@ auto Painter::stroke_polyline(const std::vector<Point> &pts, float width, Color 
                 continue;
             }
             Color pc = c;
-            pc.a = static_cast<std::uint8_t>(std::lround(static_cast<float>(c.a) * cov));
+            // `c.a * cov ∈ [0, 255]`，`+ 0.5` 在该量级精确可表示，截断即 lround（非负域同值）。
+            pc.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(c.a) * cov));
             set_pixel(x, y, pc);  // set_pixel 另行应用裁剪 coverage 与全局透明度
         }
         if (run_start >= 0) {
@@ -863,7 +1218,8 @@ auto Painter::fill_sector(Point center, float outer_r, float inner_r, float a0, 
                 continue;
             }
             Color pc = c;
-            pc.a = static_cast<std::uint8_t>(std::lround(static_cast<float>(c.a) * cov));
+            // `c.a * cov ∈ [0, 255]`，`+ 0.5` 在该量级精确可表示，截断即 lround（非负域同值）。
+            pc.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(c.a) * cov));
             set_pixel(x, y, pc);
         }
         if (run_start >= 0) {
@@ -965,7 +1321,8 @@ auto Painter::draw_rounded_border(const Rect &r, float radius, float thickness, 
                 continue;
             }
             Color pc = c;
-            pc.a = static_cast<std::uint8_t>(std::lround(static_cast<float>(c.a) * cov));
+            // `c.a * cov ∈ [0, 255]`，`+ 0.5` 在该量级精确可表示，截断即 lround（非负域同值）。
+            pc.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(c.a) * cov));
             set_pixel(x, y, pc);
         }
         if (run_start >= 0) {
@@ -1044,6 +1401,54 @@ auto Painter::shift_pixels(float dy) -> void {
         std::memset(base + keep_bytes, 0, gap_bytes);
     }
 }
+
+namespace detail {
+
+auto ScrollShiftAccess::shift_rows(Painter &paint, float dy, int dst_y0, int dst_y1) -> std::pair<int, int> {
+    if (paint.is_recording()) {
+        // 与 shift_pixels 同口径：录制态没有「像素搬移」命令，静默忽略。
+        return {0, 0};
+    }
+    detail::PaintTimer guard{&g_pt.shift};
+    if (paint.pixels_.empty() || paint.width_ <= 0 || paint.height_ <= 0) {
+        return {0, 0};
+    }
+    const int shift = static_cast<int>(std::lround(dy * paint.scale_));
+    if (shift == 0) {
+        return {0, 0};
+    }
+    const int abs_shift = shift > 0 ? shift : -shift;
+    const int height = paint.height_;
+    if (abs_shift >= height) {
+        return {0, 0};
+    }
+    // 目标行区间：调用方给出的可见行段 ∩ 源行合法范围，避免读写越出缓冲。
+    int lo = std::max(dst_y0, 0);
+    int hi = std::min(dst_y1, height);
+    if (shift > 0) {
+        lo = std::max(lo, shift);  // 源行 = 目标行 - shift，须 >= 0
+    } else {
+        hi = std::min(hi, height - abs_shift);  // 源行 = 目标行 + |shift|，须 <= height - 1
+    }
+    if (hi <= lo) {
+        return {lo, lo};
+    }
+    const std::size_t row_bytes = static_cast<std::size_t>(paint.width_) * 4U;
+    std::uint8_t *base = paint.pixels_.data();
+    AURORA_PROFILE_COUNT(draw_calls, 1);
+    AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(paint.width_) * static_cast<std::uint64_t>(hi - lo));
+    const std::size_t moved_bytes = static_cast<std::size_t>(hi - lo) * row_bytes;
+    if (shift > 0) {
+        std::memmove(base + (static_cast<std::size_t>(lo) * row_bytes),
+                     base + (static_cast<std::size_t>(lo - shift) * row_bytes), moved_bytes);
+    } else {
+        std::memmove(base + (static_cast<std::size_t>(lo) * row_bytes),
+                     base + (static_cast<std::size_t>(lo + abs_shift) * row_bytes), moved_bytes);
+    }
+    return {lo, hi};
+}
+
+}  // namespace detail
 
 auto Painter::draw_text(const Rect &r, const std::string &s, const Font &f, Color c) -> void {
     if (is_recording()) {
@@ -1515,44 +1920,56 @@ auto Painter::blend_subpixel(int x, int y, Color c, std::uint8_t cr, std::uint8_
 
 auto Painter::blend_subpixel_span(int x0, int y, Color c, const std::uint8_t *src, int n, bool lcd, float src_alpha)
     -> void {
-    if (n <= 0) {
+    // 单行是整块的特例（行步长 = 本行字节数）；两条入口共用同一实现，口径由构造保证。
+    blend_subpixel_block(x0, y, c, src, n, 1, lcd ? n * 3 : n, lcd, src_alpha);
+}
+
+auto Painter::blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *src, int w, int h, int pitch, bool lcd,
+                                   float src_alpha) -> void {
+    if (w <= 0 || h <= 0) {
         return;
     }
-    init_gamma_tables();  // 整段入口一次（逐像素回退亦复用同一份表）
-    const auto blend_pixel_at = [&](int x) {
+    init_gamma_tables();  // 整块入口一次（逐像素回退亦复用同一份表）
+    const auto blend_pixel_at = [&](int row, int x) {
+        const int py = y0 + row;
+        const std::uint8_t *prow = src + (static_cast<std::size_t>(row) * static_cast<std::size_t>(pitch));
         const int k = x - x0;
         if (lcd) {
-            blend_subpixel(x, y, c, src[(k * 3) + 0], src[(k * 3) + 1], src[(k * 3) + 2]);
+            blend_subpixel(x, py, c, prow[(k * 3) + 0], prow[(k * 3) + 1], prow[(k * 3) + 2]);
         } else {
-            blend_subpixel(x, y, c, src[k], src[k], src[k]);
+            blend_subpixel(x, py, c, prow[k], prow[k], prow[k]);
         }
     };
     // 逐像素回退：录制态语义不同不能批量；圆角裁剪下若源 alpha 归一因子不为 1，
     // 批量公式（global_alpha_ × src_alpha）与 blend_subpixel（只乘 global_alpha_）不等价。
     if (is_recording() || (has_rounded_clip_ && src_alpha != 1.0F)) {
-        for (int x = 0; x < n; ++x) {
-            blend_pixel_at(x0 + x);
+        for (int row = 0; row < h; ++row) {
+            for (int x = 0; x < w; ++x) {
+                blend_pixel_at(row, x0 + x);
+            }
         }
         return;
     }
-    if (y < 0 || y >= height_) {
-        return;
-    }
-    // 纯矩形裁剪栈：求 x 区间与全部裁剪矩形 + 屏幕边界的交集（只算一次，不必逐像素遍历）。
-    // 必须先按 y 判否：整行落在任一裁剪矩形之外时直接返回。
+    // 行的取舍（画布边界与矩形裁剪）与逐行调用时每行的提前返回等价，先一次算完。
+    // 必须先按 y 判否：整行落在任一裁剪矩形之外时直接跳过。
     // 【修复】此前只裁剪 X、漏裁 Y —— 部分脏区帧的裁剪矩形不含本行 y 时，背景 fill_rect
     // 被正确裁掉（不重绘背景）而文字仍逐行写出，导致同一字形每帧往上一帧的墨迹上再混合，
     // 墨量累积 → 文字逐帧变粗、边缘发糙（表现为「过一会儿开始锯齿/发虚」），约 1~2s 饱和。
     // 取整约定与 blend_subpixel 慢路径一致：下边界 ceil、上边界 floor。
+    int row_lo = std::max(0, -y0);
+    int row_hi = std::min(h - 1, height_ - 1 - y0);
     for (const ClipRegion &cr2 : clip_stack_) {
         const int cy0 = static_cast<int>(std::ceil(cr2.rect.origin.y));
         const int cy1 = static_cast<int>(std::floor(cr2.rect.bottom()));
-        if (y < cy0 || y > cy1) {
-            return;
-        }
+        row_lo = std::max(row_lo, cy0 - y0);
+        row_hi = std::min(row_hi, cy1 - y0);
     }
+    if (row_lo > row_hi) {
+        return;
+    }
+    // 纯矩形裁剪栈：求 x 区间与全部裁剪矩形 + 屏幕边界的交集（只算一次，不必逐像素遍历）。
     int x_lo = x0;
-    int x_hi = x0 + n - 1;
+    int x_hi = x0 + w - 1;
     for (const ClipRegion &cr2 : clip_stack_) {
         const int cx0 = static_cast<int>(std::ceil(cr2.rect.origin.x));
         const int cx1 = static_cast<int>(std::floor(cr2.rect.right()));
@@ -1568,16 +1985,54 @@ auto Painter::blend_subpixel_span(int x0, int y, Color c, const std::uint8_t *sr
     const float sr_lin[3] = {g_gamma_tables.srgb_to_linear[c.r], g_gamma_tables.srgb_to_linear[c.g],
                              g_gamma_tables.srgb_to_linear[c.b]};
     const float cov = static_cast<float>(global_alpha_) * src_alpha;
-    const std::size_t row_base = static_cast<std::size_t>(y) * static_cast<std::size_t>(width_);
+    // 当前行的位图指针与目标行基址逐行推进：块入口只算一次，逐行复用同一份常量。
+    const std::uint8_t *row_src = src;
+    std::size_t row_base = static_cast<std::size_t>(y0) * static_cast<std::size_t>(width_);
     // 行内区间批量混合：coverage 恒为 1 时与逐像素 blend_subpixel 逐位一致
     // （同一 gamma-correct source-over 公式，A 通道同样写 255）。
     // skip_zero 仅用于纯矩形裁剪路径，保持其原有的「零覆盖不写」行为。
     const auto blend_range = [&](int lo, int hi, bool skip_zero) {
+        // 源不透明（cov == 1）时，覆盖率字节的两个端点可退化，且与逐像素 blend_subpixel 逐位等价：
+        //  - 0 覆盖：混合结果恒等于目标像素本身（linear_to_srgb ∘ srgb_to_linear 对 8 位分量恒等，
+        //    0..255 穷举 0 失配），RGB 写入恒等，只有 A 通道的 255 写入可观测；
+        //  - 255 覆盖：即同一伽马往返后的源色本身，可直接覆写。
+        // 文字光栅里零覆盖像素常占字形包围盒一半以上，省掉它们每像素的 6 次查表与 6 次浮点运算；
+        // 满覆盖的笔画芯部同样省掉往返。像素输出不变。
+        if (cov == 1.0F) {
+            for (int x = lo; x <= hi; ++x) {
+                const int k = x - x0;
+                const std::uint8_t cr = lcd ? row_src[(k * 3) + 0] : row_src[k];
+                const std::uint8_t cg = lcd ? row_src[(k * 3) + 1] : row_src[k];
+                const std::uint8_t cb = lcd ? row_src[(k * 3) + 2] : row_src[k];
+                std::uint8_t *p = &pixels_[(row_base + static_cast<std::size_t>(x)) * 4U];
+                if (cr == 0 && cg == 0 && cb == 0) {
+                    if (!skip_zero) {
+                        p[3] = 255;  // 与逐像素路径同口径：零覆盖只可能改写 A
+                    }
+                    continue;
+                }
+                if (cr == 255 && cg == 255 && cb == 255) {
+                    p[0] = c.r;
+                    p[1] = c.g;
+                    p[2] = c.b;
+                    p[3] = 255;
+                    continue;
+                }
+                const float fr = cr / 255.0F;
+                const float fg = cg / 255.0F;
+                const float fb = cb / 255.0F;
+                p[0] = linear_to_srgb((sr_lin[0] * fr) + (g_gamma_tables.srgb_to_linear[p[0]] * (1.0F - fr)));
+                p[1] = linear_to_srgb((sr_lin[1] * fg) + (g_gamma_tables.srgb_to_linear[p[1]] * (1.0F - fg)));
+                p[2] = linear_to_srgb((sr_lin[2] * fb) + (g_gamma_tables.srgb_to_linear[p[2]] * (1.0F - fb)));
+                p[3] = 255;
+            }
+            return;
+        }
         for (int x = lo; x <= hi; ++x) {
             const int k = x - x0;
-            const std::uint8_t cr = lcd ? src[(k * 3) + 0] : src[k];
-            const std::uint8_t cg = lcd ? src[(k * 3) + 1] : src[k];
-            const std::uint8_t cb = lcd ? src[(k * 3) + 2] : src[k];
+            const std::uint8_t cr = lcd ? row_src[(k * 3) + 0] : row_src[k];
+            const std::uint8_t cg = lcd ? row_src[(k * 3) + 1] : row_src[k];
+            const std::uint8_t cb = lcd ? row_src[(k * 3) + 2] : row_src[k];
             const float fr = (cr / 255.0F) * cov;
             const float fg = (cg / 255.0F) * cov;
             const float fb = (cb / 255.0F) * cov;
@@ -1594,48 +2049,64 @@ auto Painter::blend_subpixel_span(int x0, int y, Color c, const std::uint8_t *sr
         }
     };
     if (!has_rounded_clip_) {
-        blend_range(x_lo, x_hi, true);
+        for (int row = row_lo; row <= row_hi; ++row) {
+            row_src = src + (static_cast<std::size_t>(row) * static_cast<std::size_t>(pitch));
+            row_base = static_cast<std::size_t>(y0 + row) * static_cast<std::size_t>(width_);
+            blend_range(x_lo, x_hi, true);
+        }
         return;
     }
     // 圆角裁剪：逐行求 coverage 恒为 1 的列区间（多个圆角裁剪取交集），区间内走同一批量混合，
     // 只有圆弧过渡列继续逐像素 SDF 回退。端点再用与逐像素回退完全相同的 coverage() 复核，
     // 确保区间内每个裁剪的覆盖度恰为 1，批量结果与逐像素结果逐位一致。
-    int safe_lo = x_lo;
-    int safe_hi = x_hi;
-    for (const ClipRegion &cr2 : clip_stack_) {
-        if (cr2.rounded && cr2.radius > 0.0F) {
-            const auto [fx0, fx1] = rounded_full_x_range(cr2, y, cr2.anti_alias ? -0.5F : 0.0F);
-            safe_lo = std::max(safe_lo, fx0);
-            safe_hi = std::min(safe_hi, fx1 - 1);
-        }
-    }
-    const auto covers_fully = [&](int x) {
-        float v = 1.0F;
+    for (int row = row_lo; row <= row_hi; ++row) {
+        const int y = y0 + row;
+        row_src = src + (static_cast<std::size_t>(row) * static_cast<std::size_t>(pitch));
+        row_base = static_cast<std::size_t>(y) * static_cast<std::size_t>(width_);
+        int safe_lo = x_lo;
+        int safe_hi = x_hi;
         for (const ClipRegion &cr2 : clip_stack_) {
-            v *= cr2.coverage(static_cast<float>(x), static_cast<float>(y));
+            if (cr2.rounded && cr2.radius > 0.0F) {
+                const auto [fx0, fx1] = rounded_full_x_range(cr2, y, cr2.anti_alias ? -0.5F : 0.0F);
+                safe_lo = std::max(safe_lo, fx0);
+                safe_hi = std::min(safe_hi, fx1 - 1);
+            }
         }
-        return v == 1.0F;
-    };
-    while (safe_lo <= safe_hi && !covers_fully(safe_lo)) {
-        ++safe_lo;
-    }
-    while (safe_lo <= safe_hi && !covers_fully(safe_hi)) {
-        --safe_hi;
-    }
-    if (safe_lo <= safe_hi) {
-        blend_range(safe_lo, safe_hi, false);
-        for (int x = x_lo; x < safe_lo; ++x) {
-            blend_pixel_at(x);
+        const auto covers_fully = [&](int x) {
+            float v = 1.0F;
+            for (const ClipRegion &cr2 : clip_stack_) {
+                v *= cr2.coverage(static_cast<float>(x), static_cast<float>(y));
+            }
+            return v == 1.0F;
+        };
+        while (safe_lo <= safe_hi && !covers_fully(safe_lo)) {
+            ++safe_lo;
         }
-        for (int x = safe_hi + 1; x <= x_hi; ++x) {
-            blend_pixel_at(x);
+        while (safe_lo <= safe_hi && !covers_fully(safe_hi)) {
+            --safe_hi;
         }
-        return;
-    }
-    for (int x = x_lo; x <= x_hi; ++x) {
-        blend_pixel_at(x);
+        if (safe_lo <= safe_hi) {
+            blend_range(safe_lo, safe_hi, false);
+            for (int x = x_lo; x < safe_lo; ++x) {
+                blend_pixel_at(row, x);
+            }
+            for (int x = safe_hi + 1; x <= x_hi; ++x) {
+                blend_pixel_at(row, x);
+            }
+            continue;
+        }
+        for (int x = x_lo; x <= x_hi; ++x) {
+            blend_pixel_at(row, x);
+        }
     }
 }
+
+namespace detail {
+auto GlyphBlitAccess::blend_block(Painter &painter, int x0, int y0, Color c, const std::uint8_t *src, int w, int h,
+                                  int pitch, bool lcd, float src_alpha) -> void {
+    painter.blend_subpixel_block(x0, y0, c, src, w, h, pitch, lcd, src_alpha);
+}
+}  // namespace detail
 
 auto Painter::set_alpha(double a) -> void {
     if (is_recording()) {
@@ -1756,6 +2227,72 @@ auto Painter::to_image() const -> Image {
     return img;
 }
 
+namespace {
+
+/// @brief 单像素合成：判定次序与写出口径同 `composite_pixels` 可分离快路径内联分支逐字相同。
+/// @param dp 目标像素首字节。
+/// @param sp 源像素首字节。
+auto composite_one_pixel(std::uint8_t *dp, const std::uint8_t *sp) -> void {
+    const std::uint8_t sa = sp[3];
+    if (sa == 0) {
+        return;  // 与慢路径的 c.a > 0 判据一致（全透明源不写目标）
+    }
+    if (sa == 255) {
+        // 与 set_pixel 的不透明快路径一致：sRGB↔线性往返恒等，直接覆写。
+        dp[0] = sp[0];
+        dp[1] = sp[1];
+        dp[2] = sp[2];
+        dp[3] = 255;
+        return;
+    }
+    const float a = static_cast<float>(sa) / 255.0F;
+    blend_srgb_over_region(dp, sp[0], sp[1], sp[2], a, a, a, 1);
+}
+
+/// @brief 连续源行整段合成：按 8 像素一组判 alpha 齐一，齐一即整组搬运 / 跳过，混合组回落逐像素。
+/// @param drow 目标行首像素字节指针。
+/// @param srow 源行首像素字节指针（与目标逐像素对齐的连续源段）。
+/// @param n    段内像素数。
+/// @note 目标与源不得重叠（与 composite_pixels 既有前提一致）。
+auto composite_row_run(std::uint8_t *drow, const std::uint8_t *srow, int n) -> void {
+    // 每组 8 像素 = 32 字节 = 4 个字（每字 2 像素）。alpha 槽位掩码由字节序列按本机字节序
+    // 合成，不做字节序假设；整组判定只需 4 次整字载入 + 掩码与 / 或，取代 8 次逐字节取 alpha。
+    static constexpr std::array<std::uint8_t, 8> AURORA_ALPHA_SLOTS{0U, 0U, 0U, 0xFFU, 0U, 0U, 0U, 0xFFU};
+    constexpr std::uint64_t alpha_mask = std::bit_cast<std::uint64_t>(AURORA_ALPHA_SLOTS);
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        const std::uint8_t *sp = srow + (static_cast<std::size_t>(i) * 4U);
+        std::uint64_t w0 = 0;
+        std::uint64_t w1 = 0;
+        std::uint64_t w2 = 0;
+        std::uint64_t w3 = 0;
+        std::memcpy(&w0, sp, 8U);
+        std::memcpy(&w1, sp + 8, 8U);
+        std::memcpy(&w2, sp + 16, 8U);
+        std::memcpy(&w3, sp + 24, 8U);
+        const std::uint64_t a0 = w0 & alpha_mask;
+        const std::uint64_t a1 = w1 & alpha_mask;
+        const std::uint64_t a2 = w2 & alpha_mask;
+        const std::uint64_t a3 = w3 & alpha_mask;
+        if ((a0 & a1 & a2 & a3) == alpha_mask) {
+            std::memcpy(drow + (static_cast<std::size_t>(i) * 4U), sp, 32U);
+            continue;
+        }
+        if ((a0 | a1 | a2 | a3) == 0U) {
+            continue;
+        }
+        std::uint8_t *dp = drow + (static_cast<std::size_t>(i) * 4U);
+        for (int k = 0; k < 8; ++k) {
+            composite_one_pixel(dp + (static_cast<std::size_t>(k) * 4U), sp + (static_cast<std::size_t>(k) * 4U));
+        }
+    }
+    for (; i < n; ++i) {
+        composite_one_pixel(drow + (static_cast<std::size_t>(i) * 4U), srow + (static_cast<std::size_t>(i) * 4U));
+    }
+}
+
+}  // namespace
+
 auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float sscale, const Matrix2D &matrix) -> void {
     detail::PaintTimer guard{&g_pt.composite};
     init_gamma_tables();
@@ -1832,6 +2369,15 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
         while (vx1 >= vx0 && sx_map[static_cast<std::size_t>(vx1 - minx)] < 0) {
             --vx1;
         }
+        // 有效列区间内映射是否为步长 +1 的连续源段（纯平移恒真）：是则整行按段处理，
+        // 源行与目标行都连续，可整块搬运 alpha 齐一的 8 像素组。
+        bool row_contiguous = vx1 >= vx0;
+        for (int x = vx0; row_contiguous && x < vx1; ++x) {
+            row_contiguous =
+                sx_map[static_cast<std::size_t>(x - minx) + 1U] == sx_map[static_cast<std::size_t>(x - minx)] + 1;
+        }
+        const int run_sx0 = row_contiguous ? sx_map[static_cast<std::size_t>(vx0 - minx)] : 0;
+        const int run_n = row_contiguous ? (vx1 - vx0 + 1) : 0;
         const std::size_t dst_stride = static_cast<std::size_t>(width_) * 4U;
         const std::size_t src_stride = static_cast<std::size_t>(sw) * 4U;
         for (int y = miny; y <= maxy; ++y) {
@@ -1841,27 +2387,18 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
             }
             const std::uint8_t *srow = spix + (static_cast<std::size_t>(sy) * src_stride);
             std::uint8_t *drow = pixels_.data() + (static_cast<std::size_t>(y) * dst_stride);
+            if (row_contiguous) {
+                composite_row_run(drow + (static_cast<std::size_t>(vx0) * 4U),
+                                  srow + (static_cast<std::size_t>(run_sx0) * 4U), run_n);
+                continue;
+            }
             for (int x = vx0; x <= vx1; ++x) {
                 const int sx = sx_map[static_cast<std::size_t>(x - minx)];
                 if (sx < 0) {
                     continue;
                 }
-                const std::uint8_t *sp = srow + (static_cast<std::size_t>(sx) * 4U);
-                const std::uint8_t sa = sp[3];
-                if (sa == 0) {
-                    continue;  // 与慢路径的 c.a > 0 判据一致（全透明源不写目标）
-                }
-                std::uint8_t *dp = drow + (static_cast<std::size_t>(x) * 4U);
-                if (sa == 255) {
-                    // 与 set_pixel 的不透明快路径一致：sRGB↔线性往返恒等，直接覆写。
-                    dp[0] = sp[0];
-                    dp[1] = sp[1];
-                    dp[2] = sp[2];
-                    dp[3] = 255;
-                    continue;
-                }
-                const float a = static_cast<float>(sa) / 255.0F;
-                blend_srgb_over_region(dp, sp[0], sp[1], sp[2], a, a, a, 1);
+                composite_one_pixel(drow + (static_cast<std::size_t>(x) * 4U),
+                                    srow + (static_cast<std::size_t>(sx) * 4U));
             }
         }
         return;
@@ -1898,8 +2435,8 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
             const float lpy = prod_y[i] + row_y + inv.ty;
             // 与旧实现同序：先判界（NaN 落到「不写」一侧）再取样。
             if (lpx >= 0.0F && lpx < lw && lpy >= 0.0F && lpy < lh) {
-                const int sx = static_cast<int>(std::floor(lpx * sscale));
-                const int sy = static_cast<int>(std::floor(lpy * sscale));
+                const int sx = floor_to_int(lpx * sscale);
+                const int sy = floor_to_int(lpy * sscale);
                 const std::size_t si =
                     ((static_cast<std::size_t>(sy) * static_cast<std::size_t>(sw)) + static_cast<std::size_t>(sx)) * 4U;
                 const std::uint8_t *sp = spix + si;
@@ -1970,18 +2507,27 @@ struct GradientSpan {
     std::size_t seg;
     bool increasing;
 
-    /// @brief 按 sample 的同一条件推进色标段号并返回；仅在 0 < t < 1 时调用（饱和端点不推进）。
-    auto locate(float t) -> std::size_t {
+    /// @brief 从给定起始段号按 sample 的同一条件推进到 t 所属段（不改成员；供二分探针复用同一推进条件）。
+    /// @param t 归一化位置（仅应在 0 < t < 1 时调用）。
+    /// @param start 起始段号。
+    /// @return t 所属段号。
+    [[nodiscard]] auto locate_from(float t, std::size_t start) const -> std::size_t {
         const std::size_t n = stops->size();
         if (increasing) {
-            while (seg + 2U < n && t > (*stops)[seg + 1U]) {
-                ++seg;
+            while (start + 2U < n && t > (*stops)[start + 1U]) {
+                ++start;
             }
         } else {
-            while (seg > 0U && t <= (*stops)[seg]) {
-                --seg;
+            while (start > 0U && t <= (*stops)[start]) {
+                --start;
             }
         }
+        return start;
+    }
+
+    /// @brief 按 sample 的同一条件推进色标段号并返回；仅在 0 < t < 1 时调用（饱和端点不推进）。
+    auto locate(float t) -> std::size_t {
+        seg = locate_from(t, seg);
         return seg;
     }
 
@@ -2112,6 +2658,32 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
         grad_rounded_heap.empty() ? grad_rounded_buf.data() : grad_rounded_heap.data();
     const int grad_rounded_count =
         grad_rounded_heap.empty() ? grad_rounded_n : static_cast<int>(grad_rounded_heap.size());
+    // 过渡带写入：裁剪栈只有一项且就是圆角裁剪时（卡片 / 胶囊渐变的最常见形态），覆盖度乘积
+    // 只有一项、像素下标与量化都不必再经 set_pixel 的判界与裁剪栈遍历。取整表达式、混合算式与
+    // A 通道写 255 与 set_pixel 的圆角分支逐字相同（含 cov 截断后仍写 A = 255 的行为）。
+    // 区间已由 shrink_to_clips 与画布范围收拢，行内像素必在裁剪矩形内，故判界可省。
+    const ClipRegion *band_cr = (grad_rounded_count == 1 && clip_stack_.size() == 1) ? &clip_stack_.front() : nullptr;
+    const auto put_band_pixel = [&](int x, int y, const Color &col) -> void {
+        if (band_cr == nullptr) {
+            set_pixel(x, y, col);
+            return;
+        }
+        const float cov = band_cr->coverage(static_cast<float>(x), static_cast<float>(y));
+        if (cov <= 0.0F) {
+            return;
+        }
+        const auto base_a = detail::quantize_global_alpha(col.a, global_alpha_);
+        const auto a8 = static_cast<std::uint8_t>(
+            std::max(0.0, std::min(255.0, static_cast<double>(base_a) * static_cast<double>(cov))));
+        const float a = static_cast<float>(a8) / 255.0F;
+        std::uint8_t *px =
+            pixels_.data() +
+            (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x)) * 4U);
+        px[0] = blend_srgb_over(px[0], col.r, a);
+        px[1] = blend_srgb_over(px[1], col.g, a);
+        px[2] = blend_srgb_over(px[2], col.b, a);
+        px[3] = 255;
+    };
     // 停止点规范化：仅当「本可走分段路径、唯独末个色标早于 1」时补一个终点色标（取尾色），
     // 让尾部平台区也走分段批量写入。补出的段两端同色，插值结果与 sample_gradient 的尾色
     // 回退逐位一致；首标晚于 0、乱序、色标与颜色长度不符等形态保持原逐像素采样，不改像素。
@@ -2139,6 +2711,21 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
         }
     }
     const auto ga = static_cast<float>(global_alpha_);  // 与 set_pixel 一致的全局透明度
+    // 全局透明度恰为 1 时 quantize_global_alpha(a, 1.0) 恒等于 a（lround 对整数恒等且不越界），
+    // 可省掉每像素一次 std::lround；其余取值仍走唯一口径函数，逐位不变。
+    const bool ga_is_one = (global_alpha_ == 1.0);
+    const auto quantize_or_identity = [ga_is_one, ga](std::uint8_t a) -> int {
+        return ga_is_one ? static_cast<int>(a)
+                         : static_cast<int>(detail::quantize_global_alpha(a, static_cast<double>(ga)));
+    };
+    // 分段批量写入的字节口径与「源不透明 + 全局透明度 1」完全一致（写 RGB + A=255），
+    // 只有这时才能把本段内的连续像素交给 SIMD 批量落笔；否则保持逐像素混合。
+    const bool opaque_store =
+        ga_is_one && std::all_of(gcolors.begin(), gcolors.end(), [](const Color &c) { return c.a == 255; });
+    // 分段批量宽度（运行时分发级别在进程内恒定，循环外取一次；×4 让一次调用处理四组向量，
+    // 摊薄分发与首尾边界校验开销）。标量构建（宽度 1）不启用批量。
+    const int grad_lane_w = detail::gradient_linear_lanes_width();
+    const int batch_lanes = (opaque_store && grad_lane_w >= 4) ? (grad_lane_w * 4) : 0;
     for (int y = y0; y < y1; ++y) {
         std::uint8_t *row =
             pixels_.data() +
@@ -2155,11 +2742,20 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
         if (safe_x0 >= safe_x1) {
             safe_x0 = safe_x1 = x0;  // 退化：整行走逐像素 set_pixel
         }
+        // AA 支持区间（同 fill_rect_slow_path）：过渡带只扫 coverage > 0 的列，
+        // 区外 set_pixel 的 coverage 乘积必为 0 且不写任何字节。
+        int aa_x0 = x0;
+        int aa_x1 = x1;
+        for (int ci = 0; ci < grad_rounded_count; ++ci) {
+            const auto [bx0, bx1] = rounded_full_x_range(*grad_rounded_infos[ci].cr, y, 0.5F);
+            aa_x0 = std::max(aa_x0, bx0 - 1);
+            aa_x1 = std::min(aa_x1, bx1 + 1);
+        }
         // 左过渡区（圆弧）：逐像素 coverage（set_pixel 含裁剪 + gamma）
-        for (int x = x0; x < safe_x0; ++x) {
+        for (int x = std::max(x0, aa_x0); x < std::min(safe_x0, aa_x1); ++x) {
             float t = (((static_cast<float>(x) - sx) * dx) + ((static_cast<float>(y) - sy) * dy)) * inv_len_sq;
             t = std::max(0.0F, std::min(1.0F, t));
-            set_pixel(x, y, sample_gradient(colors, stops, t));
+            put_band_pixel(x, y, sample_gradient(colors, stops, t));
         }
         // 行内全覆写区：coverage 恒为 1，直接 source-over（与 set_pixel 位级一致）
         if (safe_x0 < safe_x1) {
@@ -2170,7 +2766,7 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
                 if (xb <= xa) {
                     return;
                 }
-                const int ca = detail::quantize_global_alpha(col.a, static_cast<double>(ga));
+                const int ca = quantize_or_identity(col.a);
                 const int ca_c = ca;
                 const int cnt = xb - xa;
                 std::uint8_t *p = row + (static_cast<std::size_t>(xa - x0) * 4U);
@@ -2191,10 +2787,9 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
                 for (int x = safe_x0; x < safe_x1; ++x) {
                     t = std::max(0.0F, std::min(1.0F, t));
                     const Color c = sample_gradient(colors, stops, t);
-                    t += t_step;
                     std::uint8_t *p = row + (static_cast<std::size_t>(x - x0) * 4U);
                     // 与 set_pixel 一致：同一助手折算 alpha，再判不透明快路径 / gamma 混合。
-                    const int ca = detail::quantize_global_alpha(c.a, static_cast<double>(ga));
+                    const int ca = quantize_or_identity(c.a);
                     const int ca_c = ca;
                     if (ca_c >= 255) {
                         p[0] = c.r;
@@ -2206,11 +2801,15 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
                         const float a = static_cast<float>(ca_c) / 255.0F;
                         blend_srgb_over_region(p, c.r, c.g, c.b, a, a, a, 1);
                     }
+                    t += t_step;
                 }
             } else {
                 // t 单调：色标区间随 x 单向推进；落在 t 钳位平台（0 或 1）的尾部是常数色，整段批量。
                 std::size_t seg = (t_step >= 0.0F) ? 0U : (n_seg - 2U);
                 int x = safe_x0;
+                // 本段内一旦凑不出一组可写像素，剩余像素不再重试建组（每像素重试一次 32 项递推
+                // 会白白多付建组开销）；段推进时复位。
+                bool batch_blocked = false;
                 while (x < safe_x1) {
                     t = std::max(0.0F, std::min(1.0F, t));
                     Color c;
@@ -2225,16 +2824,64 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
                         if (t_step >= 0.0F) {
                             while (seg + 2U < n_seg && t > gstops[seg + 1U]) {
                                 ++seg;
+                                batch_blocked = false;
                             }
                         } else {
                             while (seg > 0U && t <= gstops[seg]) {
                                 --seg;
+                                batch_blocked = false;
                             }
                         }
                         const float range = gstops[seg + 1U] - gstops[seg];
-                        const float frac = (range > 0.0F) ? (t - gstops[seg]) / range : 0.0F;
                         const Color &ca = gcolors[seg];
                         const Color &cb = gcolors[seg + 1U];
+                        // 分段批量：同一段内 t 由 `t += t_step` 顺序递推（与下方逐像素完全一致）。
+                        // 先按批次上限（或本行剩余）一次递推建组，再判定组内有多少项仍在本段 (0,1) 内：
+                        // 整组在位时首尾两端即可判定（t 单调），否则逐项回退；
+                        // 最后把能整除向量宽度的前缀交给批量内核。这样行长短于一个批次、或段长短于
+                        // 批次的形态（小尺寸控件）也能按组写入，不再是整行退回逐像素。
+                        if (batch_lanes > 0 && !batch_blocked && range > 0.0F && safe_x1 - x >= grad_lane_w) {
+                            const int limit = std::min({batch_lanes, safe_x1 - x, 32});
+                            float lanes[32];
+                            float tt = t;
+                            for (int k = 0; k < limit; ++k) {
+                                lanes[k] = tt;
+                                tt += t_step;
+                            }
+                            int lane_n = 0;
+                            if (t_step >= 0.0F) {
+                                if (lanes[0] > 0.0F && lanes[limit - 1] < 1.0F &&
+                                    lanes[limit - 1] <= gstops[seg + 1U]) {
+                                    lane_n = limit;
+                                } else {
+                                    while (lane_n < limit && lanes[lane_n] > 0.0F && lanes[lane_n] < 1.0F &&
+                                           lanes[lane_n] <= gstops[seg + 1U]) {
+                                        ++lane_n;
+                                    }
+                                }
+                            } else {
+                                if (lanes[limit - 1] > 0.0F && lanes[0] < 1.0F && lanes[limit - 1] > gstops[seg]) {
+                                    lane_n = limit;
+                                } else {
+                                    while (lane_n < limit && lanes[lane_n] > 0.0F && lanes[lane_n] < 1.0F &&
+                                           lanes[lane_n] > gstops[seg]) {
+                                        ++lane_n;
+                                    }
+                                }
+                            }
+                            const int use = (lane_n / grad_lane_w) * grad_lane_w;
+                            if (use > 0) {
+                                const std::uint8_t seg0[3] = {ca.r, ca.g, ca.b};
+                                const std::uint8_t seg1[3] = {cb.r, cb.g, cb.b};
+                                detail::gradient_linear_lanes_fill(row + (static_cast<std::size_t>(x - x0) * 4U), lanes,
+                                                                   use, seg0, seg1, gstops[seg], range);
+                                t = (use < limit) ? lanes[use] : tt;
+                                x += use;
+                                continue;
+                            }
+                            batch_blocked = true;
+                        }
+                        const float frac = (range > 0.0F) ? (t - gstops[seg]) / range : 0.0F;
                         c = Color{
                             static_cast<std::uint8_t>(ca.r + ((cb.r - ca.r) * frac)),
                             static_cast<std::uint8_t>(ca.g + ((cb.g - ca.g) * frac)),
@@ -2247,7 +2894,7 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
                         break;
                     }
                     std::uint8_t *p = row + (static_cast<std::size_t>(x - x0) * 4U);
-                    const int ca_c = detail::quantize_global_alpha(c.a, static_cast<double>(ga));
+                    const int ca_c = quantize_or_identity(c.a);
                     if (ca_c >= 255) {
                         p[0] = c.r;
                         p[1] = c.g;
@@ -2263,10 +2910,10 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
             }
         }
         // 右过渡区（圆弧）：逐像素 coverage
-        for (int x = safe_x1; x < x1; ++x) {
+        for (int x = std::max(safe_x1, aa_x0); x < std::min(x1, aa_x1); ++x) {
             float t = (((static_cast<float>(x) - sx) * dx) + ((static_cast<float>(y) - sy) * dy)) * inv_len_sq;
             t = std::max(0.0F, std::min(1.0F, t));
-            set_pixel(x, y, sample_gradient(colors, stops, t));
+            put_band_pixel(x, y, sample_gradient(colors, stops, t));
         }
     }
 }
@@ -2354,6 +3001,30 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
         grad_rounded_heap.empty() ? grad_rounded_buf.data() : grad_rounded_heap.data();
     const int grad_rounded_count =
         grad_rounded_heap.empty() ? grad_rounded_n : static_cast<int>(grad_rounded_heap.size());
+    // 过渡带写入：同 draw_linear_gradient——裁剪栈只有一项圆角裁剪时内联覆盖度、跳过 set_pixel
+    // 的判界与裁剪栈遍历；取整与混合算式与 set_pixel 的圆角分支逐字相同。
+    const ClipRegion *band_cr = (grad_rounded_count == 1 && clip_stack_.size() == 1) ? &clip_stack_.front() : nullptr;
+    const auto put_band_pixel = [&](int x, int y, const Color &col) -> void {
+        if (band_cr == nullptr) {
+            set_pixel(x, y, col);
+            return;
+        }
+        const float cov = band_cr->coverage(static_cast<float>(x), static_cast<float>(y));
+        if (cov <= 0.0F) {
+            return;
+        }
+        const auto base_a = detail::quantize_global_alpha(col.a, global_alpha_);
+        const auto a8 = static_cast<std::uint8_t>(
+            std::max(0.0, std::min(255.0, static_cast<double>(base_a) * static_cast<double>(cov))));
+        const float a = static_cast<float>(a8) / 255.0F;
+        std::uint8_t *px =
+            pixels_.data() +
+            (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x)) * 4U);
+        px[0] = blend_srgb_over(px[0], col.r, a);
+        px[1] = blend_srgb_over(px[1], col.g, a);
+        px[2] = blend_srgb_over(px[2], col.b, a);
+        px[3] = 255;
+    };
     const auto ga = static_cast<float>(global_alpha_);  // 与 set_pixel 一致的全局透明度
 
     // 多色标分段：仅当色标已规范化（等长、非降、首标 ≤0、末标 <1 时补尾平台）时，
@@ -2373,16 +3044,22 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
     }
     const bool radial_segmented =
         !normalized_stops.empty() && normalized_stops.front() <= 0.0F && normalized_stops.back() >= 1.0F;
-    // 按段复用扫描线内核的守卫：全不透明色 + 全局透明度为 1 + 无圆角裁剪（全覆写区即行区间）。
-    // 成立时同段连续 run 交给 gradient_radial_fill；否则逐像素采样，写出口径不变。
+    // 按段复用扫描线内核的守卫：全不透明色 + 全局透明度为 1。成立时同段连续 run 交给
+    // gradient_radial_fill；否则逐像素采样，写出口径不变。
+    // 全覆写区按定义是「各圆角裁剪全覆写范围的交集」，其上 coverage 恒为 1，故圆角裁剪
+    // 不改变这段的写出口径——守卫只由写出口径（源不透明 + 全局透明度 1）决定，不以
+    // 「无圆角裁剪」代替「coverage 恒为 1」。
     const bool span_batch =
-        radial_segmented && global_alpha_ == 1.0 && grad_rounded_count == 0 &&
+        radial_segmented && global_alpha_ == 1.0 &&
         std::all_of(normalized_colors.begin(), normalized_colors.end(), [](const Color &c) { return c.a == 255; });
 
     // 行内全覆写区的像素写入：分段与回退两路共用，量化与混合口径逐字一致。
+    // 全局透明度恰为 1 时 quantize_global_alpha(a, 1.0) 恒等于 a，跳过每像素一次 std::lround。
+    const bool ga_is_one = (global_alpha_ == 1.0);
     const auto write_opaque_pixel = [&](std::uint8_t *row_ptr, int x_base, int x, const Color &c) -> void {
         std::uint8_t *p = row_ptr + (static_cast<std::size_t>(x - x_base) * 4U);
-        const int ca_c = detail::quantize_global_alpha(c.a, static_cast<double>(ga));
+        const int ca_c = ga_is_one ? static_cast<int>(c.a)
+                                   : static_cast<int>(detail::quantize_global_alpha(c.a, static_cast<double>(ga)));
         if (ca_c >= 255) {
             p[0] = c.r;
             p[1] = c.g;
@@ -2409,13 +3086,22 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
         if (safe_x0 >= safe_x1) {
             safe_x0 = safe_x1 = x0;
         }
+        // AA 支持区间（同 draw_linear_gradient）：过渡带只扫 coverage > 0 的列，
+        // 区外 set_pixel 的 coverage 乘积必为 0 且不写任何字节。
+        int aa_x0 = x0;
+        int aa_x1 = x1;
+        for (int ci = 0; ci < grad_rounded_count; ++ci) {
+            const auto [bx0, bx1] = rounded_full_x_range(*grad_rounded_infos[ci].cr, y, 0.5F);
+            aa_x0 = std::max(aa_x0, bx0 - 1);
+            aa_x1 = std::min(aa_x1, bx1 + 1);
+        }
         // 左过渡区（圆弧）
-        for (int x = x0; x < safe_x0; ++x) {
+        for (int x = std::max(x0, aa_x0); x < std::min(safe_x0, aa_x1); ++x) {
             const float px = static_cast<float>(x) - cx;
             const float py = static_cast<float>(y) - cy;
             const float dist = std::sqrt((px * px) + (py * py));
             float t = std::max(0.0F, std::min(1.0F, dist * inv_r));
-            set_pixel(x, y, sample_gradient(colors, stops, t));
+            put_band_pixel(x, y, sample_gradient(colors, stops, t));
         }
         // 行内全覆写区
         if (safe_x0 < safe_x1) {
@@ -2428,6 +3114,13 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
                 const std::size_t n = normalized_stops.size();
                 const int left_end = std::min(safe_x1, std::max(safe_x0, static_cast<int>(std::floor(cx))));
                 const float py2 = py * py;
+                const float r2 = r * r;
+                // 该半边某列是否落在 t >= 1 的钳位平台（与主循环同一求值序列）。
+                const auto t_high_at = [&](int xx) -> bool {
+                    const float rpx = static_cast<float>(xx) - cx;
+                    const float rdist = std::sqrt((rpx * rpx) + py2);
+                    return std::max(0.0F, std::min(1.0F, rdist * inv_r)) >= 1.0F;
+                };
                 const auto fill_half = [&](int xa, int xb, bool increasing) {
                     if (xa >= xb) {
                         return;
@@ -2443,6 +3136,39 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
                         const float t = std::max(0.0F, std::min(1.0F, dist * inv_r));
                         const bool interior = t > 0.0F && t < 1.0F;
                         if (!interior) {
+                            // t >= 1 的钳位平台：颜色恒为尾色（span.sample 的早退），源不透明且
+                            // 全局透明度为 1 时写出口径与 write_opaque_pixel 的 a == 255 分支相同。
+                            // t 在该半边关于 x 单调，故平台只能延伸到本半边右端（增序）或是从
+                            // xa 起的一段前缀（降序），整段常色写即可，不必逐像素采样。
+                            if (span_batch && t >= 1.0F) {
+                                const Color &cc = normalized_colors.back();
+                                int x_end = xb;
+                                if (!increasing) {
+                                    // 降序：首个 t < 1 的列。解析估计 |x − cx| = sqrt(r² − py²)
+                                    // 只用于定位（误差 ≤1 像素），再用同一谓词收敛到确切边界。
+                                    const float radicand = r2 - py2;
+                                    if (radicand > 0.0F) {
+                                        const int guess = static_cast<int>(cx - std::sqrt(radicand)) + 1;
+                                        x_end = std::min(std::max(guess, x + 1), xb);
+                                        while (x_end < xb && t_high_at(x_end)) {
+                                            ++x_end;
+                                        }
+                                        while (x_end > x + 1 && !t_high_at(x_end - 1)) {
+                                            --x_end;
+                                        }
+                                    }
+                                }
+                                std::uint8_t *p = row + (static_cast<std::size_t>(x - x0) * 4U);
+                                for (int k = x; k < x_end; ++k) {
+                                    p[0] = cc.r;
+                                    p[1] = cc.g;
+                                    p[2] = cc.b;
+                                    p[3] = 255;
+                                    p += 4;
+                                }
+                                x = x_end;
+                                continue;
+                            }
                             write_opaque_pixel(row, x0, x, span.sample(t));
                             ++x;
                             continue;
@@ -2453,29 +3179,65 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
                             continue;
                         }
                         const std::size_t seg = span.locate(t);
-                        int run_end = x + 1;
-                        while (run_end < xb) {
-                            const float rpx = static_cast<float>(run_end) - cx;
+                        // run 终点：t 在该半边关于 x 单调（右半非降、左半非增），段号与「t 仍在 (0,1)」
+                        // 两谓词一次翻假后不再变真，故首个不满足处即原线性扫描的终点。
+                        // 这样每个像素只在内核里取样一次，不再「发现 run 时算一遍、批处理时再算一遍」。
+                        const auto same_run = [&](int xx) -> bool {
+                            const float rpx = static_cast<float>(xx) - cx;
                             const float rdist = std::sqrt((rpx * rpx) + py2);
                             const float rt = std::max(0.0F, std::min(1.0F, rdist * inv_r));
                             const bool rinterior = rt > 0.0F && rt < 1.0F;
                             if (!rinterior) {
-                                break;
+                                return false;
                             }
-                            std::size_t probe = seg;
-                            if (increasing) {
-                                while (probe + 2U < n && rt > normalized_stops[probe + 1U]) {
-                                    ++probe;
+                            return span.locate_from(rt, seg) == seg;
+                        };
+                        // 终点解析估计：段边界 t = s 对应 px = sqrt((s / inv_r)² − py²)，右半取
+                        // cx + px 的下一个整数、左半取 cx − px 的上取整。估计误差在 1 像素量级，
+                        // 从估计处按同一谓词走 1–2 步即得确切终点（每行每半边的求值从约十次 sqrt
+                        // 降到两三次）；偏离超过 16 步（浮点极端，如边界几乎与扫描线相切）则回退
+                        // 原二分。谓词与判据逐字相同，故终点与纯二分逐位一致。
+                        const float stop_target = increasing ? std::min(normalized_stops[seg + 1U], 1.0F)
+                                                             : std::max(normalized_stops[seg], 0.0F);
+                        const float tgt = stop_target / inv_r;
+                        const float radicand = (tgt * tgt) - py2;
+                        int guess = xb;
+                        if (radicand > 0.0F) {
+                            const float pxs = std::sqrt(radicand);
+                            // 截断取整即可：估计只用来给下面的步进搜索定位起点，误差由谓词纠正。
+                            guess = increasing ? (static_cast<int>(cx + pxs) + 1) : static_cast<int>(cx - pxs);
+                        }
+                        guess = std::min(std::max(guess, x + 1), xb);
+                        int run_end = -1;
+                        if (!same_run(guess)) {
+                            int b = guess;
+                            while (b > x + 1 && !same_run(b - 1)) {
+                                --b;
+                            }
+                            if (guess - b <= 16) {
+                                run_end = b;
+                            }
+                        } else {
+                            int b = guess;
+                            while (b < xb && same_run(b)) {
+                                ++b;
+                            }
+                            if (b - guess <= 16) {
+                                run_end = b;
+                            }
+                        }
+                        if (run_end < 0) {
+                            int lo = x + 1;
+                            int hi = xb;
+                            while (lo < hi) {
+                                const int mid = lo + ((hi - lo) / 2);
+                                if (same_run(mid)) {
+                                    lo = mid + 1;
+                                } else {
+                                    hi = mid;
                                 }
-                            } else {
-                                while (probe > 0U && rt <= normalized_stops[probe]) {
-                                    --probe;
-                                }
                             }
-                            if (probe != seg) {
-                                break;  // 段切换：当前 run 在此收口，下一轮从新段开始
-                            }
-                            ++run_end;
+                            run_end = lo;
                         }
                         const Color &ca = normalized_colors[seg];
                         const Color &cb = normalized_colors[seg + 1U];
@@ -2499,12 +3261,12 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
             }
         }
         // 右过渡区（圆弧）
-        for (int x = safe_x1; x < x1; ++x) {
+        for (int x = std::max(safe_x1, aa_x0); x < std::min(x1, aa_x1); ++x) {
             const float px = static_cast<float>(x) - cx;
             const float py = static_cast<float>(y) - cy;
             const float dist = std::sqrt((px * px) + (py * py));
             float t = std::max(0.0F, std::min(1.0F, dist * inv_r));
-            set_pixel(x, y, sample_gradient(colors, stops, t));
+            put_band_pixel(x, y, sample_gradient(colors, stops, t));
         }
     }
 }
@@ -2594,6 +3356,51 @@ auto Painter::draw_shadow(const Rect &shape, float offset_x, float offset_y, flo
         }
     };
 
+    // 边缘环批量混合：环内像素共享同一 RGB，故把源色的线性光值提到循环外，逐像素只做
+    // 「目标线性化 + 乘加 + 量化」。仅在矩形裁剪（coverage 恒 1）且全局透明度为 1
+    // （quantize_global_alpha 对 8 位 alpha 恒等）时启用；圆角裁剪或非 1 全局透明度仍走
+    // 逐像素 set_pixel 口径。写出口径与 set_pixel 的 `c.a != 255` 分支逐字同式。
+    const bool ring_batch = !has_rounded_clip_ && global_alpha_ == 1.0F;
+    const float src_lin_r = ring_batch ? detail::srgb_to_linear(color.r) : 0.0F;
+    const float src_lin_g = ring_batch ? detail::srgb_to_linear(color.g) : 0.0F;
+    const float src_lin_b = ring_batch ? detail::srgb_to_linear(color.b) : 0.0F;
+    // 环内 x 到矩形横向边界的距离：左带在左、右带在右，矩形上下的整行在两侧各取一段，
+    // 三种形态统一为 max(左距, 右距, 0)，与逐带分支逐值相同。
+    const auto paint_span = [&](int xa, int xb, int y, float dy) -> void {
+        if (!ring_batch) {
+            for (int x = xa; x < xb; ++x) {
+                const auto fx = static_cast<float>(x);
+                paint_column(x, y, std::max({spr_l - fx, fx - spr_r, 0.0F}), dy);
+            }
+            return;
+        }
+        // xa/xb 已由 shrink_to_clips 与画布范围收拢，行内每个像素都在全部矩形裁剪内。
+        std::uint8_t *row = pixels_.data() + ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) * 4U);
+        for (int x = xa; x < xb; ++x) {
+            const auto fx = static_cast<float>(x);
+            const float dx = std::max({spr_l - fx, fx - spr_r, 0.0F});
+            const float dist = std::sqrt((dx * dx) + (dy * dy));
+            float alpha_factor = 1.0F;
+            if (dist > 0.0F) {
+                alpha_factor = std::max(0.0F, 1.0F - (dist * inv_blur));
+            }
+            if (alpha_factor <= 0.0F) {
+                continue;
+            }
+            const auto alpha_byte = static_cast<std::uint8_t>(color.a * alpha_factor);
+            if (alpha_byte == 0) {
+                continue;
+            }
+            const float a = AURORA_ALPHA_NORM.v[alpha_byte];
+            const float inv = 1.0F - a;
+            std::uint8_t *px = row + (static_cast<std::size_t>(x) * 4U);
+            px[0] = linear_to_srgb((src_lin_r * a) + (detail::srgb_to_linear(px[0]) * inv));
+            px[1] = linear_to_srgb((src_lin_g * a) + (detail::srgb_to_linear(px[1]) * inv));
+            px[2] = linear_to_srgb((src_lin_b * a) + (detail::srgb_to_linear(px[2]) * inv));
+            px[3] = 255;
+        }
+    };
+
     for (int y = y0; y < y1; ++y) {
         const auto fy = static_cast<float>(y);
         const bool y_in = (y >= sj0 && y <= sj1);
@@ -2611,30 +3418,12 @@ auto Painter::draw_shadow(const Rect &shape, float offset_x, float offset_y, flo
         const float half = std::sqrt(rem) + 1.0F;  // +1 像素余量，边界像素不被误跳
         if (y_in) {
             // 内部段已由 fill_rect 覆盖，只扫左右两带（两带天然不重叠：l_end ≤ r_begin）。
-            const int la = std::max(x0, static_cast<int>(std::ceil(spr_l - half)));
-            const int lb = std::min(x1, l_end);
-            for (int x = la; x < lb; ++x) {
-                paint_column(x, y, spr_l - static_cast<float>(x), dy);
-            }
-            const int ra = std::max(x0, r_begin);
-            const int rb = std::min(x1, static_cast<int>(std::floor(spr_r + half)) + 1);
-            for (int x = ra; x < rb; ++x) {
-                paint_column(x, y, static_cast<float>(x) - spr_r, dy);
-            }
+            paint_span(std::max(x0, static_cast<int>(std::ceil(spr_l - half))), std::min(x1, l_end), y, dy);
+            paint_span(std::max(x0, r_begin), std::min(x1, static_cast<int>(std::floor(spr_r + half)) + 1), y, dy);
         } else {
-            // 矩形上下的行：左带、中段（dx=0）、右带连成一段，dx 按旧分支口径取。
-            const int xa = std::max(x0, static_cast<int>(std::ceil(spr_l - half)));
-            const int xb = std::min(x1, static_cast<int>(std::floor(spr_r + half)) + 1);
-            for (int x = xa; x < xb; ++x) {
-                const auto fx = static_cast<float>(x);
-                float dx = 0.0F;
-                if (fx < spr_l) {
-                    dx = spr_l - fx;
-                } else if (fx > spr_r) {
-                    dx = fx - spr_r;
-                }
-                paint_column(x, y, dx, dy);
-            }
+            // 矩形上下的行：左带、中段（dx=0）、右带连成一段。
+            paint_span(std::max(x0, static_cast<int>(std::ceil(spr_l - half))),
+                       std::min(x1, static_cast<int>(std::floor(spr_r + half)) + 1), y, dy);
         }
     }
 }

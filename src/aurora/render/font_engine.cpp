@@ -25,6 +25,7 @@
 #include "aurora/perf/counters.h"
 #include "aurora/render/bidi.h"
 #include "aurora/render/bitmap_font.h"
+#include "aurora/render/detail/glyph_blit.h"
 #include "aurora/render/font_discovery.h"
 #include "aurora/render/glyph_atlas.h"
 #include "aurora/render/glyph_emit.h"
@@ -57,6 +58,13 @@ auto bump_raster_generation() -> void { ++raster_gen_counter(); }
 //
 // 失效：图集每次 `insert` / `clear` 都自增世代号，插入可能淘汰既有记录让句柄悬垂；世代号
 // 不一致时把缓存整体作废。判定成本只是一次整数比较，且不需要知道图集当前条目数。
+// 像素边界向下取整：与 std::floor 对 float 逐位等价（|x| < 2^23 内精确）。基线构建（SSE2）下
+// std::floor 不内联、落到 libm，而字形落点每字形要两次，故在此用整数换算。
+[[nodiscard]] auto floor_px(float x) -> int {
+    const int t = static_cast<int>(x);
+    return (static_cast<float>(t) > x) ? t - 1 : t;
+}
+
 struct GlyphProbe {
     std::uint64_t key = 0;  ///< 字形缓存键（`make_key` 复合键，已含 face / px / glyph / AA 模式等）
     void *record = nullptr;  ///< 图集内部记录句柄（不透明，只经 `detail::GlyphAtlasAccess` 使用）
@@ -726,20 +734,25 @@ auto for_each_line(std::string_view text, Fn fn) -> void {
 [[nodiscard]] auto hit_test_single_pass(const std::string &text, float x, const std::vector<FontFace *> &faces, int px,
                                         const TextLayoutOpts &opts, float spacing_scale, float divisor, bool inclusive)
     -> std::size_t {
-    const std::size_t total = cp_count(text);
-    if (total == 0) {
-        return 0;
-    }
     const bool rtl = opts.direction == TextDirection::RTL;
     if (x <= 0.0F) {
         // 左缘之外：LTR=逻辑开头；RTL=逻辑末尾（视觉最左=逻辑最后）。
-        return rtl ? (inclusive ? total - 1U : total) : 0;
+        if (!rtl) {
+            return 0;  // 空串返回 0 亦为此值，故无需先数码点
+        }
+        const std::size_t total = cp_count(text);
+        return total == 0 ? 0 : (inclusive ? total - 1U : total);
     }
     float w = 0.0F;
     float prev_boundary = 0.0F;
     std::size_t line_char_offset = 0;  // 当前行首在全局文本中的字符下标（含前导 '\n'）
     std::size_t hit = 0;
     bool found = false;
+    // 循环不变量：间距代入与除数分支只算一次。`divisor == 1` 时 `w / 1.0F` 与 `w` 逐位相同，
+    // 故自然版（多数命中路径）可整条省掉逐字符一次浮点除法，实显版仍走原除法、口径不变。
+    const float ls = opts.letter_spacing * spacing_scale;
+    const float ws = opts.word_spacing * spacing_scale;
+    const bool one_divisor = divisor == 1.0F;
     for_each_line(text, [&](std::string_view line_str) {
         if (found) {
             return;
@@ -749,14 +762,14 @@ auto for_each_line(std::string_view text, Fn fn) -> void {
         w = 0.0F;  // 每行 pen 推进归零（与 draw_text_impl 每行重置 pen_x 一致）
         for (std::size_t j = 0; j < m; ++j) {
             if (j > 0) {
-                w += opts.letter_spacing * spacing_scale;
+                w += ls;
             }
             const auto &g = sl[j];
             w += glyph_advance_px(g, opts);
             if (g.cp == ' ' && opts.word_spacing != 0.0F) {
-                w += opts.word_spacing * spacing_scale;
+                w += ws;
             }
-            const float boundary = w / divisor;  // 与 caret_x/display_caret_x 返回值逐位一致
+            const float boundary = one_divisor ? w : (w / divisor);  // 与 caret_x/display_caret_x 返回值逐位一致
             if (inclusive) {
                 if (x <= boundary) {
                     // 视觉字形 j = 逻辑 m-1-j（RTL）；LTR 直接 j。
@@ -782,6 +795,11 @@ auto for_each_line(std::string_view text, Fn fn) -> void {
     }
     // 行尾右侧：LTR=逻辑末尾（caret total / 含入末字符）；RTL=逻辑开头（caret 0 / 含入首字符）。
     if (rtl) {
+        return 0;
+    }
+    // 只有落到「行尾右侧」这一支才需要全串码点数：行内命中已在上面提前返回，省掉一次整串扫描。
+    const std::size_t total = cp_count(text);
+    if (total == 0) {
         return 0;
     }
     return inclusive ? total - 1U : total;
@@ -972,8 +990,8 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
             }
 
             // hb placement 偏移（x_off/y_off）已实现连字/复杂脚本的字形微位移。
-            const int dx0 = static_cast<int>(std::floor(pen_x + sg.x_off)) + e->left;
-            const int dy0 = static_cast<int>(std::floor(pen_y + sg.y_off)) - e->top;
+            const int dx0 = floor_px(pen_x + sg.x_off) + e->left;
+            const int dy0 = floor_px(pen_y + sg.y_off) - e->top;
             sink(*e, mode, dx0, dy0, key);
 
             // 推进：hb 的 x_adv 已在物理 px 空间（已含 hinting/kerning/OT 特性），
@@ -1017,8 +1035,8 @@ auto emit_text_glyphs_core(const std::string &text, const Font &f, const TextLay
     return true;
 }
 
-// 软件 blit 的 sink：把图集条目的覆盖度按整行一次性合成（裁剪只判一次，内联 gamma 混合，
-// 消除逐像素函数调用开销）。颜色持指针而非值：批量入口用同一个 sink 服务整批片段，逐片段只改写
+// 软件 blit 的 sink：把图集条目的覆盖度按整块一次性合成（裁剪只判一次，内联 gamma 混合，
+// 消除逐像素与逐行入口开销）。颜色持指针而非值：批量入口用同一个 sink 服务整批片段，逐片段只改写
 // 指针所指的色，不必重建闭包。
 struct SoftwareBlitSink {
     Painter *p = nullptr;
@@ -1026,25 +1044,14 @@ struct SoftwareBlitSink {
 
     auto operator()(const GlyphAtlas::Entry &e, GlyphAtlas::Mode mode, int dx0, int dy0, std::uint64_t /*key*/) const
         -> void {
+        // 字形位图通常只有十几行、每行不足十字：逐行调用时每行的入口检查、裁剪判定与源色
+        // 查表会压过像素本身，故整块一次进内核；混合公式与写出口径逐字节不变。
         if (mode == GlyphAtlas::Mode::Gray) {
-            const std::span<const std::uint8_t> buf(e.buf);
-            for (int y = 0; y < e.rows; ++y) {
-                const int py = dy0 + y;
-                const std::size_t off = static_cast<std::size_t>(y) * static_cast<std::size_t>(e.width);
-                // 批处理整行：裁剪只判一次，内联 gamma 混合，消除逐像素开销。
-                p->blend_subpixel_span(dx0, py, *c, buf.subspan(off, static_cast<std::size_t>(e.width)).data(), e.width,
-                                       false, static_cast<float>(c->a) / 255.0F);
-            }
+            aurora::detail::GlyphBlitAccess::blend_block(*p, dx0, dy0, *c, e.buf.data(), e.width, e.rows, e.width,
+                                                         false, static_cast<float>(c->a) / 255.0F);
         } else {
-            const int cols = e.width;
-            const std::span<const std::uint8_t> buf(e.buf);
-            for (int y = 0; y < e.rows; ++y) {
-                const int py = dy0 + y;
-                const std::size_t off = static_cast<std::size_t>(y) * static_cast<std::size_t>(cols) * 3U;
-                // 批处理整行（LCD 三通道）：裁剪只判一次，内联 gamma 混合。
-                p->blend_subpixel_span(dx0, py, *c, buf.subspan(off, static_cast<std::size_t>(cols) * 3U).data(), cols,
-                                       true);
-            }
+            aurora::detail::GlyphBlitAccess::blend_block(*p, dx0, dy0, *c, e.buf.data(), e.width, e.rows, e.width * 3,
+                                                         true, 1.0F);
         }
     }
 };
@@ -1269,19 +1276,16 @@ auto FontEngine::hit_test_char(const std::string &text, float x, const Font &f) 
 
 auto FontEngine::hit_test_char(const std::string &text, float x, const Font &f, const TextLayoutOpts &opts)
     -> std::size_t {
-    const std::size_t total = cp_count(text);
-    if (total == 0) {
-        return 0;
-    }
     // RTL：x≤0（视觉左缘之外）= 逻辑末尾——视觉最左即逻辑最后，caret 语义落逻辑尾边界；
     // 与 `hit_test_single_pass` 的 x≤0 分支及 `display_hit_test_char` 语义一致。
-    // （此前入口无条件返回 0，导致 RTL 段点击行左缘 caret 恒落逻辑首——验收发现。）
+    // 空串返回 0（与 LTR 分支同值），故不在此之前数码点：整串扫描只在真需要 total 的分支里做。
     if (x <= 0.0F) {
-        return opts.direction == TextDirection::RTL ? total : 0;
+        return opts.direction == TextDirection::RTL ? cp_count(text) : 0;
     }
     const auto &faces = resolve_faces_for(f, opts);
     if (faces.empty()) {
         // BitmapFont 兜底：逐边界走 caret_x（位图字体恒定宽，成本低，无需单趟优化）。
+        const std::size_t total = cp_count(text);
         float prev = 0.0F;
         for (std::size_t i = 1; i <= total; ++i) {
             const float boundary = caret_x(text, i, f, opts);
@@ -1303,19 +1307,23 @@ auto FontEngine::hit_test_char_inclusive(const std::string &text, float x, const
 
 auto FontEngine::hit_test_char_inclusive(const std::string &text, float x, const Font &f, const TextLayoutOpts &opts)
     -> std::size_t {
-    const std::size_t total = cp_count(text);
-    if (total == 0) {
-        return 0;
-    }
     // RTL：x≤0（视觉左缘之外）= 命中逻辑尾字符（含头含尾语义，镜像 LTR 的「行尾右侧
     // 命中末字符」）；与 hit_test_single_pass 的 x≤0 分支及 display_hit_test_char_inclusive
-    // 语义一致。（此前入口无条件返回 0，导致 RTL 段点击行左缘恒命中逻辑首——验收发现。）
+    // 语义一致。空串返回 0；整串码点数只在真需要 total 的分支里数码点。
     if (x <= 0.0F) {
-        return opts.direction == TextDirection::RTL ? total - 1U : 0;
+        if (opts.direction != TextDirection::RTL) {
+            return 0;
+        }
+        const std::size_t total = cp_count(text);
+        return total == 0 ? 0 : total - 1U;
     }
     const auto &faces = resolve_faces_for(f, opts);
     if (faces.empty()) {
         // BitmapFont 兜底：逐边界走 caret_x。
+        const std::size_t total = cp_count(text);
+        if (total == 0) {
+            return 0;
+        }
         for (std::size_t i = 0; i < total; ++i) {
             if (x <= caret_x(text, i + 1, f, opts)) {
                 return i;

@@ -3,23 +3,33 @@
 /// 测试说明: 覆盖 Painter 的画布分配与零基底、fill_rect 覆写与 alpha 混合、clear_rect 复位、draw_rect 描边、
 /// 裁剪栈（矩形/圆角/边界查询）、`blend_region` / `mask_region` 的裁剪交集、global_alpha 乘入、
 /// blend_pixel、draw_image 缩放、线性渐变方向、
-/// draw_line 覆盖、shift_pixels 垂直搬移、to_image 导出与 get_pixel 越界兜底、draw_text_runs 与逐个
-/// draw_text 的逐位一致及空批无操作、带 opts/aa_mode 的批量入口与逐个 draw_text(..., aa_mode, opts) 逐位一致、
-/// 录制态 draw_text_runs 与逐个 draw_text 的命令条数及回放像素一致、
+/// draw_line 覆盖（含按行解析包络与逐像素基准的整幅逐字节一致）、shift_pixels 垂直搬移、to_image 导出与 get_pixel
+/// 越界兜底、draw_text_runs 与逐个 draw_text 的逐位一致及空批无操作、带 opts/aa_mode 的批量入口与逐个 draw_text(...,
+/// aa_mode, opts) 逐位一致、 录制态 draw_text_runs 与逐个 draw_text 的命令条数及回放像素一致、
 /// 圆角填充的行级全覆写快路径与逐像素 coverage 在胶囊/普通圆角（含非整数锚点）上逐位一致、
 /// 不透明整帧基底的清零跳过（与零基底逐字节一致，及半透明底色 / 未铺满 / 尺寸变化 / scale 变化 /
-/// 录制态五类必清零反例）、离屏合成（可分离仿射的最近邻落点、缩放 + 平移、180° 旋转的一般路径）
+/// 录制态五类必清零反例）、离屏合成（可分离仿射的最近邻落点、缩放 + 平移、180° 旋转的一般路径）、
+/// 子像素批量混合的零 / 满覆盖端点与逐像素 blend_subpixel 基准逐位一致（Gray / LCD × 全局透明度 1 / 0.5 ×
+/// 无裁剪 / 矩形裁剪 / 圆角裁剪）、字形位图整块混合与逐行 span 调用逐字节一致、
+/// 圆角裁剪下线性 / 径向渐变的过渡带与逐像素 coverage 基准逐位一致、
+/// 多色标径向的按段批处理与逐像素回退在无裁剪 / 圆角裁剪下逐字节一致、
+/// 线性渐变在「全局透明度 1」与「量化后同值」两条 alpha 口径下逐字节一致、
+/// 阴影边缘环的批量混合与逐像素 blend_pixel 基准逐字节一致（矩形裁剪 / 圆角裁剪 / 非 1 全局透明度 / 缩放）、
+/// 一般仿射合成的落点与「逐像素映射 + set_pixel」基准逐字节一致
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "aurora/core/image.h"
 #include "aurora/render/detail/frame_base.h"
 #include "aurora/render/detail/gamma_lut.h"
+#include "aurora/render/detail/glyph_blit.h"
 #include "aurora/render/display_list.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
@@ -357,6 +367,184 @@ AURORA_TEST_CASE(rounded_fill_row_fast_path_matches_per_pixel_coverage) {
 
         AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
     }
+
+    // 填充区大于圆角裁剪区：上下若干行整行落在形状之外（coverage 恒为 0），
+    // 检查把逐像素回退域收缩到支持区间后既不漏写边缘、也不误写区外。
+    {
+        const Rect inner = rect_at(16.0F, 20.0F, 32.0F, 24.0F);
+        const Rect outer = rect_at(4.0F, 4.0F, 56.0F, 56.0F);
+        Painter subject;
+        subject.begin(64, 64);
+        subject.fill_rect(canvas, Color::white());
+        subject.push_clip_rounded(inner, 12.0F);
+        subject.fill_rect(outer, color);
+        subject.pop_clip();
+
+        Painter reference;
+        reference.begin(64, 64);
+        reference.fill_rect(canvas, Color::white());
+        reference.push_clip_rounded(inner, 12.0F);
+        for (int y = 4; y < 60; ++y) {
+            for (int x = 4; x < 60; ++x) {
+                reference.blend_pixel(x, y, color);
+            }
+        }
+        reference.pop_clip();
+
+        AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
+    }
+}
+
+// 字形批量混合（blend_subpixel_span）的覆盖率端点必须与逐像素 blend_subpixel（单像素黄金）逐位一致。
+// 内核把「覆盖率 0」退化为跳过 RGB、「覆盖率 255 且源不透明」退化为直接覆写；任何把中间覆盖度
+// 误判进这两类端点、或漏写 A 通道的情形都会在此转红。覆盖 Gray / LCD 两种模式 × 「全局透明度 1 /
+// 0.5」（后者走 cov != 1 的原混合分支）× 无裁剪 / 矩形裁剪 / 圆角裁剪，覆盖率表刻意混入 0、255
+// 与多种中间值。源色一律不透明：`blend_subpixel` 按子像素文字的既有口径只乘全局透明度、不读源色
+// alpha，故它只对不透明源构成合法基准；要覆盖半透明权重须改用 `set_alpha`。
+AURORA_TEST_CASE(blend_subpixel_span_endpoints_match_per_pixel_reference) {
+    const std::uint8_t gray_cov[] = {0, 1, 37, 128, 200, 254, 255, 0, 128, 255, 64, 0};
+    const std::uint8_t lcd_cov[] = {0,   255, 90, 0, 255, 12, 200, 255, 0,   33, 255, 255, 64, 128, 192, 255, 0, 0,
+                                    250, 255, 7,  0, 255, 90, 255, 0,   255, 0,  128, 255, 0,  255, 42,  255, 0, 255};
+    constexpr int k_width = 12;
+    constexpr int k_height = 4;
+    struct Mode {
+        const std::uint8_t *data;
+        bool lcd;
+    };
+    const Mode modes[] = {{.data = gray_cov, .lcd = false}, {.data = lcd_cov, .lcd = true}};
+    const Color colors[] = {Color{40, 200, 120, 255}, Color{200, 40, 160, 255}};
+    const double global_alphas[] = {1.0, 0.5};
+    for (const Mode &mode : modes) {
+        for (const Color color : colors) {
+            for (const double global_alpha : global_alphas) {
+                for (int clip_kind = 0; clip_kind < 3; ++clip_kind) {
+                    Painter subject;
+                    Painter reference;
+                    subject.begin(k_width, k_height);
+                    reference.begin(k_width, k_height);
+                    subject.set_alpha(global_alpha);
+                    reference.set_alpha(global_alpha);
+                    // 不透明左右双色底：目标色逐像素可变，混合结果才可观测（零覆盖像素的 A 也已为 255）。
+                    for (Painter *canvas : {&subject, &reference}) {
+                        canvas->fill_rect(rect_at(0.0F, 0.0F, 6.0F, static_cast<float>(k_height)),
+                                          Color{20, 40, 60, 255});
+                        canvas->fill_rect(rect_at(6.0F, 0.0F, 6.0F, static_cast<float>(k_height)),
+                                          Color{230, 180, 90, 255});
+                    }
+                    const Rect clip_rect = rect_at(1.0F, 0.0F, 9.0F, static_cast<float>(k_height));
+                    for (Painter *canvas : {&subject, &reference}) {
+                        if (clip_kind == 1) {
+                            canvas->push_clip(clip_rect);
+                        } else if (clip_kind == 2) {
+                            canvas->push_clip_rounded(clip_rect, 2.0F);
+                        }
+                    }
+                    const std::span<const std::uint8_t> cov(mode.data,
+                                                            static_cast<std::size_t>(mode.lcd ? k_width * 3 : k_width));
+                    for (int y = 0; y < k_height; ++y) {
+                        subject.blend_subpixel_span(0, y, color, cov.data(), k_width, mode.lcd, 1.0F);
+                        for (int x = 0; x < k_width; ++x) {
+                            const auto k = static_cast<std::size_t>(x);
+                            const std::uint8_t cr = mode.lcd ? cov[(k * 3U) + 0U] : cov[k];
+                            const std::uint8_t cg = mode.lcd ? cov[(k * 3U) + 1U] : cov[k];
+                            const std::uint8_t cb = mode.lcd ? cov[(k * 3U) + 2U] : cov[k];
+                            reference.blend_subpixel(x, y, color, cr, cg, cb);
+                        }
+                    }
+                    for (Painter *canvas : {&subject, &reference}) {
+                        if (clip_kind != 0) {
+                            canvas->pop_clip();
+                        }
+                    }
+                    AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
+                }
+            }
+        }
+    }
+}
+
+// 字形位图的整块混合（`detail::GlyphBlitAccess::blend_block`，文本发射端的软合成入口）必须与
+// 「逐行调用 blend_subpixel_span」逐字节一致：块入口把行取舍、裁剪区间与源色查表提前算一次，
+// 逐行只跑像素循环；任何提前量（y 边界、x 交集、cov 与 gamma 表）的口径偏差都会在此转红。
+// 覆盖 Gray / LCD × 全局透明度 1 / 0.5 × 无裁剪 / 矩形裁剪 / 圆角裁剪 × 原地锚点 / 左上出界锚点。
+AURORA_TEST_CASE(glyph_blit_block_matches_row_spans) {
+    constexpr int k_width = 12;
+    constexpr int k_rows = 6;
+    constexpr int k_canvas_w = 16;
+    constexpr int k_canvas_h = 10;
+    // 覆盖率表逐行变化并混入 0 / 255 端点：多行共用同一指针时，行步长的错位会立刻显现。
+    std::vector<std::uint8_t> gray;
+    std::vector<std::uint8_t> lcd;
+    for (int r = 0; r < k_rows; ++r) {
+        for (int x = 0; x < k_width; ++x) {
+            gray.push_back(static_cast<std::uint8_t>(((r * 47) + (x * 31)) & 0xFF));
+        }
+        for (int x = 0; x < k_width * 3; ++x) {
+            lcd.push_back(static_cast<std::uint8_t>(((r * 29) + (x * 53)) & 0xFF));
+        }
+    }
+    gray[0] = 0;
+    gray[1] = 255;
+    lcd[0] = 0;
+    lcd[3] = 255;
+    struct Mode {
+        const std::vector<std::uint8_t> *data;
+        bool lcd;
+    };
+    const Mode modes[] = {{.data = &gray, .lcd = false}, {.data = &lcd, .lcd = true}};
+    const Color colors[] = {Color{40, 200, 120, 255}, Color{200, 40, 160, 255}};
+    const double global_alphas[] = {1.0, 0.5};
+    const float src_alphas[] = {1.0F, 0.6F};
+    const Point anchors[] = {Point{.x = 2.0F, .y = 1.0F}, Point{.x = -3.0F, .y = -2.0F}};
+    for (const Mode &mode : modes) {
+        const int pitch = mode.lcd ? k_width * 3 : k_width;
+        for (const Color color : colors) {
+            for (const double global_alpha : global_alphas) {
+                for (const float src_alpha : src_alphas) {
+                    for (int clip_kind = 0; clip_kind < 3; ++clip_kind) {
+                        for (const Point anchor : anchors) {
+                            Painter subject;
+                            Painter reference;
+                            subject.begin(k_canvas_w, k_canvas_h);
+                            reference.begin(k_canvas_w, k_canvas_h);
+                            subject.set_alpha(global_alpha);
+                            reference.set_alpha(global_alpha);
+                            // 不透明左右双色底：目标色逐像素可变，混合结果才可观测。
+                            for (Painter *canvas : {&subject, &reference}) {
+                                canvas->fill_rect(rect_at(0.0F, 0.0F, 8.0F, static_cast<float>(k_canvas_h)),
+                                                  Color{20, 40, 60, 255});
+                                canvas->fill_rect(rect_at(8.0F, 0.0F, 8.0F, static_cast<float>(k_canvas_h)),
+                                                  Color{230, 180, 90, 255});
+                            }
+                            const Rect clip_rect = rect_at(1.0F, 0.0F, 13.0F, static_cast<float>(k_canvas_h));
+                            for (Painter *canvas : {&subject, &reference}) {
+                                if (clip_kind == 1) {
+                                    canvas->push_clip(clip_rect);
+                                } else if (clip_kind == 2) {
+                                    canvas->push_clip_rounded(clip_rect, 3.0F);
+                                }
+                            }
+                            const int ax = static_cast<int>(anchor.x);
+                            const int ay = static_cast<int>(anchor.y);
+                            aurora::detail::GlyphBlitAccess::blend_block(subject, ax, ay, color, mode.data->data(),
+                                                                         k_width, k_rows, pitch, mode.lcd, src_alpha);
+                            const std::uint8_t *row = mode.data->data();
+                            for (int r = 0; r < k_rows; ++r) {
+                                reference.blend_subpixel_span(ax, ay + r, color, row, k_width, mode.lcd, src_alpha);
+                                row = std::next(row, static_cast<std::ptrdiff_t>(pitch));
+                            }
+                            for (Painter *canvas : {&subject, &reference}) {
+                                if (clip_kind != 0) {
+                                    canvas->pop_clip();
+                                }
+                            }
+                            AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 AURORA_TEST_CASE(blend_pixel_writes_single_pixel) {
@@ -423,6 +611,67 @@ AURORA_TEST_CASE(linear_gradient_interpolates_along_axis) {
     AURORA_TEST_CHECK_LT(p.get_pixel(0, 0).r, p.get_pixel(7, 0).r);
 }
 
+// 全局透明度恰为 1 时，渐变内区的 alpha 量化走恒等快路径（跳过 std::lround）；与「全局透明度
+// 略小于 1、量化后仍为 255」的通用路径必须逐字节一致。覆盖多色标单调分段、色标未覆盖 [0,1]
+// 的 sample_gradient 回退，以及圆角裁剪下的全覆写区与过渡带。
+AURORA_TEST_CASE(linear_gradient_unit_alpha_matches_quantized_path) {
+    struct Scene {
+        Point start;
+        Point end;
+        std::vector<Color> colors;
+        std::vector<float> stops;
+    };
+    const Scene scenes[] = {
+        {
+            .start = Point{.x = -4.0F, .y = 6.0F},
+            .end = Point{.x = 70.0F, .y = 58.0F},
+            .colors = {Color{20, 40, 60, 255}, Color{90, 130, 170, 255}, Color{220, 200, 180, 255},
+                       Color{240, 30, 20, 255}},
+            .stops = {0.0F, 0.25F, 0.6F, 1.0F},
+        },
+        {
+            .start = Point{.x = 6.0F, .y = -4.0F},
+            .end = Point{.x = 58.0F, .y = 70.0F},
+            .colors = {Color{10, 90, 30, 255}, Color{200, 60, 20, 255}, Color{30, 40, 210, 255},
+                       Color{240, 230, 220, 255}},
+            .stops = {0.0F, 0.3F, 0.7F, 1.0F},
+        },
+        {
+            // 首标晚于 0：分段路径不成立，走逐像素 sample_gradient（t 对首标取尾色的既有回退）。
+            .start = Point{.x = 0.0F, .y = 0.0F},
+            .end = Point{.x = 48.0F, .y = 48.0F},
+            .colors = {Color{40, 20, 10, 255}, Color{120, 180, 60, 255}, Color{250, 240, 200, 255}},
+            .stops = {0.1F, 0.5F, 1.0F},
+        },
+    };
+    const Rect canvas = rect_at(0.0F, 0.0F, 48.0F, 48.0F);
+    const Rect clip_rect = rect_at(5.0F, 6.0F, 38.0F, 36.0F);
+    for (const Scene &s : scenes) {
+        for (int clip_kind = 0; clip_kind < 2; ++clip_kind) {
+            Painter unit_alpha;
+            unit_alpha.begin(48, 48);
+            unit_alpha.set_alpha(1.0);
+            Painter quantized;
+            quantized.begin(48, 48);
+            quantized.set_alpha(0.999999);  // 量化后 alpha 仍为原值，仅强制走 lround 路径
+            for (Painter *canvas_painter : {&unit_alpha, &quantized}) {
+                if (clip_kind == 1) {
+                    canvas_painter->push_clip_rounded(clip_rect, 10.0F);
+                }
+            }
+            unit_alpha.draw_linear_gradient(canvas, s.start, s.end, s.colors, s.stops);
+            quantized.draw_linear_gradient(canvas, s.start, s.end, s.colors, s.stops);
+            for (Painter *canvas_painter : {&unit_alpha, &quantized}) {
+                if (clip_kind == 1) {
+                    canvas_painter->pop_clip();
+                }
+            }
+
+            AURORA_TEST_REQUIRE_TRUE(buffers_equal(unit_alpha, quantized));
+        }
+    }
+}
+
 // 多色标径向渐变的行内全覆写区改走单调分段推进后，必须与逐像素 sample_gradient 正交基准
 // 逐位一致。半径跨多段色标、圆心非整数锚点（触发 V 形左右两段），分段索引双向推进都要覆盖。
 AURORA_TEST_CASE(radial_gradient_segmented_matches_per_pixel_reference) {
@@ -445,6 +694,14 @@ AURORA_TEST_CASE(radial_gradient_segmented_matches_per_pixel_reference) {
             .radius = 26.0F,
             .colors = {Color{10, 10, 10, 255}, Color{60, 90, 120, 255}, Color{200, 210, 220, 255}},
             .stops = {0.0F, 0.4F, 0.85F},  // 末标 < 1：触发补尾平台，仍是分段路径
+        },
+        {
+            // 整数圆心：圆心所在行的 x == cx 像素 t 恰为 0（非内部点），段边界落在 0.5。
+            .center = Point{.x = 24.0F, .y = 24.0F},
+            .radius = 30.0F,
+            .colors = {Color{40, 10, 60, 255}, Color{120, 60, 30, 255}, Color{10, 180, 90, 255},
+                       Color{250, 240, 230, 255}},
+            .stops = {0.0F, 0.5F, 0.75F, 1.0F},
         },
     };
     const Rect canvas = rect_at(0.0F, 0.0F, 48.0F, 48.0F);
@@ -484,6 +741,8 @@ AURORA_TEST_CASE(radial_gradient_segmented_matches_per_pixel_reference) {
 
 // 守卫成立时多色标径向的全覆写区按段复用扫描线内核；把 global_alpha 取略小于 1（量化后 alpha
 // 仍为 255、守卫失败）即走逐像素回退。两条路径的写出口径相同，缓冲必须逐字节一致。
+// 全覆写区在圆角裁剪下按定义 coverage 恒为 1，故守卫不再要求「无圆角裁剪」——同一组几何
+// 在无裁剪与圆角裁剪下各比一次，后者同时覆盖行域收缩与圆弧过渡带。
 AURORA_TEST_CASE(radial_gradient_span_batch_matches_per_pixel_fallback) {
     struct Scene {
         Point center;
@@ -505,20 +764,141 @@ AURORA_TEST_CASE(radial_gradient_span_batch_matches_per_pixel_fallback) {
             .colors = {Color{5, 15, 25, 255}, Color{70, 100, 130, 255}, Color{230, 220, 210, 255}},
             .stops = {0.0F, 0.35F, 0.8F},  // 末标 < 1：触发补尾平台，仍是分段路径
         },
+        {
+            // 整数圆心 + 圆心所在行（t == 0 的非内部点）+ 段边界恰为 0.5。
+            .center = Point{.x = 24.0F, .y = 24.0F},
+            .radius = 30.0F,
+            .colors = {Color{30, 90, 40, 255}, Color{190, 60, 20, 255}, Color{20, 60, 190, 255},
+                       Color{240, 230, 220, 255}},
+            .stops = {0.0F, 0.5F, 0.8F, 1.0F},
+        },
+        {
+            // 圆心在画布外：多数行 t 饱和到 1，只有少数行跨越内部段。
+            .center = Point{.x = -10.0F, .y = 26.0F},
+            .radius = 48.0F,
+            .colors = {Color{10, 20, 30, 255}, Color{90, 140, 60, 255}, Color{200, 120, 40, 255},
+                       Color{220, 210, 200, 255}, Color{250, 250, 250, 255}},
+            .stops = {0.0F, 0.15F, 0.4F, 0.7F, 1.0F},
+        },
+        {
+            // 小半径 + 密集窄段：每行多个短 run，终点估计与步进必须逐段对齐。
+            .center = Point{.x = 24.0F, .y = 24.0F},
+            .radius = 7.5F,
+            .colors = {Color{0, 0, 0, 255}, Color{60, 20, 80, 255}, Color{140, 40, 60, 255}, Color{200, 120, 40, 255},
+                       Color{240, 220, 120, 255}, Color{255, 255, 255, 255}},
+            .stops = {0.0F, 0.12F, 0.3F, 0.55F, 0.8F, 1.0F},
+        },
+        {
+            // 整数半径 + 整数圆心：py 恰等于 r 的两行与圆相切（radicand == 0），饱和平台
+            // 覆盖整行；相邻行则只饱和一半，解析边界必须与逐像素谓词逐列对齐。
+            .center = Point{.x = 24.0F, .y = 24.0F},
+            .radius = 7.0F,
+            .colors = {Color{9, 19, 29, 255}, Color{90, 60, 150, 255}, Color{220, 130, 60, 255},
+                       Color{250, 250, 240, 255}},
+            .stops = {0.0F, 0.3F, 0.7F, 1.0F},
+        },
     };
     const Rect canvas = rect_at(0.0F, 0.0F, 48.0F, 48.0F);
+    const Rect clip_rect = rect_at(6.0F, 7.0F, 36.0F, 34.0F);
     for (const Scene &s : scenes) {
-        Painter batched;
-        batched.begin(48, 48);
-        batched.set_alpha(1.0);
-        batched.draw_radial_gradient(canvas, s.center, s.radius, s.colors, s.stops);
+        for (int clip_kind = 0; clip_kind < 2; ++clip_kind) {
+            Painter batched;
+            batched.begin(48, 48);
+            batched.set_alpha(1.0);
+            Painter fallback;
+            fallback.begin(48, 48);
+            fallback.set_alpha(0.999999);
+            for (Painter *canvas_painter : {&batched, &fallback}) {
+                if (clip_kind == 1) {
+                    canvas_painter->push_clip_rounded(clip_rect, 12.0F);
+                }
+            }
+            batched.draw_radial_gradient(canvas, s.center, s.radius, s.colors, s.stops);
+            fallback.draw_radial_gradient(canvas, s.center, s.radius, s.colors, s.stops);
+            for (Painter *canvas_painter : {&batched, &fallback}) {
+                if (clip_kind == 1) {
+                    canvas_painter->pop_clip();
+                }
+            }
 
-        Painter fallback;
-        fallback.begin(48, 48);
-        fallback.set_alpha(0.999999);
-        fallback.draw_radial_gradient(canvas, s.center, s.radius, s.colors, s.stops);
+            AURORA_TEST_REQUIRE_TRUE(buffers_equal(batched, fallback));
+        }
+    }
+}
 
-        AURORA_TEST_REQUIRE_TRUE(buffers_equal(batched, fallback));
+// 圆角裁剪下的线性 / 径向渐变：过渡带收缩到 coverage > 0 的支持区间后，圆弧边缘的逐像素
+// 落笔与内部全覆写都必须与「逐像素采样 + blend_pixel 精确 coverage」基准逐位一致。
+// 覆盖区间收缩既不能把边缘列漏掉（转红），也不能把区外列写出（转红）。
+AURORA_TEST_CASE(gradient_rounded_clip_matches_per_pixel_coverage) {
+    struct Shape {
+        Rect rect{};
+        float radius = 0.0F;
+    };
+    const Shape shapes[] = {
+        {.rect = rect_at(6.0F, 6.0F, 52.0F, 52.0F), .radius = 26.0F},  // 正胶囊：每行都落在圆弧带
+        {.rect = rect_at(8.5F, 5.25F, 47.0F, 54.0F), .radius = 12.5F},  // 普通圆角 + 非整数锚点
+    };
+    // 全不透明色标：内部整段写入与逐像素 blend_pixel 在此基础上必须逐值相同，
+    // 差异只可能来自覆盖度判定，而不会被两套混色口径淹没。
+    const std::vector<Color> colors = {Color{20, 40, 60, 255}, Color{90, 130, 170, 255}, Color{220, 200, 180, 255},
+                                       Color{240, 30, 20, 255}};
+    const std::vector<float> stops = {0.0F, 0.25F, 0.6F, 1.0F};
+    const Rect canvas = rect_at(0.0F, 0.0F, 64.0F, 64.0F);
+    // 轴向渐变取长度 64（len² = 4096 = 2¹²，倒数与每像素 t 增量都是精确二进制小数）：
+    // 线性渐变的全覆写区按 `t += t_step` 递推 t，本用例要钉的是裁剪带，故让递推与逐像素
+    // 直接求值逐位相同，避免把插值的末位差当成覆盖度差。水平/竖直两个方向分别覆盖
+    // 「左右过渡带」与「整行落在过渡带」的形态。
+    const Point lin_h_start{.x = -4.0F, .y = 32.0F};
+    const Point lin_h_end{.x = 60.0F, .y = 32.0F};
+    const Point lin_v_start{.x = 32.0F, .y = -4.0F};
+    const Point lin_v_end{.x = 32.0F, .y = 60.0F};
+    constexpr float k_lin_inv_len_sq = 1.0F / 4096.0F;
+    // 径向渐变几何：圆心非整数、半径跨全部色标。
+    const Point rad_center{.x = 30.0F, .y = 31.0F};
+    const float rad_radius = 40.0F;
+    const float rad_inv_r = 1.0F / rad_radius;
+    for (const Shape &s : shapes) {
+        for (int kind = 0; kind < 3; ++kind) {
+            Painter subject;
+            subject.begin(64, 64);
+            subject.fill_rect(canvas, Color::white());
+            subject.push_clip_rounded(s.rect, s.radius);
+            if (kind == 0) {
+                subject.draw_linear_gradient(canvas, lin_h_start, lin_h_end, colors, stops);
+            } else if (kind == 1) {
+                subject.draw_linear_gradient(canvas, lin_v_start, lin_v_end, colors, stops);
+            } else {
+                subject.draw_radial_gradient(canvas, rad_center, rad_radius, colors, stops);
+            }
+            subject.pop_clip();
+
+            // 正交基准：与 draw_*_gradient 同一 t 表达式（同乘倒数、同钳位），逐像素 blend_pixel
+            // 走精确 coverage，不使用行级全覆写与过渡带收缩。
+            Painter reference;
+            reference.begin(64, 64);
+            reference.fill_rect(canvas, Color::white());
+            reference.push_clip_rounded(s.rect, s.radius);
+            for (int y = 0; y < 64; ++y) {
+                for (int x = 0; x < 64; ++x) {
+                    float t = 0.0F;
+                    if (kind == 0) {
+                        t = ((static_cast<float>(x) - lin_h_start.x) * 64.0F) * k_lin_inv_len_sq;
+                    } else if (kind == 1) {
+                        t = ((static_cast<float>(y) - lin_v_start.y) * 64.0F) * k_lin_inv_len_sq;
+                    } else {
+                        const float px = static_cast<float>(x) - rad_center.x;
+                        const float py = static_cast<float>(y) - rad_center.y;
+                        const float dist = std::sqrt((px * px) + (py * py));
+                        t = dist * rad_inv_r;
+                    }
+                    t = std::max(0.0F, std::min(1.0F, t));
+                    reference.blend_pixel(x, y, reference_gradient_sample(colors, stops, t));
+                }
+            }
+            reference.pop_clip();
+
+            AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
+        }
     }
 }
 
@@ -527,6 +907,129 @@ AURORA_TEST_CASE(draw_line_covers_diagonal) {
     p.begin(6, 6);
     p.draw_line(Point{.x = 0.0F, .y = 0.0F}, Point{.x = 5.0F, .y = 5.0F}, 1.0F, Color::red());
     AURORA_TEST_CHECK_GT(count_reddish(p), 0);
+}
+
+namespace {
+/// @brief 逐像素基准：按 draw_line 的文档口径（像素中心采样、t 钳到 [0,1] 得圆帽、1px 羽化、
+/// `lround` 量化）逐像素复算覆盖率并 `blend_pixel` 写入同一底色，用于整幅逐字节对照。
+auto reference_draw_line(Painter &p, Point a, Point b, float width, Color c) -> void {
+    const float s = p.scale();
+    const float ax = a.x * s;
+    const float ay = a.y * s;
+    const float bx = b.x * s;
+    const float by = b.y * s;
+    const float hw = width * s * 0.5F;
+    const float dx = bx - ax;
+    const float dy = by - ay;
+    const float len_sq = (dx * dx) + (dy * dy);
+    for (int y = 0; y < p.height(); ++y) {
+        for (int x = 0; x < p.width(); ++x) {
+            const float px = static_cast<float>(x) + 0.5F - ax;
+            const float py = static_cast<float>(y) + 0.5F - ay;
+            const float t = len_sq > 0.0F ? std::clamp(((px * dx) + (py * dy)) / len_sq, 0.0F, 1.0F) : 0.0F;
+            const float ex = px - (t * dx);
+            const float ey = py - (t * dy);
+            const float dist = std::sqrt((ex * ex) + (ey * ey));
+            const float cov = std::clamp(hw + 0.5F - dist, 0.0F, 1.0F);
+            if (cov <= 0.0F) {
+                continue;
+            }
+            Color pc = c;
+            pc.a = static_cast<std::uint8_t>(std::lround(static_cast<float>(c.a) * cov));
+            p.blend_pixel(x, y, pc);
+        }
+    }
+}
+}  // namespace
+
+AURORA_TEST_CASE(draw_line_row_span_matches_per_pixel_reference) {
+    // 按行包络只收窄迭代列：被跳过的列在基准里必然 cov == 0，故整幅输出必须逐字节一致。
+    struct Scene {
+        Point a;
+        Point b;
+        float width;
+        Color color;
+        Color base;  // 不透明底（走线性光混合）与全透明底（走 alpha 抬升）各取一例
+        float scale;
+    };
+    const std::vector<Scene> scenes = {
+        {.a = {.x = 5.0F, .y = 10.0F},
+         .b = {.x = 90.0F, .y = 10.0F},
+         .width = 3.0F,
+         .color = Color::red(),
+         .base = Color{0, 0, 0, 255},
+         .scale = 1.0F},
+        {.a = {.x = 10.0F, .y = 5.0F},
+         .b = {.x = 10.0F, .y = 90.0F},
+         .width = 3.0F,
+         .color = Color::red(),
+         .base = Color{0, 0, 0, 255},
+         .scale = 1.0F},
+        {.a = {.x = 0.0F, .y = 0.0F},
+         .b = {.x = 95.0F, .y = 95.0F},
+         .width = 7.5F,
+         .color = Color{200, 40, 30, 255},
+         .base = Color{0, 0, 0, 255},
+         .scale = 1.0F},
+        {.a = {.x = 2.0F, .y = 40.0F},
+         .b = {.x = 94.0F, .y = 55.0F},
+         .width = 5.25F,
+         .color = Color::blue(),
+         .base = Color{0, 0, 0, 255},
+         .scale = 1.0F},
+        {.a = {.x = 40.0F, .y = 2.0F},
+         .b = {.x = 55.0F, .y = 94.0F},
+         .width = 5.25F,
+         .color = Color::blue(),
+         .base = Color{0, 0, 0, 255},
+         .scale = 1.0F},
+        {.a = {.x = 48.0F, .y = 48.0F},
+         .b = {.x = 48.0F, .y = 48.0F},
+         .width = 4.0F,
+         .color = Color::red(),
+         .base = Color{0, 0, 0, 255},
+         .scale = 1.0F},
+        {.a = {.x = 10.0F, .y = 20.0F},
+         .b = {.x = 80.0F, .y = 70.0F},
+         .width = 0.6F,
+         .color = Color::red(),
+         .base = Color{0, 0, 0, 0},
+         .scale = 1.0F},
+        {.a = {.x = 5.0F, .y = 80.0F},
+         .b = {.x = 90.0F, .y = 20.0F},
+         .width = 9.0F,
+         .color = Color{200, 40, 30, 128},
+         .base = Color{0, 0, 0, 255},
+         .scale = 1.0F},
+        {.a = {.x = 3.0F, .y = 60.0F},
+         .b = {.x = 60.0F, .y = 3.0F},
+         .width = 6.0F,
+         .color = Color::red(),
+         .base = Color{0, 0, 0, 0},
+         .scale = 1.5F},
+    };
+    for (const Scene &s : scenes) {
+        const bool scaled = s.scale != 1.0F;
+        const int logical = 96;
+        Painter actual;
+        if (scaled) {
+            actual.set_scale(s.scale);
+        }
+        actual.begin(logical, logical);
+        Painter expected;
+        if (scaled) {
+            expected.set_scale(s.scale);
+        }
+        expected.begin(logical, logical);
+
+        const Rect full = rect_at(0.0F, 0.0F, static_cast<float>(logical), static_cast<float>(logical));
+        actual.fill_rect(full, s.base);
+        expected.fill_rect(full, s.base);
+
+        actual.draw_line(s.a, s.b, s.width, s.color);
+        reference_draw_line(expected, s.a, s.b, s.width, s.color);
+        AURORA_TEST_REQUIRE_TRUE(buffers_equal(actual, expected));
+    }
 }
 
 AURORA_TEST_CASE(shift_pixels_moves_content_down) {
@@ -927,6 +1430,241 @@ AURORA_TEST_CASE(composite_rotation_180_maps_corners_to_opposite_corners) {
     const Color bl = dst.get_pixel(0, 1);  // 源 (1,0) 绿
     AURORA_TEST_CHECK_EQ(static_cast<int>(bl.g), 255);
     AURORA_TEST_CHECK_EQ(static_cast<int>(bl.r), 0);
+}
+
+AURORA_TEST_CASE(composite_general_affine_matches_per_pixel_mapping) {
+    // 一般仿射（旋转）路径把列中心乘项提出循环、并用整数等价换算替代 std::floor 取整：
+    // 落点必须与「逐像素 apply_to_point + floor + set_pixel」的直译基准逐字节一致。
+    // 源色覆盖全透明 / 中间 alpha / 不透明三条落笔分支。
+    Painter src;
+    src.begin(16, 16);
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            const std::uint8_t a =
+                ((x * 37) + (y * 59)) % 4 == 0 ? 0 : static_cast<std::uint8_t>(((x + y) % 3 == 0) ? 128 : 255);
+            src.fill_rect(rect_at(static_cast<float>(x), static_cast<float>(y), 1.0F, 1.0F),
+                          Color{static_cast<std::uint8_t>(x * 16), static_cast<std::uint8_t>(y * 16), 90, a});
+        }
+    }
+    constexpr int logical = 32;
+    const Rect full = rect_at(0.0F, 0.0F, static_cast<float>(logical), static_cast<float>(logical));
+    const Matrix2D m = Matrix2D::from_rotate_about(30.0F, Point{.x = 16.0F, .y = 16.0F});
+
+    Painter subject;
+    subject.begin(logical, logical);
+    subject.fill_rect(full, Color::white());
+    subject.composite(src, m);
+
+    Painter reference;
+    reference.begin(logical, logical);
+    reference.fill_rect(full, Color::white());
+    const Matrix2D inv = m.inverse();
+    constexpr float k_src_side = 16.0F;
+    for (int y = 0; y < logical; ++y) {
+        for (int x = 0; x < logical; ++x) {
+            const Point lp =
+                inv.apply_to_point(Point{.x = (static_cast<float>(x) + 0.5F), .y = (static_cast<float>(y) + 0.5F)});
+            if (lp.x >= 0.0F && lp.x < k_src_side && lp.y >= 0.0F && lp.y < k_src_side) {
+                const Color c = src.get_pixel(static_cast<int>(std::floor(lp.x)), static_cast<int>(std::floor(lp.y)));
+                if (c.a != 0) {
+                    reference.blend_pixel(x, y, c);
+                }
+            }
+        }
+    }
+    AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
+}
+
+AURORA_TEST_CASE(composite_row_run_blit_matches_per_pixel) {
+    // 可分离快路径的连续源段按 8 像素一组判定 alpha 齐一（整组搬运 / 跳过 / 逐像素回落）：
+    // 源同时含全不透明段、全透明段、半透明段与 AA 像素，且宽度不是 8 的整数倍以覆盖尾部。
+    constexpr int k_src_w = 37;
+    constexpr int k_src_h = 8;
+    Painter src;
+    src.begin(k_src_w, k_src_h);
+    for (int y = 0; y < k_src_h; ++y) {
+        for (int x = 0; x < k_src_w; ++x) {
+            std::uint8_t a = 255;
+            switch (y) {
+                case 0:
+                    a = 255;  // 整行不透明
+                    break;
+                case 1:
+                    a = 0;  // 整行透明
+                    break;
+                case 2:
+                    a = (x % 2 == 0) ? 255 : 0;  // 逐像素不透明 / 透明交替
+                    break;
+                case 3:
+                    a = 128;  // 整行半透明
+                    break;
+                case 4:
+                    a = (x % 8 < 5) ? 255 : ((x % 8 < 7) ? 0 : 96);  // 段内混合，跨 8 像素组
+                    break;
+                case 5:
+                    a = static_cast<std::uint8_t>((x * 17) % 256);  // AA 型连续 alpha
+                    break;
+                case 6:
+                    a = static_cast<std::uint8_t>(x < 4 ? 0 : (x > 32 ? 255 : 200));  // 首尾边界
+                    break;
+                default:
+                    a = static_cast<std::uint8_t>((x + y) % 3 == 0 ? 0 : ((x + y) % 3 == 1 ? 255 : 64));
+                    break;
+            }
+            src.fill_rect(rect_at(static_cast<float>(x), static_cast<float>(y), 1.0F, 1.0F),
+                          Color{static_cast<std::uint8_t>(x * 6), static_cast<std::uint8_t>(y * 31), 90, a});
+        }
+    }
+
+    constexpr int k_dst_w = 54;
+    constexpr int k_dst_h = 22;
+    constexpr int k_dx = 7;
+    constexpr int k_dy = 5;
+    const Rect full = rect_at(0.0F, 0.0F, static_cast<float>(k_dst_w), static_cast<float>(k_dst_h));
+
+    Painter subject;
+    subject.begin(k_dst_w, k_dst_h);
+    subject.fill_rect(full, Color::white());
+    subject.composite(src, Matrix2D::from_translate(static_cast<float>(k_dx), static_cast<float>(k_dy)));
+
+    Painter reference;
+    reference.begin(k_dst_w, k_dst_h);
+    reference.fill_rect(full, Color::white());
+    for (int y = 0; y < k_dst_h; ++y) {
+        for (int x = 0; x < k_dst_w; ++x) {
+            const int sx = x - k_dx;
+            const int sy = y - k_dy;
+            if (sx >= 0 && sx < k_src_w && sy >= 0 && sy < k_src_h) {
+                const Color c = src.get_pixel(sx, sy);
+                if (c.a != 0) {
+                    reference.blend_pixel(x, y, c);
+                }
+            }
+        }
+    }
+    AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
+}
+
+AURORA_TEST_CASE(shadow_ring_matches_per_pixel_reference) {
+    // 边缘环的批量混合（源色的线性光值预提升 + alpha 归一表）必须与逐像素 blend_pixel
+    // 口径逐字节一致；内区仍由 fill_rect 覆盖。圆角裁剪与非 1 全局透明度走回退路径，
+    // 一并比对。基准按同一几何（偏移后的矩形、扩展区、逐行羽化）逐像素复算。
+    struct Scene {
+        Rect shape{};
+        float ox = 0.0F;
+        float oy = 0.0F;
+        float blur = 0.0F;
+        float alpha = 1.0F;  // 全局透明度
+        float rounded = 0.0F;  // > 0 时叠加圆角裁剪
+        Color color;
+        float scale = 1.0F;
+    };
+    const Scene scenes[] = {
+        {.shape = rect_at(8.0F, 8.0F, 30.0F, 24.0F), .ox = 3.0F, .oy = 4.0F, .blur = 8.0F, .color = Color{0, 0, 0, 96}},
+        {.shape = rect_at(9.5F, 7.25F, 28.0F, 22.0F),
+         .ox = -2.0F,
+         .oy = 3.5F,
+         .blur = 6.0F,
+         .color = Color{40, 80, 160, 160}},
+        {.shape = rect_at(10.0F, 10.0F, 30.0F, 26.0F),
+         .ox = 2.0F,
+         .oy = 2.0F,
+         .blur = 7.0F,
+         .alpha = 0.5F,
+         .color = Color{0, 0, 0, 120}},
+        {.shape = rect_at(8.0F, 8.0F, 32.0F, 26.0F),
+         .ox = 2.0F,
+         .oy = 3.0F,
+         .blur = 9.0F,
+         .rounded = 10.0F,
+         .color = Color{0, 0, 0, 110}},
+        {.shape = rect_at(8.0F, 8.0F, 26.0F, 20.0F),
+         .ox = 2.0F,
+         .oy = 2.0F,
+         .blur = 5.0F,
+         .color = Color{10, 20, 30, 200},
+         .scale = 1.5F},
+    };
+    const auto scaled_rect = [](const Rect &r, float s) -> Rect {
+        return Rect{.origin = Point{.x = r.origin.x * s, .y = r.origin.y * s},
+                    .size = Size{.width = r.size.width * s, .height = r.size.height * s}};
+    };
+    const auto reference_shadow = [&](Painter &p, const Scene &s) -> void {
+        const Rect shadow_rect{.origin = Point{.x = s.shape.origin.x + s.ox, .y = s.shape.origin.y + s.oy},
+                               .size = s.shape.size};
+        p.fill_rect(shadow_rect, s.color);
+        if (s.blur <= 0.0F) {
+            return;
+        }
+        const Rect spr = scaled_rect(shadow_rect, s.scale);
+        const float blur_px = s.blur * s.scale;
+        const float inv_blur = 1.0F / (blur_px > 0.0F ? blur_px : 1.0F);
+        const float spr_l = spr.origin.x;
+        const float spr_r = spr.origin.x + spr.size.width;
+        const float spr_t = spr.origin.y;
+        const float spr_b = spr.origin.y + spr.size.height;
+        const float blur2 = blur_px * blur_px;
+        const int l_end = static_cast<int>(std::floor(spr_l)) + 1;
+        const int r_begin = static_cast<int>(std::floor(spr_r)) + 1;
+        const int sj0 = static_cast<int>(std::ceil(spr_t));
+        const int sj1 = static_cast<int>(std::floor(spr_b));
+        for (int y = 0; y < p.height(); ++y) {
+            const auto fy = static_cast<float>(y);
+            float dy = 0.0F;
+            if (fy < spr_t) {
+                dy = spr_t - fy;
+            } else if (fy > spr_b) {
+                dy = fy - spr_b;
+            }
+            if ((blur2 - (dy * dy)) <= 0.0F) {
+                continue;
+            }
+            for (int x = 0; x < p.width(); ++x) {
+                // 内区已由 fill_rect 覆盖，基准只复算环带（与实现的左右分带同域）。
+                if (y >= sj0 && y <= sj1 && x >= l_end && x < r_begin) {
+                    continue;
+                }
+                const auto fx = static_cast<float>(x);
+                const float dx = std::max({spr_l - fx, fx - spr_r, 0.0F});
+                const float dist = std::sqrt((dx * dx) + (dy * dy));
+                float factor = 1.0F;
+                if (dist > 0.0F) {
+                    factor = std::max(0.0F, 1.0F - (dist * inv_blur));
+                }
+                if (factor <= 0.0F) {
+                    continue;
+                }
+                Color c = s.color;
+                c.a = static_cast<std::uint8_t>(static_cast<float>(s.color.a) * factor);
+                if (c.a > 0) {
+                    p.blend_pixel(x, y, c);
+                }
+            }
+        }
+    };
+
+    for (const Scene &s : scenes) {
+        const int logical = 64;
+        Painter subject;
+        Painter reference;
+        for (Painter *canvas : {&subject, &reference}) {
+            if (s.scale != 1.0F) {
+                canvas->set_scale(s.scale);
+            }
+            canvas->begin(logical, logical);
+            if (s.alpha != 1.0F) {
+                canvas->set_alpha(s.alpha);
+            }
+            canvas->fill_rect(rect_at(0.0F, 0.0F, static_cast<float>(logical), static_cast<float>(logical)),
+                              Color::white());
+            if (s.rounded > 0.0F) {
+                canvas->push_clip_rounded(s.shape, s.rounded);
+            }
+        }
+        subject.draw_shadow(s.shape, s.ox, s.oy, s.blur, s.color);
+        reference_shadow(reference, s);
+        AURORA_TEST_REQUIRE_EQ(count_diff_pixels(subject, reference), 0);
+    }
 }
 
 }  // namespace aurora::test_cases::utest_painter

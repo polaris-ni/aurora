@@ -58,6 +58,22 @@ auto bounded(float w, float h) -> Constraints {
     return Constraints{.min = Size{.width = 0.0F, .height = 0.0F}, .max = Size{.width = w, .height = h}};
 }
 
+/// 覆盖绘制探针：布局盒 40×20，追加命中盒向**左**伸出 40（本地 x ∈ [-40, 0)）。
+/// 用于验证「子树申报位」为真的层（自身覆写 `extra_hit_box`，故走缺省 `true`）与为假的层
+/// （叶控件 / 只含叶控件的容器）在同一个祖先链上共存时，覆盖区仍可命中。
+class CoverProbe final : public Widget {
+  public:
+    [[nodiscard]] auto type_name() const -> const char * override { return "CoverProbe"; }
+    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
+        return Size{.width = std::min(40.0F, c.max.width), .height = std::min(20.0F, c.max.height)};
+    }
+    auto on_paint(Painter & /*p*/, const Rect & /*bounds*/, const BuildContext & /*ctx*/) -> void override {}
+    [[nodiscard]] auto extra_hit_box(const BuildContext & /*ctx*/, const Point & /*ancestor_offset*/) const
+        -> std::optional<Rect> override {
+        return Rect{.origin = Point{.x = -40.0F, .y = 0.0F}, .size = Size{.width = 40.0F, .height = 20.0F}};
+    }
+};
+
 /// 造一个注入了指定主题的构建上下文（根级环境，无父指针）。
 /// 返回 holder + ctx：`ctx.env` 指向 holder 内的 Environment，二者须在同作用域内使用。
 auto themed_ctx(const Theme &t) -> std::pair<std::shared_ptr<Environment>, BuildContext> {
@@ -549,6 +565,42 @@ AURORA_TEST_CASE(default_extra_hit_box_equals_own_layout_box) {
             AURORA_TEST_CHECK_EQ(actual, reference(probe));
         }
     }
+}
+
+// ===========================================================================
+// 子树申报位：为假的层整段跳过聚合下降，为真的层仍必须让覆盖区可点
+// ===========================================================================
+
+AURORA_TEST_CASE(may_declare_extra_hit_box_aggregates_subtree) {
+    // 一条链上三种申报位共存：叶控件（false）→ 只含叶控件的 Row（false）→ 含覆盖绘制探针的
+    // Row（true）→ 根 Column（true）。申报位是**保守下界**：为真只代表可能要扫。
+    auto leaf = std::make_shared<Text>("a");
+    auto probe = std::make_shared<CoverProbe>();
+    auto leaf_only_row = std::make_shared<Row>(std::vector<Node>{Node{leaf}});
+    auto probe_row = std::make_shared<Row>(std::vector<Node>{Node{probe}});
+    auto root = std::make_shared<Column>(std::vector<Node>{Node{leaf_only_row}, Node{probe_row}});
+    LayoutEngine::layout(*root, bounded(200.0F, 100.0F));
+
+    AURORA_TEST_CHECK_FALSE(leaf->may_declare_extra_hit_box());
+    AURORA_TEST_CHECK_FALSE(leaf_only_row->may_declare_extra_hit_box());
+    AURORA_TEST_CHECK_TRUE(probe->may_declare_extra_hit_box());
+    AURORA_TEST_CHECK_TRUE(probe_row->may_declare_extra_hit_box());
+    AURORA_TEST_CHECK_TRUE(root->may_declare_extra_hit_box());
+
+    // 覆盖区仍可命中：点落在探针布局盒左侧 5px（行内、探针盒外、行盒内），链尾必须仍是探针。
+    const Rect probe_cb = probe_row->child_nodes()[0].bounds();  // 探针在行内的盒
+    const Rect row_cb = root->child_nodes()[1].bounds();  // 探针行在列内的盒
+    const Point local{.x = row_cb.origin.x + probe_cb.origin.x - 5.0F, .y = row_cb.origin.y + probe_cb.origin.y + 5.0F};
+    const Rect host{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = root->size()};
+    const std::vector<HitNode> chain = root->hit_test_chain(local, host, BuildContext{});
+    AURORA_TEST_REQUIRE_FALSE(chain.empty());
+    AURORA_TEST_CHECK_EQ(chain.back().get(), static_cast<Widget *>(probe.get()));
+
+    // 不含申报型子树的兄弟行：盒左侧同距离的点无人申报，整条链为空。
+    const Rect leaf_row_cb = root->child_nodes()[0].bounds();
+    const Point outside{.x = leaf_row_cb.origin.x - 5.0F, .y = leaf_row_cb.origin.y + 5.0F};
+    AURORA_TEST_CHECK_TRUE(root->hit_test_chain(outside, host, BuildContext{}).empty());
+    AURORA_TEST_CHECK_FALSE(leaf_only_row->covers_extra_hit_box(outside - leaf_row_cb.origin, BuildContext{}, Point{}));
 }
 
 // ===========================================================================

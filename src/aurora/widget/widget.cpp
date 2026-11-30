@@ -1055,8 +1055,16 @@ auto Widget::covers_own_extra_hit_box(const Point &local, const BuildContext &ct
     return extra.has_value() && extra->contains(local);
 }
 
+auto Widget::may_declare_extra_hit_box() const -> bool { return may_declare_extra_hit_box_at(); }
+
 auto Widget::covers_extra_hit_box(const Point &local, const BuildContext &ctx, const Point &ancestor_offset) const
     -> bool {
+    // 子树申报位为假 ⇒ 自身与全部后代都不可能申报追加盒，整段聚合（自身申报 + 递归下降）跳过。
+    // 判定是保守下界（缺省 true），故不覆写者的结果逐位不变；省掉的是「注定全假」的虚调用与
+    // 逐层坐标折算——普通卡片表里这类子树占绝大多数（全库仅三处覆写 extra_hit_box）。
+    if (!may_declare_extra_hit_box_at()) {
+        return false;
+    }
     // 聚合 = 自身申报 ∪ 子树申报。自身段 O(1)，后代段沿 child_nodes() 逐层折算偏移下探，
     // 与 on_hit_test_chain 的下降式同构 —— 故结果等价于「从本控件出发走一次命中链」。
     if (covers_own_extra_hit_box(local, ctx, ancestor_offset)) {
