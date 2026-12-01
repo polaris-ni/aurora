@@ -160,8 +160,8 @@ AURORA_TEST_CASE(color_matrix_cmd_pool_layout_roundtrip) {
     Painter p;
     p.begin(4, 4);
     p.record(dl);
-    p.color_matrix_region(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 4.0F, .height = 4.0F}},
-                          m, 0.7F);
+    p.color_matrix_region(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 4.0F, .height = 4.0F}}, m,
+                          0.7F);
     p.stop();
     AURORA_TEST_CHECK_EQ(dl.cmd_count(), static_cast<std::size_t>(1));
     CapturingBackend backend;

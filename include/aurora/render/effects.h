@@ -47,10 +47,8 @@ struct ColorMatrix {
         const float lg = (1.0F - s) * lum_g;
         const float lb = (1.0F - s) * lum_b;
         ColorMatrix out;
-        out.m = {lr + s, lg,      lb,      0.0F, 0.0F,
-                 lr,      lg + s,  lb,      0.0F, 0.0F,
-                 lr,      lg,      lb + s,  0.0F, 0.0F,
-                 0.0F,    0.0F,    0.0F,    1.0F, 0.0F};
+        out.m = {lr + s, lg, lb,     0.0F, 0.0F, lr,   lg + s, lb,   0.0F, 0.0F,
+                 lr,     lg, lb + s, 0.0F, 0.0F, 0.0F, 0.0F,   0.0F, 1.0F, 0.0F};
         return out;
     }
 
@@ -181,7 +179,8 @@ struct BorderSpec {
 struct NoiseSpec {
     float intensity = 0.0F;  ///< 噪声强度 [0,1]（0 = 无效果，输出与原图逐位一致）。
     float cell_size = 1.0F;  ///< 噪声胞元尺寸 dp（1 = 逐像素；>1 时胞元内同值）。
-    std::uint32_t seed = 0;  ///< 确定性种子（同 seed 同输出；不同 seed 输出不同；≤ 16777215 时经 DisplayList 录制/回放无损）。
+    std::uint32_t seed =
+        0;  ///< 确定性种子（同 seed 同输出；不同 seed 输出不同；≤ 16777215 时经 DisplayList 录制/回放无损）。
     BlendMode mode = BlendMode::Overlay;  ///< 噪声与底图的混合模式（见 `BlendMode`）。
 };
 
