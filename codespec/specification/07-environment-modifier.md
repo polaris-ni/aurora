@@ -558,8 +558,10 @@ save_btn.modifier = au::Modifier{}
 | `.expand(float weight = 1)` | 在 Flex 主轴占权重（产生 `FlexWeight` 节点） |
 | `.gradient_linear(from, to, angle_deg = 0)` / `.gradient_linear(colors, stops, angle_deg)` / `.gradient_radial(center, edge)` | 线性（双色/多色标）/ 径向渐变背景 |
 | `.shadow(offset_x = 0, offset_y = 2, blur = 4, color = 黑色 25%)` | 投影阴影（绘制于内容之下） |
+| `.shadow(ShadowSpec)` / `.inner_shadow(ShadowSpec)` | spec 版阴影（圆角 / `spread` / 颜色可配）：`shadow` 强制 `inner = false`，`inner_shadow` 强制 `inner = true`（内阴影，绘制于内容之上） |
 | `.blur(float radius)` | 内容模糊：子树绘制完成后对整个内容盒做高斯近似模糊 |
 | `.backdrop_filter(float radius)` | 背景滤镜（毛玻璃）：绘制内容前先模糊内容盒背后已绘像素，配合半透明 `background` |
+| `.backdrop_filter(BackdropFilterSpec)` / `.refraction(RefractionSpec)` / `.color_matrix(ColorMatrix, strength = 1.0F)` / `.noise(NoiseSpec)` / `.border(BorderSpec)` | spec 版效果工厂：形状背景滤镜 / 折射 / 颜色矩阵（`ColorAdjust` 常用三轴经 `ColorAdjust::matrix()` 转 `ColorMatrix`）/ 噪声 / 渐变描边。均为 `Paint` 类节点，命令流与降级口径见 [`03-layout-render.md`](03-layout-render.md) §11 |
 | `.blend_mode(...)` / `.shader_mask(...)` / `.cache_layer()` | 像素混合 / 渐变遮罩 / 离屏缓存（`BlendMode` / `ShaderMaskKind` 枚举见 `render/blend.h`；GPU 路径经常驻层纹理缓存，epoch 键控失效，见 `render/detail/gpu_layer.h`） |
 | `.draggable(...)` / `.long_press(...)` | 手势（单指，由 `Draggable` / `LongPress` 修饰节点驱动） |
 | `.touch(on_touch)` | 原始多点触摸流回调（`TouchListener` 节点；当前实现中 Input 类节点一经命中即返回自身，拦截向子节点下探） |
@@ -574,7 +576,7 @@ save_btn.modifier = au::Modifier{}
 | 切片 | 成员 | 头文件 |
 |:---|:---|:---|
 | `Layout` | `Padding` / `PaddingEdges` / `FlexWeight`（`.expand()` 产生的节点，无独立 `Expand` 节点）/ `SizeModifier` | `modifier/modifier_layout.h` |
-| `Paint` | `Background` / `GradientBackground` / `ShadowNode` / `BlendNode` / `ShaderMaskNode` / `CacheLayerNode` / `Border` / `Clip` / `ClipRounded` / `OpacityNode` / `BlurNode`（`.blur()` 与 `.backdrop_filter()` 共用，按标志位区分） | `modifier/modifier_paint.h` |
+| `Paint` | `Background` / `GradientBackground` / `ShadowNode` / `BlendNode` / `ShaderMaskNode` / `CacheLayerNode` / `Border` / `Clip` / `ClipRounded` / `OpacityNode` / `BlurNode`（`.blur()` 与 `.backdrop_filter()` 共用，按标志位区分）/ `BackdropFilterNode` / `RefractionNode` / `ColorMatrixNode` / `NoiseNode` / `ShadowSpecNode`（spec 版阴影与内阴影）/ `BorderGradientNode`（均为效果命令族，见 [`03-layout-render.md`](03-layout-render.md) §11） | `modifier/modifier_paint.h` |
 | `Input` | `Clickable` / `Draggable` / `LongPress` / `TouchListener` / `TooltipNode` / `ContextMenuNode` / `CursorNode` | `modifier/modifier_input.h` |
 | `Transform` | `AlignNode` / `OffsetNode` / `TransformNode`（`.rotate()` / `.scale()` / `.transform()` 共用，按构造参数区分） | `modifier/modifier_transform.h` |
 
@@ -586,9 +588,10 @@ save_btn.modifier = au::Modifier{}
 
 `Widget::paint` 按以下顺序处理修饰：
 
-1. **先绘阴影 / 背景毛玻璃（backdrop）**——须在圆角裁剪之前，以免外扩羽化被切。
+1. **先绘阴影 / 背景毛玻璃（backdrop）**——须在圆角裁剪之前，以免外扩羽化被切。效果节点中的 `BackdropFilterNode` / `RefractionNode` 与外阴影（`ShadowSpecNode` 且 `inner == false`）同归本段：背景滤镜读的是「此刻已绘像素」，早于裁剪压栈才能吃到完整背景；折射同因（外扩采样）。
 2. **再压栈裁剪**（Clip / ClipRounded，与既有裁剪栈取交集）。
 3. **随后绘背景 / 渐变背景**——因圆角裁剪已生效，背景随 `clip_rounded` 呈圆角（对齐 Flutter `ClipRRect` 语义：圆角裁剪作用于控件绘制的一切内容，含自身背景）。
+4. **内容后段**（内容绘制完成、弹栈前）：内阴影（`ShadowSpecNode` 且 `inner == true`）、颜色矩阵（`ColorMatrixNode`）、噪声（`NoiseNode`）、渐变描边（`BorderGradientNode`）——四者作用对象是本控件已绘内容或自身轮廓，须在裁剪作用域内对内容生效；顺序即上列先后，逐节点按 `paint_boxes` 给出的作用盒解释。
 
 **作用范围**：Paint 切片（背景、边框、阴影、裁剪、后效）的作用盒由 `Modifier::paint_boxes(visual_box)` **逐节点**给出——链上没有改变盒形的 Transform 节点时，各 Paint 节点统一作用于完整视觉盒 `visual_box`（历史行为，逐位一致）且 `paint_boxes` 直接返回空表（调用方沿用 `visual_box`，不分配临时向量）；含外侧 `AlignNode` / `OffsetNode` 时，其**内侧**的 Paint 节点依次收缩到对齐后的子盒、平移到偏移后的盒。`Padding` / `PaddingEdges` **不**参与收缩：背景、边框、裁剪连内边距一起覆盖。子节点 `on_paint` 与内容后效则限定在 `content_box`（已扣除 Padding / Align 等布局内边距）。内容后弹栈并绘制边框。
 

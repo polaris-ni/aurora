@@ -40,6 +40,9 @@ auto resolve_cmd_data(const DrawCmd &cmd, const DisplayList &dl) -> rhi::CmdData
     }
     if (cmd.flt_idx >= 0) {
         data.stops = &dl.floats_at(cmd.flt_idx);
+        // 效果命令与渐变命令共用 float 池：stops 面向渐变消费者，params 面向效果消费者，
+        // 同一份数据两个只读视图，后端按命令种类取用，不接触池下标语义。
+        data.params = data.stops;
     }
     if (cmd.image_idx >= 0) {
         data.image = &dl.image_at(cmd.image_idx);

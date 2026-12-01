@@ -2,6 +2,7 @@
 
 #include "aurora/core/log.h"
 #include "aurora/render/detail/gpu_layer.h"
+#include "aurora/render/effects.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/glyph_emit.h"
 #include "aurora/render/painter.h"
@@ -22,6 +23,106 @@ const Font AURORA_DEFAULT_FONT{};
 const Image AURORA_DEFAULT_IMAGE{};
 constexpr Matrix2D AURORA_IDENTITY_MATRIX;
 const std::vector<Point> AURORA_EMPTY_POINTS;
+
+// ---- 效果命令的参数数组重建（布局契约见 DrawCmd::flt_idx 注释；录制/回放两端同源）----
+// 防御式读取：下标越界取该字段的默认值（录制方保证合法，此处只挡异常 DL 的越界读）。
+
+/// @brief 从参数数组按下标取 float，越界回落默认值。
+/// @param v 参数数组（可空）。
+/// @param idx 字段下标。
+/// @param fallback 越界/缺参时的默认值。
+/// @return 字段值。
+auto effect_param(const std::vector<float> *v, std::size_t idx, float fallback) -> float {
+    if (v == nullptr || idx >= v->size()) {
+        return fallback;
+    }
+    return (*v)[idx];
+}
+
+/// @brief 重建形状背景滤镜 spec。
+/// @param cmd 源命令（color = 染色，blend_mode = 染色模式）。
+/// @param data 已解析参数数组。
+/// @return 与录制时等价的 spec。
+auto make_backdrop_spec(const DrawCmd &cmd, const CmdData &data) -> BackdropFilterSpec {
+    BackdropFilterSpec spec;
+    const std::vector<float> *v = data.params;
+    spec.blur_radius = effect_param(v, 0, spec.blur_radius);
+    spec.adjust.saturation = effect_param(v, 1, spec.adjust.saturation);
+    spec.adjust.brightness = effect_param(v, 2, spec.adjust.brightness);
+    spec.adjust.contrast = effect_param(v, 3, spec.adjust.contrast);
+    spec.tint_strength = effect_param(v, 4, spec.tint_strength);
+    spec.corner_radius = effect_param(v, 5, spec.corner_radius);
+    spec.respect_shape = effect_param(v, 6, spec.respect_shape ? 1.0F : 0.0F) != 0.0F;
+    spec.tint = cmd.color;
+    spec.tint_mode = cmd.blend_mode;
+    return spec;
+}
+
+/// @brief 重建背景折射 spec。
+/// @param data 已解析参数数组。
+/// @return 与录制时等价的 spec。
+auto make_refraction_spec(const CmdData &data) -> RefractionSpec {
+    RefractionSpec spec;
+    const std::vector<float> *v = data.params;
+    spec.corner_radius = effect_param(v, 0, spec.corner_radius);
+    spec.edge_width = effect_param(v, 1, spec.edge_width);
+    spec.strength = effect_param(v, 2, spec.strength);
+    spec.chromatic_shift = effect_param(v, 3, spec.chromatic_shift);
+    spec.respect_shape = effect_param(v, 4, spec.respect_shape ? 1.0F : 0.0F) != 0.0F;
+    return spec;
+}
+
+/// @brief 重建形状阴影 spec。
+/// @param cmd 源命令（color = 阴影色）。
+/// @param data 已解析参数数组。
+/// @return 与录制时等价的 spec。
+auto make_shadow_spec(const DrawCmd &cmd, const CmdData &data) -> ShadowSpec {
+    ShadowSpec spec;
+    const std::vector<float> *v = data.params;
+    spec.offset_x = effect_param(v, 0, spec.offset_x);
+    spec.offset_y = effect_param(v, 1, spec.offset_y);
+    spec.blur = effect_param(v, 2, spec.blur);
+    spec.spread = effect_param(v, 3, spec.spread);
+    spec.corner_radius = effect_param(v, 4, spec.corner_radius);
+    spec.inner = effect_param(v, 5, spec.inner ? 1.0F : 0.0F) != 0.0F;
+    spec.color = cmd.color;
+    return spec;
+}
+
+/// @brief 重建噪声 spec（seed 以 float 承载，≤ 2^24 值域内无损；mode 取命令混合模式）。
+/// @param cmd 源命令（blend_mode = 噪声混合模式）。
+/// @param data 已解析参数数组。
+/// @return 与录制时等价的 spec。
+auto make_noise_spec(const DrawCmd &cmd, const CmdData &data) -> NoiseSpec {
+    NoiseSpec spec;
+    const std::vector<float> *v = data.params;
+    spec.intensity = effect_param(v, 0, spec.intensity);
+    spec.cell_size = effect_param(v, 1, spec.cell_size);
+    spec.seed = static_cast<std::uint32_t>(effect_param(v, 2, static_cast<float>(spec.seed)));
+    spec.mode = cmd.blend_mode;
+    return spec;
+}
+
+/// @brief 重建渐变描边 spec（前 3 个标量，其余为渐变停靠；渐变档色标走 color 池）。
+/// @param cmd 源命令（color = 纯色档，col_idx 经 data.colors 取渐变档）。
+/// @param data 已解析参数数组。
+/// @return 与录制时等价的 spec。
+auto make_border_spec(const DrawCmd &cmd, const CmdData &data) -> BorderSpec {
+    BorderSpec spec;
+    const std::vector<float> *v = data.params;
+    spec.width = effect_param(v, 0, spec.width);
+    spec.radius = effect_param(v, 1, spec.radius);
+    spec.angle_deg = effect_param(v, 2, spec.angle_deg);
+    spec.color = cmd.color;
+    if (data.colors != nullptr) {
+        spec.colors = *data.colors;
+        const std::size_t scalar_count = 3;
+        if (v != nullptr && v->size() > scalar_count) {
+            spec.stops.assign(v->begin() + static_cast<std::ptrdiff_t>(scalar_count), v->end());
+        }
+    }
+    return spec;
+}
 
 // 进程级全局软件层存储：GPU 录制的 DL 可能回放至软件（begin_frame 失败回退 / 离屏
 // render_to_png），回放每次构造临时 SoftwareRhi——层位图必须进程级持久，干净帧的
@@ -116,6 +217,37 @@ auto SoftwareRhi::submit(const DrawCmd &cmd, const CmdData &data) -> void {
             break;
         case CmdKind::MaskRegion:
             p.mask_region(cmd.bounds, cmd.mask_kind, cmd.f0);
+            break;
+        case CmdKind::BackdropFilter:
+            p.backdrop_filter_region(cmd.bounds, make_backdrop_spec(cmd, data));
+            break;
+        case CmdKind::Refraction:
+            p.refract_region(cmd.bounds, make_refraction_spec(data));
+            break;
+        case CmdKind::ColorMatrix: {
+            ColorMatrix matrix;
+            const std::vector<float> *v = data.params;
+            for (std::size_t i = 0; i < matrix.m.size(); ++i) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index) 参数池按运行时下标回填矩阵
+                matrix.m[i] = effect_param(v, i, matrix.m[i]);
+            }
+            p.color_matrix_region(cmd.bounds, matrix, cmd.f0);
+            break;
+        }
+        case CmdKind::Noise:
+            p.noise_region(cmd.bounds, make_noise_spec(cmd, data));
+            break;
+        case CmdKind::ShadowSDF:
+            p.draw_shadow(cmd.bounds, make_shadow_spec(cmd, data));
+            break;
+        case CmdKind::BorderGradient:
+            p.draw_rounded_border(cmd.bounds, make_border_spec(cmd, data));
+            break;
+        case CmdKind::Ellipse:
+            p.fill_ellipse(cmd.bounds, cmd.color);
+            break;
+        case CmdKind::EllipseStroke:
+            p.stroke_ellipse(cmd.bounds, cmd.f0, cmd.color);
             break;
         case CmdKind::PushClip:
             p.push_clip(cmd.bounds);

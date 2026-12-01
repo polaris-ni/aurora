@@ -13,6 +13,7 @@
 #include "aurora/core/transform.h"
 #include "aurora/core/types.h"
 #include "aurora/render/blend.h"
+#include "aurora/render/effects.h"
 
 /// @brief Aurora 根命名空间：本头在其中提供软件栅格绘制器 Painter 与光栅耗时排查接口。
 namespace aurora {
@@ -321,6 +322,59 @@ class Painter {
     /// @param kind 遮罩形态（线性/径向等淡出方向）。
     /// @param strength 强度（0..1）；默认 1.0。
     auto mask_region(const Rect &region, ShaderMaskKind kind, float strength = 1.0F) -> void;
+
+    /// @brief 就地对 `region` 内像素施加 4x5 颜色矩阵（sRGB 空间，含 alpha 行）。
+    /// `ColorMatrix::identity()` 或 `strength <= 0` 走快速路径，像素逐位不变；
+    /// 其余矩阵按归一化通道值逐像素浮点乘加，写回时夹取 [0,1] 并四舍五入到 8bit
+    /// （同一输入恒得同一输出，确定性口径）。用于 `Modifier::color_matrix`。
+    /// @param region 作用区域（逻辑 dp）。
+    /// @param matrix 4x5 颜色矩阵（见 `ColorMatrix`）。
+    /// @param strength 应用强度（0..1；0 = 不变，1 = 完全应用）。
+    auto color_matrix_region(const Rect &region, const ColorMatrix &matrix, float strength = 1.0F) -> void;
+
+    /// @brief 形状背景滤镜：对 `region` 背后的已绘像素按 spec 做模糊 + 颜色调整 + 染色。
+    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」
+    /// （不画、不改像素；同参数重复调用不重复告警）。
+    /// @param region 作用区域（逻辑 dp）。
+    /// @param spec 滤镜参数（见 `BackdropFilterSpec`）。
+    auto backdrop_filter_region(const Rect &region, const BackdropFilterSpec &spec) -> void;
+
+    /// @brief 背景折射：把形状内像素按「朝中心方向 + 边缘带位移」重采样模拟透镜。
+    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// @param region 作用区域（逻辑 dp）。
+    /// @param spec 折射参数（见 `RefractionSpec`）。
+    auto refract_region(const Rect &region, const RefractionSpec &spec) -> void;
+
+    /// @brief 形状阴影：按 spec 绘制外阴影（圆角形状 / spread / 高斯近似）。
+    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// @param shape 源形状矩形（逻辑 dp）。
+    /// @param spec 阴影参数（见 `ShadowSpec`）。
+    auto draw_shadow(const Rect &shape, const ShadowSpec &spec) -> void;
+
+    /// @brief 渐变描边：沿圆角矩形轮廓向内绘制 `spec.width` dp 描边带（纯色 / 渐变档）。
+    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// @param shape 外框矩形（逻辑 dp）。
+    /// @param spec 描边参数（见 `BorderSpec`）。
+    auto draw_rounded_border(const Rect &shape, const BorderSpec &spec) -> void;
+
+    /// @brief 噪声颗粒：按确定性种子对 `region` 内像素叠加噪声层（同 seed 同输出）。
+    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// @param region 作用区域（逻辑 dp）。
+    /// @param spec 噪声参数（见 `NoiseSpec`）。
+    auto noise_region(const Rect &region, const NoiseSpec &spec) -> void;
+
+    /// @brief 填充抗锯齿椭圆（`bounds` 的内切椭圆，SDF 覆盖度 1px 羽化）。
+    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// @param bounds 外接矩形（逻辑 dp）。
+    /// @param color 填充色。
+    auto fill_ellipse(const Rect &bounds, Color color) -> void;
+
+    /// @brief 描边抗锯齿椭圆轮廓（`thickness` dp 环带，向内夹取）。
+    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// @param bounds 外接矩形（逻辑 dp）。
+    /// @param thickness 环带宽度（逻辑 dp）。
+    /// @param color 描边色。
+    auto stroke_ellipse(const Rect &bounds, float thickness, Color color) -> void;
 
     /// @brief 把已渲染的离屏子树（源缓冲）按仿射矩阵合成回本缓冲。
     ///

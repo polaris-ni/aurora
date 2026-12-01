@@ -2541,6 +2541,18 @@ struct GpuGlRhi::Impl {
                 verts.insert(verts.end(), quad, quad + 4);
                 break;
             }
+            case CmdKind::BackdropFilter:
+            case CmdKind::Refraction:
+            case CmdKind::ColorMatrix:
+            case CmdKind::Noise:
+            case CmdKind::ShadowSDF:
+            case CmdKind::BorderGradient:
+            case CmdKind::Ellipse:
+            case CmdKind::EllipseStroke:
+            default:
+                // 材质效果命令（GL 后端未申报效果能力位，见 RhiCapabilities）与未知命令：
+                // 跳过、不产生几何/批次（降级矩阵见规格 §8）；能力位申报后由各自效果 pass 承接。
+                break;
         }
     }
 };

@@ -62,6 +62,13 @@ AURORA_TEST_CASE(base_paint_kind_enum_values_stable) {
     AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::Clip), 8);
     AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::ClipRounded), 9);
     AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::Blur), 10);
+    // 材质效果节点（追加档，只增不改）：值序被渲染层 switch 分发依赖。
+    AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::BackdropFilter), 11);
+    AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::Refraction), 12);
+    AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::ColorMatrix), 13);
+    AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::Noise), 14);
+    AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::ShadowSDF), 15);
+    AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(ModifierNode::PaintKind::BorderGradient), 16);
 }
 
 AURORA_TEST_CASE(base_stub_passthrough_layout) {

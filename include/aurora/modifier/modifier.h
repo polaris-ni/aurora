@@ -8,7 +8,9 @@
 /// - `modifier_layout.h`：Padding / PaddingEdges / FlexWeight / SizeModifier
 /// - `modifier_transform.h`：AlignNode / OffsetNode / TransformNode
 /// - `modifier_paint.h`：Background / GradientBackground / ShadowNode / BlendNode /
-///   ShaderMaskNode / CacheLayerNode / Border / Clip / ClipRounded / OpacityNode / BlurNode
+///   ShaderMaskNode / CacheLayerNode / Border / Clip / ClipRounded / OpacityNode / BlurNode /
+///   BackdropFilterNode / RefractionNode / ColorMatrixNode / NoiseNode / ShadowSpecNode /
+///   BorderGradientNode
 /// - `modifier_input.h`：Clickable / Draggable / LongPress / TouchListener / TooltipNode / ContextMenuNode
 
 // clang-format off
@@ -324,6 +326,76 @@ class Modifier {
     [[nodiscard]] auto backdrop_filter(float radius) const -> Modifier {
         Modifier cc = *this;
         cc.nodes_.push_back(std::make_shared<BlurNode>(radius, true));
+        return cc;
+    }
+
+    /// @brief 形状背景滤镜（spec 档）：内容绘制前按参数对背后已绘像素做滤镜
+    /// （模糊 + 颜色调整 + 染色），支持圆角形状（形状外不写、不多采）。
+    /// @param spec [in] 滤镜参数（见 `BackdropFilterSpec`）。
+    /// @return 追加 BackdropFilterNode 节点后的新链副本。
+    [[nodiscard]] auto backdrop_filter(const BackdropFilterSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<BackdropFilterNode>(spec));
+        return cc;
+    }
+
+    /// @brief 背景折射：内容绘制前把背后像素按「朝中心方向 + 边缘带位移」重采样，
+    /// 模拟厚玻璃透镜边缘折射（`chromatic_shift` 可开色散）。
+    /// @param spec [in] 折射参数（见 `RefractionSpec`）。
+    /// @return 追加 RefractionNode 节点后的新链副本。
+    [[nodiscard]] auto refraction(const RefractionSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<RefractionNode>(spec));
+        return cc;
+    }
+
+    /// @brief 颜色矩阵：内容绘制完成后对内容盒像素施加 4x5 颜色矩阵（sRGB 空间）。
+    /// @param matrix [in] 颜色矩阵（见 `ColorMatrix`；单位阵输出逐位不变）。
+    /// @param strength [in] 应用强度 0..1，默认 1（完全应用）。
+    /// @return 追加 ColorMatrixNode 节点后的新链副本。
+    [[nodiscard]] auto color_matrix(const ColorMatrix &matrix, float strength = 1.0F) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<ColorMatrixNode>(matrix, strength));
+        return cc;
+    }
+
+    /// @brief 噪声颗粒：内容绘制完成后按确定性种子叠加噪声颗粒层（同 seed 同输出）。
+    /// @param spec [in] 噪声参数（见 `NoiseSpec`）。
+    /// @return 追加 NoiseNode 节点后的新链副本。
+    [[nodiscard]] auto noise(const NoiseSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<NoiseNode>(spec));
+        return cc;
+    }
+
+    /// @brief 形状阴影（spec 档）：按参数绘制阴影，支持圆角形状与 spread 外扩。
+    /// @param spec [in] 阴影参数（见 `ShadowSpec`；默认值与四标量档一致）。
+    /// @return 追加 ShadowSpecNode（spec.inner=false）节点后的新链副本。
+    [[nodiscard]] auto shadow(const ShadowSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        ShadowSpec normalized = spec;
+        normalized.inner = false;
+        cc.nodes_.push_back(std::make_shared<ShadowSpecNode>(normalized));
+        return cc;
+    }
+
+    /// @brief 内阴影：只画形状边界内侧的阴影（内容绘制完成后）。
+    /// @param spec [in] 阴影参数（`inner` 标志由本工厂强制置 true）。
+    /// @return 追加 ShadowSpecNode（spec.inner=true）节点后的新链副本。
+    [[nodiscard]] auto inner_shadow(const ShadowSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        ShadowSpec normalized = spec;
+        normalized.inner = true;
+        cc.nodes_.push_back(std::make_shared<ShadowSpecNode>(normalized));
+        return cc;
+    }
+
+    /// @brief 描边（spec 档）：按参数在内容之上描边，支持渐变档与圆角形状。
+    /// @param spec [in] 描边参数（见 `BorderSpec`；`colors` 非空时走渐变档）。
+    /// @return 追加 BorderGradientNode 节点后的新链副本。
+    [[nodiscard]] auto border(const BorderSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<BorderGradientNode>(spec));
         return cc;
     }
 

@@ -50,6 +50,12 @@ class ModifierNode {
         Clip,  ///< Clip
         ClipRounded,  ///< ClipRounded
         Blur,  ///< BlurNode
+        BackdropFilter,  ///< BackdropFilterNode（形状背景滤镜 spec）
+        Refraction,  ///< RefractionNode（背景折射 spec）
+        ColorMatrix,  ///< ColorMatrixNode（区域颜色矩阵）
+        Noise,  ///< NoiseNode（噪声颗粒 spec）
+        ShadowSDF,  ///< ShadowSpecNode（形状阴影 spec，含内阴影档）
+        BorderGradient,  ///< BorderGradientNode（渐变描边 spec）
     };
 
     ModifierNode() = default;

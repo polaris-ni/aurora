@@ -430,6 +430,26 @@ auto Widget::paint_content(Painter &p, const Rect &visual_box, const Rect &conte
                 p.draw_shadow(node_box, sh->offset_x(), sh->offset_y(), sh->blur(), sh->color());
                 break;
             }
+            case ModifierNode::PaintKind::BackdropFilter: {
+                const auto *bf = dynamic_cast<BackdropFilterNode *>(mn);
+                // 形状背景滤镜（spec 档）：与旧毛玻璃同段——绘内容前作用于背后已绘像素。
+                p.backdrop_filter_region(node_box, bf->spec());
+                break;
+            }
+            case ModifierNode::PaintKind::Refraction: {
+                const auto *rf = dynamic_cast<RefractionNode *>(mn);
+                // 背景折射：与毛玻璃同段——绘内容前重采样背后像素（外扩可见，不压裁剪）。
+                p.refract_region(node_box, rf->spec());
+                break;
+            }
+            case ModifierNode::PaintKind::ShadowSDF: {
+                const auto *ss = dynamic_cast<ShadowSpecNode *>(mn);
+                if (!ss->spec().inner) {
+                    // 形状外阴影（spec 档）：与旧阴影同段——内容前、无裁剪（外扩羽化不被切）。
+                    p.draw_shadow(node_box, ss->spec());
+                }
+                break;
+            }
             default:
                 break;
         }
@@ -571,6 +591,32 @@ auto Widget::paint_content(Painter &p, const Rect &visual_box, const Rect &conte
                 const auto *sm = dynamic_cast<ShaderMaskNode *>(mn);
                 // 着色器遮罩：内容绘制完成后按渐变淡出该盒像素。
                 p.mask_region(node_box, sm->mask_kind(), sm->strength());
+                break;
+            }
+            case ModifierNode::PaintKind::ShadowSDF: {
+                const auto *ss = dynamic_cast<ShadowSpecNode *>(mn);
+                if (ss->spec().inner) {
+                    // 内阴影（spec 档）：只画形状边界内侧，内容后段执行（受裁剪约束）。
+                    p.draw_shadow(node_box, ss->spec());
+                }
+                break;
+            }
+            case ModifierNode::PaintKind::ColorMatrix: {
+                const auto *cm = dynamic_cast<ColorMatrixNode *>(mn);
+                // 颜色矩阵：内容绘制完成后对整盒像素施加（与 Blend/Mask 同段同序）。
+                p.color_matrix_region(node_box, cm->matrix(), cm->strength());
+                break;
+            }
+            case ModifierNode::PaintKind::Noise: {
+                const auto *ns = dynamic_cast<NoiseNode *>(mn);
+                // 噪声颗粒：内容绘制完成后按确定性种子叠加。
+                p.noise_region(node_box, ns->spec());
+                break;
+            }
+            case ModifierNode::PaintKind::BorderGradient: {
+                const auto *bg = dynamic_cast<BorderGradientNode *>(mn);
+                // 渐变描边（spec 档）：与旧 Border 同段——绘制于内容之上。
+                p.draw_rounded_border(node_box, bg->spec());
                 break;
             }
             default:

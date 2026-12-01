@@ -634,3 +634,15 @@ Aurora 的「真值来源」仍是声明式 `Node` 树加 `XxxProps` 聚合属�
 `utest_overlay_host` 四条（`Popup` 侧的坐标系重映射）——**Popup 内容**与**未挂 Popup 的普通子树**两形态，窗口盒均须与**命中链密集探针实测的可达框**相符（基准取自真实命中链：既不用 `window_bounds()` 自身输出，也不用 `HitNode.origin`——后者在滚动容器内本身不是窗口坐标）；`Popup` 绘制与命中的既有语义（`content_bounds()` 原点、盒内命中 / 盒外不命中、关闭态不命中且基准不被替换）逐位不变；按窗口盒读数取点派发必须落到内容控件、且 `local_position` 等于该点在盒内的偏移。
 
 变异自证（`Popup` 四条）：抽掉 `Popup::child_content_origin` 覆写 ⇒ Popup 形态那条与端到端那条转红，**普通子树那条与绘制命中基线那条保持绿**（证明修复只动事后查询路径）；把重映射改成**加性**（叠加且不终止上溯）⇒ Popup 形态那条转红，且其中「反向钉住不是叠加值」的断言同时转红；关闭态也返回 `anchor_`（去掉负守卫）⇒ 绘制命中基线那条的关闭态负守卫转红。
+
+### 6.4 SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001 材质效果节点：绘制管线归属与命中不变
+
+**核心目标：** 效果修饰节点进入修饰链后不改变布局语义与命中语义，绘制归属唯一。
+
+**绘制管线归属：** `BackdropFilterNode` / `RefractionNode` / `ColorMatrixNode` / `NoiseNode` / `ShadowSpecNode` / `BorderGradientNode` 均为 `Paint` 切片（`kind() == Kind::Paint`），不参与测量、不新增子节点，因此不触碰布局父链与 `child_nodes()` 的引用返回契约。`Widget::paint` 的三段式分派中（见 [`07-environment-modifier.md`](07-environment-modifier.md) §7.4）：背景滤镜 / 折影随外阴影归入「内容前」段（须在圆角裁剪之前，避免外扩羽化被切；`ShadowSpec::inner == true` 时归入内容后段）；颜色矩阵 / 噪声 / 渐变描边 / 内阴影归入「内容后」段。工厂入口：`Modifier::backdrop_filter(BackdropFilterSpec)` / `refraction(RefractionSpec)` / `color_matrix(ColorMatrix, strength)` / `noise(NoiseSpec)` / `shadow(ShadowSpec)` / `inner_shadow(ShadowSpec)` / `border(BorderSpec)`（均为既有同名工厂的 spec 重载或新增）。
+
+**命中仍按布局盒：** 效果参数不参与命中——`hit_test` 判定仍为布局盒 + `on_hit_test` 扩展点。背景模糊 / 折射只改变「背后已绘像素的观感」，不改自身盒；渐变描边宽度不外扩命中面（与既有单色边框口径一致）。
+
+**命令流归属：** 各效果节点绘制时经对应 `Painter` 原语进入 `DisplayList`（`PaintKind` 11–16 ↔ `CmdKind` 效果命令族），录制与直绘两条路径同源；像素级口径与降级见 [`03-layout-render.md`](03-layout-render.md) §11。
+
+**验收：** `utest_render_effects` 钉工厂 `PaintKind` 映射、内阴影标志强制与恒等颜色矩阵逐位不变；`utest_modifier_base` 钉 `PaintKind` 0–16 数值稳定；既有命中 / 布局用例（`utest_modifier` / `utest_modifier_paint` / `utest_modifier_transform`）逐位不变。

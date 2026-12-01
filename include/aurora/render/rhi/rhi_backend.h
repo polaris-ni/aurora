@@ -19,7 +19,12 @@ namespace aurora::rhi {
 /// （固定槽复用、不参与通用缓存淘汰）。生命周期由调用方管理：用毕 `release_stream_image`。
 using StreamImageId = std::uint64_t;
 
-/// @brief RHI 后端能力位（构造时确定，帧间不变；软件后端全 false）。
+/// @brief RHI 后端能力位（构造时确定，帧间不变）。
+///
+/// 前三位的「软件后端全 false」约定只针对硬件加速类能力（gpu / native_surface_import /
+/// compute）；效果能力位（backdrop_filter / refraction / color_matrix / noise）的语义是
+/// 「后端能否兑现该效果命令」，软件路径恒可兑现，故 `SoftwareRhi` 对四位效果位报 `true`，
+/// GPU 后端按实际实现申报，未申报的命令在消费侧跳过并记录一次 Warn（降级矩阵，见规格 §8）。
 struct RhiCapabilities {
     bool gpu = false;  ///< 硬件加速命令消费（GPU 后端为 true）
     bool native_surface_import = false;  ///< 可导入平台原生 GPU 表面（`import_native_surface` 可用）
@@ -27,6 +32,10 @@ struct RhiCapabilities {
     /// @note 当前兑现：大图重采样 mip 链生成 + blur / blend / mask 区域效果；层合成维持片元路——MSAA 批式
     /// 累加目标上读-改-写需逐层整幅 resolve+load 往返并断合批，非收益方向，见规格 §8.8。
     bool compute = false;
+    bool backdrop_filter = false;  ///< 可兑现形状背景滤镜命令（软件恒 true；GPU 按实现申报）
+    bool refraction = false;  ///< 可兑现背景折射命令（软件恒 true；GPU 按实现申报）
+    bool color_matrix = false;  ///< 可兑现颜色矩阵命令（软件恒 true；GPU 按实现申报）
+    bool noise = false;  ///< 可兑现噪声颗粒命令（软件恒 true；GPU 按实现申报）
 };
 
 /// @brief 一条绘制命令所需的**变长数据**，由 `DisplayList` 在回放时把池下标解析为只读指针。
@@ -42,6 +51,10 @@ struct CmdData {
     const Image *image = nullptr;  ///< DrawImage / Composite 的图像
     const Matrix2D *matrix = nullptr;  ///< Composite 的仿射变换矩阵
     const std::vector<Point> *points = nullptr;  ///< Polyline 的折线点集（逻辑 dp）
+    /// @brief 效果命令（BackdropFilter / Refraction / ColorMatrix / Noise / ShadowSDF /
+    ///        BorderGradient）的标量参数数组（`flt_idx` 解析，与渐变停靠同走 float 池）；
+    ///        布局按命令固定，见 `DrawCmd::flt_idx` 注释。渐变命令不引用本字段（读 stops）。
+    const std::vector<float> *params = nullptr;
     /// @brief DrawText 按族缺字回退链（U+001F 分隔的族名序列）；`nullptr` = 无链。
     ///        与 `text` 同为字符串池引用，故一并走本结构，由 `DisplayList::replay` 集中解析下标。
     const std::string *text_chain = nullptr;

@@ -3283,6 +3283,18 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
                 verts.insert(verts.end(), std::begin(quad), std::end(quad));
                 break;
             }
+            case CmdKind::BackdropFilter:
+            case CmdKind::Refraction:
+            case CmdKind::ColorMatrix:
+            case CmdKind::Noise:
+            case CmdKind::ShadowSDF:
+            case CmdKind::BorderGradient:
+            case CmdKind::Ellipse:
+            case CmdKind::EllipseStroke:
+            default:
+                // 材质效果命令（wgpu 后端未申报效果能力位，见 RhiCapabilities）与未知命令：
+                // 跳过、不产生几何/批次（降级矩阵见规格 §8）；能力位申报后由 compute/片元路承接。
+                break;
         }
     }
 

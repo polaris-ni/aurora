@@ -137,6 +137,7 @@ Aurora 本质上是一个**把 UI 开发变成「结构化数据描述」问题*
 | SPEC.FEAT.NET.CONNECTIVITY.001 | 网络链路态监听（同步采集腿读 OS 事实：Windows 路由 / 接口表、Linux 路由伪文件 + sysfs `operstate`、macOS `SystemConfiguration` 动态存储的全局 IPv4/IPv6 键；不对称三态状态机、变更订阅与建连旁证插队） | AI 能把一批失败归因到同一场链路故障（`/api/network` 的 `connectivity` 字段与 `snapshot()` 同源），且库**不因此拒发任何请求**——链路态只是读者可查询的事实与退避提示，闸仍只在 `NetPolicy` 与能力闸；无源与读不到一律如实回 `Unknown`，不折算成离线也不折算成在线 | [`06-app-platform.md`](specification/06-app-platform.md) §8.8.41 |
 | SPEC.TEST.NET.OFFLINE-FIXTURE.001 | 可注入假引擎与离线网络夹具（`FakeEngine` + 条件等待辅助） | 超时、取消、半关闭、TLS 失败等故障可在禁网 CI 内逐值断言，网络行为可验证性不退化 | [`06-app-platform.md`](specification/06-app-platform.md) §8.8、[`ARCHITECTURE.md`](ARCHITECTURE.md) §14 |
 | SPEC.PERF.RUNTIME.FRAME-BUDGET.001 | 量化运行时性能需求（帧预算与分位数口径、按测试环境分桶的结构化读数与同机交错对照） | 跨提交趋势可比对且性能退化可检出，不承诺跨机器绝对数值 | [`08-tooling.md`](specification/08-tooling.md) §7.4、[`GUIDELINE.md`](GUIDELINE.md) §14 |
+| SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001 | 材质效果原语与可回放效果命令（`effects.h` 参数契约：背景滤镜 / 折射 / 颜色矩阵 / 噪声 / 形状阴影（含内阴影与 `spread`）/ 渐变描边 / 椭圆；`PaintKind` 11–16 与 `CmdKind` 效果命令追加不改既有值；`RhiCapabilities` 四个效果能力位，软件后端恒为 `true`，其余后端未实现时跳过并记录一次 `Warn`） | 效果参数以「一份 spec、一条命令、双端同源解释」进入命令流：软件路径是唯一像素基准，`replay(Painter &)` 与 `replay(rhi::RhiBackend &)` 逐位一致；GPU 路径按能力位降级不静默出错；色彩矩阵为首个全量实现的参考效果（sRGB 归一化域计算、恒等矩阵逐位不变快路、强度混合与 `blend_region` 同式） | [`03-layout-render.md`](specification/03-layout-render.md) §11（效果命令与参数契约）、[`04-widget.md`](specification/04-widget.md) 修饰链效果属性、[`07-environment-modifier.md`](specification/07-environment-modifier.md) 效果节点链序、[`ARCHITECTURE.md`](ARCHITECTURE.md) 设计不变量 |
 
 ---
 

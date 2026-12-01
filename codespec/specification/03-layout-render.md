@@ -612,9 +612,14 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 | `draw_linear_gradient(Rect, Point, Point, vector<Color>, ...)` | 线性渐变 |
 | `draw_radial_gradient(Rect, Point, float, vector<Color>, ...)` | 径向渐变 |
 | `draw_shadow(Rect, offset_x, offset_y, blur_radius, Color)` | 阴影 |
+| `draw_shadow(Rect, ShadowSpec)` | 形状阴影（含内阴影 / `spread` / 圆角；契约层声明见 §11，像素实现由材质效果后续提案承接：当前为「记录一次 `Warn` 后跳过」） |
 | `blur_region(Rect, float)` | 区域模糊 |
 | `blend_region(Rect, BlendMode, Color, float)` | 区域混合模式 |
 | `mask_region(Rect, ShaderMaskKind, float)` | 遮罩 |
+| `color_matrix_region(Rect, ColorMatrix, float strength = 1.0F)` | 区域颜色矩阵（首个全量实现的效果原语，确定性口径见 §11） |
+| `backdrop_filter_region(Rect, BackdropFilterSpec)` / `refract_region(Rect, RefractionSpec)` / `noise_region(Rect, NoiseSpec)` | 形状背景滤镜 / 折射 / 噪声（契约已定，像素实现待后续提案，当前「记录一次 `Warn` 后跳过」） |
+| `draw_rounded_border(Rect, BorderSpec)` | 渐变描边重载（单色版沿用上行既有签名） |
+| `fill_ellipse(Rect, Color)` / `stroke_ellipse(Rect, float, Color)` | 椭圆填充 / 描边（契约已定，像素实现待后续提案） |
 
 **羽化带与渐变的取整口径**：`draw_line` / `stroke_polyline` 的包围盒空像素以 `dist² > (hw+0.5)²`（含小幅余量）提前剔除，等价于原「`cov<=0` 后 `continue`」——被剔除的像素本就不写入；带内仍逐像素求距离、`saturate(hw+0.5−dist)` 与 `lround` 量化，圆帽 / 连接语义不变。`draw_line` 另按行解析求出该行与**胶囊体**（线段 ⊕ 半径 `sqrt((hw+0.5)²·1.01)` 圆盘，即 `t` 钳到 `[0,1]` 的距离场）的 x 包络，把内层迭代从整包围盒收窄到「包络 ±1 列」：包络由斜带段（`|wx·dy − wy·dx| ≤ r·len` 与 `0 ≤ wx·dx + wy·dy ≤ len²` 两线性不等式求交）与两个圆帽（各自纵向偏移相对 a / b 取）求并得到，被排除的列必然 `dist² >` 上述阈值，故与整包围盒扫描逐位一致——斜线的包围盒等于整幅画布时收益最大，斜切近垂直 / 近水平 / 零长线段分别由投影 / 垂直距 / 圆帽分支承接。宽线（内区半径 ≥ 3 像素）的内区在每行上是连续区间：先用同一 `capsule_row_span` 以 0.98× 内区半径求核包络、两端再各收 1 列，整段一次覆写，逐像素只处理两侧羽化带；核区间留 2% 半径（零点几像素）加 1 列余量，落在区间内的列其真实距离至少比内区半径小 1 像素以上，coverage 必为 1，故整段写入与逐像素口径逐位一致（核包络无交的行按整行羽化带处理，不得跳过）。窄线仍走原逐像素分类，避免为几列内区多付一次包络求解。带内与内区的集合判定用乘倒数 `proj × (1/len²)` 的近似投影，只有真正写覆盖率的带内像素才用精确除法——倒数误差比 1% 半径余量小三个数量级，分类集合与精确除法一致，`lround` 量化口径不变。`stroke_polyline` 仍按包围盒逐列对每条线段求值（按段并集求包络另案评估）。`draw_radial_gradient` 的多色标行内全覆写区在色标已规范化（等长、非降、首标 ≤0）时按 `t = dist/r` 沿 x 的 V 形拆两段单调推进色标索引，免掉逐像素 `sample_gradient` 的线性搜索；`dist` 的 `sqrt`、插值表达式与 alpha 量化逐字不变，末标 <1 时补同色尾平台（与 `t>` 末标回退尾色逐位一致）。乱序 / 长度不符等形态一律回落原逐像素采样。在此基础上，各色标全不透明（`a == 255`）且 `global_alpha == 1` 时，把同一色标段且 `t` 严格在 `(0,1)` 内的连续 run 交给 `render/detail/painter_simd.h` 的 `gradient_radial_fill`（标量 / SSE2 / AVX2 运行时分发）；`t <= 0` / `t >= 1` 的饱和端点仍逐像素取首 / 尾色且不推进段索引，与 `GradientSpan::sample` 的早退语义逐位一致。该守卫只由写出口径决定，**不**以「无圆角裁剪」为条件：全覆写区按定义是各圆角裁剪全覆写范围的交集，其上 coverage 恒为 1，源不透明时内核直写与逐像素写出口径相同，故圆角裁剪下同样按段批量。守卫不成立（色标未规范化、全局透明度非 1 或存在半透明色标）时回落原逐像素路径。两处均受 §8.1 的逐位对照与变异自证约束。两条扫描线内核（线性 / 径向）的装配尾部按 **32 位像素整组装配**（`R | G<<8 | B<<16 | 0xFF000000`，小端字节序即 RGBA8）后一次 16 / 32 字节写出，取代逐通道回栈再散写字节；取值表达式、`cvtt` 截断与 `[0,255]` 夹取口径不变，标量 / SSE2 / AVX2 逐字节一致由 `utest_simd_parity` 钉住。线性 alpha 混合（`blend_linear_region`）的 SSE2 / AVX2 内核按**整组载入 / 装配**：一次 16 / 32 字节载入整组 RGBA8，用移位 + 掩码按 32 位通道提取 `R/G/B`（即天然的多路整型），混合后按 `R | G<<8 | B<<16 | 0xFF000000` 一次存储写出，取代逐通道逐字节读、写与栈往返；浮点表达式、`cvtt` 截断与 `[0,255]` 夹取不变。多色标径向渐变的段内 run 终点按 `t` 沿 x 单调的性质（右半非降、左半非增）求首个不满足处：先用段边界 `t = s` 的解析反解 `px = sqrt((s / inv_r)² − py²)` 给出终点估计，再从估计处按**同一 float 谓词**走 1–2 步校正（偏离超过 16 步的浮点极端如边界与扫描线相切，回退同一谓词的原二分）；`GradientSpan::locate_from` 让探针与 `sample` 共用同一段号推进条件，run 内仍只由内核取样一次，段号 / 颜色 / 量化不变。
 
@@ -1238,3 +1243,39 @@ auto snap = au::render_to_logical_snapshot(root, 800, 600);
 - **规则 7（动画期布局不变）**：动画仅影响渲染层的 transform / opacity，不改变布局盒模型；布局快照在动画前后完全一致。
 
 **验收标准：** 给定父约束与子项列表，按 §6.1 心算流程得到的几何与 `render_to_logical_snapshot` 输出的盒模型逐字段一致；动画期间布局快照不变。
+
+## 11 效果命令与参数契约（SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001）
+
+**核心目标：** 效果参数以「一份 spec、一条命令、双端同源解释」进入命令流——软件路径是唯一像素基准，`replay(Painter &)` 与 `replay(rhi::RhiBackend &)`（`SoftwareRhi`）逐位一致，GPU 路径按能力位降级且不静默出错。
+
+### 11.1 参数契约与命令编码
+
+公共参数类型在 `aurora/render/effects.h`（`ColorMatrix` / `ColorAdjust` / `BackdropFilterSpec` / `RefractionSpec` / `ShadowSpec` / `BorderSpec` / `NoiseSpec`）。`CmdKind` 追加 `BackdropFilter` / `Refraction` / `ColorMatrix` / `Noise` / `ShadowSDF` / `BorderGradient` / `Ellipse` / `EllipseStroke` 八值，`PaintKind` 追加 11–16（`BackdropFilter` / `Refraction` / `ColorMatrix` / `Noise` / `ShadowSDF` / `BorderGradient`），**只追加不改既有值**（`utest_modifier_base` 钉死 0–10 数值）。
+
+命令编码口径：
+
+- 标量（形状半径 / `spread` / `inner` / `strength` 等）沿用 `DrawCmd` 的 `f0..f3` 固定槽位；超出四槽的大参数**整体**走 `float_pool`（`add_floats`）与 `color_pool`（`add_colors`），经 `flt_idx` / `col_idx` 寻址，不新增通用 blob 通道。
+- **不做「前置若干 + 剩余标量」的混合编码**：混合编码会在回放端引入第二套解析路径，与「同一命令流、同一解释点」相悖。颜色矩阵四行即 20 个标量整体入 `float_pool`。
+- `NoiseSpec::seed` 以 float 承载进参数池：float 尾数 24 位，仅对 `seed ≤ 16777215` 无损，超出该范围的种子值有精度损失（公共头文档已标注）。
+
+### 11.2 双端回放与能力位降级
+
+`DisplayList::replay(rhi::RhiBackend &)` 与 `replay(Painter &)` 都经 `SoftwareRhi::submit`，效果命令的解释点在 `SoftwareRhi` 一处。`RhiCapabilities` 的 `backdrop_filter` / `refraction` / `color_matrix` / `noise` 四位语义是「后端能否兑现该效果」：软件后端恒为 `true`（结构注释的「软件后端全 false」指既有 gpu / native_surface_import / compute 三位，已随本节同批澄清）；GL / wgpu 未实现时置 `false`，回放端按能力位跳过命令并记录一次 `Warn`（不引入时间窗限流器）。能力查询入口在 `RhiBackend::capabilities()`，`Surface` 层不新增查询面。
+
+**契约层未实现的效果原语**（形状背景滤镜 / 折射 / 形状阴影 / 渐变描边 / 噪声 / 椭圆）：直绘路径记录一次 `Warn` 后跳过（不画、不改像素），**不做 Debug 断言**——断言会击穿 DisplayList 回放 GPU 录制命令的场景。软件路径 golden 因此不受降级分支影响。
+
+### 11.3 颜色矩阵的确定性口径（参考效果全量实现）
+
+`color_matrix_region` 是首个全量实现的效果原语，其确定性口径是后续效果实现的对齐基准：
+
+- **恒等快路**：`ColorMatrix::identity()` 与 `ColorAdjust{}` 的默认值输出与不经该原语**逐位不变**（bitwise no-op）。
+- **计算域**：非恒等矩阵在归一化 `[0,1]` sRGB 空间逐像素计算，`std::clamp` 夹取后以 `static_cast<int>(v × 255.0F + 0.5F)` 量化；alpha 通道经矩阵 `A` 行后夹取，不经 RGB 行偏移。
+- **强度混合**：`strength` 先做 `std::clamp(strength, 0, 1)`，混合式与 `blend_region` 同式（`p + int(s × (n − p))`）；`strength = 0` 逐位不变。
+- **圆形裁剪协同**：存在圆角裁剪层时按 SDF 覆盖度折算强度，边缘羽化与裁剪覆盖逐位一致。
+- sRGB 语义与 gamma-correct 混合总口径同 §8（`blend` 系），矩阵计算发生在 gamma 域（sRGB 值直接参与乘加），不做线性域往返。
+
+### 11.4 明确不做
+
+- **像素级效果缓存**：背景效果读取「此刻缓冲内容 + 外部裁剪」，固化后无法保证「脏区重绘 == 整帧重绘」。缓存以「缓存参数 / 几何」或「新命令延时解释」实现，属后续提案。
+- **`PushClipPath` 与任意路径裁剪**：异形用 `Mask`。
+- **形状化命中**：命中仍按布局盒与 `on_hit_test` 扩展点，效果参数不参与命中。

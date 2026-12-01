@@ -155,6 +155,7 @@
 #include "aurora/perf/trace_writer.h"
 #include "aurora/preferences/preferences.h"
 #include "aurora/render/dirty_region.h"
+#include "aurora/render/effects.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/image_cache.h"
 #include "aurora/render/offscreen.h"
