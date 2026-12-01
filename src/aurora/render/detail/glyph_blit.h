@@ -26,8 +26,8 @@ struct GlyphBlitAccess {
     /// @param pitch 位图行步长（字节）：Gray = w，LCD = w × 3。
     /// @param lcd true = LCD 三通道子像素覆盖率。
     /// @param src_alpha 源 alpha 归一因子（矩形裁剪且等于 1 时才走批量混合）。
-    static auto blend_block(Painter &painter, int x0, int y0, Color c, const std::uint8_t *src, int w, int h,
-                            int pitch, bool lcd, float src_alpha) -> void;
+    static auto blend_block(Painter &painter, int x0, int y0, Color c, const std::uint8_t *src, int w, int h, int pitch,
+                            bool lcd, float src_alpha) -> void;
 };
 
 }  // namespace aurora::detail
