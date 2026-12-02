@@ -221,6 +221,24 @@ AURORA_TEST_CASE(no_proxy_matches_literals_exactly_and_cidr_by_prefix) {
     AURORA_TEST_CHECK_FALSE(list.matches("xcorp.example", 80));
 }
 
+AURORA_TEST_CASE(no_proxy_accepts_abbreviated_ipv4_cidr) {
+    // macOS 系统例外表默认写 `169.254/16`（省去尾部零段），必须按 169.254.0.0/16 读，
+    // 否则「没配代理」的正常机器会因这一项被判成整份系统代理读取失败。
+    const auto parsed = NoProxy::parse("169.254/16, 10/8");
+    AURORA_TEST_REQUIRE(static_cast<bool>(parsed));
+    const NoProxy &list = parsed.value();
+    AURORA_TEST_CHECK_EQ(list.size(), 2U);
+    AURORA_TEST_CHECK_TRUE(list.matches("169.254.1.1", 80));
+    AURORA_TEST_CHECK_FALSE(list.matches("169.255.1.1", 80));
+    AURORA_TEST_CHECK_TRUE(list.matches("10.1.2.3", 80));
+    AURORA_TEST_CHECK_FALSE(list.matches("11.1.2.3", 80));
+
+    // 省写只补零段，不放松段值与主机位判据。
+    for (const std::string_view bad : {"169.256/16", "10.0.1.5/8", "169.254/33"}) {
+        AURORA_TEST_CHECK_FALSE(static_cast<bool>(NoProxy::parse(bad)));
+    }
+}
+
 AURORA_TEST_CASE(no_proxy_rejects_entries_outside_the_grammar) {
     for (const std::string_view bad : {"10.0.0.0/33", "10.0.1.5/8", "fd00::/129", "::1", "[::1", "[::1]x",
                                        "example.com:0", "example.com:99999", "example.com:", "10.0.0.0/8:3128", "/8"}) {

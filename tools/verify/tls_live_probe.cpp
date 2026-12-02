@@ -43,6 +43,7 @@
 
 #include "aurora/aurora.h"
 #include "aurora/core/log.h"
+#include "aurora/core/main_queue.h"
 #include "aurora/core/result.h"
 #include "aurora/net/cancellation.h"
 #include "aurora/net/engine.h"
@@ -110,6 +111,13 @@ auto reason(const aurora::Result<T> &outcome) -> std::string {
     return outcome.error().code + " (" + outcome.error().message + ")";
 }
 
+/// @brief 在本线程排空主队列里已入队的回调（网络层完成恒经 `post_to_main` 归队，无值班不回退直调）。
+auto drain_main() -> void {
+    for (auto &fn : aurora::MainQueue::take_batch()) {
+        fn();
+    }
+}
+
 /// @brief 一次异步结局的跨线程落点：完成回调可能在引擎线程抵达，探针主体按预算等它。
 /// @tparam T 结局载荷类型。
 template <typename T>
@@ -130,9 +138,20 @@ class Landing {
     }
 
     /// @return 结局是否在预算内抵达（假 = 挂死，探针按失败处理而不是继续等）。
+    ///         等待期间以 20ms 切片排空主队列：回调只有被执行才算抵达，光等条件变量会自锁死。
     [[nodiscard]] auto wait() -> bool {
+        const auto deadline = std::chrono::steady_clock::now() + AURORA_PROBE_BUDGET;
         std::unique_lock guard(mutex_);
-        return notice_.wait_for(guard, AURORA_PROBE_BUDGET, [this] { return delivered_; });
+        while (!delivered_ && std::chrono::steady_clock::now() < deadline) {
+            (void)notice_.wait_for(guard, std::chrono::milliseconds{20}, [this] { return delivered_; });
+            if (delivered_) {
+                break;
+            }
+            guard.unlock();
+            drain_main();
+            guard.lock();
+        }
+        return delivered_;
     }
 
     /// @brief 取走结局。
@@ -326,6 +345,9 @@ auto main(int argc, char **argv) -> int {
     }
 
     emit("== Aurora TLS live probe ==");
+    // 值班租约：网络完成投递的硬前提是「发起时循环在岗」（specification/01-core.md §8.2），
+    // 控制台进程没有 Application 帧循环，探针主线程自领租约并负责排空（同 wasm_fetch_live_probe）。
+    auto duty = aurora::MainQueue::on_duty([] {});
     emit("target: " + host.value() + ":" + std::to_string(port.value()));
     // 注册表表面先打出来：共存装配（系统栈与 provider 同时在案）的唯一直接证据就是这一行有多枚 id。
     auto surface = aurora::net::available_tls_backends();

@@ -220,17 +220,25 @@ auto main() -> int {
     client.policy(std::move(permissive));
 
     const std::string url = "http://127.0.0.1:" + std::to_string(stub.port()) + "/quote";
-    // 绑成资源即起手发送；此后每次 `reload()` 重新发一次，并掐掉前一次那条在途连接。
-    auto resource = net_http::bind_resource<Quote>(client, net_http::Request::get(url), project);
+    // `bind_resource()` 构造即起手发送，而发起闸门要求 MainQueue 已值班——故把资源放到首帧回调里落位。
+    // 句柄经共享槽位交出：UI、effect 与按钮回调在资源落位前就能建好，落位后由 `resource_ready` 触发重跑。
+    auto resource_slot = std::make_shared<std::optional<aurora::Resource<Quote>>>();
+    auto resource_ready = aurora::State<int>{0};
 
-    auto line = aurora::State<aurora::LocalizedString>{aurora::LocalizedString{"loading…"}};
+    auto line = aurora::State<aurora::LocalizedString>{aurora::LocalizedString{"starting…"}};
     // 同一份文本既上屏又进日志：手工验证不必守着窗口，stderr 里就是现场记录。
     const auto show = [line](const std::string &text) -> void {
         line.set(aurora::LocalizedString{text});
         AURORA_LOG_INFO("net_demo", text);
     };
     // 三分支读取即订阅：资源落定（或重发回到 Loading）时本副作用被重新运行，只刷这块文本。
-    const auto render = aurora::effect([resource, show]() -> void {
+    const auto render = aurora::effect([resource_slot, resource_ready, show]() -> void {
+        (void)resource_ready.get();  // 订阅首帧的资源落位
+        if (!resource_slot->has_value()) {
+            show("starting…");
+            return;
+        }
+        auto &resource = **resource_slot;
         if (resource.phase() == aurora::ResourcePhase::Loading) {
             show("loading… (reload again within this pause to cut the exchange mid-flight)");
             return;
@@ -250,7 +258,11 @@ auto main() -> int {
     (void)render;  // 凭证存活到 main 结束：首跑已在 effect 内完成，此后由资源状态自己驱动
 
     aurora::Button reload{aurora::ButtonProps().set_label(aurora::LocalizedString{"reload"})};
-    reload.on_click = [resource]() mutable -> void { resource.reload(); };
+    reload.on_click = [resource_slot]() mutable -> void {
+        if (resource_slot->has_value()) {
+            (*resource_slot)->reload();
+        }
+    };
 
     aurora::Button toggle{aurora::ButtonProps().set_label(aurora::LocalizedString{"stop / resume serving"})};
     toggle.on_click = [&stub]() -> void {
@@ -266,5 +278,10 @@ auto main() -> int {
         aurora::Text{aurora::TextProps().set_content(line)},
         aurora::Row{std::move(reload), std::move(toggle)},
     };
-    return run_demo(std::move(root), "Net HTTP · Aurora Demo", 620.0F, 320.0F);
+    // 首帧（已值班）才绑定资源：`bind_resource` 构造即发送，必须在帧循环内发起。
+    const auto start = [resource_slot, resource_ready, client, url]() mutable -> void {
+        resource_slot->emplace(net_http::bind_resource<Quote>(client, net_http::Request::get(url), project));
+        resource_ready.set(1);
+    };
+    return run_demo(std::move(root), "Net HTTP · Aurora Demo", 620.0F, 320.0F, start);
 }

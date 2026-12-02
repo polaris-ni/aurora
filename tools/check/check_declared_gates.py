@@ -35,7 +35,7 @@ TESTFILE_NAME = "CTestTestfile.cmake"
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # CTest 注册行两种形态都认：add_test("name" ... 与 add_test([=[name]=] ...（CMake ≥ 3.29 生成的
 # bracket 引号格式，见同仓 MacPorts cmake 3.31 的 CTestTestfile.cmake）。
-ADD_TEST_RE = re.compile(r'^\s*add_test\(\s*(?:"(?P<q>[^"]+)"|\[=\[(?P<b>[^\]]+)\]\])')
+ADD_TEST_RE = re.compile(r'^\s*add_test\(\s*(?:"(?P<q>[^"]+)"|\[=\[(?P<b>[^\]]+)\]=\])')
 SUBDIR_RE = re.compile(r'"([^"]+)"')
 SHARD_RE = re.compile(r"_s\d+$")
 

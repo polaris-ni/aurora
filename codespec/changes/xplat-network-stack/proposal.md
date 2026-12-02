@@ -696,22 +696,22 @@ HTTP 语义件的**认证切片**已落地（§16 第 34 项）：新增公共�
 - `按裁决不做`：§16 明示首批不做，代码以能力位或显式错误表达，不留半成品。
 - `待外部验证`：代码已落地，但整项判定依赖 Apple SDK / 浏览器运行时，本机无法证实，不写成已通过。
 
-**结论**：48 项中已落地 44 项、按裁决不做 2 项（第 3、4 项）、待外部验证 2 项（第 21、37 项）。**代码侧缺口为 0**。测试缺口中的第 3、19 项已在本机实跑补齐；剩余缺口只有平台腿与外部环境的运行证据（第 21、37 项，以及第 2、6、12、48 项的 macOS 腿）。平台腿缺运行证据的条目在「缺口」列单列，不改变该项整体判定（该能力已在至少两条腿实跑）。
+**结论**：48 项中已落地 45 项、按裁决不做 2 项（第 3、4 项）、待外部验证 1 项（第 37 项）。**代码侧缺口为 0**。测试缺口中的第 3、19 项已在本机实跑补齐；2026-12-02 第 21、48 项的 macOS 运行证据已补齐（TLS 三跑真证书链与 `DynamicStore` 21 条判据），第 6 项 macOS 系统代理读取腿已实跑对照 `scutil --proxy` 并同批修复省写 IPv4 CIDR 解析缺陷（仍无手工用例）。剩余缺口只有平台腿与外部环境的运行证据（第 37 项，以及第 2、12 项的 macOS 宿主驱动腿——FTL 已修，但帧循环在本机 VMware guest 卡死在 AppKit/LaunchServices XPC）。平台腿缺运行证据的条目在「缺口」列单列，不改变该项整体判定（该能力已在至少两条腿实跑）。
 
 | 编号 | 能力项（§16 摘要） | 实现状态 | 证据（文件 / 符号 / 测试 / 规格） | 缺口 |
 |:---|:---|:---|:---|:---|
 | 1 | Linux TLS 后端=使用方 provider | 已落地 | `cmake/AuroraNetTls.cmake`、`src/aurora/net/tls_openssl.cpp`、`src/aurora/net/tls_mbedtls.cpp`；`tests/unit/utest_net_tls.cpp`；spec §8.8.18 | 无 |
-| 2 | 事件源注册口六宿主一次到位 | 已落地 | `include/aurora/app/event_source_registry.h`（`set_host_driven` / `sources` / `dispatch`）、`src/aurora/app/event_source_registry.cpp`、`tests/unit/utest_app_event_source_registry.cpp`；spec §8.8.2 | 仅缺运行腿：macOS / GLFW 宿主驱动腿本机未实跑（按第 12 项为宿主可选项） |
+| 2 | 事件源注册口六宿主一次到位 | 已落地 | `include/aurora/app/event_source_registry.h`（`set_host_driven` / `sources` / `dispatch`）、`src/aurora/app/event_source_registry.cpp`、`tests/unit/utest_app_event_source_registry.cpp`；spec §8.8.2 | 2026-12-02 `demo_net_http` 的 FTL 已修（异步发起移入首帧值班后），但 macOS 帧循环首帧后卡死在 AppKit `nextEventMatchingMask` → LaunchServices XPC；宿主驱动腿本机仍未实跑完（按第 12 项为宿主可选项） |
 | 3 | wasm WebSocket 首批不做 | 按裁决不做 | `include/aurora/net/websocket.h`（`net-platform-unavailable`）、`tests/unit/utest_net_websocket.cpp`（`wasm_leg_refuses_a_websocket_before_any_socket_starts`，其余触网用例 `AURORA_TEST_SKIP`）；spec §8.8.34 | 无（负向断言已在 wasm 构建的 Node 运行时实跑通过；无代码缺失） |
 | 4 | 平台 HTTP 引擎首批不做 | 按裁决不做 | `src/aurora/net/engine.cpp`（`NullEngine` 装配）、`include/aurora/net/engine.h`；spec §8.8.4 | 无（裁决明确不做，接口留位） |
 | 5 | `Resource` 默认 30 s、`reload()` 不去抖 | 已落地 | `include/aurora/state/resource.h`（`ResourceOptions`）、`tests/unit/utest_state_resource.cpp`；spec `codespec/specification/02-state.md` §5.4 | 无 |
-| 6 | 代理族全量（PAC 除外） | 已落地 | `include/aurora/net/proxy.h`、`src/aurora/net/detail/system_proxy.cpp`、`src/aurora/net/detail/proxy_wire.cpp`、`src/aurora/net/detail/remote_connect.cpp`；`tests/unit/utest_net_proxy.cpp`、`tests/unit/utest_net_proxy_wire.cpp`、`tests/unit/utest_net_system_proxy.cpp`、`tests/unit/utest_net_remote_connect.cpp`、`tests/unit/utest_net_http_proxy.cpp`；spec §8.8.7–§8.8.10 | 仅缺运行腿：macOS 系统代理读取腿只到编译级，且无手工用例 |
+| 6 | 代理族全量（PAC 除外） | 已落地 | `include/aurora/net/proxy.h`、`src/aurora/net/detail/system_proxy.cpp`、`src/aurora/net/detail/proxy_wire.cpp`、`src/aurora/net/detail/remote_connect.cpp`；`tests/unit/utest_net_proxy.cpp`、`tests/unit/utest_net_proxy_wire.cpp`、`tests/unit/utest_net_system_proxy.cpp`、`tests/unit/utest_net_remote_connect.cpp`、`tests/unit/utest_net_http_proxy.cpp`；spec §8.8.7–§8.8.10 | 2026-12-02 已用临时探针实跑对照 `scutil --proxy`（本机无代理配置 + 默认例外 `*.local` / `169.254/16`），同批修复省写 IPv4 CIDR 解析缺陷（`NoProxy::parse` 接受 `169.254/16`）；仍无手工用例 |
 | 7 | charset=UTF-8 + Latin-1 | 已落地 | `src/aurora/net/http.cpp` 字符集解算、`tests/unit/utest_net_http.cpp`；spec §8.8.19 | 无 |
 | 8 | Inspector 路由注册表化 | 已落地 | `src/aurora/inspector/inspector_server.cpp` 路由表、`tests/unit/utest_inspector_server.cpp`；spec §8.8.39 | 无 |
 | 9 | 脱敏=条款+单测+lint | 已落地 | `codespec/CODING_STANDARDS.md` §4.1、`tests/unit/utest_net_observability.cpp`；spec §8.8.38 | 无 |
 | 10 | `RetryPolicy` / `NetPolicy` 首批 | 已落地 | `include/aurora/net/http.h`（`RetryPolicy`）、`include/aurora/net/policy.h`；`tests/unit/utest_net_http_retry.cpp`、`tests/unit/utest_net_policy.cpp`；spec §8.8.23 | 无 |
 | 11 | SPKI pinning 与 TLS 同批 | 已落地 | `include/aurora/net/tls.h`（`pinned_public_keys`）、`tests/unit/utest_net_tls.cpp` pin 反向用例；spec §8.8.18；手工 TC-NET-005 | 无 |
-| 12 | 逐平台等待集并入=宿主可选 | 已落地 | `include/aurora/app/event_source_registry.h`（`set_host_driven`）、`tests/unit/utest_net_engine.cpp`；spec §8.8.5 | 仅缺运行腿：macOS / GLFW 宿主驱动腿未实跑 |
+| 12 | 逐平台等待集并入=宿主可选 | 已落地 | `include/aurora/app/event_source_registry.h`（`set_host_driven`）、`tests/unit/utest_net_engine.cpp`；spec §8.8.5 | 2026-12-02 已定位 macOS 腿卡死在 AppKit/LaunchServices XPC（`MacOSSurface::poll_platform_events`），待真机复核；GLFW 腿未实跑 |
 | 13 | SOCKS5 REP 7/8 → `net-proxy-unsupported` | 已落地 | `src/aurora/net/detail/proxy_wire.cpp`、`tests/unit/utest_net_proxy_wire.cpp`；spec §8.8.8 | 无 |
 | 14 | 数据报截断库内判定 | 已落地 | `src/aurora/net/datagram.cpp`、`tests/unit/utest_net_datagram.cpp`；spec §8.8.14 | 无 |
 | 15 | 本机 IPC 走 AF_UNIX | 已落地 | `src/aurora/net/socket.cpp`、`tests/unit/utest_net_transport.cpp`；spec §8.8.15 | 无 |
@@ -720,7 +720,7 @@ HTTP 语义件的**认证切片**已落地（§16 第 34 项）：新增公共�
 | 18 | 常驻引擎单例不析构 | 已落地 | `src/aurora/net/engine.cpp`（进程级 `shared_engine`）、`tests/unit/utest_net_engine.cpp`；spec §8.8.4 | 无 |
 | 19 | mTLS 拒绝时机 | 已落地 | `tests/unit/utest_net_tls.cpp`（`tls12_reports_a_missing_client_certificate_inside_the_handshake`）、`tests/framework/tls_peer.h`；spec §8.8.18 | 无（`-tls1_2` 的 `-Verify 1` 与无 `-Verify` 两半对照，断言失败落在握手内且码为 `net-tls-handshake-failed`；Windows Schannel 腿实跑通过） |
 | 20 | provider 能力缺口显式失败 | 已落地 | `src/aurora/net/tls_mbedtls.cpp`、`tests/unit/utest_net_tls.cpp`；spec §8.8.18 | 无 |
-| 21 | macOS SecureTransport 仅编译级 | 待外部验证 | `src/aurora/net/tls_securetransport.cpp`、CI `tls-providers` 矩阵的 `macos-securetransport-system` / `macos-securetransport-plus-openssl`；spec §8.8.18 | 仅缺外部运行证据；代码已落地，本机无 Apple SDK |
+| 21 | macOS SecureTransport 仅编译级 | 已落地 | `src/aurora/net/tls_securetransport.cpp`、CI `tls-providers` 矩阵的 `macos-securetransport-system` / `macos-securetransport-plus-openssl`；spec §8.8.18；手工 TC-NET-002~006 的 2026-12-02 macOS 腿（`backends on this leg: securetransport`、`backend : securetransport`） | 无（三跑真证书链握手、SPKI pin 反向、ALPN 与 122469 字节往返均在 Apple 构建实跑，见 `codespec/manual-test/23-net.md` 执行记录） |
 | 22 | fatal alert 映射 | 已落地 | `src/aurora/net/tls.cpp`、`tests/unit/utest_net_test_double.cpp`；spec §8.8.17 | 无 |
 | 23 | core gzip/deflate | 已落地 | `include/aurora/core/compression.h`、`tests/unit/utest_core_compression.cpp`；spec `codespec/specification/01-core.md` §12 | 无 |
 | 24 | HTTP 透明解压 | 已落地 | `src/aurora/net/detail/http_encoding.cpp`、`tests/unit/utest_net_http_encoding.cpp`；spec §8.8.20 | 无 |
@@ -747,7 +747,7 @@ HTTP 语义件的**认证切片**已落地（§16 第 34 项）：新增公共�
 | 45 | 敏感两阶段 | 已落地 | `include/aurora/net/observability.h`、`src/aurora/net/observability.cpp`、`tests/unit/utest_net_observability.cpp`；spec §8.8.38 | 无 |
 | 46 | MCP 24 工具 | 已落地 | `tools/servers/aurora_mcp.cpp`、`tests/integration/itest_mcp.cpp`；spec §8.8.39；手工 TC-NET-008 | 无 |
 | 47 | `use(hook)` 交换钩子 | 已落地 | `include/aurora/net/http_hook.h`（`ExchangeHook`）、`src/aurora/net/detail/http_hook_chain.cpp`、`tests/unit/utest_net_http_hook.cpp`；spec §8.8.40 | 无 |
-| 48 | 链路态监听 | 已落地 | `include/aurora/net/connectivity.h`、`src/aurora/net/connectivity.cpp`、`src/aurora/net/connectivity_probe.cpp`、`src/aurora/net/detail/connectivity_state.cpp`；`tests/unit/utest_net_connectivity.cpp`、`tests/unit/utest_net_connectivity_state.cpp`；spec §8.8.41；手工 TC-NET-009 | 仅缺运行腿：macOS `DynamicStore` 采集腿代码已落地（提交 4ba48adb），手工记录止于 Win32 / WSL |
+| 48 | 链路态监听 | 已落地 | `include/aurora/net/connectivity.h`、`src/aurora/net/connectivity.cpp`、`src/aurora/net/connectivity_probe.cpp`、`src/aurora/net/detail/connectivity_state.cpp`；`tests/unit/utest_net_connectivity.cpp`、`tests/unit/utest_net_connectivity_state.cpp`；spec §8.8.41；手工 TC-NET-009 | 无（macOS `DynamicStore` 采集腿 2026-11-01 与 2026-12-02 两度实跑，21 条判据全 PASS、`source=dynamic_store`） |
 
 **旧表述更正**：进度段原写「发起侧 `Client` 的 `open_sse` 与 `use(hook)` 属剩余项」，与后文「两项已落地」自相矛盾。对账事实是：第 38 项 `open_sse` 与第 47 项 `Client::use(hook)` 均已在 `src/aurora/net/detail/http_sse.cpp` 与 `src/aurora/net/detail/http_hook_chain.cpp` 落地并有单测，§17 序至此无剩余项；相关旧句已按此改写。第 21、37 项此前被进度段按「已落地」叙述，本表按证据收敛为「待外部验证」，不外推成功。
 

@@ -304,7 +304,34 @@ auto split_exception_entry(std::string_view entry, std::string_view &host_part, 
     return true;
 }
 
-/// @brief 解析 CIDR 形态的例外项（`10.0.0.0/8`、`fd00::/8`、`0.0.0.0/0`）。
+/// @brief 把省写的 IPv4 地址补齐到四段（`169.254/16` → `169.254.0.0/16`）。
+///
+/// macOS 系统代理例外表默认就写 `169.254/16`；只认四段式会把它判成畸形地址，进而让整份
+/// 系统代理读取在「根本没配代理」的正常机器上失败。省写只补尾部零段，不猜数字含义：
+/// 越界的段值仍交回 `Endpoint::from_ip` 原样拒绝。IPv6 无省写形态，原样交回。
+/// @param addr CIDR 的主机部分。
+/// @return 补齐后的地址；本就四段或 IPv6 时返回空（调用方用原串）。
+[[nodiscard]] auto expand_abbreviated_ipv4(std::string_view addr) -> std::optional<std::string> {
+    if (addr.find(':') != std::string_view::npos) {
+        return std::nullopt;
+    }
+    std::size_t dots = 0;
+    for (const char c : addr) {
+        if (c == '.') {
+            ++dots;
+        }
+    }
+    if (dots >= 3U) {
+        return std::nullopt;
+    }
+    std::string out{addr};
+    for (std::size_t i = dots; i < 3U; ++i) {
+        out += ".0";
+    }
+    return out;
+}
+
+/// @brief 解析 CIDR 形态的例外项（`10.0.0.0/8`、`169.254/16`、`fd00::/8`、`0.0.0.0/0`）。
 ///
 /// 只给原因片段，不重复回显项文本——上层 `NoProxy::parse` 统一加上「第几条 + 原文」语境。
 /// @param entry 单项文本（含 `/`）。
@@ -315,7 +342,9 @@ auto parse_cidr_entry(std::string_view entry) -> Result<NoProxy::Rule> {
     if (!parse_decimal(entry.substr(slash + 1), 128U, bits)) {
         return config_error("invalid CIDR prefix length");
     }
-    const auto endpoint = Endpoint::from_ip(entry.substr(0, slash), 0);
+    const std::string_view host = entry.substr(0, slash);
+    const auto expanded = expand_abbreviated_ipv4(host);
+    const auto endpoint = Endpoint::from_ip(expanded ? std::string_view{*expanded} : host, 0);
     if (!endpoint) {
         return config_error_from(endpoint.error(), "invalid CIDR address");
     }
