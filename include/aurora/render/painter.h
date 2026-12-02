@@ -333,44 +333,54 @@ class Painter {
     auto color_matrix_region(const Rect &region, const ColorMatrix &matrix, float strength = 1.0F) -> void;
 
     /// @brief 形状背景滤镜：对 `region` 背后的已绘像素按 spec 做模糊 + 颜色调整 + 染色。
-    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」
-    /// （不画、不改像素；同参数重复调用不重复告警）。
+    /// 三段依次生效，各段参数为默认值时跳过；`corner_radius > 0` 且 `respect_shape` 时按形状
+    /// 覆盖度加权，覆盖度为 0 的像素逐位退回效果前（形状外不写、不参与模糊采样）。
+    /// `corner_radius = 0` 与「`blur_region` → `color_matrix_region` → `blend_region`」串联逐位等价。
     /// @param region 作用区域（逻辑 dp）。
     /// @param spec 滤镜参数（见 `BackdropFilterSpec`）。
     auto backdrop_filter_region(const Rect &region, const BackdropFilterSpec &spec) -> void;
 
     /// @brief 背景折射：把形状内像素按「朝中心方向 + 边缘带位移」重采样模拟透镜。
-    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// 位移在形状边界处取 `strength`、向内随 `edge_width` 线性衰减到 0；双线性取样自效果前
+    /// 快照，越界钳制到区域边界；`chromatic_shift` 给 R / B 通道各加一档反向位移。
+    /// `strength <= 0` 或 `edge_width <= 0` 逐位不变。
     /// @param region 作用区域（逻辑 dp）。
     /// @param spec 折射参数（见 `RefractionSpec`）。
     auto refract_region(const Rect &region, const RefractionSpec &spec) -> void;
 
     /// @brief 形状阴影：按 spec 绘制外阴影（圆角形状 / spread / 高斯近似）。
-    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// 投影域为形状按 `spread` 外扩后整体偏移；`blur > 0` 时内部整块填充、外侧按形状距离场
+    /// 线性衰减，`blur = 0` 退化为硬边填充；`inner = true` 只画形状内侧并按内侧深度衰减。
+    /// `corner_radius = 0` 且 `spread = 0` 且非内阴影时与既有矩形阴影逐位一致。
     /// @param shape 源形状矩形（逻辑 dp）。
     /// @param spec 阴影参数（见 `ShadowSpec`）。
     auto draw_shadow(const Rect &shape, const ShadowSpec &spec) -> void;
 
     /// @brief 渐变描边：沿圆角矩形轮廓向内绘制 `spec.width` dp 描边带（纯色 / 渐变档）。
-    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// 带状覆盖度与羽化口径与单色版一致（中心线 `width/2`、两侧 1px 羽化），源色沿
+    /// `angle_deg` 轴在盒内投影取渐变样；色标不足两枚或与停靠长度不等时回落 `spec.color` 纯色档
+    /// （与既有单色描边逐位一致）。
     /// @param shape 外框矩形（逻辑 dp）。
     /// @param spec 描边参数（见 `BorderSpec`）。
     auto draw_rounded_border(const Rect &shape, const BorderSpec &spec) -> void;
 
     /// @brief 噪声颗粒：按确定性种子对 `region` 内像素叠加噪声层（同 seed 同输出）。
-    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// 胞元按绝对物理像素切分（`cell_size` dp，<1 视同 1），同胞元同值；每通道用与
+    /// `blend_region` 同一算式与 `mode` 混合、强度取 `intensity`，alpha 通道不参与。
+    /// `intensity = 0` 逐位不变。
     /// @param region 作用区域（逻辑 dp）。
     /// @param spec 噪声参数（见 `NoiseSpec`）。
     auto noise_region(const Rect &region, const NoiseSpec &spec) -> void;
 
     /// @brief 填充抗锯齿椭圆（`bounds` 的内切椭圆，SDF 覆盖度 1px 羽化）。
-    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// 距离场为归一化半径差乘短半轴，覆盖度 `saturate(0.5 − d)` 与圆角裁剪同口径；
+    /// 非正尺寸或全透明色不写像素。
     /// @param bounds 外接矩形（逻辑 dp）。
     /// @param color 填充色。
     auto fill_ellipse(const Rect &bounds, Color color) -> void;
 
     /// @brief 描边抗锯齿椭圆轮廓（`thickness` dp 环带，向内夹取）。
-    /// 契约已定，像素实现由材质效果后续提案承接：当前为「记录一次 Warn 后跳过」。
+    /// 环带以椭圆周线为中心线、向两侧各 `thickness/2`，边缘 1px 羽化（与圆角描边同式）。
     /// @param bounds 外接矩形（逻辑 dp）。
     /// @param thickness 环带宽度（逻辑 dp）。
     /// @param color 描边色。
@@ -574,6 +584,10 @@ class Painter {
     /// @brief `blur_region` 分离式两遍的中间缓冲（容量 ≥ 区域宽×高×4 字节）；按容量复用，
     /// 避免每帧分配与零初始化（水平遍会整块覆写，无需预清零）。
     std::vector<std::uint8_t> blur_scratch_;
+    /// @brief 效果原语的区域快照缓冲（容量 ≥ 区域宽×高×4 字节）：背景滤镜要在「形状外不写」时
+    /// 拿模糊前的像素回填，折射要按位移重采样效果前的像素。与 `blur_scratch_` 同形态按容量复用
+    /// （两块必须并存：模糊内核自身占用 `blur_scratch_` 作水平遍中间态）。
+    std::vector<std::uint8_t> effect_scratch_;
     /// @brief `draw_image` 缩放路径的列映射暂存（按列分解为三个并列数组，供 SIMD 内核连续读取）；
     /// 按容量复用，避免每次调用分配临时表。
     std::vector<int> image_i0_;  ///< 源列左下标（已钳制到图宽内）

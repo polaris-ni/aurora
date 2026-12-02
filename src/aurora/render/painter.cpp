@@ -6,11 +6,12 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <utility>
 
-#include "aurora/core/log.h"
 #include "aurora/core/math.h"
 #include "aurora/perf/counters.h"
+#include "aurora/render/detail/effect_kernel.h"
 #include "aurora/render/detail/frame_base.h"
 #include "aurora/render/detail/gamma_lut.h"
 #include "aurora/render/detail/glyph_blit.h"
@@ -3501,62 +3502,18 @@ auto Painter::blend_region(const Rect &region, BlendMode mode, Color tint, float
     }
     AURORA_PROFILE_COUNT(draw_calls, 1);
     AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0));
-    const int tr = tint.r;
-    const int tg = tint.g;
-    const int tb = tint.b;
     // 每通道的混合结果只取决于「目标通道值 + 该通道 tint」，故把当前模式折算成三张 256 项
     // 查表：像素循环里只剩查表与强度 lerp（原实现每像素一次 switch 与最多 6 次整除）。
+    // 查表即 `detail::blend_channel` 按 tint 预展开，与噪声颗粒等新效果路径同一算式，
+    // 两条路径不可能口径漂移。
     std::array<int, 256> lut_r{};
     std::array<int, 256> lut_g{};
     std::array<int, 256> lut_b{};
     for (int v = 0; v < 256; ++v) {
-        switch (mode) {
-            case BlendMode::Normal:
-                lut_r[v] = tr;
-                lut_g[v] = tg;
-                lut_b[v] = tb;
-                break;
-            case BlendMode::Multiply:
-                lut_r[v] = v * tr / 255;
-                lut_g[v] = v * tg / 255;
-                lut_b[v] = v * tb / 255;
-                break;
-            case BlendMode::Screen:
-                lut_r[v] = 255 - ((255 - v) * (255 - tr) / 255);
-                lut_g[v] = 255 - ((255 - v) * (255 - tg) / 255);
-                lut_b[v] = 255 - ((255 - v) * (255 - tb) / 255);
-                break;
-            case BlendMode::Overlay:
-                lut_r[v] = v < 128 ? 2 * v * tr / 255 : 255 - (2 * (255 - v) * (255 - tr) / 255);
-                lut_g[v] = v < 128 ? 2 * v * tg / 255 : 255 - (2 * (255 - v) * (255 - tg) / 255);
-                lut_b[v] = v < 128 ? 2 * v * tb / 255 : 255 - (2 * (255 - v) * (255 - tb) / 255);
-                break;
-            case BlendMode::Darken:
-                lut_r[v] = std::min(v, tr);
-                lut_g[v] = std::min(v, tg);
-                lut_b[v] = std::min(v, tb);
-                break;
-            case BlendMode::Lighten:
-                lut_r[v] = std::max(v, tr);
-                lut_g[v] = std::max(v, tg);
-                lut_b[v] = std::max(v, tb);
-                break;
-            case BlendMode::Difference:
-                lut_r[v] = std::abs(v - tr);
-                lut_g[v] = std::abs(v - tg);
-                lut_b[v] = std::abs(v - tb);
-                break;
-            case BlendMode::Exclusion:
-                lut_r[v] = v + tr - (2 * v * tr / 255);
-                lut_g[v] = v + tg - (2 * v * tg / 255);
-                lut_b[v] = v + tb - (2 * v * tb / 255);
-                break;
-            default:
-                lut_r[v] = v;
-                lut_g[v] = v;
-                lut_b[v] = v;
-                break;
-        }
+        const std::size_t idx = static_cast<std::size_t>(v);
+        lut_r[idx] = detail::blend_channel(mode, tint.r, v);
+        lut_g[idx] = detail::blend_channel(mode, tint.g, v);
+        lut_b[idx] = detail::blend_channel(mode, tint.b, v);
     }
     const bool rounded_clip = has_rounded_clip_;
     for (int y = y0; y < y1; ++y) {
@@ -3698,18 +3655,99 @@ auto Painter::mask_region(const Rect &region, ShaderMaskKind kind, float strengt
 }
 
 // ---- 材质效果原语（契约见 effects.h / painter.h）----
-// 像素实现分两档：color_matrix_region 为参考效果完整落地；其余原语契约已冻结（命令可录制、
-// 可回放、能力位可查询），像素实现由材质效果后续提案承接——直绘路径记录一次 Warn 后跳过。
+// 效果命令是区域级操作：只改写指定矩形内的已绘像素，不把效果后的像素读回参与后续几何。
+// 像素算术的可复用部分（通道混合、颜色矩阵、噪声哈希、椭圆距离场）在 detail/effect_kernel.h。
 
 namespace {
-/// @brief 材质效果像素实现尚未落地时的一次性告警（单线程 UI，进程级只发一次）。
-/// @param name 首次触发时的原语名（仅用于定位是哪一类效果最先被调用）。
-auto warn_effect_pixel_pending(const char *name) -> void {
-    static bool warned = false;
-    if (!warned) {
-        warned = true;
-        AURORA_LOG_WARN("render", "material effect pixel path not implemented yet (first seen: ", name,
-                        "); the command is recorded but skipped on direct paint");
+/// @brief 效果原语的区域迭代范围：逻辑 dp 矩形按 DPR 放大后与画布求交（物理像素）。
+///
+/// 取整口径与 `blur_region` / `blend_region` / `color_matrix_region` 完全一致（左/上 floor、
+/// 右/下 ceil 后夹到画布）。裁剪栈的收缩仍须由调用方走成员函数 `shrink_to_clips`。
+/// @param region 效果区域（逻辑 dp）。
+/// @param scale 设备像素比。
+/// @param width 画布宽（物理像素）。
+/// @param height 画布高（物理像素）。
+/// @param x0 迭代左界（物理像素，原地输出）。
+/// @param y0 迭代上界（物理像素，原地输出）。
+/// @param x1 迭代右界（物理像素，半开，原地输出）。
+/// @param y1 迭代下界（物理像素，半开，原地输出）。
+/// @return 交集非空返回 true；为空返回 false（调用方应早退）。
+auto effect_px_bounds(const Rect &region, float scale, int width, int height, int &x0, int &y0, int &x1, int &y1)
+    -> bool {
+    const Rect pr = scale_rect(region, scale);
+    x0 = std::max(0, static_cast<int>(std::floor(pr.origin.x)));
+    y0 = std::max(0, static_cast<int>(std::floor(pr.origin.y)));
+    x1 = std::min(width, static_cast<int>(std::ceil(pr.origin.x + pr.size.width)));
+    y1 = std::min(height, static_cast<int>(std::ceil(pr.origin.y + pr.size.height)));
+    return x1 > x0 && y1 > y0;
+}
+
+/// @brief 圆角盒形状的抗锯齿覆盖度：形状内 1、边界 1 像素羽化、形状外 0。
+///
+/// 与 `ClipRegion::coverage` 的圆角分支同式（`saturate(0.5 − sd)`），采样点同为整数像素坐标，
+/// 故「效果形状」与「裁剪形状」在同参数下边缘逐位一致。
+/// @param x 物理像素列。
+/// @param y 物理像素行。
+/// @param shape 形状盒（物理像素，可含小数边）。
+/// @param radius 圆角半径（物理像素）。
+/// @return 覆盖度 [0,1]。
+auto shape_coverage(float x, float y, const Rect &shape, float radius) -> float {
+    return aurora::saturate(0.5F - sd_round_rect(x, y, shape, radius));
+}
+
+/// @brief 逐行快照区域像素到调用方缓冲（缓冲紧凑：行跨距 = 区域宽 × 4）。
+/// @param src 帧缓冲首像素。
+/// @param stride_px 帧缓冲行跨距（像素）。
+/// @param x0 区域左界（物理像素，含）。
+/// @param y0 区域上界（物理像素，含）。
+/// @param x1 区域右界（物理像素，半开）。
+/// @param y1 区域下界（物理像素，半开）。
+/// @param dst 快照首字节（容量 ≥ 区域宽×高×4）。
+auto snapshot_region(const std::uint8_t *src, int stride_px, int x0, int y0, int x1, int y1, std::uint8_t *dst)
+    -> void {
+    const std::size_t row_bytes = static_cast<std::size_t>(x1 - x0) * 4U;
+    for (int y = y0; y < y1; ++y) {
+        const std::uint8_t *s =
+            src +
+            (((static_cast<std::size_t>(y) * static_cast<std::size_t>(stride_px)) + static_cast<std::size_t>(x0)) * 4U);
+        std::memcpy(dst + (static_cast<std::size_t>(y - y0) * row_bytes), s, row_bytes);
+    }
+}
+
+/// @brief 紧凑快照上的双线性取样，坐标以区域左上为原点、钳制到区域内。
+///
+/// 采样点按「像素 i 覆盖 [i, i+1)」的左上锚定解释（与 `blend_pixel` 的整数坐标口径一致），
+/// 四邻权重由小数部分直接给出，故同一输入恒得同一输出。
+/// @param buf 快照首字节（紧凑行跨距 = 区域宽 × 4）。
+/// @param w 区域宽（像素）。
+/// @param h 区域高（像素）。
+/// @param sx 采样 x（区域局部坐标，可含小数、可越界）。
+/// @param sy 采样 y（区域局部坐标）。
+/// @return 插值后的四通道值（0..255）。
+auto sample_bilinear(const std::uint8_t *buf, int w, int h, float sx, float sy, std::uint8_t out[4]) -> void {
+    const float max_x = static_cast<float>(w - 1);
+    const float max_y = static_cast<float>(h - 1);
+    const float cx = std::clamp(sx, 0.0F, max_x);
+    const float cy = std::clamp(sy, 0.0F, max_y);
+    const int x0 = static_cast<int>(std::floor(cx));
+    const int y0 = static_cast<int>(std::floor(cy));
+    const int x1 = std::min(x0 + 1, w - 1);
+    const int y1 = std::min(y0 + 1, h - 1);
+    const float tx = cx - static_cast<float>(x0);
+    const float ty = cy - static_cast<float>(y0);
+    const std::size_t stride = static_cast<std::size_t>(w) * 4U;
+    const std::uint8_t *top_left = buf + (static_cast<std::size_t>(y0) * stride) + (static_cast<std::size_t>(x0) * 4U);
+    const std::uint8_t *top_right = buf + (static_cast<std::size_t>(y0) * stride) + (static_cast<std::size_t>(x1) * 4U);
+    const std::uint8_t *low_left = buf + (static_cast<std::size_t>(y1) * stride) + (static_cast<std::size_t>(x0) * 4U);
+    const std::uint8_t *low_right = buf + (static_cast<std::size_t>(y1) * stride) + (static_cast<std::size_t>(x1) * 4U);
+    for (int k = 0; k < 4; ++k) {
+        const float top = static_cast<float>(top_left[k]) +
+                          (tx * (static_cast<float>(top_right[k]) - static_cast<float>(top_left[k])));
+        const float bottom = static_cast<float>(low_left[k]) +
+                             (tx * (static_cast<float>(low_right[k]) - static_cast<float>(low_left[k])));
+        // 量化口径与颜色矩阵一致：v ∈ [0,255]，+0.5 后截断即四舍五入。
+        // NOLINTNEXTLINE(bugprone-incorrect-roundings) 非负域内 +0.5 截断等价 lround
+        out[k] = aurora::saturate_u8(static_cast<int>((top + (ty * (bottom - top))) + 0.5F));
     }
 }
 }  // namespace
@@ -3754,27 +3792,8 @@ auto Painter::color_matrix_region(const Rect &region, const ColorMatrix &matrix,
     }
     AURORA_PROFILE_COUNT(draw_calls, 1);
     AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0));
-    // 矩阵行预展开为标量（消除像素循环内的下标运算）。
-    const float m00 = matrix.m[0];
-    const float m01 = matrix.m[1];
-    const float m02 = matrix.m[2];
-    const float m03 = matrix.m[3];
-    const float m04 = matrix.m[4];
-    const float m10 = matrix.m[5];
-    const float m11 = matrix.m[6];
-    const float m12 = matrix.m[7];
-    const float m13 = matrix.m[8];
-    const float m14 = matrix.m[9];
-    const float m20 = matrix.m[10];
-    const float m21 = matrix.m[11];
-    const float m22 = matrix.m[12];
-    const float m23 = matrix.m[13];
-    const float m24 = matrix.m[14];
-    const float m30 = matrix.m[15];
-    const float m31 = matrix.m[16];
-    const float m32 = matrix.m[17];
-    const float m33 = matrix.m[18];
-    const float m34 = matrix.m[19];
+    // 矩阵行预展开为循环不变形态（逐像素算术见 detail::apply_color_matrix，与背景滤镜的调整段共用）。
+    const detail::ColorMatrixRows rows = detail::make_color_matrix_rows(matrix);
     const bool rounded_clip = has_rounded_clip_;
     for (int y = y0; y < y1; ++y) {
         std::uint8_t *row = pixels_.data() + ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) * 4U) +
@@ -3791,36 +3810,8 @@ auto Painter::color_matrix_region(const Rect &region, const ColorMatrix &matrix,
                 }
                 s = strength * cov;
             }
-            std::uint8_t *p = row + (static_cast<std::size_t>(x - x0) * 4U);
             // sRGB 空间逐像素乘加：输入归一化 [0,1]，输出夹取后四舍五入回 8bit（确定性口径）。
-            const float fr = static_cast<float>(p[0]) / 255.0F;
-            const float fg = static_cast<float>(p[1]) / 255.0F;
-            const float fb = static_cast<float>(p[2]) / 255.0F;
-            const float fa = static_cast<float>(p[3]) / 255.0F;
-            const float out_r = std::clamp((m00 * fr) + (m01 * fg) + (m02 * fb) + (m03 * fa) + m04, 0.0F, 1.0F);
-            const float out_g = std::clamp((m10 * fr) + (m11 * fg) + (m12 * fb) + (m13 * fa) + m14, 0.0F, 1.0F);
-            const float out_b = std::clamp((m20 * fr) + (m21 * fg) + (m22 * fb) + (m23 * fa) + m24, 0.0F, 1.0F);
-            const float out_a = std::clamp((m30 * fr) + (m31 * fg) + (m32 * fb) + (m33 * fa) + m34, 0.0F, 1.0F);
-            // NOLINTNEXTLINE(bugprone-incorrect-roundings) x ∈ [0,1]，+0.5 精确，截断即四舍五入（同 gamma_lut 口径）
-            const int nr = static_cast<int>((out_r * 255.0F) + 0.5F);
-            // NOLINTNEXTLINE(bugprone-incorrect-roundings) 同上
-            const int ng = static_cast<int>((out_g * 255.0F) + 0.5F);
-            // NOLINTNEXTLINE(bugprone-incorrect-roundings) 同上
-            const int nb = static_cast<int>((out_b * 255.0F) + 0.5F);
-            // NOLINTNEXTLINE(bugprone-incorrect-roundings) 同上
-            const int na = static_cast<int>((out_a * 255.0F) + 0.5F);
-            // 强度插值与 blend_region 同式（向零截断），保证同一效果族确定性一致。
-            if (s >= 1.0F) {
-                p[0] = aurora::saturate_u8(nr);
-                p[1] = aurora::saturate_u8(ng);
-                p[2] = aurora::saturate_u8(nb);
-                p[3] = aurora::saturate_u8(na);
-            } else {
-                p[0] = aurora::saturate_u8(p[0] + static_cast<int>(s * static_cast<float>(nr - p[0])));
-                p[1] = aurora::saturate_u8(p[1] + static_cast<int>(s * static_cast<float>(ng - p[1])));
-                p[2] = aurora::saturate_u8(p[2] + static_cast<int>(s * static_cast<float>(nb - p[2])));
-                p[3] = aurora::saturate_u8(p[3] + static_cast<int>(s * static_cast<float>(na - p[3])));
-            }
+            detail::apply_color_matrix(row + (static_cast<std::size_t>(x - x0) * 4U), rows, s);
         }
     }
 }
@@ -3838,7 +3829,143 @@ auto Painter::backdrop_filter_region(const Rect &region, const BackdropFilterSpe
         recording_stack_.back()->push_cmd(cmd);
         return;
     }
-    warn_effect_pixel_pending("backdrop_filter_region");
+    detail::PaintTimer guard{&g_pt.region};
+    if (width_ <= 0 || height_ <= 0) {
+        return;
+    }
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    if (!effect_px_bounds(region, scale_, width_, height_, x0, y0, x1, y1)) {
+        return;
+    }
+    if (!shrink_to_clips(x0, y0, x1, y1)) {
+        return;
+    }
+    AURORA_PROFILE_COUNT(draw_calls, 1);
+    AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0));
+
+    const Rect pr = scale_rect(region, scale_);
+    const float rad = spec.corner_radius * scale_;
+    const bool shaped = spec.respect_shape && rad > 0.0F;
+    // 三段合成的开关：颜色调整恒等（含 ColorAdjust{} 默认值）与染色强度为 0 时各自整段跳过。
+    const ColorMatrix adjust = spec.adjust.matrix();
+    const bool adjust_on = !(adjust.m == ColorMatrix::identity().m);
+    const detail::ColorMatrixRows rows = detail::make_color_matrix_rows(adjust);
+    const float tint_strength = aurora::saturate(spec.tint_strength);
+    const bool tint_on = tint_strength > 0.0F;
+    // 染色查表与 `blend_region` 同一算式（detail::blend_channel 按 tint 预展开）；
+    // 与区域混合族一致，tint 的 alpha 不参与强度（强度只由 tint_strength 决定）。
+    std::array<int, 256> lut_r{};
+    std::array<int, 256> lut_g{};
+    std::array<int, 256> lut_b{};
+    if (tint_on) {
+        for (int v = 0; v < 256; ++v) {
+            const std::size_t idx = static_cast<std::size_t>(v);
+            lut_r[idx] = detail::blend_channel(spec.tint_mode, spec.tint.r, v);
+            lut_g[idx] = detail::blend_channel(spec.tint_mode, spec.tint.g, v);
+            lut_b[idx] = detail::blend_channel(spec.tint_mode, spec.tint.b, v);
+        }
+    }
+    // 形状档的模糊要「形状外不写、不多采」：先快照，再把形状外（覆盖度为 0）清成透明供模糊核采样，
+    // 模糊后逐像素按覆盖度从快照还原/插值。边界半像素保留原色参与采样，避免向内拖出一圈暗边。
+    const bool snapshot = shaped && spec.blur_radius > 0.0F;
+    if (spec.blur_radius > 0.0F) {
+        const int rw = x1 - x0;
+        const int rh = y1 - y0;
+        const std::size_t bytes = static_cast<std::size_t>(rw) * static_cast<std::size_t>(rh) * 4U;
+        if (snapshot) {
+            if (effect_scratch_.size() < bytes) {
+                effect_scratch_.resize(bytes);
+            }
+            snapshot_region(pixels_.data(), width_, x0, y0, x1, y1, effect_scratch_.data());
+            for (int y = y0; y < y1; ++y) {
+                std::uint8_t *row =
+                    pixels_.data() + ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) * 4U);
+                for (int x = x0; x < x1; ++x) {
+                    if (shape_coverage(static_cast<float>(x), static_cast<float>(y), pr, rad) > 0.0F) {
+                        continue;
+                    }
+                    std::uint8_t *p = row + (static_cast<std::size_t>(x) * 4U);
+                    p[0] = 0;
+                    p[1] = 0;
+                    p[2] = 0;
+                    p[3] = 0;
+                }
+            }
+        }
+        if (blur_scratch_.size() < bytes) {
+            blur_scratch_.resize(bytes);
+        }
+        const int r = std::max(1, static_cast<int>(spec.blur_radius * scale_));
+        aurora::detail::blur_region(pixels_.data(), width_, x0, y0, rw, rh, r, blur_scratch_.data());
+    }
+    if (!snapshot && !adjust_on && !tint_on) {
+        return;  // 矩形模糊（或空参数）：模糊内核已就地完成，无需第二遍
+    }
+    const std::size_t snap_stride = static_cast<std::size_t>(x1 - x0) * 4U;
+    const bool rounded_clip = has_rounded_clip_;
+    for (int y = y0; y < y1; ++y) {
+        std::uint8_t *row = pixels_.data() + ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) * 4U) +
+                            (static_cast<std::size_t>(x0) * 4U);
+        const std::uint8_t *snap_row =
+            snapshot ? effect_scratch_.data() + (static_cast<std::size_t>(y - y0) * snap_stride) : nullptr;
+        for (int x = x0; x < x1; ++x) {
+            std::uint8_t *p = row + (static_cast<std::size_t>(x - x0) * 4U);
+            float cov = 1.0F;
+            if (shaped) {
+                const float scov = shape_coverage(static_cast<float>(x), static_cast<float>(y), pr, rad);
+                if (scov <= 0.0F) {
+                    // 形状外：有快照说明模糊动过这里，逐通道退回效果前像素；没动过则原样跳过。
+                    if (snapshot) {
+                        const std::uint8_t *s = snap_row + (static_cast<std::size_t>(x - x0) * 4U);
+                        p[0] = s[0];
+                        p[1] = s[1];
+                        p[2] = s[2];
+                        p[3] = s[3];
+                    }
+                    continue;
+                }
+                if (snapshot && scov < 1.0F) {
+                    const std::uint8_t *s = snap_row + (static_cast<std::size_t>(x - x0) * 4U);
+                    for (int k = 0; k < 4; ++k) {
+                        p[k] = aurora::saturate_u8(s[k] + static_cast<int>(scov * static_cast<float>(p[k] - s[k])));
+                    }
+                }
+                cov = scov;
+            }
+            if (rounded_clip) {
+                for (const ClipRegion &cr : clip_stack_) {
+                    cov *= cr.coverage(static_cast<float>(x), static_cast<float>(y));
+                }
+                if (cov <= 0.0F) {
+                    continue;
+                }
+            }
+            if (adjust_on) {
+                detail::apply_color_matrix(p, rows, cov);
+            }
+            if (tint_on) {
+                const float s = tint_strength * cov;
+                const int sr = p[0];
+                const int sg = p[1];
+                const int sb = p[2];
+                const int br = lut_r[static_cast<std::size_t>(sr)];
+                const int bg = lut_g[static_cast<std::size_t>(sg)];
+                const int bb = lut_b[static_cast<std::size_t>(sb)];
+                if (s >= 1.0F) {
+                    p[0] = aurora::saturate_u8(br);
+                    p[1] = aurora::saturate_u8(bg);
+                    p[2] = aurora::saturate_u8(bb);
+                    continue;
+                }
+                p[0] = aurora::saturate_u8(sr + static_cast<int>(s * static_cast<float>(br - sr)));
+                p[1] = aurora::saturate_u8(sg + static_cast<int>(s * static_cast<float>(bg - sg)));
+                p[2] = aurora::saturate_u8(sb + static_cast<int>(s * static_cast<float>(bb - sb)));
+            }
+        }
+    }
 }
 
 auto Painter::refract_region(const Rect &region, const RefractionSpec &spec) -> void {
@@ -3852,7 +3979,100 @@ auto Painter::refract_region(const Rect &region, const RefractionSpec &spec) -> 
         recording_stack_.back()->push_cmd(cmd);
         return;
     }
-    warn_effect_pixel_pending("refract_region");
+    detail::PaintTimer guard{&g_pt.region};
+    if (width_ <= 0 || height_ <= 0) {
+        return;
+    }
+    // 位移为 0 或带宽非法：逐位不变（折射是重采样，无源即无差）。
+    if (spec.strength <= 0.0F || spec.edge_width <= 0.0F) {
+        return;
+    }
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    if (!effect_px_bounds(region, scale_, width_, height_, x0, y0, x1, y1)) {
+        return;
+    }
+    if (!shrink_to_clips(x0, y0, x1, y1)) {
+        return;
+    }
+    AURORA_PROFILE_COUNT(draw_calls, 1);
+    AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0));
+    const int rw = x1 - x0;
+    const int rh = y1 - y0;
+    const std::size_t bytes = static_cast<std::size_t>(rw) * static_cast<std::size_t>(rh) * 4U;
+    if (effect_scratch_.size() < bytes) {
+        effect_scratch_.resize(bytes);
+    }
+    // 位移读取的是「效果前」的像素，故整块快照后再写回，避免同帧内被自身污染。
+    snapshot_region(pixels_.data(), width_, x0, y0, x1, y1, effect_scratch_.data());
+
+    const Rect pr = scale_rect(region, scale_);
+    const float rad = spec.respect_shape ? (spec.corner_radius * scale_) : 0.0F;
+    const float cx = pr.origin.x + (pr.size.width * 0.5F);
+    const float cy = pr.origin.y + (pr.size.height * 0.5F);
+    const float strength_px = spec.strength * scale_;
+    const float edge_px = spec.edge_width * scale_;
+    const float chroma_px = spec.chromatic_shift * scale_;
+    std::uint8_t channels[4];
+    const bool rounded_clip = has_rounded_clip_;
+    for (int y = y0; y < y1; ++y) {
+        std::uint8_t *row = pixels_.data() + ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) * 4U) +
+                            (static_cast<std::size_t>(x0) * 4U);
+        for (int x = x0; x < x1; ++x) {
+            const auto fx = static_cast<float>(x);
+            const auto fy = static_cast<float>(y);
+            float cov = 1.0F;
+            if (spec.respect_shape) {
+                cov = shape_coverage(fx, fy, pr, rad);
+                if (cov <= 0.0F) {
+                    continue;  // 形状外像素不位移、不重采
+                }
+            }
+            if (rounded_clip) {
+                for (const ClipRegion &cr : clip_stack_) {
+                    cov *= cr.coverage(fx, fy);
+                }
+                if (cov <= 0.0F) {
+                    continue;
+                }
+            }
+            const float dx = cx - fx;
+            const float dy = cy - fy;
+            const float len = std::sqrt((dx * dx) + (dy * dy));
+            if (len <= 0.0F) {
+                continue;  // 盒心：方向无定义，位移为 0
+            }
+            const float ux = dx / len;
+            const float uy = dy / len;
+            // 位移强度沿「到形状边界的内侧深度」线性衰减：边界处最大、向内越过带宽归零。
+            const float depth = std::max(0.0F, -sd_round_rect(fx, fy, pr, rad));
+            const float mag = strength_px * (1.0F - (std::min(depth, edge_px) / edge_px));
+            if (mag <= 0.0F) {
+                continue;
+            }
+            std::uint8_t *p = row + (static_cast<std::size_t>(x - x0) * 4U);
+            const float sx = static_cast<float>(x - x0) + (ux * mag);
+            const float sy = static_cast<float>(y - y0) + (uy * mag);
+            if (chroma_px == 0.0F) {
+                sample_bilinear(effect_scratch_.data(), rw, rh, sx, sy, channels);
+                for (int k = 0; k < 4; ++k) {
+                    p[k] = aurora::saturate_u8(p[k] + static_cast<int>(cov * static_cast<float>(channels[k] - p[k])));
+                }
+                continue;
+            }
+            // 色散：R 沿位移方向多走一档、B 少走一档（G 保持主位移），模拟厚玻璃的棱镜边缘。
+            sample_bilinear(effect_scratch_.data(), rw, rh, sx + (ux * chroma_px), sy + (uy * chroma_px), channels);
+            p[0] = aurora::saturate_u8(p[0] + static_cast<int>(cov * static_cast<float>(channels[0] - p[0])));
+            sample_bilinear(effect_scratch_.data(), rw, rh, sx, sy, channels);
+            p[1] = aurora::saturate_u8(p[1] + static_cast<int>(cov * static_cast<float>(channels[1] - p[1])));
+            sample_bilinear(effect_scratch_.data(), rw, rh, sx - (ux * chroma_px), sy - (uy * chroma_px), channels);
+            p[2] = aurora::saturate_u8(p[2] + static_cast<int>(cov * static_cast<float>(channels[2] - p[2])));
+            sample_bilinear(effect_scratch_.data(), rw, rh, sx, sy, channels);
+            p[3] = aurora::saturate_u8(p[3] + static_cast<int>(cov * static_cast<float>(channels[3] - p[3])));
+        }
+    }
 }
 
 auto Painter::draw_shadow(const Rect &shape, const ShadowSpec &spec) -> void {
@@ -3866,7 +4086,74 @@ auto Painter::draw_shadow(const Rect &shape, const ShadowSpec &spec) -> void {
         recording_stack_.back()->push_cmd(cmd);
         return;
     }
-    warn_effect_pixel_pending("draw_shadow(spec)");
+    // 退化档（直角、无外扩、外阴影）与既有矩形阴影逐位一致，直接委托，保证零行为变更。
+    if (spec.corner_radius <= 0.0F && spec.spread == 0.0F && !spec.inner) {
+        draw_shadow(shape, spec.offset_x, spec.offset_y, spec.blur, spec.color);
+        return;
+    }
+    detail::PaintTimer guard{&g_pt.shadow};
+    if (width_ <= 0 || height_ <= 0 || spec.color.a == 0) {
+        return;
+    }
+    // 投影域 = 形状按 spread 四边外扩（负值内收）后整体偏移。
+    const Rect grown{.origin = Point{.x = shape.origin.x + spec.offset_x - spec.spread,
+                                     .y = shape.origin.y + spec.offset_y - spec.spread},
+                     .size = Size{.width = shape.size.width + (spec.spread * 2.0F),
+                                  .height = shape.size.height + (spec.spread * 2.0F)}};
+    const Rect spr = scale_rect(grown, scale_);
+    if (spr.size.width <= 0.0F || spr.size.height <= 0.0F) {
+        return;
+    }
+    const float rad = spec.corner_radius * scale_;
+    const float blur_px = spec.blur * scale_;
+    if (blur_px <= 0.0F) {
+        fill_rounded_rect(grown, spec.corner_radius, spec.color);  // 硬边：无羽化带，投影即形状
+        return;
+    }
+    init_gamma_tables();
+    AURORA_PROFILE_COUNT(draw_calls, 1);
+    // 外阴影的扫描域向外扩 2× 模糊半径（与矩形阴影同比例）；内阴影只需形状本身。
+    const float pad = spec.inner ? 0.0F : (blur_px * 2.0F);
+    int x0 = std::max(0, static_cast<int>(std::floor(spr.origin.x - pad)));
+    int y0 = std::max(0, static_cast<int>(std::floor(spr.origin.y - pad)));
+    int x1 = std::min(width_, static_cast<int>(std::ceil(spr.right() + pad)));
+    int y1 = std::min(height_, static_cast<int>(std::ceil(spr.bottom() + pad)));
+    if (!shrink_to_clips(x0, y0, x1, y1)) {
+        return;
+    }
+    AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0));
+    if (!spec.inner) {
+        // 形状内部投影恒为满值，先整块填（含圆角自身 AA），循环只处理外侧羽化环。
+        fill_rounded_rect(grown, spec.corner_radius, spec.color);
+    }
+    const float inv_blur = 1.0F / blur_px;
+    for (int y = y0; y < y1; ++y) {
+        const auto fy = static_cast<float>(y);
+        for (int x = x0; x < x1; ++x) {
+            const float d = sd_round_rect(static_cast<float>(x), fy, spr, rad);
+            float factor = 0.0F;
+            if (spec.inner) {
+                if (d >= 0.0F) {
+                    continue;  // 内阴影只画形状边界内侧
+                }
+                factor = aurora::saturate(1.0F + (d * inv_blur));  // d 为负：越深入越淡
+            } else {
+                if (d <= 0.0F) {
+                    continue;  // 已由整块填充覆盖，避免二次混合
+                }
+                factor = aurora::saturate(1.0F - (d * inv_blur));
+            }
+            if (factor <= 0.0F) {
+                continue;
+            }
+            Color c = spec.color;
+            c.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(spec.color.a) * factor));
+            if (c.a == 0) {
+                continue;
+            }
+            set_pixel(x, y, c);
+        }
+    }
 }
 
 auto Painter::draw_rounded_border(const Rect &shape, const BorderSpec &spec) -> void {
@@ -3885,7 +4172,71 @@ auto Painter::draw_rounded_border(const Rect &shape, const BorderSpec &spec) -> 
         recording_stack_.back()->push_cmd(cmd);
         return;
     }
-    warn_effect_pixel_pending("draw_rounded_border(spec)");
+    // 纯色档（含色标 / 停靠长度不等、色标不足两枚等非法渐变形态）委托既有单色描边，逐位一致。
+    const bool gradient = spec.colors.size() >= 2 && spec.stops.size() == spec.colors.size();
+    if (!gradient) {
+        draw_rounded_border(shape, spec.radius, spec.width, spec.color);
+        return;
+    }
+    detail::PaintTimer guard{&g_pt.border};
+    if (spec.width <= 0.0F || shape.size.width <= 0.0F || shape.size.height <= 0.0F) {
+        return;
+    }
+    init_gamma_tables();
+    AURORA_PROFILE_COUNT(draw_calls, 1);
+    // 带状扫描与单色版同一口径（像素中心采样、向内描边、两侧 0.5px 羽化），差别只在源色。
+    const Rect pr = scale_rect(shape, scale_);
+    const float t = spec.width * scale_;
+    const float rad = std::min(spec.radius * scale_, std::min(pr.size.width, pr.size.height) * 0.5F);
+    const float cx = pr.origin.x + (pr.size.width * 0.5F);
+    const float cy = pr.origin.y + (pr.size.height * 0.5F);
+    const float hw = pr.size.width * 0.5F;
+    const float hh = pr.size.height * 0.5F;
+    // 渐变轴：angle_deg 0 = 左→右、90 = 上→下（屏幕 y 轴向下），投影超出盒对角线时按端色夹取。
+    const float rad_axis = spec.angle_deg * std::numbers::pi_v<float> / 180.0F;
+    const float ax = std::cos(rad_axis);
+    const float ay = std::sin(rad_axis);
+    const float extent = std::fabs(hw * ax) + std::fabs(hh * ay);
+    const float inv_extent = extent > 0.0F ? (0.5F / extent) : 0.0F;
+    int x0 = std::max(0, static_cast<int>(std::floor(pr.origin.x - 1.0F)));
+    int y0 = std::max(0, static_cast<int>(std::floor(pr.origin.y - 1.0F)));
+    int x1 = std::min(width_, static_cast<int>(std::ceil(pr.right() + 1.0F)) + 1);
+    int y1 = std::min(height_, static_cast<int>(std::ceil(pr.bottom() + 1.0F)) + 1);
+    if (!shrink_to_clips(x0, y0, x1, y1)) {
+        return;
+    }
+    // 内部安全区（距边框带 > 1px）整段跳过，避免大矩形内部白扫（无批式快路径：逐像素源色不同）。
+    const float inset = t + rad + 1.0F;
+    const int sx0 = static_cast<int>(std::ceil(pr.origin.x + inset));
+    const int sx1 = static_cast<int>(std::floor(pr.right() - inset));
+    const int sy0 = static_cast<int>(std::ceil(pr.origin.y + inset));
+    const int sy1 = static_cast<int>(std::floor(pr.bottom() - inset));
+    for (int y = y0; y < y1; ++y) {
+        const float qy = std::fabs(static_cast<float>(y) + 0.5F - cy) - (hh - rad);
+        for (int x = x0; x < x1; ++x) {
+            if (y >= sy0 && y <= sy1 && x >= sx0 && x <= sx1) {
+                continue;
+            }
+            const float qx = std::fabs(static_cast<float>(x) + 0.5F - cx) - (hw - rad);
+            const float ox = std::max(qx, 0.0F);
+            const float oy = std::max(qy, 0.0F);
+            const float d = std::sqrt((ox * ox) + (oy * oy)) + std::min(std::max(qx, qy), 0.0F) - rad;
+            const float band = std::fabs(d + (t * 0.5F));
+            const float cov = aurora::saturate((t * 0.5F) + 0.5F - band);
+            if (cov <= 0.0F) {
+                continue;
+            }
+            const float proj =
+                (((static_cast<float>(x) + 0.5F) - cx) * ax) + (((static_cast<float>(y) + 0.5F) - cy) * ay);
+            const float g = 0.5F + (proj * inv_extent);
+            Color pc = sample_gradient(spec.colors, spec.stops, g);
+            pc.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(pc.a) * cov));
+            if (pc.a == 0) {
+                continue;
+            }
+            set_pixel(x, y, pc);
+        }
+    }
 }
 
 auto Painter::noise_region(const Rect &region, const NoiseSpec &spec) -> void {
@@ -3901,7 +4252,64 @@ auto Painter::noise_region(const Rect &region, const NoiseSpec &spec) -> void {
         recording_stack_.back()->push_cmd(cmd);
         return;
     }
-    warn_effect_pixel_pending("noise_region");
+    detail::PaintTimer guard{&g_pt.region};
+    if (width_ <= 0 || height_ <= 0) {
+        return;
+    }
+    const float intensity = aurora::saturate(spec.intensity);
+    if (intensity <= 0.0F) {
+        return;  // 强度 0：逐位不变（确定性契约的另一半是同 seed 同输出）
+    }
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    if (!effect_px_bounds(region, scale_, width_, height_, x0, y0, x1, y1)) {
+        return;
+    }
+    if (!shrink_to_clips(x0, y0, x1, y1)) {
+        return;
+    }
+    AURORA_PROFILE_COUNT(draw_calls, 1);
+    AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0));
+    // 胞元按**绝对物理像素**切分（非区域相对），脏区收缩或控件位移都不会让图案游走。
+    const float cell_px = std::max(1.0F, (spec.cell_size > 0.0F ? spec.cell_size : 1.0F) * scale_);
+    const float inv_cell = 1.0F / cell_px;
+    const bool rounded_clip = has_rounded_clip_;
+    for (int y = y0; y < y1; ++y) {
+        const auto cy = static_cast<std::int32_t>(static_cast<float>(y) * inv_cell);
+        std::uint8_t *row = pixels_.data() + ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) * 4U) +
+                            (static_cast<std::size_t>(x0) * 4U);
+        for (int x = x0; x < x1; ++x) {
+            std::uint8_t *p = row + (static_cast<std::size_t>(x - x0) * 4U);
+            float s = intensity;
+            if (rounded_clip) {
+                float cov = 1.0F;
+                for (const ClipRegion &cr : clip_stack_) {
+                    cov *= cr.coverage(static_cast<float>(x), static_cast<float>(y));
+                }
+                if (cov <= 0.0F) {
+                    continue;
+                }
+                s = intensity * cov;
+            }
+            const auto cx = static_cast<std::int32_t>(static_cast<float>(x) * inv_cell);
+            const int grain = detail::noise_byte(spec.seed, cx, cy);
+            const int nr = detail::blend_channel(spec.mode, grain, p[0]);
+            const int ng = detail::blend_channel(spec.mode, grain, p[1]);
+            const int nb = detail::blend_channel(spec.mode, grain, p[2]);
+            // 强度混合与 blend_region / color_matrix_region 同式；alpha 不参与（区域混合族一致口径）。
+            if (s >= 1.0F) {
+                p[0] = aurora::saturate_u8(nr);
+                p[1] = aurora::saturate_u8(ng);
+                p[2] = aurora::saturate_u8(nb);
+                continue;
+            }
+            p[0] = aurora::saturate_u8(p[0] + static_cast<int>(s * static_cast<float>(nr - p[0])));
+            p[1] = aurora::saturate_u8(p[1] + static_cast<int>(s * static_cast<float>(ng - p[1])));
+            p[2] = aurora::saturate_u8(p[2] + static_cast<int>(s * static_cast<float>(nb - p[2])));
+        }
+    }
 }
 
 auto Painter::fill_ellipse(const Rect &bounds, Color color) -> void {
@@ -3913,7 +4321,52 @@ auto Painter::fill_ellipse(const Rect &bounds, Color color) -> void {
         recording_stack_.back()->push_cmd(cmd);
         return;
     }
-    warn_effect_pixel_pending("fill_ellipse");
+    detail::PaintTimer guard{&g_pt.fill};
+    if (width_ <= 0 || height_ <= 0 || color.a == 0) {
+        return;
+    }
+    const Rect pr = scale_rect(bounds, scale_);
+    const float rx = pr.size.width * 0.5F;
+    const float ry = pr.size.height * 0.5F;
+    if (rx <= 0.0F || ry <= 0.0F) {
+        return;
+    }
+    const float cx = pr.origin.x + rx;
+    const float cy = pr.origin.y + ry;
+    int x0 = std::max(0, static_cast<int>(std::floor(pr.origin.x - 1.0F)));
+    int y0 = std::max(0, static_cast<int>(std::floor(pr.origin.y - 1.0F)));
+    int x1 = std::min(width_, static_cast<int>(std::ceil(pr.right() + 1.0F)));
+    int y1 = std::min(height_, static_cast<int>(std::ceil(pr.bottom() + 1.0F)));
+    if (!shrink_to_clips(x0, y0, x1, y1)) {
+        return;
+    }
+    init_gamma_tables();
+    AURORA_PROFILE_COUNT(draw_calls, 1);
+    for (int y = y0; y < y1; ++y) {
+        const float py = static_cast<float>(y) + 0.5F;
+        const float dy = py - cy;
+        // 行与椭圆无交（含 1px 羽化带）时整行跳过；带内列范围同理由圆方程解析（逐轴归一）。
+        const float ny = dy / ry;
+        if (std::fabs(ny) >= 1.0F) {
+            continue;
+        }
+        const float half = rx * std::sqrt(1.0F - (ny * ny));
+        const int xa = std::max(x0, static_cast<int>(std::floor(cx - half - 1.0F)));
+        const int xb = std::min(x1, static_cast<int>(std::ceil(cx + half + 1.0F)));
+        for (int x = xa; x < xb; ++x) {
+            const float d = detail::sd_ellipse(static_cast<float>(x) + 0.5F, py, cx, cy, rx, ry);
+            const float cov = aurora::saturate(0.5F - d);
+            if (cov <= 0.0F) {
+                continue;
+            }
+            Color c = color;
+            c.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(color.a) * cov));
+            if (c.a == 0) {
+                continue;
+            }
+            set_pixel(x, y, c);
+        }
+    }
 }
 
 auto Painter::stroke_ellipse(const Rect &bounds, float thickness, Color color) -> void {
@@ -3926,7 +4379,53 @@ auto Painter::stroke_ellipse(const Rect &bounds, float thickness, Color color) -
         recording_stack_.back()->push_cmd(cmd);
         return;
     }
-    warn_effect_pixel_pending("stroke_ellipse");
+    detail::PaintTimer guard{&g_pt.border};
+    if (width_ <= 0 || height_ <= 0 || color.a == 0 || thickness <= 0.0F) {
+        return;
+    }
+    const Rect pr = scale_rect(bounds, scale_);
+    const float rx = pr.size.width * 0.5F;
+    const float ry = pr.size.height * 0.5F;
+    if (rx <= 0.0F || ry <= 0.0F) {
+        return;
+    }
+    const float cx = pr.origin.x + rx;
+    const float cy = pr.origin.y + ry;
+    const float t = thickness * scale_;
+    const float reach = std::max(rx, ry) + (t * 0.5F) + 1.0F;  // 环带外缘（含羽化）
+    int x0 = std::max(0, static_cast<int>(std::floor(cx - reach)));
+    int y0 = std::max(0, static_cast<int>(std::floor(cy - reach)));
+    int x1 = std::min(width_, static_cast<int>(std::ceil(cx + reach)));
+    int y1 = std::min(height_, static_cast<int>(std::ceil(cy + reach)));
+    if (!shrink_to_clips(x0, y0, x1, y1)) {
+        return;
+    }
+    init_gamma_tables();
+    AURORA_PROFILE_COUNT(draw_calls, 1);
+    for (int y = y0; y < y1; ++y) {
+        const float py = static_cast<float>(y) + 0.5F;
+        const float ny = (py - cy) / ry;
+        if (std::fabs(ny) >= 1.0F) {
+            continue;  // 与圆方程无交（含 1px 羽化）的行整行跳过
+        }
+        const float half = (rx * std::sqrt(1.0F - (ny * ny))) + (t * 0.5F) + 1.0F;
+        const int xa = std::max(x0, static_cast<int>(std::floor(cx - half)));
+        const int xb = std::min(x1, static_cast<int>(std::ceil(cx + half)));
+        for (int x = xa; x < xb; ++x) {
+            const float d = detail::sd_ellipse(static_cast<float>(x) + 0.5F, py, cx, cy, rx, ry);
+            // 环带覆盖：以椭圆周线为中心线、向两侧各 t/2，边缘 1px 羽化（与圆角描边同式）。
+            const float cov = aurora::saturate((t * 0.5F) + 0.5F - std::fabs(d));
+            if (cov <= 0.0F) {
+                continue;
+            }
+            Color c = color;
+            c.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(color.a) * cov));
+            if (c.a == 0) {
+                continue;
+            }
+            set_pixel(x, y, c);
+        }
+    }
 }
 
 }  // namespace aurora

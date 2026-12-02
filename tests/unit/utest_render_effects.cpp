@@ -1,10 +1,12 @@
 /// 测试类型: unit
-/// 目标单元: include/aurora/render/effects.h + include/aurora/render/painter.h（材质效果契约层）
-/// 测试说明: 覆盖颜色矩阵的确定性与逐位不变口径（identity / 强度 / 灰度 / 夹取）、
-/// 效果命令的录制回放一致性（参数池布局契约）、未实现效果原语的「跳过 + 一次 Warn」降级、
-/// 软件后端效果能力位与 Modifier 效果工厂的 PaintKind 鉴别
+/// 目标单元: include/aurora/render/effects.h + include/aurora/render/painter.h（材质效果契约与像素路径）
+/// 测试说明: 覆盖颜色矩阵的确定性与逐位不变口径（identity / 强度 / 灰度 / 夹取）、七枚效果原语的
+/// 像素落地（退化档与既有原语逐位等价、形状内外判据、参数为零时不变、确定性种子）、效果命令的
+/// 录制回放一致性（参数池布局 + 双端同源）、软件后端效果能力位与 Modifier 效果工厂的 PaintKind
+/// 鉴别，以及一张效果族像素 golden 基线（material_effect_primitives.png）
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -16,10 +18,66 @@
 #include "aurora/render/painter.h"
 #include "aurora/render/rhi/software_rhi.h"
 #include "framework/aurora_test.h"
+#include "framework/golden.h"
 
 namespace aurora::test_cases::utest_render_effects {
 
+namespace golden = aurora::testing::golden;
+
 namespace {
+
+/// @brief 以左上角 + 尺寸构造矩形（逻辑 dp），替代逐处展开聚合初始化。
+/// @param x 左边界。
+/// @param y 上边界。
+/// @param w 宽。
+/// @param h 高。
+/// @return 对应矩形。
+auto rect_at(float x, float y, float w, float h) -> Rect {
+    return Rect{.origin = Point{.x = x, .y = y}, .size = Size{.width = w, .height = h}};
+}
+
+/// @brief 整盒区域（测试内高频形态）。
+/// @param side 边长（逻辑 dp）。
+/// @return 覆盖 (0,0) 起边长 side 的矩形。
+auto box_of(float side) -> Rect { return rect_at(0.0F, 0.0F, side, side); }
+
+/// @brief 效果场景：七枚效果原语各调一次，参数固定（直绘与回放两条路径共用）。
+/// @param p 目标画布（已铺好底图）。
+auto apply_effect_scene(Painter &p) -> void {
+    BackdropFilterSpec backdrop;
+    backdrop.blur_radius = 4.0F;
+    backdrop.adjust = ColorAdjust{.saturation = 0.3F, .brightness = 0.1F, .contrast = 1.1F};
+    backdrop.tint = Color{255, 120, 40, 255};
+    backdrop.tint_strength = 0.4F;
+    backdrop.corner_radius = 5.0F;
+    RefractionSpec refraction;
+    refraction.corner_radius = 4.0F;
+    refraction.strength = 5.0F;
+    refraction.edge_width = 7.0F;
+    refraction.chromatic_shift = 1.0F;
+    ShadowSpec shadow;
+    shadow.offset_y = 2.0F;
+    shadow.blur = 4.0F;
+    shadow.spread = 1.5F;
+    shadow.corner_radius = 4.0F;
+    BorderSpec border;
+    border.width = 2.0F;
+    border.radius = 4.0F;
+    border.colors = {Color::red(), Color::blue()};
+    border.stops = {0.0F, 1.0F};
+    border.angle_deg = 90.0F;
+    NoiseSpec noise;
+    noise.intensity = 0.5F;
+    noise.cell_size = 3.0F;
+    noise.seed = 4242;
+    p.backdrop_filter_region(box_of(24.0F), backdrop);
+    p.refract_region(box_of(24.0F), refraction);
+    p.draw_shadow(rect_at(2.0F, 2.0F, 10.0F, 8.0F), shadow);
+    p.draw_rounded_border(box_of(24.0F), border);
+    p.noise_region(box_of(24.0F), noise);
+    p.fill_ellipse(rect_at(4.0F, 14.0F, 10.0F, 6.0F), Color{20, 200, 120, 220});
+    p.stroke_ellipse(rect_at(14.0F, 4.0F, 8.0F, 12.0F), 2.0F, Color{200, 20, 200, 255});
+}
 
 /// @brief 用几种固定杂色铺满整块画布（各通道值不同，便于检验跨通道矩阵）。
 /// @param p 目标画布（已 begin）。
@@ -181,46 +239,382 @@ AURORA_TEST_CASE(color_matrix_cmd_pool_layout_roundtrip) {
     }
 }
 
-AURORA_TEST_CASE(unimplemented_effect_commands_record_then_skip_pixels) {
-    // 像素实现未落地的效果原语：录制完整命令；直绘跳过（Warn 一次），回放后像素逐位不变。
+AURORA_TEST_CASE(backdrop_filter_rect_matches_blur_then_matrix_then_blend) {
+    // 退化档逐位等价：corner_radius = 0 时，背景滤镜 = 「区域模糊 → 颜色矩阵 → 模式染色」串联。
+    // 这条判据同时钉住三段算术与既有区域原语同源（任一改动公式都会转红）。
+    const Rect box = rect_at(0.0F, 0.0F, 24.0F, 24.0F);
+    const Color tint{200, 40, 40, 255};
+    Painter chained;
+    chained.begin(24, 24);
+    fill_pattern(chained);
+    chained.blur_region(box, 4.0F);
+    chained.color_matrix_region(box, ColorMatrix::saturation(0.0F));
+    chained.blend_region(box, BlendMode::Overlay, tint, 0.6F);
+
+    BackdropFilterSpec spec;
+    spec.blur_radius = 4.0F;
+    spec.adjust = ColorAdjust{.saturation = 0.0F, .brightness = 0.0F, .contrast = 1.0F};
+    spec.tint = tint;
+    spec.tint_strength = 0.6F;
+    spec.tint_mode = BlendMode::Overlay;
+    spec.corner_radius = 0.0F;
+    Painter fused;
+    fused.begin(24, 24);
+    fill_pattern(fused);
+    fused.backdrop_filter_region(box, spec);
+    AURORA_TEST_CHECK(buffers_equal(chained, fused));
+}
+
+AURORA_TEST_CASE(backdrop_filter_rounded_shape_leaves_exterior_untouched) {
+    // 形状档：覆盖度为 0 的角落像素必须逐位退回效果前（「形状外不写、不多采」）。
+    const Rect box = rect_at(0.0F, 0.0F, 24.0F, 24.0F);
+    BackdropFilterSpec spec;
+    spec.blur_radius = 6.0F;
+    spec.tint = Color{0, 120, 255, 255};
+    spec.tint_strength = 1.0F;
+    spec.corner_radius = 6.0F;
+    Painter before;
+    before.begin(24, 24);
+    fill_pattern(before);
+    Painter p = before;
+    p.backdrop_filter_region(box, spec);
+    // 左上角落在圆角之外（距圆弧 > 0.5px），四通道均不得改变。
+    const Color corner = Color{static_cast<std::uint8_t>(0), static_cast<std::uint8_t>(0), static_cast<std::uint8_t>(0),
+                               static_cast<std::uint8_t>(255)};
+    AURORA_TEST_CHECK_EQ(p.get_pixel(0, 0).r, before.get_pixel(0, 0).r);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(0, 0).g, before.get_pixel(0, 0).g);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(0, 0).b, before.get_pixel(0, 0).b);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(1, 1).b, before.get_pixel(1, 1).b);
+    // 形状中心在满强度染色下必然改变（否则整条链路是空转）。
+    const Color mid = p.get_pixel(12, 12);
+    AURORA_TEST_CHECK(mid.b != before.get_pixel(12, 12).b || mid.r != before.get_pixel(12, 12).r);
+    AURORA_TEST_CHECK_NE(corner.b, mid.b);
+}
+
+AURORA_TEST_CASE(refract_zero_strength_is_bitwise_noop) {
+    const Rect box = rect_at(0.0F, 0.0F, 16.0F, 16.0F);
     Painter p;
     p.begin(16, 16);
     fill_pattern(p);
     Painter expected = p;
+    RefractionSpec spec;
+    spec.strength = 0.0F;
+    spec.edge_width = 6.0F;
+    p.refract_region(box, spec);
+    AURORA_TEST_CHECK(buffers_equal(p, expected));
+}
 
-    BackdropFilterSpec backdrop{};
-    backdrop.blur_radius = 8.0F;
-    RefractionSpec refraction{};
-    ShadowSpec shadow{};
-    BorderSpec border{};
-    NoiseSpec noise{};
-    noise.intensity = 0.5F;
-    noise.seed = 42;
+AURORA_TEST_CASE(refract_shifts_boundary_toward_center_only) {
+    // 左半白 / 右半黑的硬边界：边界列被朝盒心方向拉出一段灰阶，深处的低位移列保持纯白。
+    const Rect box = rect_at(0.0F, 0.0F, 16.0F, 16.0F);
+    Painter p;
+    p.begin(16, 16);
+    p.fill_rect(rect_at(0.0F, 0.0F, 8.0F, 16.0F), Color{255, 255, 255, 255});
+    p.fill_rect(rect_at(8.0F, 0.0F, 8.0F, 16.0F), Color{0, 0, 0, 255});
+    Painter before = p;
+    RefractionSpec spec;
+    spec.strength = 3.0F;
+    spec.edge_width = 8.0F;
+    spec.respect_shape = false;  // 矩形档：整盒生效
+    p.refract_region(box, spec);
+    // 边界列 x=7：位移后取到 x≈7.375 → 白黑之间，红通道必然下降。
+    AURORA_TEST_CHECK(p.get_pixel(7, 8).r < before.get_pixel(7, 8).r);
+    // 距边界 4px 处位移只剩一半（约 1.5px），取样点仍在纯白段内 → 逐位不变。
+    AURORA_TEST_CHECK_EQ(p.get_pixel(4, 8).r, before.get_pixel(4, 8).r);
+    // 折射不改变 alpha 通道的不透明性。
+    AURORA_TEST_CHECK_EQ(p.get_pixel(7, 8).a, 255);
+}
+
+AURORA_TEST_CASE(shadow_spec_degenerate_matches_rect_shadow) {
+    // 退化档（直角、无 spread、外阴影）与既有矩形阴影逐位一致：新原语不得改变既有画面。
+    const Rect shape = rect_at(3.0F, 4.0F, 12.0F, 9.0F);
+    Painter legacy;
+    legacy.begin(24, 24);
+    legacy.fill_rect(rect_at(0.0F, 0.0F, 24.0F, 24.0F), Color{255, 255, 255, 255});
+    legacy.draw_shadow(shape, 2.0F, 3.0F, 5.0F, Color{10, 20, 30, 180});
+    Painter spec;
+    spec.begin(24, 24);
+    spec.fill_rect(rect_at(0.0F, 0.0F, 24.0F, 24.0F), Color{255, 255, 255, 255});
+    ShadowSpec shadow;
+    shadow.offset_x = 2.0F;
+    shadow.offset_y = 3.0F;
+    shadow.blur = 5.0F;
+    shadow.color = Color{10, 20, 30, 180};
+    spec.draw_shadow(shape, shadow);
+    AURORA_TEST_CHECK(buffers_equal(legacy, spec));
+    // 阴影确实画出来了（否则两两相等只是空转）。
+    AURORA_TEST_CHECK(spec.get_pixel(20, 16).b > 0);
+}
+
+AURORA_TEST_CASE(inner_shadow_darkens_inside_edge_only) {
+    // 内阴影：仅形状内侧受影，越深入越淡；形状外与深内部逐位不变。
+    const Rect shape = rect_at(2.0F, 2.0F, 16.0F, 16.0F);
+    Painter p;
+    p.begin(20, 20);
+    p.fill_rect(rect_at(0.0F, 0.0F, 20.0F, 20.0F), Color{255, 255, 255, 255});
+    Painter before = p;
+    ShadowSpec shadow;
+    shadow.offset_x = 0.0F;
+    shadow.offset_y = 0.0F;
+    shadow.blur = 4.0F;
+    shadow.inner = true;
+    shadow.color = Color{0, 0, 0, 200};
+    p.draw_shadow(shape, shadow);
+    AURORA_TEST_CHECK(p.get_pixel(3, 10).b < before.get_pixel(3, 10).b);  // 内侧 1px：变暗
+    AURORA_TEST_CHECK_EQ(p.get_pixel(10, 10).b, before.get_pixel(10, 10).b);  // 深度 8 > 模糊半径：不变
+    AURORA_TEST_CHECK_EQ(p.get_pixel(1, 10).b, before.get_pixel(1, 10).b);  // 形状外：不写
+}
+
+AURORA_TEST_CASE(border_spec_solid_and_invalid_gradient_fall_back_to_legacy) {
+    // 纯色档与「色标 / 停靠长度不等」的非法渐变档，均须与既有单色描边逐位一致。
+    const Rect shape = rect_at(1.0F, 1.0F, 14.0F, 10.0F);
+    auto paint_legacy = [&](Painter &p) {
+        p.begin(16, 16);
+        p.fill_rect(rect_at(0.0F, 0.0F, 16.0F, 16.0F), Color{255, 255, 255, 255});
+        p.draw_rounded_border(shape, 3.0F, 2.0F, Color{10, 120, 200, 255});
+    };
+    Painter legacy;
+    paint_legacy(legacy);
+    Painter solid;
+    solid.begin(16, 16);
+    solid.fill_rect(rect_at(0.0F, 0.0F, 16.0F, 16.0F), Color{255, 255, 255, 255});
+    BorderSpec border;
+    border.width = 2.0F;
+    border.radius = 3.0F;
+    border.color = Color{10, 120, 200, 255};
+    solid.draw_rounded_border(shape, border);
+    AURORA_TEST_CHECK(buffers_equal(legacy, solid));
+
+    Painter broken;
+    broken.begin(16, 16);
+    broken.fill_rect(rect_at(0.0F, 0.0F, 16.0F, 16.0F), Color{255, 255, 255, 255});
+    BorderSpec mismatched;
+    mismatched.width = 2.0F;
+    mismatched.radius = 3.0F;
+    mismatched.color = Color{10, 120, 200, 255};
+    mismatched.colors = {Color::red(), Color::blue()};
+    mismatched.stops = {0.0F};  // 长度不等：不得猜意图，回落纯色档
+    broken.draw_rounded_border(shape, mismatched);
+    AURORA_TEST_CHECK(buffers_equal(legacy, broken));
+}
+
+AURORA_TEST_CASE(border_gradient_interpolates_along_angle) {
+    // 渐变档：水平轴（0°）下环的左缘偏起始色、右缘偏终止色；中线介于两者之间。
+    const Rect shape = rect_at(0.0F, 0.0F, 20.0F, 20.0F);
+    Painter p;
+    p.begin(20, 20);
+    p.fill_rect(rect_at(0.0F, 0.0F, 20.0F, 20.0F), Color{255, 255, 255, 255});
+    BorderSpec border;
+    border.width = 3.0F;
+    border.radius = 0.0F;
+    border.colors = {Color{255, 0, 0, 255}, Color{0, 0, 255, 255}};
+    border.stops = {0.0F, 1.0F};
+    border.angle_deg = 0.0F;
+    p.draw_rounded_border(shape, border);
+    const Color left = p.get_pixel(1, 10);
+    const Color right = p.get_pixel(18, 10);
+    AURORA_TEST_CHECK(left.r > left.b);
+    AURORA_TEST_CHECK(right.b > right.r);
+    // 渐变描边确有像素落地（非空转）：中心区域仍是底色。
+    AURORA_TEST_CHECK_EQ(p.get_pixel(10, 10).r, 255);
+}
+
+AURORA_TEST_CASE(noise_zero_intensity_is_bitwise_noop) {
+    const Rect box = rect_at(0.0F, 0.0F, 16.0F, 16.0F);
+    Painter p;
+    p.begin(16, 16);
+    fill_pattern(p);
+    Painter expected = p;
+    NoiseSpec noise;
+    noise.intensity = 0.0F;
+    noise.seed = 7;
+    p.noise_region(box, noise);
+    AURORA_TEST_CHECK(buffers_equal(p, expected));
+}
+
+AURORA_TEST_CASE(noise_is_deterministic_and_seed_sensitive) {
+    const Rect box = rect_at(0.0F, 0.0F, 16.0F, 16.0F);
+    NoiseSpec a;
+    a.intensity = 1.0F;
+    a.mode = BlendMode::Normal;  // Normal 档：像素等于噪声灰度本身，可作正交判据
+    a.seed = 42;
+    Painter first;
+    first.begin(16, 16);
+    fill_pattern(first);
+    first.noise_region(box, a);
+    Painter second;
+    second.begin(16, 16);
+    fill_pattern(second);
+    second.noise_region(box, a);
+    AURORA_TEST_CHECK(buffers_equal(first, second));
+    // 满强度 Normal 下三通道相等（灰度颗粒），且并非全同值（确有颗粒分布）。
+    const Color sample = first.get_pixel(5, 6);
+    AURORA_TEST_CHECK_EQ(sample.r, sample.g);
+    AURORA_TEST_CHECK_EQ(sample.g, sample.b);
+    AURORA_TEST_CHECK_NE(first.get_pixel(5, 6).r, first.get_pixel(12, 3).r);
+
+    NoiseSpec b = a;
+    b.seed = 43;
+    Painter other;
+    other.begin(16, 16);
+    fill_pattern(other);
+    other.noise_region(box, b);
+    AURORA_TEST_CHECK(!buffers_equal(first, other));
+}
+
+AURORA_TEST_CASE(noise_cell_size_groups_pixels_into_blocks) {
+    // 胞元档：同一 cell_size × cell_size 块内取值相同，跨块不同。
+    const Rect box = rect_at(0.0F, 0.0F, 16.0F, 16.0F);
+    Painter p;
+    p.begin(16, 16);
+    fill_pattern(p);
+    NoiseSpec spec;
+    spec.intensity = 1.0F;
+    spec.mode = BlendMode::Normal;
+    spec.cell_size = 4.0F;
+    spec.seed = 11;
+    p.noise_region(box, spec);
+    for (int y = 8; y < 12; ++y) {
+        for (int x = 8; x < 12; ++x) {
+            AURORA_TEST_CHECK_EQ(p.get_pixel(x, y).r, p.get_pixel(8, 8).r);
+        }
+    }
+    AURORA_TEST_CHECK_NE(p.get_pixel(9, 9).r, p.get_pixel(13, 9).r);
+}
+
+AURORA_TEST_CASE(fill_ellipse_matches_circle_distance_field) {
+    // 自建正交基准（本原语无既有 golden）：正圆内 |dist − r| 的两侧判据。
+    // 直径 21 → rx = ry = 10.5、圆心 (10.5, 10.5)；覆盖度 saturate(0.5 − (dist − r))。
+    Painter p;
+    p.begin(21, 21);
+    p.fill_ellipse(rect_at(0.0F, 0.0F, 21.0F, 21.0F), Color{0, 0, 0, 255});
+    const float cx = 10.5F;
+    const float cy = 10.5F;
+    const float r = 10.5F;
+    for (int y = 0; y < 21; ++y) {
+        for (int x = 0; x < 21; ++x) {
+            const float dx = static_cast<float>(x) + 0.5F - cx;
+            const float dy = static_cast<float>(y) + 0.5F - cy;
+            const float dist = std::sqrt((dx * dx) + (dy * dy));
+            const auto alpha = static_cast<std::uint8_t>(p.get_pixel(x, y).a);
+            if (dist <= (r - 0.6F)) {
+                AURORA_TEST_CHECK_EQ(alpha, 255);
+            } else if (dist >= (r + 0.6F)) {
+                AURORA_TEST_CHECK_EQ(alpha, 0);
+            }
+        }
+    }
+    // 中心必实、四角必空（判据非空转）。
+    AURORA_TEST_CHECK_EQ(p.get_pixel(10, 10).a, 255);
+    AURORA_TEST_CHECK_EQ(p.get_pixel(0, 0).a, 0);
+}
+
+AURORA_TEST_CASE(stroke_ellipse_rings_only_the_boundary_band) {
+    // 环带档：|dist − r| ≤ t/2 − 0.5 全实、≥ t/2 + 0.5 全空（t = 4 → 半宽 2）。
+    Painter p;
+    p.begin(21, 21);
+    p.stroke_ellipse(rect_at(0.0F, 0.0F, 21.0F, 21.0F), 4.0F, Color{0, 0, 0, 255});
+    const float cx = 10.5F;
+    const float cy = 10.5F;
+    const float r = 10.5F;
+    for (int y = 0; y < 21; ++y) {
+        for (int x = 0; x < 21; ++x) {
+            const float dx = static_cast<float>(x) + 0.5F - cx;
+            const float dy = static_cast<float>(y) + 0.5F - cy;
+            const float off = std::fabs(std::sqrt((dx * dx) + (dy * dy)) - r);
+            const auto alpha = static_cast<std::uint8_t>(p.get_pixel(x, y).a);
+            if (off <= 1.4F) {
+                AURORA_TEST_CHECK_EQ(alpha, 255);
+            } else if (off >= 2.6F) {
+                AURORA_TEST_CHECK_EQ(alpha, 0);
+            }
+        }
+    }
+    AURORA_TEST_CHECK_EQ(p.get_pixel(10, 10).a, 0);  // 环心为空（距周线 10 > 半宽 + 阈值）
+    AURORA_TEST_CHECK_EQ(p.get_pixel(3, 10).a, 0);  // 环带外缘为空（距周线 3.5 > 半宽 + 阈值）
+}
+
+AURORA_TEST_CASE(effect_commands_record_replay_bitwise_identical) {
+    // 双端同源：七枚效果命令经「录制 → replay(Painter)」与直绘逐位一致（SoftwareRhi 同路径）。
+    Painter direct;
+    direct.begin(24, 24);
+    fill_pattern(direct);
+    apply_effect_scene(direct);
 
     DisplayList dl;
-    p.record(dl);
-    p.backdrop_filter_region(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 16.0F, .height = 16.0F}},
-                             backdrop);
-    p.refract_region(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 16.0F, .height = 16.0F}},
-                     refraction);
-    p.draw_shadow(Rect{.origin = Point{.x = 1.0F, .y = 1.0F}, .size = Size{.width = 8.0F, .height = 8.0F}}, shadow);
-    p.draw_rounded_border(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 16.0F, .height = 16.0F}},
-                          border);
-    p.noise_region(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 16.0F, .height = 16.0F}}, noise);
-    p.fill_ellipse(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 8.0F, .height = 8.0F}},
-                   Color{255, 0, 0, 255});
-    p.stroke_ellipse(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 8.0F, .height = 8.0F}}, 2.0F,
-                     Color{0, 255, 0, 255});
-    p.stop();
-    // 七条效果命令全部入流（契约可录制），直绘不落像素。
+    Painter source;
+    source.begin(24, 24);
+    fill_pattern(source);
+    source.record(dl);
+    apply_effect_scene(source);
+    source.stop();
     AURORA_TEST_CHECK_EQ(dl.cmd_count(), static_cast<std::size_t>(7));
-    AURORA_TEST_CHECK(buffers_equal(p, expected));
-    // 回放（SoftwareRhi 转发回同批原语 → 同样跳过）：输出仍逐位不变。
+
     Painter replayed;
-    replayed.begin(16, 16);
+    replayed.begin(24, 24);
     fill_pattern(replayed);
     dl.replay(replayed);
-    AURORA_TEST_CHECK(buffers_equal(replayed, expected));
+    AURORA_TEST_CHECK(buffers_equal(direct, replayed));
+
+    Painter rhi_replayed;
+    rhi_replayed.begin(24, 24);
+    fill_pattern(rhi_replayed);
+    rhi::SoftwareRhi backend(rhi_replayed);
+    dl.replay(backend);
+    AURORA_TEST_CHECK(buffers_equal(direct, rhi_replayed));
+}
+
+AURORA_TEST_CASE(golden_material_effect_primitives_match_baseline) {
+    // 效果族像素 golden：一张画布上按序叠折射 / 背景滤镜 / 形状阴影 / 渐变描边 / 噪声 / 椭圆。
+    // 全部为几何与区域算术，不涉字体，跨机逐位可比。
+    Painter p;
+    p.begin(64, 64);
+    p.fill_rect(rect_at(0.0F, 0.0F, 64.0F, 64.0F), Color{235, 235, 240, 255});
+    p.fill_rect(rect_at(6.0F, 6.0F, 20.0F, 20.0F), Color{220, 60, 60, 255});
+    p.fill_rect(rect_at(10.0F, 10.0F, 24.0F, 16.0F), Color{60, 120, 220, 255});
+    p.fill_rect(rect_at(34.0F, 8.0F, 22.0F, 22.0F), Color{70, 180, 90, 255});
+    ShadowSpec shadow;
+    shadow.offset_y = 3.0F;
+    shadow.blur = 6.0F;
+    shadow.spread = 1.0F;
+    shadow.corner_radius = 5.0F;
+    shadow.color = Color{0, 0, 0, 140};
+    p.draw_shadow(rect_at(34.0F, 40.0F, 22.0F, 16.0F), shadow);
+    p.draw_shadow(rect_at(6.0F, 40.0F, 20.0F, 16.0F), shadow);
+    BackdropFilterSpec backdrop;
+    backdrop.blur_radius = 4.0F;
+    backdrop.adjust = ColorAdjust{.saturation = 0.4F, .brightness = 0.1F, .contrast = 1.2F};
+    backdrop.tint = Color{255, 255, 255, 255};
+    backdrop.tint_strength = 0.35F;
+    backdrop.corner_radius = 8.0F;
+    p.backdrop_filter_region(rect_at(4.0F, 4.0F, 26.0F, 26.0F), backdrop);
+    RefractionSpec refraction;
+    refraction.corner_radius = 6.0F;
+    refraction.edge_width = 10.0F;
+    refraction.strength = 6.0F;
+    refraction.chromatic_shift = 1.5F;
+    p.refract_region(rect_at(32.0F, 4.0F, 26.0F, 26.0F), refraction);
+    BorderSpec border;
+    border.width = 2.0F;
+    border.radius = 8.0F;
+    border.colors = {Color{255, 210, 40, 255}, Color{40, 60, 255, 255}};
+    border.stops = {0.0F, 1.0F};
+    border.angle_deg = 45.0F;
+    p.draw_rounded_border(rect_at(4.0F, 4.0F, 26.0F, 26.0F), border);
+    ShadowSpec inner;
+    inner.blur = 5.0F;
+    inner.corner_radius = 6.0F;
+    inner.inner = true;
+    inner.color = Color{0, 0, 40, 180};
+    p.draw_shadow(rect_at(32.0F, 4.0F, 26.0F, 26.0F), inner);
+    NoiseSpec noise;
+    noise.intensity = 0.25F;
+    noise.cell_size = 2.0F;
+    noise.seed = 2026;
+    p.noise_region(rect_at(4.0F, 34.0F, 26.0F, 26.0F), noise);
+    p.fill_ellipse(rect_at(6.0F, 36.0F, 22.0F, 12.0F), Color{250, 160, 40, 200});
+    p.stroke_ellipse(rect_at(34.0F, 38.0F, 22.0F, 20.0F), 3.0F, Color{20, 20, 120, 255});
+    golden::compare_or_update_painter("material_effect_primitives", p);
 }
 
 AURORA_TEST_CASE(software_rhi_reports_effect_capabilities) {

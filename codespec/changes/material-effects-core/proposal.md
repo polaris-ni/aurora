@@ -4,7 +4,7 @@
 |:---|:---|
 | 变更编号 | CHG-156 |
 | 提出日期 | 2026-12-01 |
-| 当前状态 | 实施中 |
+| 当前状态 | 已归档 |
 | 关联需求 | SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001 |
 | 影响面 | 新增公共头 effects.h（计划新增于 include/aurora/render/）；`include/aurora/render/painter.h` 声明、`include/aurora/modifier/modifier_base.h` 的 `PaintKind`、`include/aurora/modifier/modifier.h` 工厂、`include/aurora/render/display_list.h` 命令与数据池、`include/aurora/render/rhi/rhi_backend.h` 能力位；`src/aurora/render/painter.cpp`、`src/aurora/render/display_list.cpp`、`src/aurora/render/rhi/software_rhi.cpp`、`src/aurora/widget/widget.cpp` 分派。全部为加法：不改既有符号签名，既有 `golden` 逐位不变，`aurora_api.json` 只增不改 |
 
@@ -41,7 +41,7 @@
 - `rhi_backend.h`：`RhiCapabilities` 追加能力位。
 - `widget.cpp`：绘制分派对全部新 `PaintKind` 一次写全。
 
-各效果的像素实现放在独立源文件（如 backdrop.cpp，计划新增于 src/aurora/render/effects/），由后续提案逐个补齐，不改上述共享文件。契约层未实现的命令在直绘路径记录一次 `Warn` 并跳过（不画、不改像素），**不做 Debug 断言**——断言会击穿 DisplayList 回放 GPU 录制命令的场景，避免静默产出错误画面即可。
+各效果的像素实现由后续提案承接（已落地，见 codespec/changes/material-effect-pixel-paths/proposal.md），且落地形态不是独立源文件而是 detail 纯函数内核加 painter.cpp 的区域循环——理由与判据见该提案的「文件布局」一节；共享文件未再改动。契约层未实现的命令在直绘路径记录一次 `Warn` 并跳过（不画、不改像素），**不做 Debug 断言**——断言会击穿 DisplayList 回放 GPU 录制命令的场景，避免静默产出错误画面即可。
 
 ### 公共类型（草案，评审后定稿）
 
