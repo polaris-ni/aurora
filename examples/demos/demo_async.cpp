@@ -24,24 +24,6 @@ auto main() -> int {
     // 共享状态句柄：Text 经只读句柄订阅，后台回调写回时自动触发刷新（否则只拍静态快照）。
     auto status = std::make_shared<au::State<au::LocalizedString>>("running…");
 
-    // 回调式：后台任务经 au::async().then() 回调，失败/超时均经 Result 传递。
-    au::async([]() -> std::string {
-        // 模拟后台计算
-        std::this_thread::sleep_for(std::chrono::seconds(2));
-        return "done";
-    })
-        .with_timeout(std::chrono::seconds(5))
-        .then([status](const au::Result<std::string> &r) -> void {
-            if (r) {
-                status->set("result = " + r.value());
-            } else {
-                status->set("error: " + r.error().message);
-            }
-        });
-
-    // 协程式：launch 后由事件循环/线程池驱动，续体回主线程。
-    au::launch(demo_coro());
-
     au::Node root = au::Column{
         GradientTitle{"Async"},
         gap(12),
@@ -49,5 +31,25 @@ auto main() -> int {
         au::Text{au::LocalizedString{"Coroutine: co_await au::co_async(...) continuation on main thread"}},
         au::Text{au::TextProps().set_content(*status)},
     };
-    return run_demo(Card{std::move(root)}, "Async · Aurora Demo", 520.0F, 360.0F);
+    // async() / launch() 的发起闸门要求 MainQueue 已值班，故放到首帧回调里启动。
+    const auto start = [status]() mutable -> void {
+        // 回调式：后台任务经 au::async().then() 回调，失败/超时均经 Result 传递。
+        au::async([]() -> std::string {
+            // 模拟后台计算
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+            return "done";
+        })
+            .with_timeout(std::chrono::seconds(5))
+            .then([status](const au::Result<std::string> &r) -> void {
+                if (r) {
+                    status->set("result = " + r.value());
+                } else {
+                    status->set("error: " + r.error().message);
+                }
+            });
+
+        // 协程式：launch 后由事件循环/线程池驱动，续体回主线程。
+        au::launch(demo_coro());
+    };
+    return run_demo(Card{std::move(root)}, "Async · Aurora Demo", 520.0F, 360.0F, start);
 }
