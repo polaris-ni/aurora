@@ -4,7 +4,7 @@
 |:---|:---|
 | 变更编号 | CHG-101 |
 | 提出日期 | 2026-11-27 |
-| 当前状态 | 实施中 |
+| 当前状态 | 已归档 |
 | 关联需求 | 无 |
 | 影响面 | `src/aurora/app/os_hotkey.cpp`（X11 后端：自有连接、根窗口抓键、`KeyPress` 泵）、`src/aurora/window/keysym_map.h`（新增反向表 `keycode_to_keysym`）、`src/aurora/window/detail/x11_modifiers.h`（新增反向折算 `mods_to_x11_state`）、`include/aurora/app/os_hotkey.h`（平台矩阵与触发时机注释）、`tests/unit/utest_keysym_map.cpp` / `utest_x11_modifiers.cpp`（往返用例）、`codespec/specification/06-app-platform.md` §8.6、`codespec/GUIDELINE.md` §43、根目录变更记录 Unreleased Added 一条。不改公开 API 形状（`enabled()` 在 X11 构建下的返回值语义收紧，见下）。 |
 

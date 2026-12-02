@@ -141,7 +141,7 @@ class TextProps : public AbstractProps<TextProps> {
             .note("Line height multiplier");
     }
 
-    /// @brief 可空值件：字形间距（FontEngine 暂不支持 → 优雅降级）。
+    /// @brief 可空值件：字形间距（FontEngine 度量与绘制两侧同步应用）。
     /// @return 本行的表行对象。
     [[nodiscard]] static constexpr auto letter_spacing_row() {
         return prop_row<&TextProps::letter_spacing_>("letter_spacing")
@@ -151,7 +151,7 @@ class TextProps : public AbstractProps<TextProps> {
             .note("Letter spacing");
     }
 
-    /// @brief 可空值件：词间距（FontEngine 暂不支持 → 优雅降级）。
+    /// @brief 可空值件：词间距（FontEngine 度量与绘制两侧同步应用）。
     /// @return 本行的表行对象。
     [[nodiscard]] static constexpr auto word_spacing_row() {
         return prop_row<&TextProps::word_spacing_>("word_spacing")
@@ -359,12 +359,12 @@ class TextProps : public AbstractProps<TextProps> {
     auto set_line_height(float value) -> TextProps & { return assign(line_height_row(), value); }
 
     /// @brief 装入字形间距。
-    /// @param value 字符间额外间距 dp；FontEngine 暂不支持时优雅降级（不生效）。
+    /// @param value 字符间额外间距 dp；绘制与度量（含命中/光标定位）两侧同源生效。
     /// @return 引用本属性对象，便于链式续写。
     auto set_letter_spacing(float value) -> TextProps & { return assign(letter_spacing_row(), value); }
 
     /// @brief 装入词间距。
-    /// @param value 词间额外间距 dp；FontEngine 暂不支持时优雅降级（不生效）。
+    /// @param value 词间额外间距 dp；绘制与度量（含命中/光标定位）两侧同源生效。
     /// @return 引用本属性对象，便于链式续写。
     auto set_word_spacing(float value) -> TextProps & { return assign(word_spacing_row(), value); }
 

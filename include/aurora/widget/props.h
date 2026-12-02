@@ -334,7 +334,7 @@ class PropRow {
         return detail::PropIsWritableHandle<detail::PropUnoptionalT<Field>>::value;
     }
 
-    /// @brief 一行最多登记几枚令牌显示串（`.shows_token<>()` 的槽数上限）。
+    /// @brief 一行最多登记几枚令牌显示串（`shows_token<>()` 的槽数上限）。
     ///
     /// 派生回落点里读两档间距（内边距）是现况上限，四枚留一倍余量；超出即编译红，不做动态扩容——
     /// 行对象必须保持字面类型且零堆分配，`std::vector` 会让整张常量表不可在常量求值里成形。
