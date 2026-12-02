@@ -2,7 +2,7 @@
 /// 目标单元: include/aurora/render/rhi/wgpu_rhi.h
 /// 测试说明: WgpuRhi 占位（未初始化）契约——valid/begin/read 全拒、replay 安全 no-op；
 /// 离屏真实设备帧生命周期——非法尺寸拒绝、begin 零基底、命令流（fill/clip/clear）回放后
-/// read_pixels 像素断言（精确色与透明零基底）、stats 逐帧复位且 skipped_cmds 恒零；
+/// read_pixels 像素断言（精确色与透明零基底）、stats 逐帧复位且无效果命令时 skipped_cmds 恒零；
 /// 流式纹理槽（acquire 键稳定 / update 不抛 / release 幂等）与 import_native_surface
 /// 恒 0 回退契约（wgpu-native v29 无外部共享纹理导入入口）；compute mip 链——64×64
 /// 棋盘图 4× 降采样整块为均匀均值色（三线性命中 mip≥1），1:1 绘制仍是端点色（lod 0 无混）；
@@ -11,7 +11,8 @@
 /// 读回证明装饰条带/悬停红底/图标像素上屏、装饰带以下仍是内容色、命令族零 skipped；
 /// compute 区域效果实路径（cs_blur/cs_blend/cs_mask）——blur 整数域可分离 box CPU 参照
 /// 精确匹配、blend Multiply/mask LinearFade ±1 量化容差比对、区域外 untouched，无 compute
-/// adapter 整体 SKIP。
+/// adapter 整体 SKIP；效果命令按能力位降级——八类效果逐条计入 skipped_cmds、不断批不产几何、
+/// 区域内像素仍是内容色，下一帧复位。
 /// 依赖 Vulkan/D3D12 adapter：无可用设备环境整体 SKIP（真实 GPU 断言不做假通过）。
 
 #include <algorithm>
@@ -41,6 +42,16 @@ auto make_fill(Rect bounds, Color color) -> DrawCmd {
     cmd.kind = CmdKind::FillRect;
     cmd.bounds = bounds;
     cmd.color = color;
+    return cmd;
+}
+
+// 材质效果命令（参数池留空——降级分支不读参数，命令种类就是断言的全部输入）。
+auto make_effect_cmd(CmdKind kind) -> DrawCmd {
+    DrawCmd cmd;
+    cmd.kind = kind;
+    cmd.bounds = Rect{.origin = Point{.x = 8.0F, .y = 8.0F}, .size = Size{.width = 16.0F, .height = 16.0F}};
+    cmd.color = Color{10, 20, 30, 255};
+    cmd.f0 = 1.0F;
     return cmd;
 }
 
@@ -543,6 +554,58 @@ AURORA_TEST_CASE(wgpu_replays_csd_decoration_over_content) {
                          (std::array<int, 4>{content_color.r, content_color.g, content_color.b, 255}));
 }
 
+AURORA_TEST_CASE(wgpu_effect_cmd_degradation_is_counted_not_silent) {
+    // 能力位降级可观测面：四位效果位（含无独立位的形状阴影 / 渐变描边 / 椭圆族）未申报 →
+    // 逐条计入 skipped_cmds，且不产生几何（其余命令统计与像素不受影响）。
+    // 依赖 Vulkan/D3D12 adapter：无可用设备环境整体 SKIP（不做假通过）。
+    rhi::WgpuRhi rhi_obj(offscreen(64, 48));
+    if (!rhi_obj.valid()) {
+        AURORA_TEST_SKIP("no wgpu adapter/device available; effect-command degradation assertions skipped");
+    }
+    const rhi::RhiCapabilities caps = rhi_obj.backend().capabilities();
+    AURORA_TEST_CHECK_FALSE(caps.backdrop_filter);
+    AURORA_TEST_CHECK_FALSE(caps.refraction);
+    AURORA_TEST_CHECK_FALSE(caps.color_matrix);
+    AURORA_TEST_CHECK_FALSE(caps.noise);
+
+    AURORA_TEST_REQUIRE(rhi_obj.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 64.0F, .height = 48.0F}},
+                          Color{200, 40, 40, 255}));
+    dl.push_cmd(make_effect_cmd(CmdKind::BackdropFilter));
+    dl.push_cmd(make_effect_cmd(CmdKind::Refraction));
+    dl.push_cmd(make_effect_cmd(CmdKind::ColorMatrix));
+    dl.push_cmd(make_effect_cmd(CmdKind::Noise));
+    dl.push_cmd(make_effect_cmd(CmdKind::ShadowSDF));
+    dl.push_cmd(make_effect_cmd(CmdKind::BorderGradient));
+    dl.push_cmd(make_effect_cmd(CmdKind::Ellipse));
+    dl.push_cmd(make_effect_cmd(CmdKind::EllipseStroke));
+    dl.replay(rhi_obj.backend());
+
+    const auto mid = rhi_obj.stats();
+    AURORA_TEST_CHECK_EQ(mid.skipped_cmds, 8U);  // 逐条计数，非逐种类
+    rhi_obj.end_frame();
+    const auto stats = rhi_obj.stats();
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 8U);
+    AURORA_TEST_CHECK_EQ(stats.draw_calls, 1U);  // 效果命令既不参与合批也不另起批
+    AURORA_TEST_CHECK_EQ(stats.vertices, 6U);  // 仅那条 fill 的几何（无索引三角列 = 2 三角形）
+    std::vector<std::uint8_t> px;
+    AURORA_TEST_REQUIRE(rhi_obj.read_pixels(px));
+    // 跳过即不画：效果区域内仍是内容红，未出现效果命令的染色。
+    AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 16, 16), (std::array<int, 4>{200, 40, 40, 255}));
+
+    // 逐帧复位：下一帧无效果命令 → 回到恒零。
+    AURORA_TEST_REQUIRE(rhi_obj.begin_frame(64, 48, 1.0F));
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+    DisplayList frame2;
+    frame2.push_cmd(
+        make_fill(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 64.0F, .height = 48.0F}},
+                  Color{40, 200, 40, 255}));
+    frame2.replay(rhi_obj.backend());
+    rhi_obj.end_frame();
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+}
+
 }  // namespace aurora::test_cases::utest_wgpu_rhi
 
 #else  // !AURORA_BACKEND_GPU_WGPU
@@ -562,6 +625,9 @@ AURORA_TEST_CASE(wgpu_compute_region_effects_match_cpu_reference) {
 }
 AURORA_TEST_CASE(wgpu_readback_toggle_and_multi_frame_submit) { AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off"); }
 AURORA_TEST_CASE(wgpu_replays_csd_decoration_over_content) { AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off"); }
+AURORA_TEST_CASE(wgpu_effect_cmd_degradation_is_counted_not_silent) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off");
+}
 
 }  // namespace aurora::test_cases::utest_wgpu_rhi
 

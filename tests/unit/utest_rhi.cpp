@@ -3,6 +3,8 @@
 /// 测试说明: 覆盖 RHI 回放抽象：记录型后端按录制顺序收到同批命令、且变长数据已由 DisplayList 解析为
 /// 指针（含负下标 → nullptr 的回退）；SoftwareRhi 逐条转发回 Painter 后帧缓冲与直接绘制逐位一致；
 /// 未绑定目标的 submit 为 no-op；bind 可切换目标。SoftwareRhi 头亦在此直接 include（见下）。
+/// 另钉能力位降级的可观测面：fake GL 桩下的 `GpuGlRhi` 对未申报效果位的效果命令逐条计入
+/// `FrameStats::skipped_cmds`（告警按命令种类去重、不影响其余命令统计、逐帧复位）。
 
 #include <cstdint>
 #include <string>
@@ -16,16 +18,39 @@
 #include "aurora/core/types.h"
 #include "aurora/render/display_list.h"
 #include "aurora/render/painter.h"
+#include "aurora/render/rhi/gpu_gl_rhi.h"
 #include "aurora/render/rhi/rhi_backend.h"
 #include "aurora/render/rhi/software_rhi.h"
 #include "framework/aurora_test.h"
+#include "support/fake_gl.h"
 
 namespace aurora::test_cases::utest_rhi {
 
 namespace {
 
+using aurora::testing::FakeGl;
+
 [[nodiscard]] auto rect_at(float x, float y, float w, float h) -> Rect {
     return Rect{.origin = Point{.x = x, .y = y}, .size = Size{.width = w, .height = h}};
+}
+
+/// @brief 实心矩形命令（与 GPU 后端用例里的 `make_fill` 同形）。
+[[nodiscard]] auto make_fill_cmd(Rect bounds, Color color) -> DrawCmd {
+    DrawCmd cmd;
+    cmd.kind = CmdKind::FillRect;
+    cmd.bounds = bounds;
+    cmd.color = color;
+    return cmd;
+}
+
+/// @brief 材质效果命令（参数池留空——降级分支不读参数，命令种类就是契约断言的全部输入）。
+[[nodiscard]] auto make_effect_cmd(CmdKind kind) -> DrawCmd {
+    DrawCmd cmd;
+    cmd.kind = kind;
+    cmd.bounds = rect_at(4.0F, 4.0F, 16.0F, 16.0F);
+    cmd.color = Color{10, 20, 30, 255};
+    cmd.f0 = 1.0F;
+    return cmd;
 }
 
 /// @brief 记录型后端：把收到的命令与解析后的数据指针存下来供断言。
@@ -239,6 +264,50 @@ AURORA_TEST_CASE(replay_empty_list_into_recording_backend_submits_nothing) {
     RecordingRhi sink;
     list.replay(sink);
     AURORA_TEST_CHECK_TRUE(sink.entries.empty());
+}
+
+// 能力位降级的可观测面落在本文件而非 utest_gpu_gl_rhi：钉的是 rhi_backend.h 的
+// 「未申报即跳过 + 计数」契约本身（GL 后端是这条契约的最小可无头构造实现，fake GL 桩下即可跑）。
+AURORA_TEST_CASE(gpu_effect_cmd_degradation_is_counted_not_silent) {
+    FakeGl fake;  // 恒编译进库的 fake GL 驱动桩：无需真实上下文即可装配 GpuGlRhi
+    rhi::GpuGlRhi gpu(fake.fn);
+    AURORA_TEST_REQUIRE(gpu.valid());
+
+    // 申报口径：GL 只报 gpu 位，四位效果位保持 false（降级分支的触发条件）。
+    const rhi::RhiCapabilities caps = gpu.backend().capabilities();
+    AURORA_TEST_CHECK_TRUE(caps.gpu);
+    AURORA_TEST_CHECK_FALSE(caps.backdrop_filter);
+    AURORA_TEST_CHECK_FALSE(caps.refraction);
+    AURORA_TEST_CHECK_FALSE(caps.color_matrix);
+    AURORA_TEST_CHECK_FALSE(caps.noise);
+
+    AURORA_TEST_REQUIRE(gpu.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill_cmd(rect_at(0.0F, 0.0F, 64.0F, 48.0F), Color{200, 40, 40, 255}));
+    dl.push_cmd(make_effect_cmd(CmdKind::BackdropFilter));
+    dl.push_cmd(make_effect_cmd(CmdKind::ColorMatrix));
+    dl.push_cmd(make_effect_cmd(CmdKind::Ellipse));
+    dl.push_cmd(make_effect_cmd(CmdKind::EllipseStroke));
+    dl.push_cmd(make_effect_cmd(CmdKind::Noise));
+    dl.replay(gpu.backend());
+    gpu.end_frame();
+
+    // 逐条计数（非逐种类计数）：五条效果命令 → skipped_cmds=5。
+    const auto stats = gpu.stats();
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 5U);
+    // 其余命令的统计不受影响：单条 fill 仍是 1 批 / 4 顶点。
+    AURORA_TEST_CHECK_EQ(stats.draw_calls, 1U);
+    AURORA_TEST_CHECK_EQ(stats.vertices, 4U);
+    AURORA_TEST_CHECK_EQ(fake.draw_calls, 1);  // 效果命令不产生 GL 绘制
+
+    // 逐帧复位：下一帧无效果命令 → 回到恒零。
+    AURORA_TEST_REQUIRE(gpu.begin_frame(64, 48, 1.0F));
+    AURORA_TEST_CHECK_EQ(gpu.stats().skipped_cmds, 0U);
+    DisplayList frame2;
+    frame2.push_cmd(make_fill_cmd(rect_at(0.0F, 0.0F, 8.0F, 8.0F), Color{40, 200, 40, 255}));
+    frame2.replay(gpu.backend());
+    gpu.end_frame();
+    AURORA_TEST_CHECK_EQ(gpu.stats().skipped_cmds, 0U);
 }
 
 }  // namespace aurora::test_cases::utest_rhi

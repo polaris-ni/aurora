@@ -589,6 +589,76 @@ auto load_gl(void *(*proc)(const char *name)) -> GLFn {
     return fn;
 }
 
+namespace {
+
+/// @brief 材质效果命令的稳定英文标识（只用于日志定位「哪一类命令被降级」，不进任何数据面）。
+[[nodiscard]] auto effect_cmd_name(CmdKind kind) -> const char * {
+    switch (kind) {
+        case CmdKind::BackdropFilter:
+            return "backdrop_filter";
+        case CmdKind::Refraction:
+            return "refraction";
+        case CmdKind::ColorMatrix:
+            return "color_matrix";
+        case CmdKind::Noise:
+            return "noise";
+        case CmdKind::ShadowSDF:
+            return "shadow_sdf";
+        case CmdKind::BorderGradient:
+            return "border_gradient";
+        case CmdKind::Ellipse:
+            return "ellipse";
+        case CmdKind::EllipseStroke:
+            return "ellipse_stroke";
+        default:
+            return "unknown";
+    }
+}
+
+/// @brief 效果命令对应能力位的取值。
+///
+/// `RhiCapabilities` 只列 backdrop_filter / refraction / color_matrix / noise 四位；形状阴影 /
+/// 渐变描边 / 椭圆族**无独立能力位**，按「后端未申报」处理（口径见 specification/03 §11.2）。
+[[nodiscard]] auto effect_cmd_supported(const RhiCapabilities &caps, CmdKind kind) -> bool {
+    switch (kind) {
+        case CmdKind::BackdropFilter:
+            return caps.backdrop_filter;
+        case CmdKind::Refraction:
+            return caps.refraction;
+        case CmdKind::ColorMatrix:
+            return caps.color_matrix;
+        case CmdKind::Noise:
+            return caps.noise;
+        default:
+            return false;
+    }
+}
+
+/// @brief 材质效果命令按能力位降级的观测点：计入 `FrameStats::skipped_cmds`，并在该命令种类
+/// **首次**被跳过时记一条 Warn。
+///
+/// 告警去重口径：**进程级、按 `CmdKind` 每种各一次**（位掩码式集合去重，与 `SoftwareRhi` 的
+/// `layer_miss_warned_` 同一思路；提案明确不引入时间窗限流器）。不采用「一个进程级 bool 罩住全部
+/// 原语」的写法——那种形态下八类效果只在最先触发的一类留痕，无法据此判断还缺哪些效果。
+/// 单线程 UI 模型：静态掩码与后端其余状态同口径，无并发访问。
+auto note_effect_cmd_skipped(CmdKind kind, const RhiCapabilities &caps, GpuGlRhi::FrameStats &stats) -> void {
+    ++stats.skipped_cmds;
+    if (effect_cmd_supported(caps, kind)) {
+        // 能力位已申报却落到跳过分支 = 申报与实现脱节（当前 GL 路径不会出现）：只计数，不重复告警。
+        return;
+    }
+    static std::uint64_t warned_mask = 0U;
+    const auto bit = std::uint64_t{1} << static_cast<unsigned>(static_cast<std::uint8_t>(kind));
+    if ((warned_mask & bit) != 0U) {
+        return;
+    }
+    warned_mask |= bit;
+    AURORA_LOG_WARN("gpu-gl", "effect command ", effect_cmd_name(kind),
+                    " skipped: capability bit not advertised by this backend, frame output lacks it");
+}
+
+}  // namespace
+
 // ---- Impl ----
 
 struct GpuGlRhi::Impl {
@@ -1750,7 +1820,7 @@ struct GpuGlRhi::Impl {
         return Rect{.origin = Point{.x = x0, .y = y0}, .size = Size{.width = x1 - x0, .height = y1 - y0}};
     }
 
-    void translate(const DrawCmd &cmd, const CmdData &data) {
+    void translate(const DrawCmd &cmd, const CmdData &data, const RhiCapabilities &caps) {
         switch (cmd.kind) {
             case CmdKind::FillRect: {
                 BatchKey k{};
@@ -2549,9 +2619,15 @@ struct GpuGlRhi::Impl {
             case CmdKind::BorderGradient:
             case CmdKind::Ellipse:
             case CmdKind::EllipseStroke:
+                // 材质效果命令（GL 后端未申报效果能力位，见 RhiCapabilities）：按能力位降级——
+                // 不产生几何/批次，计入 stats.skipped_cmds，每种命令首次跳过记一条 Warn
+                // （去重口径见 note_effect_cmd_skipped；降级矩阵见规格 §11.2）。
+                // 能力位申报后由各自效果 pass 承接。
+                note_effect_cmd_skipped(cmd.kind, caps, stats);
+                break;
             default:
-                // 材质效果命令（GL 后端未申报效果能力位，见 RhiCapabilities）与未知命令：
-                // 跳过、不产生几何/批次（降级矩阵见规格 §8）；能力位申报后由各自效果 pass 承接。
+                // 越界命令值（枚举扩项未落到上面的分支）：跳过、不产生几何/批次，也不计入
+                // skipped_cmds——该字段口径是「后端按能力位主动降级的效果命令条数」，不含未知命令。
                 break;
         }
     }
@@ -2578,7 +2654,8 @@ auto GpuGlRhi::submit(const DrawCmd &cmd, const CmdData &data) -> void {
     if (impl_ == nullptr || impl_->failed) {
         return;
     }
-    impl_->translate(cmd, data);
+    // 能力位取 `capabilities()`（唯一事实源，构造期确定、帧间不变）：效果命令的降级分支据此判定。
+    impl_->translate(cmd, data, GpuGlRhi::capabilities());
 }
 
 auto GpuGlRhi::begin_frame(int device_width, int device_height, float scale) -> bool {

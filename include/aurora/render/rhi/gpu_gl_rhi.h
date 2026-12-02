@@ -183,7 +183,7 @@ auto load_gl(void *(*proc)(const char *name)) -> GLFn;
 /// `flush`（批提交）与 `end_frame`（上屏 blit）。批切分保序不重排：管线/裁剪态/
 /// 混合态变化即断批。全局 alpha（`SetAlpha`）烘焙进顶点色，不断批。
 ///
-/// 命令覆盖（全部为 GPU 实路径，无跳过降级）：几何组（FillRect/ClearRect/DrawRect/
+/// 命令覆盖（除效果组外全部为 GPU 实路径）：几何组（FillRect/ClearRect/DrawRect/
 /// DrawLine/RoundedBorder）、状态组（PushClip/PushClipRounded/PopClip/SetAlpha）、渐变组
 /// （LinearGradient/RadialGradient，经 256×1 LUT 纹理采样，语义与软件 `sample_gradient`
 /// 对齐）、图像组（DrawImage，PMA 纹理 + `Image::content_hash()` 摘要缓存；Composite，
@@ -193,6 +193,11 @@ auto load_gl(void *(*proc)(const char *name)) -> GLFn;
 /// ping-pong；BlendRegion/MaskRegion 单 pass 采样回写——三者区域物理像素换算与软件三原语同形）。
 /// 裁剪语义与软件路径对齐：矩形/圆角裁剪统一走 shader 内 SDF alpha（不 discard，
 /// 不用 scissor），栈顶即各层矩形交集（与 `Painter::push_clip` 交叠语义一致）。
+///
+/// 材质效果命令（BackdropFilter/Refraction/ColorMatrix/Noise/ShadowSDF/BorderGradient/
+/// Ellipse/EllipseStroke）本后端尚未申报对应能力位（见 `RhiCapabilities`）：按能力位降级——
+/// 跳过该命令、`FrameStats::skipped_cmds` 自增、每种命令首次跳过记一条 Warn（口径见
+/// `specification/03-layout-render.md` §11.2）。
 ///
 /// 初始化失败（版本不足 / 着色器链接失败 / GL 错误）→ `valid()` 为 false，调用方
 /// 整体回退软件路径，不做逐命令混合。
@@ -206,7 +211,8 @@ class GpuGlRhi final : public RhiBackend, public RhiFrameSink {
     struct FrameStats {
         std::uint32_t draw_calls = 0;  ///< flush 次数（= 批数）
         std::uint32_t vertices = 0;  ///< 本帧提交顶点数
-        std::uint32_t skipped_cmds = 0;  ///< 保留字段：当前实现全部为 GPU 实路径、无跳过分支，恒为 0
+        std::uint32_t skipped_cmds =
+            0;  ///< 本帧因效果能力位未申报而降级跳过的材质效果命令条数（未知命令值不计；逐帧 `begin_frame` 复位）
     };
 
     /// @brief 默认构造：不装载 GL（`valid()` 为 false），供占位与测试桩场景。
