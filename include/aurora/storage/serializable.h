@@ -77,9 +77,11 @@ auto migrate_storage(std::uint32_t /*old_version*/, const T * /*tag*/, StorageBy
 /// @tparam T 待持久化类型（ADL 标签指针的指向类型）。
 /// @param new_version 记录的落盘版本号（高于当前版本，进错误 detail）。
 /// @return 折回当前版本后的 JSON；默认返回 `storage-version-unsupported`。
-/// @note 载荷参数刻意不命名——默认实现不检视它（检视了就等于按某个假设去解析新结构）。
+/// @note 载荷参数刻意不命名、且按常引用收——默认实现既不检视也不接管它（检视了就等于按某个假设
+///       去解析新结构）。宿主的覆写照常按值收并 `std::move` 返回：调用点传右值，非模板版本优先于
+///       本模板，故两种形态都接得上。
 template <typename T>
-auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, json::Value /*j*/) -> Result<json::Value> {
+auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, const json::Value & /*j*/) -> Result<json::Value> {
     return Result<json::Value>{make_error(
         ErrorCode::StorageVersionUnsupported,
         "record version " + std::to_string(new_version) + " is newer than this build supports; no downgrade hook")};
@@ -89,9 +91,10 @@ auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, json::Value
 /// @tparam T 待持久化类型（ADL 标签指针的指向类型）。
 /// @param new_version 记录的落盘版本号（高于当前版本，进错误 detail）。
 /// @return 折回当前版本后的字节；默认返回 `storage-version-unsupported`。
-/// @note 载荷参数刻意不命名——同 JSON 重载：默认实现不检视它。
+/// @note 载荷参数刻意不命名——同 JSON 重载：默认实现既不检视也不接管它。
 template <typename T>
-auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, StorageBytes /*b*/) -> Result<StorageBytes> {
+auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, const StorageBytes & /*b*/)
+    -> Result<StorageBytes> {
     return Result<StorageBytes>{make_error(
         ErrorCode::StorageVersionUnsupported,
         "record version " + std::to_string(new_version) + " is newer than this build supports; no downgrade hook")};

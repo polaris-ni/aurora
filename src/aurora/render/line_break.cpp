@@ -125,7 +125,7 @@ auto can_break_between(LineBreakClass prev, LineBreakClass next) -> bool {
         return true;
     }
     // 词内（字母数字相邻）不可断；其余边界——含「句读之后接拉丁字母」「CJK 与拉丁交界」——可断。
-    return !(prev == LineBreakClass::AL && next == LineBreakClass::AL);
+    return prev != LineBreakClass::AL || next != LineBreakClass::AL;
 }
 
 auto can_break_at(std::span<const char32_t> cps, std::size_t b) -> bool {
@@ -147,7 +147,7 @@ auto wrap_utf8(const std::string &text, float max_w, const std::function<float(s
     std::vector<Decoded> cps;
     cps.reserve(text.size());
     for (std::size_t i = 0; i < text.size();) {
-        const std::size_t cl = static_cast<std::size_t>(utf8_cp_len(static_cast<unsigned char>(text[i])));
+        const auto cl = static_cast<std::size_t>(utf8_cp_len(static_cast<unsigned char>(text[i])));
         const std::size_t e = std::min(text.size(), i + cl);
         cps.push_back(Decoded{.cp = decode_at(text, i, cl), .begin = i, .end = e});
         i = e;
