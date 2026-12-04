@@ -115,7 +115,7 @@ class Hero : public SingleChild {
                      .required = false,
                      .note = "Shared element pairing key"},
                     {.name = "radius",
-                     .type = "number",
+                     .type = "float",
                      .default_value = "0",
                      .required = false,
                      .note = "Corner radius for shape morphing (dp)",

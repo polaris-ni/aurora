@@ -99,9 +99,13 @@ AURORA_TEST_CASE(hero_describe_metadata) {
     const auto desc = Hero{"logo", Node{SolidBox{Color{255, 0, 0}}}}.describe();
     AURORA_TEST_CHECK_EQ(desc.name, std::string{"Hero"});
     AURORA_TEST_CHECK_EQ(desc.children_policy, std::string{"single"});
-    AURORA_TEST_REQUIRE_EQ(desc.properties.size(), 1U);
+    AURORA_TEST_REQUIRE_EQ(desc.properties.size(), 2U);
     AURORA_TEST_CHECK_EQ(desc.properties[0].name, std::string{"tag"});
     AURORA_TEST_CHECK_EQ(desc.properties[0].type, std::string{"string"});
+    // 形状插值半径：C++ 类型面记 float，JSON Schema 面记 number（两者不同源，别混）。
+    AURORA_TEST_CHECK_EQ(desc.properties[1].name, std::string{"radius"});
+    AURORA_TEST_CHECK_EQ(desc.properties[1].type, std::string{"float"});
+    AURORA_TEST_CHECK_EQ(desc.properties[1].json_type, std::string{"number"});
 }
 
 AURORA_TEST_CASE(hero_cache_policy_and_signals) {

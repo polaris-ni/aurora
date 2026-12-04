@@ -1447,7 +1447,7 @@
         },
         {
           "name": "radius",
-          "type": "number",
+          "type": "float",
           "note": "Corner radius for shape morphing (dp)",
           "default_expr": "0"
         },
