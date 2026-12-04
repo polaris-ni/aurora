@@ -27,7 +27,7 @@
 |:---|:---|
 | `cmake/AuroraFeatures.cmake` | **feature 宏单一入口** `aurora_define_feature(<宏> [SCOPE] [TARGET] [RAW] [EXPORT])`：定义注入 + `AURORA_FEATURE_DEFINES` 导出登记二合一；全部 feature 宏调用点（后端 / 优化 / SIMD / PROFILING / TRACING / DEBUG / 编解码）经它声明。运行时查询入口 `aurora::debug::feature_flags()`（`include/aurora/debug/feature_flags.h`） |
 | `cmake/AuroraThirdParty.cmake` | FreeType / HarfBuzz 源码构建 |
-| `cmake/AuroraUtils.cmake` | 配置期日志（`aurora_log` / `aurora_warn` / `aurora_error`，统一 `BUILD AURORA:` 前缀，宏形态）+ 消费者目标统一配置辅助（`aurora_setup_consumer_target`，demo / 测试 / 工具复用链接 / C++20；PCH 经 `AuroraPCH` 的 `aurora_pch_reuse` 复用，编译器旗标经 `AuroraCompiler` 分发）+ clang-format 定位（`aurora_find_clang_format`） |
+| `cmake/AuroraUtils.cmake` | 配置期日志（`aurora_log` / `aurora_warn` / `aurora_error`，统一 `BUILD AURORA:` 前缀，宏形态）+ **编译开关统一声明入口**（`aurora_option(<NAME> <doc> <auto-default> [REASON <ascii>])`：显式优先、未指定时按当前环境重算、登记日志；`aurora_option_summary()` 在 configure 末尾打印全量开关表；探测辅助 `aurora_probe_program` 每次 configure 重算，不沿用上一次的 `find_program` 缓存条目，见 §1.3）+ 消费者目标统一配置辅助（`aurora_setup_consumer_target`，demo / 测试 / 工具复用链接 / C++20；PCH 经 `AuroraPCH` 的 `aurora_pch_reuse` 复用，编译器旗标经 `AuroraCompiler` 分发）+ clang-format 定位（`aurora_find_clang_format`） |
 | `cmake/AuroraCompiler.cmake` | 编译器专用设置分发入口：跨家族 GCC 风格旗标（`-Wall` 等、`-std=c99`、第三方 `-w`、`_CRT_SECURE_NO_WARNINGS`、Debug `-O3`）+ 按家族调用实现函数；家族实现成对放置，前置在 `add_library(aurora)` 之前 include、Targets 在其后 include。PCH 编译器侧判定归 `AuroraPCH` |
 | `cmake/AuroraMSVC.cmake` / `cmake/AuroraMSVCTargets.cmake` | MSVC 专用：`/utf-8`、`/bigobj`、Debug 从 `CMAKE_*_FLAGS_DEBUG` 摘除 `/RTC1`（前置）；Debug `/O2` + 三方 `NDEBUG`（后置） |
 | `cmake/AuroraGNU.cmake` / `cmake/AuroraGNUTargets.cmake` | GNU 家族（GCC / MinGW，含 Linux GCC）：当前无前置全局设置；后置含 MinGW `-Wa,-mbig-obj` / 静态 GCC runtime + winpthread（GCC 强制关 PCH 的判定归 `AuroraPCH`） |
@@ -58,7 +58,7 @@
 |:---|:---|:---|
 | 系统栈（Schannel / SecureTransport） | 由 `AURORA_ENABLE_NET_TLS_SYSTEM ^ 平台宏` 推导（Windows / macOS 缺省 `ON`） | 系统栈 TLS 引擎（零依赖，随 servicing 打补丁）；`SYSTEM=ON` 时注入同名 PRIVATE 宏，不再注入独立引擎宏 |
 | `AURORA_ENABLE_NET_TLS_OPENSSL` | **由 provider 列表逐条探测推导，不接受手工设置**（`-DAURORA_ENABLE_NET_TLS_OPENSSL=ON` 一类不认） | OpenSSL provider 库适配引擎（外部安装根） |
-| `AURORA_ENABLE_NET_TLS_MBEDTLS` | 缺省 `OFF`，可手工置 `ON`（见本节末「内置源码构建」条） | mbedTLS 引擎：从 `third_party/mbedtls` 内置源码构建，非外部 provider |
+| `AURORA_ENABLE_NET_TLS_MBEDTLS` | 无系统栈的平台（Linux / 其它 POSIX）且 `third_party/mbedtls` 在库时 `ON`；Windows / macOS `OFF` | mbedTLS 引擎：从 `third_party/mbedtls` 内置源码构建，非外部 provider。Windows / macOS 已有默认开的系统栈（Schannel / SecureTransport），再编一套只是白付构建时间——且实测 Windows + vanilla clang 下 mbedTLS 自带 CMake 会注入 MSVC 风格旗标（`/W3 /utf-8 /WX`）而 clang 不认，该组合编不过（CI 的 Windows 腿也从不开启它） |
 
 四枚都是 **`PRIVATE` 作用域**：公共头零 `#ifdef`（`SPEC.PLATFORM.ZERO-IFDEF.001`），消费者编译不需要它们，故也不 `EXPORT`——导出会让安装侧出现「头里没有、宏却有」的剪裁不一致，也不进 `aurora::debug::feature_flags()`。**多枚同时为真是本装配面的目标形态而非冲突**：宏只回答「哪几枚引擎的 TU 被编了进来」，「这次握手用哪一枚」由运行期后端注册表按候选链决定（`include/aurora/net/tls_backend.h`，细则见 `specification/06-app-platform.md` §8.8.18）。运行期真值另有唯一入口：`Engine::capabilities().tls` 由**注册表是否非空**回答，内置后端在注册表首次访问时就地安装、安装集合即被编进来的那几枚 TU，因此能力位与「调用真的能成功」仍然同源。Linux / 其它 POSIX 腿**没有可驱动的系统 TLS 栈**：未给 provider 即没有任何内置后端，`capabilities().tls` 为 false、TLS 构造报 `net-tls-engine-unavailable`，不存在退回明文的通路（也没有「无后端桩」TU——该形态下回答能力位的逻辑就是注册表本身）。
 
@@ -87,22 +87,48 @@
 
 ---
 
+## 1.3 默认值的三个来源、显式优先与全量开关日志
+
+全部 34 枚布尔开关一律经 `cmake/AuroraUtils.cmake` 的 `aurora_option()` 声明（不再裸写 `option()`），默认值按三类来源给出：
+
+| 来源 | 判据 | 例子 |
+|:---|:---|:---|
+| **平台** | 当前编译平台 | `AURORA_BACKEND_WIN32`（`WIN32`）、`AURORA_BACKEND_WASM`（`EMSCRIPTEN`）、`AURORA_ENABLE_NET_TLS_SYSTEM`（`WIN32` / `APPLE`） |
+| **特性** | 零构建依赖、缺席即降级的能力，默认开 | `AURORA_ENABLE_AUDIO`、`AURORA_ENABLE_WEBVIEW`、`AURORA_ENABLE_COMPRESSION` |
+| **依赖探测** | 依赖在场即默认开，缺席即默认关并把缺失项写进日志 | `AURORA_BACKEND_X11`（libX11 + XFIXES）、`AURORA_BACKEND_WAYLAND`（pkg-config 三件套 + `wayland-scanner` + xdg-shell XML）、`AURORA_BACKEND_GLFW`（内置源码 + OpenGL）、`AURORA_BACKEND_D3D11`（Windows + 三枚系统库链接探针）、`AURORA_ENABLE_IMAGE_JPEG` / `_WEBP` / `_PNG`、`AURORA_ENABLE_STORAGE_SQLITE`、`AURORA_ENABLE_NET_TLS_MBEDTLS`、`AURORA_ENABLE_CCACHE`、`AURORA_ENABLE_LLD`、`AURORA_ENABLE_CLANG_TIDY`、`AURORA_ENABLE_CLANG_FORMAT` |
+
+**不属于以上三类的开关保持显式 `OFF`**，由人决定：插桩与构建策略（`AURORA_ENABLE_COVERAGE` / `_ASAN` / `_TRACING` / `AURORA_UNITY_BUILD` / `AURORA_ENABLE_WASM_PTHREADS`，改产物语义与性能口径或对宿主有硬要求）、`AURORA_BACKEND_GPU_WGPU`（cargo 源码构建代价高），以及**全部产物类开关**（`AURORA_BUILD_TESTS` / `_E2E` / `_DEMOS` / `_DOCS` / `_VERIFY_TOOLS` / `_INSPECTOR_SERVER` / `_FUZZ`）——它们对「把 Aurora 当框架用」的下游没有意义，默认关才能让 `add_subdirectory` 消费零配置；本仓自身开发与 CI 经 `CMakePresets.json` 与流水线显式打开。
+
+三条语义：
+
+1. **显式优先**：命令行 `-D`、`CMakePresets.json` 的 `cacheVariables`、手工写进 `CMakeCache.txt` 的值一律生效，且每次 configure 都不被自动值覆盖。显式打开而依赖缺失，仍按各模块既有口径处理（后端类 configure 期硬失败；工具类目标打警告并跳过），**自动探测只决定「没指定时给什么」，不改变「指定了之后怎么校验」**。
+2. **未指定时每次 configure 重算**：`aurora_option` 把自动值写进 cache，同时在一枚 INTERNAL 影子项 `_AURORA_AUTO_<NAME>` 里记下「这个值是我们算的」。下次 configure 时 cache 现值等于影子值即重算并覆盖（依赖装上 / 卸掉即时反映），不等于则判定为用户改过、此后恒为显式。**已知边界**：显式传的值恰好等于当时的自动值时二者不可区分，后续仍会随环境变化自动调整——每行日志都标了来源，取值变化看得见。
+3. **既有构建目录零变化**：影子项只在 `aurora_option` 自己写过值时才存在；升级前已 configure 过的目录里 cache 项没有影子，一律判为显式，reconfigure 后全部开关取值与升级前逐字相同。只有**新建**构建目录才走自动探测。
+
+**全量开关日志**：configure 末尾由 `aurora_option_summary()` 打印一张表，每行给出 `开关名 / ON·OFF / 来源（auto·explicit）/ 原因`，开与关都打印；显式覆盖的行同时写出「自动值本会是什么」。原因文本一律 ASCII（`check_no_cjk_literals` 扫 `cmake/*.cmake` 与根 `CMakeLists.txt` 的引号实参）。
+
+**探测的缓存语义**：`aurora_probe_program` 每次 configure 先清掉上一次的 `find_program` 缓存条目，故 PATH 上的工具装上 / 卸掉即时反映；`find_package(X11)` / `pkg_check_modules` 走 CMake 标准模块自身的缓存语义，依赖被卸载后需清 cache 才反映。
+
+**CI 必须显式钉死**：依赖探测意味着同一份源码在不同机器上编出不同产物。各流水线在顶层 `env` 里以 `AURORA_PINNED_DEFAULTS` 串显式钉住受影响的开关（取值 = 改动之前各作业的实际默认值），并插在每个 configure 命令的 `-B <dir>` 之后、作业自己的 `-D` 之前（CMake 命令行取同名变量最后一次出现的值，故作业意图恒胜）。新增依赖探测类开关时须同步在该串补一条。
+
+---
+
 ## 2 `AURORA_BUILD_*`：构建产物开关
 
 控制「是否编译某个额外交付物」。这些开关**不向库代码注入 feature 宏**，只决定目标是否被加入构建。
 
 | 选项 | 默认值 | 含义 | 引入的目标 |
 |:---|:---|:---|:---|
-| `AURORA_BUILD_DEMOS` | `ON` | **定义**（非默认构建）`examples/demos/` 下每组件一个的可运行窗口 demo 目标；均 `EXCLUDE_FROM_ALL`，按需构建 | 各 `demo_<组件>` 可执行文件 + 聚合目标 `demos` |
-| `AURORA_BUILD_TESTS` | `ON` | 编译 `tests/` 下全部用例并接入 CTest：`AURORA_TEST()` 注册、单一 runner 一次链接，逐条 `--run=<stem>` 隔离 | `aurora_test_runner` 可执行 + `enable_testing()` + `registry_integrity` 守护 |
+| `AURORA_BUILD_DEMOS` | `OFF` | **定义**（非默认构建）`examples/demos/` 下每组件一个的可运行窗口 demo 目标；均 `EXCLUDE_FROM_ALL`，按需构建。**产物类开关默认关**：对「把 Aurora 当框架用」的下游没有意义，关掉才能让 `add_subdirectory` 消费零配置；本仓开发与 CI 经 `CMakePresets.json` 与流水线显式打开 | 各 `demo_<组件>` 可执行文件 + 聚合目标 `demos` |
+| `AURORA_BUILD_TESTS` | `OFF` | 编译 `tests/` 下全部用例并接入 CTest：`AURORA_TEST()` 注册、单一 runner 一次链接，逐条 `--run=<stem>` 隔离。**关闭时 `enable_testing()` 不调用、全部 `check_*` 门禁不注册，`ctest` 在该构建目录里一个用例都不跑**（configure 期打 WARNING 说明「空跑不是通过」）；本仓经预设 / CI 显式打开 | `aurora_test_runner` 可执行 + `enable_testing()` + `registry_integrity` 守护 |
 | `AURORA_TEST_SHARDS` | `1` | 测试 runner 分片数（非开关、为正整数缓存变量）：`1` 与单 runner 完全等价；`N>1` 按 Suite（文件 stem）MD5 稳定散列把用例源拆为 N 个 runner（各含唯一 main），CTest 用例名带分片号（`<stem>_s<k>`，其中 `k` 从 `0` 起取 `0..N-1`），`registry_integrity` 对各 runner `--list` 取并集比对 | N 个 `aurora_test_runner_s<k>`（`k` 取 `0..N-1`）可执行；默认保持 `1`（单 runner，全局默认行为不变），需要并行链接用 `cmake --preset ninja-shards`（= `AURORA_TEST_SHARDS=4`），或用 `-DAURORA_TEST_SHARDS=<N>` 任意覆盖。 |
-| `AURORA_BUILD_E2E` | `ON` | 编译 `tests/e2e/`（`etest_` 前缀）下的**真实后端端到端**用例：建真实窗口 + 走上屏链路 + 读回像素断言。Emscripten 交叉构建下强制不纳入（wasm 产物无宿主窗口 / 显示），且须与 `registry_integrity` 的 `--tests-dir` 保持同口径 | `tests/e2e/*.cpp` 并入 `aurora_test_runner`；CTest 侧对 `etest_` 用例额外打 `LABELS e2e`（供 `ctest -L e2e` 分层编排） |
+| `AURORA_BUILD_E2E` | `OFF` | 编译 `tests/e2e/`（`etest_` 前缀）下的**真实后端端到端**用例：建真实窗口 + 走上屏链路 + 读回像素断言。Emscripten 交叉构建下强制不纳入（wasm 产物无宿主窗口 / 显示），且须与 `registry_integrity` 的 `--tests-dir` 保持同口径 | `tests/e2e/*.cpp` 并入 `aurora_test_runner`；CTest 侧对 `etest_` 用例额外打 `LABELS e2e`（供 `ctest -L e2e` 分层编排） |
 | `AURORA_E2E_TIMEOUT_MS` | `60000` | E2E 用例的看门狗超时（非开关、为正整数字符串缓存变量）：按 stem 前缀 `etest_` 以 `--timeout=<ms>` 注入。runner 默认不设限，而真实窗口事件循环一旦挂起没有兜底，故须显式设限——到点先写报告再以退出码 3 结束 | 无（仅改变 `etest_` 用例的 CTest 命令行） |
 | `AURORA_TEST_OPT_LEVEL` | `auto` | 测试用例 TU 的优化级别（非开关、缓存字符串）：`auto`（缺省）= 优化构建（非 Debug）按 `-O1` 编译用例 TU、Debug 维持 `-O0`——注入条件四条同时满足（单配置生成器 + configure 期非 Debug + 非 MSVC 系旗标 + 消费者 PCH 关闭）：多配置生成器（VS）下 configure 期判不出 Debug 配置，而 CMake Debug 默认含 `/RTC1`、与 `/O*` 并存是 MSVC D8016 硬错误（CI `windows-msvc-debug` 即该形态）；MSVC 系（MSVC / clang-cl）优化构建默认档本就是 `/O2` 而非 `-O3`，降 `/O1` 是净降级、实测口径不成立；消费者 PCH（`aurora_consumer_pch`，仅 clang 系默认开，见 §2.2）按构建类型默认档编译且被 demo / 工具 / 测试共用，clang 要求 TU 与 PCH 优化档一致——emscripten 直接报 `OptimizationLevel differs in precompiled file` 硬错（CI wasm 两个作业实测），vanilla clang 仅 `-Winvalid-pch` 警告回退、runner TU 静默失去 PCH，两种形态都不取，故 PCH 门下不注入（GCC 与插桩构建 PCH 本就关闭，注入不受影响；该缺失曾致 CI wasm 双作业红灯）。`0`-`3` = 显式档位（GCC/Clang `-O0..-O3`，MSVC `/Od../O2`；恒注入——MSVC Debug 配置下 `/O1../O2` 与默认 `/RTC1` 并存会 D8016，需要时先按 `cmake/AuroraMSVC.cmake` 的做法从 `CMAKE_CXX_FLAGS_DEBUG` 摘除 `/RTC1`；消费者 PCH 门下不注入并发 WARNING 明示请求未兑现）；`none` = 永不覆盖（跟随构建类型）。用例是正确性校验而非性能热点（热点全在 `-O3` 的 aurora 库与三方文本光栅内），降档只改用例 TU 自身代码生成速度，不触碰任何 ABI 相关标志（异常 / RTTI / NDEBUG / C++ 标准与库逐项一致）。实测（16 核冷构建、ccache 关、gcc 即 PCH 关闭形态）：全量构建 CPU 时间 -27%、墙钟 -18%，且改动单个用例文件后的增量编译同样变快 | 仅改变 `aurora_test_runner`（含分片）用例 TU 的 `-O` 档位；库 / 工具 / demo 一律不受影响 |
 | `AURORA_BUILD_INSPECTOR_SERVER` | `OFF` | 编译 Inspector 远程 HTTP 服务器（跨平台：传输经核心 `aurora::net`，Windows 的 `ws2_32` 随核心 `PUBLIC` 传导 / POSIX 链 `pthread`） | `aurora_inspector_server` 静态库 |
 | `AURORA_BUILD_VERIFY_TOOLS` | `OFF` | **定义**（非默认构建）`tools/verify/` 下的真机验收探针：按「当前平台 + 已开启后端」条件定义，全部 `EXCLUDE_FROM_ALL`，**不进 CTest**（会创建真实窗口、读取屏幕光标，非确定且干扰用户桌面） | 各 `aurora_verify_<平台>_cursor` 可执行文件 + 聚合目标 `aurora_verify` |
 | `AURORA_BUILD_FUZZ` | `OFF` | **定义**（非默认构建）`tests/fuzz/` 下的六个覆盖引导模糊测试目标：五个正式目标 + 一个故意含缺陷的有效性自证目标，全部 `EXCLUDE_FROM_ALL`、**不进 CTest**；配置期要求 `CMAKE_CXX_COMPILER_ID` 为 `Clang`，并拒绝与覆盖率 / 地址消毒同开 | 各 `fuzz_<面>` 可执行文件 + 聚合目标 `aurora_fuzz` |
-| `AURORA_BUILD_DOCS` | `ON` | 是否**提供** Doxygen API 文档站目标：配置期 `find_program(doxygen)` 探测，未找到则跳过定义（不 FATAL——doxygen 属可选外部工具），也可显式传入可执行路径。目标本身 `EXCLUDE_FROM_ALL`，`cmake --build build` 不触发；配置单一来源是仓库根 `Doxyfile`（`WARN_AS_ERROR=YES`，告警即失败），口径见 `CODING_STANDARDS.md` §13.7 | `docs` 聚合目标（产物 `build/docs/`，告警日志 `build/docs/doxygen_warnings.log`） |
+| `AURORA_BUILD_DOCS` | `OFF` | 是否**提供** Doxygen API 文档站目标：配置期 `find_program(doxygen)` 探测，未找到则跳过定义（不 FATAL——doxygen 属可选外部工具），也可显式传入可执行路径。目标本身 `EXCLUDE_FROM_ALL`，`cmake --build build` 不触发；配置单一来源是仓库根 `Doxyfile`（`WARN_AS_ERROR=YES`，告警即失败），口径见 `CODING_STANDARDS.md` §13.7 | `docs` 聚合目标（产物 `build/docs/`，告警日志 `build/docs/doxygen_warnings.log`） |
 | `AURORA_DOXYGEN_EXECUTABLE` | 空（= 在 PATH 上找） | doxygen 可执行路径（非开关、FILEPATH 缓存变量）：PATH 上没有 doxygen 的机器用它显式接入，仓库内不写死任何本机路径 | 仅改变 `docs` 目标调用的可执行 |
 ### 2.1 demo 构建方式
 
@@ -173,13 +199,13 @@ cmake --build build-verify --target aurora_verify_x11_cursor
 | 选项 | 默认值 | 含义 | 传播宏 | 额外链接 |
 |:---|:---|:---|:---|:---|
 | `AURORA_BACKEND_WIN32` | Windows `ON`，否则 `OFF` | Win32/GDI 后端（`Win32Surface` + `Win32Host` 共享宿主） | `AURORA_BACKEND_WIN32` | `user32` `gdi32` `shell32` `ole32` `uuid` `imm32` `dwmapi`（仅 `_WIN32`；`imm32` 供输入法组合桥，`dwmapi` 供 CSD 能力探测与帧扩展） |
-| `AURORA_BACKEND_D3D11` | `OFF` | D3D11 GPU 增量上屏后端（`D3D11Surface`） | `AURORA_BACKEND_D3D11` | `d3d11` `dxgi` `d3dcompiler`（仅 `_WIN32`） |
-| `AURORA_BACKEND_GPU_WGPU` | `OFF` | wgpu GPU 栅格后端（`WgpuRhi`；真窗口帧路径 `WgpuWin32Surface` / `WgpuX11Surface` / `WgpuWaylandSurface` 另与宿主 `AURORA_BACKEND_WIN32` ∨ `AURORA_BACKEND_X11` ∨ `AURORA_BACKEND_WAYLAND` 合取），源码经 cargo 构建，需 Rust 工具链 + libclang，配置期缺项 FATAL，见 §3.8 | `AURORA_BACKEND_GPU_WGPU` | `wgpu_native` 静态库 + `ws2_32` `userenv` `bcrypt` `advapi32` `oleaut32` `ntdll`(Windows)/`dl` `pthread` `m`(Linux) |
-| `AURORA_BACKEND_GLFW` | `OFF` | GLFW + OpenGL（上下文 3.3 兼容剖面，绘制 1.1 立即模式） | `AURORA_BACKEND_GLFW` | `glfw` 目标（源码静态库）+ `opengl32`(Windows)/`OpenGL::GL`(其他平台) |
-| `AURORA_BACKEND_X11` | `OFF` | X11 / Linux 桌面后端（`X11Surface`，pimpl 完整实现） | `AURORA_BACKEND_X11` | `${X11_LIBRARIES} ${X11_Xfixes_LIB}`（`find_package(X11)`；XFIXES 供剪贴板选择区归属监听，缺项配置期 FATAL） |
-| `AURORA_BACKEND_WAYLAND` | `OFF` | 原生 Wayland / Linux 桌面后端（`WaylandSurface`，pimpl 完整实现） | `AURORA_BACKEND_WAYLAND` | `${WAYLAND_CLIENT_LIBRARIES}` `${WAYLAND_CURSOR_LIBRARIES}` `${XKBCOMMON_LIBRARIES}`（`pkg-config`） |
+| `AURORA_BACKEND_D3D11` | Windows `ON`（且 `d3d11`/`dxgi`/`d3dcompiler` 链接探针通过），否则 `OFF` | D3D11 GPU 增量上屏后端（`D3D11Surface`） | `AURORA_BACKEND_D3D11` | `d3d11` `dxgi` `d3dcompiler`（仅 `_WIN32`） |
+| `AURORA_BACKEND_GPU_WGPU` | `OFF`（**刻意不做依赖探测**：cargo 源码构建要在线拉 crates.io 依赖图、冷构建数分钟，且要求 rustup 的 host 三元组与 C++ 编译器 ABI 一致；「装了 Rust 就自动跑一遍 cargo」对任何机器都是意外成本） | wgpu GPU 栅格后端（`WgpuRhi`；真窗口帧路径 `WgpuWin32Surface` / `WgpuX11Surface` / `WgpuWaylandSurface` 另与宿主 `AURORA_BACKEND_WIN32` ∨ `AURORA_BACKEND_X11` ∨ `AURORA_BACKEND_WAYLAND` 合取），源码经 cargo 构建，需 Rust 工具链 + libclang，配置期缺项 FATAL，见 §3.8 | `AURORA_BACKEND_GPU_WGPU` | `wgpu_native` 静态库 + `ws2_32` `userenv` `bcrypt` `advapi32` `oleaut32` `ntdll`(Windows)/`dl` `pthread` `m`(Linux) |
+| `AURORA_BACKEND_GLFW` | 依赖探测：内置 `third_party/glfw` 在库且本平台有可链的 OpenGL（Windows 的 `opengl32` 恒在，其余平台 `find_package(OpenGL QUIET)`）时 `ON`，否则 `OFF` | GLFW + OpenGL（上下文 3.3 兼容剖面，绘制 1.1 立即模式） | `AURORA_BACKEND_GLFW` | `glfw` 目标（源码静态库）+ `opengl32`(Windows)/`OpenGL::GL`(其他平台) |
+| `AURORA_BACKEND_X11` | 依赖探测：非 Apple 的 Unix 且 `find_package(X11)` 命中 `X11_Xfixes_FOUND` 时 `ON`，否则 `OFF` | X11 / Linux 桌面后端（`X11Surface`，pimpl 完整实现） | `AURORA_BACKEND_X11` | `${X11_LIBRARIES} ${X11_Xfixes_LIB}`（`find_package(X11)`；XFIXES 供剪贴板选择区归属监听，缺项配置期 FATAL） |
+| `AURORA_BACKEND_WAYLAND` | 依赖探测：非 Apple 的 Unix 且 `wayland-client` / `wayland-cursor` / `xkbcommon` / `wayland-scanner` 与 xdg-shell XML 齐备时 `ON`，否则 `OFF` | 原生 Wayland / Linux 桌面后端（`WaylandSurface`，pimpl 完整实现） | `AURORA_BACKEND_WAYLAND` | `${WAYLAND_CLIENT_LIBRARIES}` `${WAYLAND_CURSOR_LIBRARIES}` `${XKBCOMMON_LIBRARIES}`（`pkg-config`） |
 | `AURORA_BACKEND_MACOS` | Apple `ON`，否则 `OFF` | macOS 后端（`MacOSSurface`）。开关默认值与 `enable_language(OBJCXX)` 同处在顶层 `CMakeLists.txt` 声明并先于目标定义：后端模块在 `add_library(aurora)` 之后才 include，默认值若留在那里声明，不带 `-D` 的裸 configure 会取不到 OBJCXX 语言规则而在 generate 期报错（本机实测）。非 Apple 开启 FATAL；**Apple 上关闭同样 FATAL**——`src/aurora/app/detail/` 下的 macOS 应用域实现（通知、托盘、最近文档、菜单栏桥）只按平台宏门控，关掉后端后它们仍被编成纯 C++ 却拿不到框架与桥符号，该组合当前不可构建，故显式拒绝而非留个静默坏态 | `AURORA_BACKEND_MACOS` | `Cocoa` `AppKit` `Carbon` `UniformTypeIdentifiers`（框架；`Carbon` 供热键，`UniformTypeIdentifiers` 供文件对话框的 `UTType` 筛选折算） |
-| `AURORA_BACKEND_WASM` | `OFF` | WebAssembly 后端（`WasmSurface`，需 Emscripten 工具链：`cmake --preset wasm`（经 `$EMSDK` 注入 toolchain，等价 `emcmake cmake`）；非 Emscripten 开启 FATAL。构建期生成器改经 `_native_tools` 原生子项目产出，见 `AuroraTools.cmake`；唯一例外是链接库本体的 `gen_codegen_matrix`——它要在构建期跑，而在 node 下由 `-sNODERAWFS` 直接透传宿主文件系统，免去为它整编一遍原生库） | `AURORA_BACKEND_WASM` | Emscripten 工具链 |
+| `AURORA_BACKEND_WASM` | Emscripten `ON`，否则 `OFF` | WebAssembly 后端（`WasmSurface`，需 Emscripten 工具链：`cmake --preset wasm`（经 `$EMSDK` 注入 toolchain，等价 `emcmake cmake`）；非 Emscripten 开启 FATAL。构建期生成器改经 `_native_tools` 原生子项目产出，见 `AuroraTools.cmake`；唯一例外是链接库本体的 `gen_codegen_matrix`——它要在构建期跑，而在 node 下由 `-sNODERAWFS` 直接透传宿主文件系统，免去为它整编一遍原生库） | `AURORA_BACKEND_WASM` | Emscripten 工具链 |
 
 ### 3.1 GLFW 源码构建
 
@@ -341,25 +367,25 @@ cmake --build build
 | `AURORA_ENABLE_DEBUG` | `AUTO` | 真实后端 DEBUG 能力（截图、控件树、性能快照、可视化调试叠层、控件拾取） | 三态；注入 `AURORA_ENABLE_DEBUG`（**PUBLIC 传播**，经 `aurora_define_feature` 注册）。PUBLIC 的原因：Widget 类在宏下新增数据成员会改变类 ABI 布局，消费者（demo / tests / 宿主应用）必须与库同值，否则构造与成员偏移错位（ODR / 访问冲突）。**随安装导出**（`AuroraConfig.cmake`）且导出面严格对齐**安装产物的实际取值**：强制 ON、或 `AUTO` + 单配置 `Debug`/`RelWithDebInfo` 时导出；`AUTO` + Release（含空构建类型）与强制 OFF 时不导出（无条件导出会让发布态产物反向失配）。调试 API 与测试注入 API 均在头文件始终声明、`.cpp` 体按宏裁切，消费端调用始终可编译、关闭时返回 disabled。网络可观测性同批接入本宏：事件总线、进程级活动存储与三处 emit 点随宏裁切（关时 `activity_snapshot()` 回 unavailable、`timeline_of()` 回 `nullopt`、`timelines_of()` 回空、`subscribe_events()` 为 no-op），**不涉及任何公共类型的布局**；脱敏 helper 与 `ExportPolicy` 不随宏裁切，Release 的 Inspector 树导出仍受保护（[`specification/06-app-platform.md`](specification/06-app-platform.md) §8.8.36、§8.8.38） |
 | 测试注入点 | 无开关（并入 `AURORA_ENABLE_DEBUG`） | 库侧测试注入点（进程内 memory 剪贴板后端等，供仓库私有测试设施并行隔离） | 注入 API 声明常驻，实现体按 `AURORA_ENABLE_DEBUG` 单宏裁切，关闭（含 Release 下 DEBUG AUTO 自动关闭）返回 `false` / no-op，平台行为不变；真正的行为开关一直是 `AURORA_ENABLE_DEBUG` |
 | SIMD | 无开关（恒开） | 光栅内核 SIMD 双实现（SSE2 基线 + AVX2 运行时分发） | 宏已删；`-ffp-contract=off` 无条件注入；详见 §4.2 |
-| `AURORA_ENABLE_CCACHE` | `ON` | ccache 编译缓存（加速重复编译） | 设置 `CMAKE_C_COMPILER_LAUNCHER` 与 `CMAKE_CXX_COMPILER_LAUNCHER`（`cmake -E env` 前缀注入 ccache 配置环境变量，构建期生效）；支持 winget 安装路径自动检测；详见 §4.3 |
-| `AURORA_ENABLE_LLD` | `ON` | 链接器选择（lld 加速静态链接） | GNU/Clang 下 `find_program(ld.lld)` + `check_linker_flag` 探测通过则全局注入 `-fuse-ld=lld -B<lld 目录>`；失败静默回退 GNU ld；**不注入 feature 宏** |
+| `AURORA_ENABLE_CCACHE` | 依赖探测：PATH 上有 `ccache` 且 `--version` 通过、且非 MSVC 时 `ON`，否则 `OFF` | ccache 编译缓存（加速重复编译） | 设置 `CMAKE_C_COMPILER_LAUNCHER` 与 `CMAKE_CXX_COMPILER_LAUNCHER`（`cmake -E env` 前缀注入 ccache 配置环境变量，构建期生效）；支持 winget 安装路径自动检测；详见 §4.3 |
+| `AURORA_ENABLE_LLD` | 依赖探测：GNU / Clang 家族且找得到 `ld.lld` 时 `ON`，否则 `OFF` | 链接器选择（lld 加速静态链接） | GNU/Clang 下 `find_program(ld.lld)` + `check_linker_flag` 探测通过则全局注入 `-fuse-ld=lld -B<lld 目录>`；失败静默回退 GNU ld；**不注入 feature 宏** |
 | `AURORA_ENABLE_WASM_PTHREADS` | `OFF` | WASM 真并行（`-pthread`）：`__EMSCRIPTEN_PTHREADS__` 与 `AURORA_CAP_THREADS` 同翻 1，`ThreadPool` 从「任务只入队、帧尾 `pump()` 排空」回到普通 worker 池。**代价在宿主页面**：产物要求 SharedArrayBuffer，须跨源隔离（`COOP: same-origin` + `COEP: require-corp`）方可实例化（裸 Node 无此约束），非 Emscripten 开启 FATAL。故默认关闭——无隔离头的站点宁用单线程 deferred 排空也不换回打不开的产物 | 全局追加 `-pthread` 到 `CMAKE_C_FLAGS` / `CMAKE_CXX_FLAGS` / `CMAKE_EXE_LINKER_FLAGS`（**编译 + 链接同参，且须先于 `add_subdirectory(third_party/*)` 的标志快照**——`-pthread` 是整个链接闭包的约束，漏掉 freetype/harfbuzz 的 `.o` 时链接报 `wasm-ld: --shared-memory is disallowed by harfbuzz.cc.o`，实测；故本体位于 `cmake/AuroraEmscripten.cmake` 而非 `AuroraBackends.cmake`）。**不注入 feature 宏**，不出现在 `debug::feature_flags` 镜像，运行期查询用 `ThreadPool::default_pool().is_deferred()` |
-| `AURORA_ENABLE_CLANG_TIDY` | `ON` | Clang-Tidy 门禁（`lint` / `lint-fix` 聚合目标） | 需 `clang-tidy` 与 python 在 PATH；未开启时自动打开 `CMAKE_EXPORT_COMPILE_COMMANDS`。经 `tools/check/run_clang_tidy.py` 并行 lint **非 third_party** 翻译单元并按 `(file, line, check)` 去重；详见 §4.5。**CI 的 lint 口径显式打开除 Windows / macOS 特有宏外的全部后端 / 能力开关**（§4.5），只按默认（多为 OFF）configure 的构建其宏门控代码在分析面上不是「干净」而是「不存在」，最小后端口径不构成静态分析覆盖 |
+| `AURORA_ENABLE_CLANG_TIDY` | 依赖探测：`clang-tidy` + python 解释器 + `tools/check/run_clang_tidy.py` 三者齐备时 `ON`，否则 `OFF` | Clang-Tidy 门禁（`lint` / `lint-fix` 聚合目标） | 需 `clang-tidy` 与 python 在 PATH；未开启时自动打开 `CMAKE_EXPORT_COMPILE_COMMANDS`。经 `tools/check/run_clang_tidy.py` 并行 lint **非 third_party** 翻译单元并按 `(file, line, check)` 去重；详见 §4.5。**CI 的 lint 口径显式打开除 Windows / macOS 特有宏外的全部后端 / 能力开关**（§4.5），只按默认 configure 的构建其宏门控代码在分析面上不是「干净」而是「不存在」，最小后端口径不构成静态分析覆盖 |
 | `AURORA_LINT_SHARD` | 空（= 一遍跑全量） | Clang-Tidy 门禁的 TU 分片（非开关、形如 `<i>/<n>` 的字符串缓存变量，与 `AURORA_TEST_SHARDS` 同族）：`lint` / `lint-fix` 只跑已排序 TU 清单的第 i 片（`tus[i::n]`），供 CI 把一遍摊成多个作业并跑 | 校验在 configure 期：格式非法或 `i >= n` 直接 `FATAL_ERROR`；片内选中 0 个 TU 由 runner 以退出码 2 拒跑。只改排布不改覆盖面，也不改「任一片红即整门红」的判据；详见 §4.5「墙钟与分片」 |
-| `AURORA_ENABLE_CLANG_FORMAT` | `ON` | clang-format 门禁（`format` / `format-check` 聚合目标） | 需读得懂本仓 `.clang-format` 的 clang-format（门槛是**较新 patch 构建**而非主版本 ≥ 20，见 §4.7；由 `AURORA_CLANG_FORMAT_CANDIDATES` 试跑探测）与 python 在 PATH。经 `tools/check/run_clang_format.py` 并行处理 **非 third_party** 源文件（配置源为仓库根 `.clang-format`）；`--fix` 即 `format`，默认只读校验即 `format-check`；详见 §4.7 |
-| `AURORA_ENABLE_IMAGE_JPEG` | `OFF` | JPEG 图像解码能力（libjpeg-turbo 源码构建） | 注入 `AURORA_ENABLE_IMAGE_JPEG`（仅库内部，不 PUBLIC 传播）；详见 §4.6 |
-| `AURORA_ENABLE_IMAGE_WEBP` | `OFF` | WebP 图像解码能力（libwebp 源码构建） | 注入 `AURORA_ENABLE_IMAGE_WEBP`（同上） |
-| `AURORA_ENABLE_IMAGE_PNG` | `OFF` | PNG/GIF 图像解码能力（wuffs 源码构建） | 注入 `AURORA_ENABLE_IMAGE_PNG`（同上） |
-| `AURORA_ENABLE_AUDIO` | `OFF` | 内置音频设备后端（`media/audio.h` 的 `AudioContext` 图 API **恒编译**——对齐 RHI 先例：契约常在、能力经 `feature_flags().audio` 运行期查询；本开关只决定是否编入内置设备后端。未启用或设备初始化失败 → `AudioContext` 静默模式：图照常运转、样本消费后丢弃，`device_state()==Silent`，对齐 GPU 通道回退语义）。后端明细见下四行 | 注入 `AURORA_ENABLE_AUDIO`（PUBLIC 传播，经 `aurora_define_feature` 注册） |
+| `AURORA_ENABLE_CLANG_FORMAT` | 依赖探测：能解析本仓 `.clang-format` 的可执行（`aurora_find_clang_format`）+ python + `tools/check/run_clang_format.py` 三者齐备时 `ON`，否则 `OFF` | clang-format 门禁（`format` / `format-check` 聚合目标） | 需读得懂本仓 `.clang-format` 的 clang-format（门槛是**较新 patch 构建**而非主版本 ≥ 20，见 §4.7；由 `AURORA_CLANG_FORMAT_CANDIDATES` 试跑探测）与 python 在 PATH。经 `tools/check/run_clang_format.py` 并行处理 **非 third_party** 源文件（配置源为仓库根 `.clang-format`）；`--fix` 即 `format`，默认只读校验即 `format-check`；详见 §4.7 |
+| `AURORA_ENABLE_IMAGE_JPEG` | 依赖探测：`third_party/libjpeg-turbo` 源码在库时 `ON`，否则 `OFF` | JPEG 图像解码能力（libjpeg-turbo 源码构建） | 注入 `AURORA_ENABLE_IMAGE_JPEG`（仅库内部，不 PUBLIC 传播）；详见 §4.6 |
+| `AURORA_ENABLE_IMAGE_WEBP` | 依赖探测：`third_party/libwebp`（`src/` 与 `sharpyuv/`）在库时 `ON`，否则 `OFF` | WebP 图像解码能力（libwebp 源码构建） | 注入 `AURORA_ENABLE_IMAGE_WEBP`（同上）。**Clang + Windows 额外接线**：libwebp 的 `third_party/libwebp/src/dsp/cpu.h` 按 `_MSC_VER` 判定 SSE2/SSE4.1/AVX2 可用，而 Windows 上的 clang 在 MSVC ABI 下同样定义 `_MSC_VER` 却要求显式目标特性，`*_sse41.c` / `*_avx2.c` 会报 `requires target feature 'ssse3'`；故该形态下给这几枚 dispatch TU 单独补 `-msse4.1` / `-mavx2`（运行期仍由 libwebp 自己的 CPU 探测决定是否调用，不抬高库整体的指令集下限） |
+| `AURORA_ENABLE_IMAGE_PNG` | 依赖探测：`third_party/wuffs` 单文件源码在库时 `ON`，否则 `OFF` | PNG/GIF 图像解码能力（wuffs 源码构建） | 注入 `AURORA_ENABLE_IMAGE_PNG`（同上） |
+| `AURORA_ENABLE_AUDIO` | `ON` | 内置音频设备后端（`media/audio.h` 的 `AudioContext` 图 API **恒编译**——对齐 RHI 先例：契约常在、能力经 `feature_flags().audio` 运行期查询；本开关只决定是否编入内置设备后端。未启用或设备初始化失败 → `AudioContext` 静默模式：图照常运转、样本消费后丢弃，`device_state()==Silent`，对齐 GPU 通道回退语义）。**特性类默认开**：零构建依赖（Windows 链 `ole32` / Linux `dlopen` / macOS 链系统框架 / wasm 零导出），不需要构建机装任何开发包。后端明细见下四行 | 注入 `AURORA_ENABLE_AUDIO`（PUBLIC 传播，经 `aurora_define_feature` 注册） |
 | `AURORA_ENABLE_AUDIO_WASAPI` | `AURORA_ENABLE_AUDIO=ON` 时 Windows `ON`，否则 `OFF` | WASAPI 音频设备后端（shared mode event-driven；`AudioContext` 的 Windows 内置默认设备。**由 `AURORA_ENABLE_AUDIO=ON ^ WIN32` 推导注入，无独立开关**） | 注入 `AURORA_ENABLE_AUDIO_WASAPI`（PUBLIC 传播，经 `aurora_define_feature` 注册；额外链接 `ole32`——COM：MMDevice + IAudioClient，仅 Windows） |
 | `AURORA_ENABLE_AUDIO_ALSA` | `AURORA_ENABLE_AUDIO=ON` 时 Linux `ON`，否则 `OFF` | ALSA 音频设备后端（Linux 对位后端：`"default"` 端点 + 简单参数 API，设备线程 avail/writei 驱动，XRUN/挂起自愈、断连退避重开）。**运行时绑定 `dlopen("libasound.so.2")`——零构建期依赖**（不需 libasound dev 包、不链 libasound；库缺失仅运行期 `start` 返回 false → 静默降级）。**由 `AURORA_ENABLE_AUDIO=ON ^ LINUX` 推导注入，无独立开关** | 注入 `AURORA_ENABLE_AUDIO_ALSA`（PUBLIC 传播，经 `aurora_define_feature` 注册；另链 `${CMAKE_DL_LIBS}`——glibc < 2.34 需 `-ldl`，之后为空） |
 | `AURORA_ENABLE_AUDIO_COREAUDIO` | `AURORA_ENABLE_AUDIO=ON` 时 Apple `ON`，否则 `OFF` | CoreAudio 音频设备后端（macOS 对位后端：AudioToolbox `AudioQueue` 输出腿 + 同族输入腿采集，`src/aurora/media/audio_coreaudio.cpp`）。渲染端客户端格式恒 48000/2 float32 交错，设备侧差异由队列内建转换吸收（与 ALSA 靠插件层、WASAPI 靠 `AUTOCONVERTPCM` 同一口径）；采集端直取默认输入设备的原生率/声道，**不做输入侧重采样**。默认输出设备变更经属性监听**只置位**、由后端自持控制线程按 200ms 节拍重建队列（回调不在通知线程里做设备级操作），并以 `kAudioQueueProperty_IsRunning` 轮询兜底。**代价如实申报**：队列水位 3 × 20ms ⇒ 端到端约 40–60ms，高于 WASAPI event-driven 的约 20ms；AudioUnit 低延迟路径属独立优化批次。**麦克风纪律（安全边界）**：`start()` 建队列前先用 CoreFoundation 读 main bundle Info.plist 的 `NSMicrophoneUsageDescription`，缺键即拒绝——未声明该键的进程访问麦克风会被系统**直接终止**而非返回错误。**由 `AURORA_ENABLE_AUDIO=ON ^ APPLE` 推导注入，无独立开关** | 注入 `AURORA_ENABLE_AUDIO_COREAUDIO`（PUBLIC 传播，经 `aurora_define_feature` 注册；`feature_flags().enable_audio_coreaudio` 运行期可查）；另 PUBLIC 链接 `-framework AudioToolbox -framework CoreAudio`——两枚属系统 SDK，故不需 ALSA 那套 `dlopen` 逃逸 |
 | `AURORA_ENABLE_AUDIO_WEBAUDIO` | `AURORA_ENABLE_AUDIO=ON` 时 Emscripten `ON`，否则 `OFF` | Web Audio 音频设备后端（浏览器对位后端：`AudioContext` + `ScriptProcessorNode` 消费链 + 主线程定间隔**推式环**缓冲，`src/aurora/media/audio_webaudio.cpp`）。与桌面后端的根本差异是**没有设备线程**——JS 侧回调调不进 wasm，故 C++ 每 20ms 把图渲染成帧推入线性内存环、JS 按头尾两个 int32 地址消费；跨边界只传地址，**零链接标志、零导出符号**（`EXPORT_KEEPALIVE` 默认 0 时 JS 调不到 wasm 函数，`embind` 又是 port）。另有自动播放闸门：`start()` 返回 true 只表示「设备在收样」，**不等于出声**，需用户手势后由排空拍限速 `resume()` 开闸；端到端延迟约 60–150ms，欠载补零并计数。采集（`getUserMedia`）首切片**未接线** → `WebAudioCaptureBackend` 恒 disabled 桩。**由 `AURORA_ENABLE_AUDIO=ON ^ EMSCRIPTEN` 推导注入，无独立开关** | 注入 `AURORA_ENABLE_AUDIO_WEBAUDIO`（PUBLIC 传播，经 `aurora_define_feature` 注册；`feature_flags().enable_audio_webaudio` 运行期可查） |
-| `AURORA_ENABLE_WEBVIEW` | `OFF` | `WebView` 控件（系统原生 Web 嵌入，不引入 CEF 等自绘引擎）。`include/aurora/webview/` 的公共模块（`web_view.h` / `native_view_host.h`）**恒编译**——对齐 `AUDIO` 先例：契约常在、能力经 `feature_flags().webview` / `WebViewCapabilities` 运行期查询；本开关只决定是否编入内置平台引擎后端。未启用 → 控件 `degraded()`、占位降级、能力查询报 `Disabled`。平台引擎明细见下三行 | 注入 `AURORA_ENABLE_WEBVIEW`（**SCOPE PRIVATE，不 PUBLIC 传播**——公共头零宏引用，能力查询走运行期值；经 `aurora_define_feature` 注册；`FeatureFlags` 四字段 `webview` / `webview_webview2` / `webview_webkitgtk` / `webview_wkwebview` 运行期可查） |
+| `AURORA_ENABLE_WEBVIEW` | `ON` | `WebView` 控件（系统原生 Web 嵌入，不引入 CEF 等自绘引擎）。`include/aurora/webview/` 的公共模块（`web_view.h` / `native_view_host.h`）**恒编译**——对齐 `AUDIO` 先例：契约常在、能力经 `feature_flags().webview` / `WebViewCapabilities` 运行期查询；本开关只决定是否编入内置平台引擎后端。未启用 → 控件 `degraded()`、占位降级、能力查询报 `Disabled`。**特性类默认开**：三枚平台引擎都是运行期绑定（WebView2 动态加载 / WebKitGTK `dlopen` / WKWebView 直链系统框架），构建机不需要装任何开发包，探测不到引擎运行时即占位降级。平台引擎明细见下三行 | 注入 `AURORA_ENABLE_WEBVIEW`（**SCOPE PRIVATE，不 PUBLIC 传播**——公共头零宏引用，能力查询走运行期值；经 `aurora_define_feature` 注册；`FeatureFlags` 四字段 `webview` / `webview_webview2` / `webview_webkitgtk` / `webview_wkwebview` 运行期可查） |
 | `AURORA_ENABLE_WEBVIEW_WEBVIEW2` | `AURORA_ENABLE_WEBVIEW=ON` 时 Windows `ON`，否则 `OFF` | WebView2 引擎后端（Windows 对位后端：系统 `Microsoft.Web.WebView2` 运行时，**运行时绑定 `LoadLibrary`——零构建期链接依赖**；`WebView2.h` 与运行环境头 vendor 于 `third_party/webview2/`，**不含 loader 二进制**）。缺运行时 → `probe()` 报 `MissingRuntime` → 占位降级。**由 `AURORA_ENABLE_WEBVIEW=ON ^ WIN32` 推导注入，无独立开关** | 注入 `AURORA_ENABLE_WEBVIEW_WEBVIEW2`（**SCOPE PRIVATE**，经 `aurora_define_feature` 注册） |
 | `AURORA_ENABLE_WEBVIEW_WEBKITGTK` | `AURORA_ENABLE_WEBVIEW=ON` 时 Linux `ON`，否则 `OFF` | WebKitGTK 引擎后端（Linux 对位后端：系统 **GTK3 + WebKitGTK 4.1**，运行时 `dlopen`——零构建期链接依赖）。仅 **X11** 可行（收养外部 X11 句柄 `gdk_x11_window_foreign_new_for_display`）；Wayland 不能把另一客户端 GTK surface 作定位子 surface ⇒ `probe()` 报 `UnsupportedPlatform`。缺运行时 → 报 `MissingRuntime`。**前置依赖 `AURORA_ENABLE_WEBVIEW=ON`**；非 Linux 开启 FATAL | 注入 `AURORA_ENABLE_WEBVIEW_WEBKITGTK`（**SCOPE PRIVATE**，经 `aurora_define_feature` 注册） |
 | `AURORA_ENABLE_WEBVIEW_WKWEBVIEW` | `AURORA_ENABLE_WEBVIEW=ON` 时 Apple `ON`，否则 `OFF` | WKWebView 引擎后端（macOS 对位后端：系统 **WebKit 框架直链**——Apple 无「构建机缺 dev 包」问题，取 CoreAudio 直链先例，不做 dlopen 逃逸；运行期仍 `NSClassFromString(@"WKWebView")` 判类一次，缺类报 `MissingRuntime` → 占位降级）。WKWebView 作 `NSWindow.contentView`（flipped）子视图挂入，宿主物理像素矩形按 `backingScaleFactor` 除回 point 下发；快照走 `takeSnapshotWithConfiguration:`（隐藏视图捕获期临时可见并屏外停放，对位 WebView2 腿）。**功能下限 macOS 11**（`pageZoom` / `allowsContentJavaScript` 按 `@available` 守卫，11 以下如实空操作；不取已弃用的 `WKPreferences.javaScriptEnabled`）；js 开关作用于后续导航（挂载序「先设 js 再初始导航」覆盖主路径）。**由 `AURORA_ENABLE_WEBVIEW=ON ^ APPLE` 推导注入，无独立开关** | 注入 `AURORA_ENABLE_WEBVIEW_WKWEBVIEW`（**SCOPE PRIVATE**，经 `aurora_define_feature` 注册；`feature_flags().webview_wkwebview` 运行期可查）；另 PUBLIC 链接 `-framework WebKit`，引擎 TU 标记 OBJCXX（MRC，与 macOS 后端各桥同口径） |
-| `AURORA_ENABLE_STORAGE_SQLITE` | `OFF` | 存储层 `SqliteBackend` 后端（记录仓储第三后端：真事务 BEGIN IMMEDIATE/COMMIT/ROLLBACK、二进制载荷 BLOB 内联无 sidecar、`contains`/`clear` 单语句化）。存储门面与 Memory/Filesystem 两后端**恒编译**；本开关只决定是否编入 SQLite 后端与 `Storage::create(SqliteOptions)` 重载。sqlite3 以 amalgamation 源码入库 `third_party/sqlite/`（3.53.4，Public Domain），关闭时链接产物完全不含该组件 | 注入 `AURORA_ENABLE_STORAGE_SQLITE`（PUBLIC 传播，经 `aurora_define_feature` 注册；独立静态目标 `aurora_sqlite3` 编入 `sqlite3.c`，定义 `SQLITE_THREADSAFE=1` / `SQLITE_OMIT_LOAD_EXTENSION`，非 Win 另链 `dl`/`pthread`） |
+| `AURORA_ENABLE_STORAGE_SQLITE` | 依赖探测：`third_party/sqlite/sqlite3.c` 在库时 `ON`，否则 `OFF` | 存储层 `SqliteBackend` 后端（记录仓储第三后端：真事务 BEGIN IMMEDIATE/COMMIT/ROLLBACK、二进制载荷 BLOB 内联无 sidecar、`contains`/`clear` 单语句化）。存储门面与 Memory/Filesystem 两后端**恒编译**；本开关只决定是否编入 SQLite 后端与 `Storage::create(SqliteOptions)` 重载。sqlite3 以 amalgamation 源码入库 `third_party/sqlite/`（3.53.4，Public Domain），关闭时链接产物完全不含该组件 | 注入 `AURORA_ENABLE_STORAGE_SQLITE`（PUBLIC 传播，经 `aurora_define_feature` 注册；独立静态目标 `aurora_sqlite3` 编入 `sqlite3.c`，定义 `SQLITE_THREADSAFE=1` / `SQLITE_OMIT_LOAD_EXTENSION`，非 Win 另链 `dl`/`pthread`） |
 | `AURORA_ENABLE_COMPRESSION` | `ON` | core 级压缩解压能力（`core/compression.h`：字符串格式 ID + 编解码器抽象 + 注册表，内置 wuffs 解码器供 gzip / zlib / deflate 三槽，首个消费者是 HTTP 发起侧 `Content-Encoding` 透明解压）。**默认 ON**：内置解码器是网络栈语义完整性件；实测 wuffs 单 TU 编译约 6 秒、`-O2` 产物约 350 KB（可经 `WUFFS_CONFIG__MODULES` 再裁剪），默认开启代价很小。**宏只门控内置实现的注册**：编解码器抽象、注册表与自由函数恒编入——关闭时内置三槽缺席，未补位即各入口落 `compression-unavailable`、HTTP 侧同步不发 `Accept-Encoding`（诚实降级）；注册自定义编解码器（同 ID 覆盖 / 新 ID 新增）即可用，注入路径恒在。内置 wuffs 实现无编码器，压缩方向经注册表由应用供给，详见 `01-core.md` §12 | 注入 `AURORA_ENABLE_COMPRESSION`（仅库内部，不 PUBLIC 传播；wuffs OBJECT 库 `aurora_wuffs` 由 `cmake/AuroraCompression.cmake` 按「PNG ∨ COMPRESSION」并集创建，图片编解码与压缩能力共用同一份编译产物，避免双份符号链接冲突） |
 
 
@@ -954,56 +980,58 @@ aurora_setup_consumer_target(my_app)      # 可选再追加若干 PRIVATE includ
 ## 10 快速参考（速查表）
 
 ```text
-# 产物开关
--D AURORA_BUILD_DEMOS=ON|OFF                  # demos（默认 ON）
--D AURORA_BUILD_TESTS=ON|OFF                  # CTest（默认 ON）
+# 产物开关（默认一律 OFF：本仓经 CMakePresets.json 与 CI 显式打开；下游消费零配置）
+-D AURORA_BUILD_DEMOS=ON|OFF                  # demos（默认 OFF）
+-D AURORA_BUILD_TESTS=ON|OFF                  # CTest（默认 OFF；关闭时门禁与用例全部不注册，ctest 空跑）
 -D AURORA_TEST_SHARDS=<N>                     # 测试 runner 分片数（默认 1 = 单 runner；显式开启：cmake --preset ninja-shards = 4 片）
 -D AURORA_TEST_OPT_LEVEL=auto|none|0-3        # 测试用例 TU 优化级别（默认 auto = 优化构建 -O1 / Debug 维持 -O0；消费者 PCH 门下不注入；none = 跟随构建类型）
--D AURORA_BUILD_E2E=ON|OFF                    # 真实后端 E2E 用例 tests/e2e/（默认 ON；Emscripten 强制排除）
+-D AURORA_BUILD_E2E=ON|OFF                    # 真实后端 E2E 用例 tests/e2e/（默认 OFF；Emscripten 强制排除）
 -D AURORA_E2E_TIMEOUT_MS=<ms>                 # etest_ 用例看门狗超时（默认 60000）
 -D AURORA_BUILD_INSPECTOR_SERVER=ON|OFF       # Inspector HTTP 服务器（默认 OFF）
 -D AURORA_BUILD_VERIFY_TOOLS=ON|OFF           # 真机验收探针 tools/verify/（默认 OFF，EXCLUDE_FROM_ALL）
--D AURORA_BUILD_DOCS=ON|OFF                   # Doxygen docs 目标（默认 ON 提供，EXCLUDE_FROM_ALL；缺 doxygen 自动跳过）
+-D AURORA_BUILD_DOCS=ON|OFF                   # Doxygen docs 目标（默认 OFF，EXCLUDE_FROM_ALL；缺 doxygen 自动跳过）
 -D AURORA_DOXYGEN_EXECUTABLE=<路径>           # PATH 上没有 doxygen 时显式指定
 
-# 后端开关（= feature 宏，PUBLIC 传播）
+# 后端开关（= feature 宏，PUBLIC 传播）；未指定时按平台 / 依赖探测自动取值，见 §1.3
 -D AURORA_BACKEND_WIN32=ON|OFF      # Win32/GDI（Win 默认 ON，否则 OFF）
--D AURORA_BACKEND_D3D11=ON|OFF      # D3D11 GPU 上屏（默认 OFF）
--D AURORA_BACKEND_GPU_WGPU=ON|OFF   # wgpu GPU 栅格（默认 OFF；需 Rust 工具链 + libclang，见 §3.8）
--D AURORA_BACKEND_GLFW=ON|OFF       # GLFW/OpenGL（默认 OFF；源码构建）
--D AURORA_BACKEND_X11=ON|OFF        # X11/Xlib（Linux 桌面，默认 OFF）
--D AURORA_BACKEND_WAYLAND=ON|OFF    # 原生 Wayland（Linux 桌面，默认 OFF）
+-D AURORA_BACKEND_D3D11=ON|OFF      # D3D11 GPU 上屏（Win 且三枚系统库链接探针通过时 ON，否则 OFF）
+-D AURORA_BACKEND_GPU_WGPU=ON|OFF   # wgpu GPU 栅格（默认 OFF，刻意不探测；需 Rust 工具链 + libclang，见 §3.8）
+-D AURORA_BACKEND_GLFW=ON|OFF       # GLFW/OpenGL（内置源码 + OpenGL 可用时 ON，否则 OFF）
+-D AURORA_BACKEND_X11=ON|OFF        # X11/Xlib（libX11 + XFIXES 在场时 ON，否则 OFF）
+-D AURORA_BACKEND_WAYLAND=ON|OFF    # 原生 Wayland（pkg-config 三件套 + wayland-scanner + xdg-shell XML 齐备时 ON，否则 OFF）
 -D AURORA_BACKEND_MACOS=ON|OFF      # macOS（Apple 默认 ON，否则 OFF；Apple 上关闭 FATAL，见 §3）
--D AURORA_BACKEND_WASM=ON|OFF       # WebAssembly（默认 OFF）
--D AURORA_ENABLE_WASM_PTHREADS=ON|OFF   # WASM -pthread 真并行线程池（默认 OFF；仅 Emscripten；纯构建标志不注 feature 宏；宿主页面须 COOP/COEP，见 §4）
--D AURORA_ENABLE_AUDIO=ON|OFF       # 内置音频设备后端（默认 OFF；图 API 恒编译，关闭=静默模式）
+-D AURORA_BACKEND_WASM=ON|OFF       # WebAssembly（Emscripten 默认 ON，否则 OFF）
+-D AURORA_ENABLE_WASM_PTHREADS=ON|OFF   # WASM -pthread 真并行线程池（默认 OFF，刻意不按平台自动开；仅 Emscripten；纯构建标志不注 feature 宏；宿主页面须 COOP/COEP，见 §4）
+-D AURORA_ENABLE_AUDIO=ON|OFF       # 内置音频设备后端（默认 ON；图 API 恒编译，关闭=静默模式）
 -D AURORA_ENABLE_AUDIO_WASAPI=ON|OFF   # WASAPI 音频（依赖 ENABLE_AUDIO=ON；Win 默认 ON，否则 OFF）
 -D AURORA_ENABLE_AUDIO_ALSA=ON|OFF   # ALSA 音频（依赖 ENABLE_AUDIO=ON；Linux 默认 ON，否则 OFF；dlopen 零构建依赖）
 -D AURORA_ENABLE_AUDIO_COREAUDIO=ON|OFF   # CoreAudio 音频（依赖 ENABLE_AUDIO=ON；Apple 默认 ON，否则 OFF；AudioQueue + 两枚系统 framework）
 -D AURORA_ENABLE_AUDIO_WEBAUDIO=ON|OFF   # Web Audio 音频（依赖 ENABLE_AUDIO=ON；Emscripten 默认 ON，否则 OFF；推式环零导出）
--D AURORA_ENABLE_STORAGE_SQLITE=ON|OFF   # SQLite 存储后端（默认 OFF；存储门面与 Memory/Filesystem 恒编译）
--D AURORA_ENABLE_WEBVIEW=ON|OFF     # WebView 控件（默认 OFF；公共模块恒编译，关闭=占位降级；PRIVATE 宏不传播）
+-D AURORA_ENABLE_STORAGE_SQLITE=ON|OFF   # SQLite 存储后端（third_party/sqlite 在库时 ON，否则 OFF；存储门面与 Memory/Filesystem 恒编译）
+-D AURORA_ENABLE_WEBVIEW=ON|OFF     # WebView 控件（默认 ON；公共模块恒编译，运行期探测不到引擎即占位降级；PRIVATE 宏不传播）
 -D AURORA_ENABLE_WEBVIEW_WEBVIEW2=ON|OFF   # WebView2 引擎（依赖 ENABLE_WEBVIEW=ON；Win 默认 ON，否则 OFF；运行期绑定）
 -D AURORA_ENABLE_WEBVIEW_WEBKITGTK=ON|OFF  # WebKitGTK 引擎（依赖 ENABLE_WEBVIEW=ON；Linux 默认 ON，否则 OFF；运行期绑定）
 # WKWebView 引擎（macOS）无 -D 旋钮：由 ENABLE_WEBVIEW=ON ^ APPLE 推导注入（系统 WebKit 框架直链）
 -D AURORA_ENABLE_COMPRESSION=ON|OFF # 内置压缩解码器 gzip/zlib/deflate 的注册（默认 ON；关闭=内置缺席、注入路径恒在）
--D AURORA_ENABLE_IMAGE_JPEG=ON|OFF  # JPEG 解码 libjpeg-turbo（默认 OFF，内部宏）
--D AURORA_ENABLE_IMAGE_WEBP=ON|OFF  # WebP 解码 libwebp（默认 OFF，内部宏）
--D AURORA_ENABLE_IMAGE_PNG=ON|OFF   # PNG/GIF 解码 wuffs（默认 OFF，内部宏）
+-D AURORA_ENABLE_IMAGE_JPEG=ON|OFF  # JPEG 解码 libjpeg-turbo（third_party 在库时 ON，否则 OFF；内部宏）
+-D AURORA_ENABLE_IMAGE_WEBP=ON|OFF  # WebP 解码 libwebp（同上；Clang + Windows 另给 SSE4.1/AVX2 dispatch TU 补目标特性）
+-D AURORA_ENABLE_IMAGE_PNG=ON|OFF   # PNG/GIF 解码 wuffs（同上）
+-D AURORA_ENABLE_NET_TLS_MBEDTLS=ON|OFF   # 内置 mbedTLS（无系统栈的平台且 third_party 在库时 ON；Win/macOS 默认 OFF）
 
-# 插桩（COVERAGE 与 ASAN 互斥）
+# 插桩（COVERAGE 与 ASAN 互斥；三枚一律默认 OFF，不做自动探测）
 -D AURORA_ENABLE_COVERAGE=ON|OFF         # gcov / llvm-cov（默认 OFF）
 -D AURORA_ENABLE_ASAN=ON|OFF             # ASan/UBSan（默认 OFF）
 -D AURORA_ENABLE_PROFILING=AUTO|ON|OFF   # 渲染插桩（默认 AUTO）
 -D AURORA_ENABLE_TRACING=ON|OFF          # Chrome Trace（默认 OFF，隐含 PROFILING=ON）
 -D AURORA_ENABLE_DEBUG=AUTO|ON|OFF       # 真实后端 DEBUG 能力（默认 AUTO，PUBLIC 宏）
 # 测试注入点随 AURORA_ENABLE_DEBUG 裁切；SIMD 恒开；GLFW GPU 栅格随 AURORA_BACKEND_GLFW 恒编入
--D AURORA_ENABLE_CCACHE=ON|OFF           # ccache 编译缓存（默认 ON；容量默认 10G）
--D AURORA_ENABLE_LLD=ON|OFF              # lld 链接器（默认 ON）
+-D AURORA_ENABLE_CCACHE=ON|OFF           # ccache 编译缓存（PATH 上有可用 ccache 且非 MSVC 时 ON，否则 OFF）
+-D AURORA_ENABLE_LLD=ON|OFF              # lld 链接器（GNU/Clang 家族且找得到 ld.lld 时 ON，否则 OFF）
 -D AURORA_UNITY_BUILD=ON|OFF             # Unity/jumbo 构建（默认 OFF；全量构建加速、单文件迭代变慢，见 §4.8）
 -D AURORA_UNITY_BATCH_SIZE=<N>           # unity 批次大小（默认 16；仅 AURORA_UNITY_BUILD=ON 时生效）
--D AURORA_ENABLE_CLANG_TIDY=ON|OFF       # lint / lint-fix 目标（默认 ON）
+-D AURORA_ENABLE_CLANG_TIDY=ON|OFF       # lint / lint-fix 目标（clang-tidy + python + runner 脚本齐备时 ON，否则 OFF）
 -D AURORA_LINT_SHARD=0/6                 # TU 分片（默认空 = 全量一遍；CI 矩阵用，见 §4.5）
+-D AURORA_ENABLE_CLANG_FORMAT=ON|OFF     # format / format-check 目标（能解析本仓 .clang-format 的可执行 + python + 脚本齐备时 ON，否则 OFF）
 
 # 静态检查
 cmake --build build --target lint        # 全量 lint（非 third_party，去重后计数）

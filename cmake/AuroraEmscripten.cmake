@@ -31,8 +31,11 @@ endif ()
 # （未带 atomics/bulk-memory 特性，实测）。与 `-fexceptions` 同处、同「编译 + 链接同参」口径。
 # 与 LLD/CCACHE 同口径：纯构建标志，**不注入 feature 宏**（能力宏由 `-pthread` 自己定义），
 # 故不出现在 `debug::feature_flags` 镜像里；运行期查询走 `ThreadPool::default_pool().is_deferred()`。
-option(AURORA_ENABLE_WASM_PTHREADS
-        "Build WASM with -pthread (real ThreadPool workers; host page must be crossOriginIsolated)" OFF)
+# 默认保持 OFF：代价由**宿主页面**承担而非构建机（见上），开了就可能换回一个打不开的产物，
+# 故不做平台自动开。
+aurora_option(AURORA_ENABLE_WASM_PTHREADS
+        "Build WASM with -pthread (real ThreadPool workers; host page must be crossOriginIsolated)"
+        OFF REASON "kept off: host page must send COOP/COEP, otherwise the wasm fails to instantiate")
 if (AURORA_ENABLE_WASM_PTHREADS)
     if (NOT EMSCRIPTEN)
         aurora_error("AURORA_ENABLE_WASM_PTHREADS is only meaningful with the Emscripten toolchain;"

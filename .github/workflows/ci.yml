@@ -154,6 +154,21 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # CI 侧显式钉死「受影响开关」：这些开关的默认值已改为按平台 / 依赖自动推导（未指定时每次
+  # configure 重算），runner 上装了什么依赖就会编出什么产物。下列取值 = 改动之前各作业的
+  # 实际默认值，因此覆盖面与失败模式不变；作业自己的 -D 一律排在其后，命令行取最后一次出现的值。
+  # 维护口径：新增依赖探测类开关时，同步在这里补一条 OFF/ON。
+  AURORA_PINNED_DEFAULTS: >-
+    -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_E2E=ON -DAURORA_BUILD_DEMOS=ON
+    -DAURORA_BUILD_DOCS=ON -DAURORA_BUILD_VERIFY_TOOLS=OFF -DAURORA_BUILD_FUZZ=OFF
+    -DAURORA_BUILD_INSPECTOR_SERVER=OFF -DAURORA_BACKEND_D3D11=OFF
+    -DAURORA_BACKEND_GLFW=OFF -DAURORA_BACKEND_X11=OFF -DAURORA_BACKEND_WAYLAND=OFF
+    -DAURORA_BACKEND_GPU_WGPU=OFF -DAURORA_BACKEND_WASM=OFF -DAURORA_ENABLE_AUDIO=OFF
+    -DAURORA_ENABLE_WEBVIEW=OFF -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
+    -DAURORA_ENABLE_STORAGE_SQLITE=OFF -DAURORA_ENABLE_NET_TLS_MBEDTLS=OFF
+    -DAURORA_ENABLE_IMAGE_JPEG=OFF -DAURORA_ENABLE_IMAGE_WEBP=OFF
+    -DAURORA_ENABLE_IMAGE_PNG=OFF -DAURORA_ENABLE_CCACHE=ON -DAURORA_ENABLE_LLD=ON
+    -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_CLANG_FORMAT=ON
   # lint 家族共用的「全能力开关集」，两份口径各自一串（折叠标量 >- 按空格并成单行 shell 参数）：
   #   LINT_CAPABILITY_FLAGS       — job 8 主遍、8p 辅助极性遍与 8i 的 native 编译库；
   #   LINT_CAPABILITY_FLAGS_WASM  — job 8w 辅助浏览器遍与 8i 的 build-wasm-lint（无 PROFILING/VERIFY）。
@@ -384,7 +399,7 @@ jobs:
 
       - name: Configure
         shell: bash
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}
 
       - name: Build (library + tools + tests, timed for link-cost observability)
         if: runner.os != 'Windows'
@@ -627,7 +642,7 @@ jobs:
 
       - name: Configure
         shell: bash
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}
 
       - name: Build (library + tools + tests)
         shell: bash
@@ -775,7 +790,7 @@ jobs:
       - name: Configure
         # 顺序要紧：同名缓存变量 cmake 取**最后一次**出现的值，故公共网络串在前、matrix.cmake-flags
         # 在后——`tls-openssl-shared` 腿才能用它自己的 provider 覆盖掉公共串的 mbedTLS。
-        run: cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release ${{ steps.net-flags.outputs.flags }} ${{ matrix.cmake-flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release ${{ steps.net-flags.outputs.flags }} ${{ matrix.cmake-flags }}
 
       - name: Build (library + tools + tests)
         run: cmake --build build --config Release --parallel
@@ -919,7 +934,7 @@ jobs:
           if [ "${{ matrix.homebrew-openssl }}" = "true" ]; then
             flags="$flags -DAURORA_NET_TLS_PROVIDERS=shared:$OPENSSL_PREFIX"
           fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release $flags
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release $flags
 
       - name: Build (library + tools)
         run: cmake --build build --config Release --parallel
@@ -976,7 +991,7 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_ASAN=ON ${{ steps.net-flags.outputs.flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_ASAN=ON ${{ steps.net-flags.outputs.flags }}
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -1044,7 +1059,7 @@ jobs:
 
       - name: Configure
         run: >
-          cmake -S . -B build -G Ninja
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           -DCMAKE_BUILD_TYPE=Release
           -DAURORA_ENABLE_ASAN=ON
@@ -1095,7 +1110,7 @@ jobs:
       # 该前缀的配置下取得，装配它会扩大插桩面与第三方噪声，削弱判据的信噪比。
       - name: Configure
         run: >-
-          cmake -S . -B build-tsan -G Ninja
+          cmake -S . -B build-tsan ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_C_FLAGS='-fsanitize=thread -fno-omit-frame-pointer -g'
@@ -1153,7 +1168,7 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_COVERAGE=ON ${{ steps.net-flags.outputs.flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_COVERAGE=ON ${{ steps.net-flags.outputs.flags }}
 
       # headless runner 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 提供虚拟显示，
       # 让 coverage 聚合目标内的 ctest 中依赖系统剪贴板的用例真正执行而非 SKIP。
@@ -1231,7 +1246,7 @@ jobs:
       # lint-wasm 静态分析、无编译覆盖，本命令使其在两腿各真编一次，utest_audio 亦在
       # wasm runner 下运行（无设备线程语义、推式环缓冲分支）。
       - name: Configure (emcmake)
-        run: emcmake cmake -S . -B build-wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DAURORA_ENABLE_AUDIO=ON ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}
+        run: emcmake cmake -S . -B build-wasm ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DAURORA_ENABLE_AUDIO=ON ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}
 
       - name: Build (library + tests)
         run: cmake --build build-wasm --parallel
@@ -1297,7 +1312,7 @@ jobs:
 
       - name: Configure + Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure-flags }} ${{ steps.net-flags.outputs.flags }}
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure-flags }} ${{ steps.net-flags.outputs.flags }}
           cmake --build build --config Release --parallel
 
       - name: ccache stats
@@ -1469,7 +1484,7 @@ jobs:
       #    不构建 wgpu_native_build，故无需真正跑 cargo 编译。
       - name: Configure (main, export compile_commands.json)
         run: |
-          cmake -S . -B build-lint -G Ninja \
+          cmake -S . -B build-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
             -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON \
             -DAURORA_ENABLE_DEBUG=ON \
@@ -1614,7 +1629,7 @@ jobs:
       # 只去掉 native 后端（X11/Wayland/GLFW 在 wasm 下无意义）——开关串维护在顶层 env。
       # 不分片：本作业只跑定向选集（或每周全量），故不传 AURORA_LINT_SHARD。
       - name: Configure (emcmake, export compile_commands.json)
-        run: emcmake cmake -S . -B build-wasm-lint -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
+        run: emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
 
       # 定向选集：按浏览器口径 token 从第一方源码里挑出 wasm 相关文件，再交由选集脚本保留
       # 其中「本身就是 TU」的那些（--changed-only）。不扫全仓，也不做分片。
@@ -1709,7 +1724,7 @@ jobs:
 
       - name: Configure (${{ matrix.pass.label }}, export compile_commands.json)
         run: |
-          cmake -S . -B build-lint -G Ninja \
+          cmake -S . -B build-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
             -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON \
             ${{ matrix.pass.configure }} \
@@ -1836,7 +1851,7 @@ jobs:
       - name: Lint native (DEBUG=OFF)
         run: |
           set -euo pipefail
-          cmake -S . -B build-lint-off -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF \
+          cmake -S . -B build-lint-off ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF \
             ${{ env.LINT_CAPABILITY_FLAGS }}
           cmake --build build-lint-off --target lint-prereq
           python3 tools/check/select_lint_tus.py --build-dir build-lint-off --changed changed.txt --changed-only --out-dir build-lint-off/sel --shards 1
@@ -1857,7 +1872,7 @@ jobs:
       - name: Lint native (DEBUG=ON)
         run: |
           set -euo pipefail
-          cmake -S . -B build-lint-on -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON \
+          cmake -S . -B build-lint-on ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON \
             ${{ env.LINT_CAPABILITY_FLAGS }}
           cmake --build build-lint-on --target lint-prereq
           python3 tools/check/select_lint_tus.py --build-dir build-lint-on --changed changed.txt --changed-only --out-dir build-lint-on/sel --shards 1
@@ -1889,7 +1904,7 @@ jobs:
       - name: Lint wasm
         run: |
           set -euo pipefail
-          emcmake cmake -S . -B build-wasm-lint -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
+          emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
           python3 tools/check/select_lint_tus.py --build-dir build-wasm-lint --changed changed.txt --changed-only --out-dir build-wasm-lint/sel --shards 1
           list=build-wasm-lint/sel/tus_0.txt
           if [ ! -s "$list" ]; then
@@ -1963,7 +1978,7 @@ jobs:
           & (Join-Path $bin "clang-tidy.exe") --version
 
       - name: Configure (mingw, export compile_commands.json)
-        run: cmake -S . -B build-lint -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF -DAURORA_BACKEND_WIN32=ON -DAURORA_BACKEND_D3D11=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
+        run: cmake -S . -B build-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF -DAURORA_BACKEND_WIN32=ON -DAURORA_BACKEND_D3D11=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
 
       # 定向选集：按平台 token 从第一方源码里挑出 Windows 相关文件，再交由选集脚本保留其中
       # 「本身就是 TU」的那些（--changed-only）。只扫平台相关代码，不扫全仓。
@@ -2070,7 +2085,7 @@ jobs:
         # GLFW 与其 GPU 特性、wgpu 宿主、Profiling + Tracing、内置 mbedTLS（与系统栈 SecureTransport
         # 并存装配）。这些门下的 TU 过去在 macOS 分析面上根本不存在，AppKit 代码里的开关组合错误
         #（漏 `#ifdef`、跨宏引用、只在另一极性下才编译的分支）无人核对。
-        run: cmake -S . -B build-lint -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
+        run: cmake -S . -B build-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
 
       - name: Select macOS platform TUs
         shell: bash
@@ -2096,7 +2111,7 @@ jobs:
       # 全在宏门后，macOS 腿的 `Surface::data()` 读回与调试叠层实现过去从未被 clang-tidy 看过一眼。
       # 选集复用上一遍生成的平台标记清单，构建目录另起以免覆盖 compile_commands.json。
       - name: Configure (DEBUG=ON pass)
-        run: cmake -S . -B build-lint-dbg -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
+        run: cmake -S . -B build-lint-dbg ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
 
       - name: Select macOS platform TUs (DEBUG=ON pass)
         shell: bash
@@ -2149,7 +2164,7 @@ jobs:
         uses: ./.github/actions/setup-clang-format
 
       - name: Configure (clang-format target only)
-        run: cmake -S . -B build-fmt -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_CLANG_TIDY=OFF -DAURORA_ENABLE_CLANG_FORMAT=ON
+        run: cmake -S . -B build-fmt ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_CLANG_TIDY=OFF -DAURORA_ENABLE_CLANG_FORMAT=ON
 
       - name: Check formatting (fails on any divergence)
         run: cmake --build build-fmt --target format-check --parallel

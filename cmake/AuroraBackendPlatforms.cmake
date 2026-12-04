@@ -6,18 +6,75 @@
 # ============================================================
 
 # ---- X11 / Wayland / macOS / WASM ----
-# X11/Wayland 用于 Linux 桌面、macOS 用于 Apple、WASM 用于 Emscripten 工具链；
-# 默认构建（含本机 Windows/MinGW）不受影响，仍仅 Headless 必开。
+# X11/Wayland 用于 Linux 桌面、macOS 用于 Apple、WASM 用于 Emscripten 工具链。
 # macOS 例外按「自己平台的原生后端默认开」取（与上方 AURORA_BACKEND_WIN32 同构、与四枚
 # AURORA_ENABLE_AUDIO_* 同族）：Apple 上关掉它会落进一台构建不过的机器，理由与拒绝口径见
 # 下方 macOS 块前的注释。其开关默认值不在这里声明——见下方 `AURORA_BACKEND_WASM` 上方的说明。
-option(AURORA_BACKEND_X11 "Enable X11 (Xlib) backend for Linux desktop (requires libX11)" OFF)
-option(AURORA_BACKEND_WAYLAND "Enable native Wayland backend for Linux desktop (requires wayland-client + wayland-cursor + xkbcommon)" OFF)
+#
+# X11 / Wayland 的默认值由**依赖探测**给出：本平台是非 Apple 的 Unix，且构建所需的开发包
+# 齐备（X11 侧要 libX11 + XFIXES；Wayland 侧要 wayland-client / wayland-cursor / xkbcommon
+# + wayland-scanner + xdg-shell XML）。探测一律 QUIET 且用独立前缀，不污染开关打开后那次
+# REQUIRED 装配；显式 -D 仍优先，且开关打开而依赖缺失照样 configure 期硬失败。
+set(_aurora_x11_default OFF)
+set(_aurora_x11_reason "platform: not a non-Apple Unix host")
+if (UNIX AND NOT APPLE)
+    set(_aurora_x11_reason "libX11 or XFIXES not found (find_package(X11))")
+    find_package(X11 QUIET)
+    if (X11_FOUND AND X11_Xfixes_FOUND)
+        set(_aurora_x11_default ON)
+        set(_aurora_x11_reason "libX11 + XFIXES found")
+    endif ()
+endif ()
+aurora_option(AURORA_BACKEND_X11 "Enable X11 (Xlib) backend for Linux desktop (requires libX11)"
+        ${_aurora_x11_default} REASON "${_aurora_x11_reason}")
+unset(_aurora_x11_default)
+unset(_aurora_x11_reason)
+
+set(_aurora_wayland_default OFF)
+set(_aurora_wayland_reason "platform: not a non-Apple Unix host")
+if (UNIX AND NOT APPLE)
+    set(_aurora_wayland_reason "pkg-config not found")
+    find_package(PkgConfig QUIET)
+    if (PKG_CONFIG_FOUND)
+        set(_aurora_wayland_reason "wayland-client / wayland-cursor / xkbcommon not all found")
+        pkg_check_modules(_AURORA_PROBE_WL_CLIENT QUIET wayland-client)
+        pkg_check_modules(_AURORA_PROBE_WL_CURSOR QUIET wayland-cursor)
+        pkg_check_modules(_AURORA_PROBE_WL_XKB QUIET xkbcommon)
+        if (_AURORA_PROBE_WL_CLIENT_FOUND AND _AURORA_PROBE_WL_CURSOR_FOUND AND _AURORA_PROBE_WL_XKB_FOUND)
+            set(_aurora_wayland_reason "wayland libs found but wayland-scanner or xdg-shell.xml missing")
+            pkg_get_variable(_aurora_probe_wl_proto_dir wayland-protocols pkgdatadir)
+            aurora_probe_program(_aurora_probe_wl_scanner wayland-scanner)
+            if (_aurora_probe_wl_scanner AND _aurora_probe_wl_proto_dir
+                    AND EXISTS "${_aurora_probe_wl_proto_dir}/stable/xdg-shell/xdg-shell.xml")
+                set(_aurora_wayland_default ON)
+                set(_aurora_wayland_reason "wayland-client + wayland-cursor + xkbcommon + wayland-scanner + xdg-shell XML found")
+            endif ()
+            unset(_aurora_probe_wl_proto_dir)
+            unset(_aurora_probe_wl_scanner)
+        endif ()
+    endif ()
+endif ()
+aurora_option(AURORA_BACKEND_WAYLAND
+        "Enable native Wayland backend for Linux desktop (requires wayland-client + wayland-cursor + xkbcommon)"
+        ${_aurora_wayland_default} REASON "${_aurora_wayland_reason}")
+unset(_aurora_wayland_default)
+unset(_aurora_wayland_reason)
+
 # `AURORA_BACKEND_MACOS` 的开关声明与 `enable_language(OBJCXX)` 的判定同处、且早于本模块
 # （见顶层 CMakeLists.txt）：本模块在 `add_library(aurora)` 之后才被 include，在这里才给
 # 默认值会让不带 `-D` 的裸 configure 取不到 OBJCXX 语言规则，generate 阶段报
 # 「The language OBJCXX was requested for compilation but was not enabled」（本机实测）。
-option(AURORA_BACKEND_WASM "Enable WebAssembly (Emscripten) backend (Emscripten toolchain only)" OFF)
+if (EMSCRIPTEN)
+    set(_aurora_wasm_default ON)
+    set(_aurora_wasm_reason "platform: EMSCRIPTEN")
+else ()
+    set(_aurora_wasm_default OFF)
+    set(_aurora_wasm_reason "platform: not EMSCRIPTEN")
+endif ()
+aurora_option(AURORA_BACKEND_WASM "Enable WebAssembly (Emscripten) backend (Emscripten toolchain only)"
+        ${_aurora_wasm_default} REASON "${_aurora_wasm_reason}")
+unset(_aurora_wasm_default)
+unset(_aurora_wasm_reason)
 
 if (AURORA_BACKEND_X11)
     if (NOT (UNIX AND NOT APPLE))

@@ -27,10 +27,15 @@
 # 以保证重写中间态下两项职责仍按原顺序生效。
 # ============================================================
 
-option(AURORA_BUILD_TESTS "Build Aurora tests" ON)
+# 产物类开关默认 OFF：对「把 Aurora 当框架用」的下游（add_subdirectory / find_package 消费）
+# 没有意义，默认关才能让消费侧零配置。本仓自身开发与 CI 经 CMakePresets.json 与流水线显式
+# 打开，故 `ctest --preset ninja-test` 的覆盖面不变。
+aurora_option(AURORA_BUILD_TESTS "Build Aurora tests"
+        OFF REASON "build product: irrelevant to framework consumers, this repo turns it on via presets/CI")
 # 真实后端端到端用例（tests/e2e/，etest_ 前缀）：建真实窗口 + 走上屏链路，需要显示环境，
 # 故独立开关便于无显示环境整体退避；Emscripten 交叉构建下另行强制不纳入（见下方 GLOB）。
-option(AURORA_BUILD_E2E "Build Aurora end-to-end (real backend) tests" ON)
+aurora_option(AURORA_BUILD_E2E "Build Aurora end-to-end (real backend) tests"
+        OFF REASON "build product: needs a real display, enable explicitly")
 if (AURORA_BUILD_TESTS)
     enable_testing()
     # 框架源（registry / runner / main）恒参与构建；用例源可为空（重写中间态）。
@@ -61,4 +66,11 @@ include(AuroraTestGates)
     endif ()
 
 include(AuroraTestRunner)
+else ()
+    # ⚠️ 必须说清：门禁与用例全部挂在 enable_testing() 之下（include(AuroraTestGates) 在上面的
+    # if 里），本开关关掉时 ctest 在该构建目录里**一个用例都不注册**——空跑得全绿，不是通过。
+    aurora_warn("AURORA_BUILD_TESTS=OFF: no test runner is built, enable_testing() is not called and"
+            " NONE of the check_* gates are registered -- ctest in this build directory runs nothing"
+            " (an empty run is NOT a pass). Turn it on with -DAURORA_BUILD_TESTS=ON"
+            " (the repository presets and CI do exactly that).")
 endif ()

@@ -40,24 +40,49 @@
 #     OpenSSL 仍不内置，由 provider 提供方自负许可证。
 # ============================================================
 
-# 系统栈腿的缺省值取决于平台，而 `option()` 的初值只能是一个展开后的常量：先算常量再交进去。
-if (WIN32 OR APPLE)
+# 系统栈腿的缺省值取决于平台（平台类开关）；显式 -D 仍优先。
+if (WIN32)
     set(_aurora_tls_system_default ON)
+    set(_aurora_tls_system_reason "platform: WIN32 (Schannel)")
+elseif (APPLE)
+    set(_aurora_tls_system_default ON)
+    set(_aurora_tls_system_reason "platform: APPLE (SecureTransport)")
 else ()
     set(_aurora_tls_system_default OFF)
+    set(_aurora_tls_system_reason "platform: no drivable system TLS stack (use providers or bundled mbedTLS)")
 endif ()
-option(AURORA_ENABLE_NET_TLS_SYSTEM
-       "Compile the platform's system TLS stack (Schannel on Windows, SecureTransport on macOS) as a backend"
-       ${_aurora_tls_system_default})
+aurora_option(AURORA_ENABLE_NET_TLS_SYSTEM
+        "Compile the platform's system TLS stack (Schannel on Windows, SecureTransport on macOS) as a backend"
+        ${_aurora_tls_system_default} REASON "${_aurora_tls_system_reason}")
 unset(_aurora_tls_system_default)
+unset(_aurora_tls_system_reason)
 
 set(AURORA_NET_TLS_PROVIDERS "" CACHE STRING
     "TLS providers as a ';'- or ','-separated list of <static|shared>:<prefix> values (prefix = install root with include/ and lib/)")
 
 # mbedTLS 的构建方式：仓库内置源码构建（`third_party/mbedtls`，与 GLFW / SQLite 同口径——源码进仓库、
-# 断网可构建、版本确定、不改上游），不再作为 provider 安装根传入。缺省 OFF；置 ON 即编译并链接
-# `third_party/mbedtls`。provider 列表（`AURORA_NET_TLS_PROVIDERS`）自此只承载 OpenSSL。
-option(AURORA_ENABLE_NET_TLS_MBEDTLS "Build the bundled mbedTLS TLS backend from third_party/mbedtls (offline source build)" OFF)
+# 断网可构建、版本确定、不改上游），不再作为 provider 安装根传入。provider 列表
+# （`AURORA_NET_TLS_PROVIDERS`）自此只承载 OpenSSL。
+# 默认值 = 「本平台**没有**可驱动的系统 TLS 栈」且内置源码在库：Linux / 其它 POSIX 腿缺了它就没有
+# 任何内置 TLS 引擎（`capabilities().tls` 为 false），正是它该默认在场的场景；Windows / macOS 的
+# 系统栈（Schannel / SecureTransport）已默认开，再编一套只是白付构建时间——且实测 Windows +
+# vanilla clang 下 mbedTLS 自带 CMake 会注入 MSVC 风格旗标（`/W3 /utf-8 /WX`）而 clang 不认，
+# 该组合根本编不过（CI 的 Windows 腿也从不开启它）。显式 -D 仍优先。
+set(_aurora_mbedtls_default OFF)
+set(_aurora_mbedtls_reason "platform already has a system TLS stack (Schannel / SecureTransport), on by default")
+if (NOT (WIN32 OR APPLE))
+    if (EXISTS "${AURORA_SOURCE_DIR}/third_party/mbedtls/CMakeLists.txt")
+        set(_aurora_mbedtls_default ON)
+        set(_aurora_mbedtls_reason "no drivable system TLS stack here, third_party/mbedtls sources present")
+    else ()
+        set(_aurora_mbedtls_reason "third_party/mbedtls sources missing")
+    endif ()
+endif ()
+aurora_option(AURORA_ENABLE_NET_TLS_MBEDTLS
+        "Build the bundled mbedTLS TLS backend from third_party/mbedtls (offline source build)"
+        ${_aurora_mbedtls_default} REASON "${_aurora_mbedtls_reason}")
+unset(_aurora_mbedtls_default)
+unset(_aurora_mbedtls_reason)
 
 # ---- 系统栈腿 ----
 # Linux / 其它 POSIX 腿**没有可驱动的系统 TLS 栈**：那里的缺省就是不开，运行期由注册表回答

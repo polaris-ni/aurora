@@ -13,7 +13,9 @@
 # demo 目标不进默认构建（EXCLUDE_FROM_ALL）：日常 `cmake --build build` 不再连带
 # 编译链接全部 60+ demo；按名构建单个（--target demo_lazy_list）或聚合全建
 # （--target demos）。关闭 AURORA_BUILD_DEMOS 则连目标都不定义。
-option(AURORA_BUILD_DEMOS "Define the per-widget runnable demo targets (built on demand, not in ALL)" ON)
+aurora_option(AURORA_BUILD_DEMOS
+        "Define the per-widget runnable demo targets (built on demand, not in ALL)"
+        OFF REASON "build product: irrelevant to framework consumers, this repo turns it on via presets/CI")
 if (AURORA_BUILD_DEMOS)
     file(GLOB AURORA_DEMO_SOURCES CONFIGURE_DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/demos/*.cpp")

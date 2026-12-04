@@ -16,6 +16,11 @@
 # NOMINMAX 由顶层全局 add_compile_definitions 提供（第三方库同样需要），此处不再重复。
 # 调用方须在本文件 include 之后、且 aurora_consumer_pch 锚点目标已定义之后调用。
 #
+# aurora_option(<NAME> <doc> <auto-default> [REASON <ascii>])
+# 全部编译开关的统一声明入口（显式优先 / 未指定时按当前环境重算 / 登记日志），
+# 末尾由 aurora_option_summary() 打印全量开关表；探测辅助 aurora_probe_program
+# 每次 configure 重算，不沿用上一次的 find_program 缓存条目。
+#
 # aurora_find_clang_format(<out_var>)
 # 定位「真能读懂本仓 .clang-format」的 clang-format（生成链与排版门禁共用同一判据，见函数上方注释）。
 # ============================================================
@@ -104,6 +109,132 @@ function(aurora_setup_consumer_target _tgt)
 
     # MinGW 静态链接 GCC runtime / winpthread（实现见 cmake/AuroraGNUTargets.cmake）。
     aurora_compiler_consumer_link_options(${_tgt})
+endfunction()
+
+# ---------------------------------------------------------------------------
+# aurora_option(<NAME> <doc> <auto-default> [REASON <ascii text>])
+#   统一开关声明入口：全部 `AURORA_BUILD_*` / `AURORA_BACKEND_*` / `AURORA_ENABLE_*`
+#   开关都经它声明，不再裸写 option()。三条语义：
+#
+#   1. 显式优先。命令行 -D、CMakePresets 的 cacheVariables、手工写进 CMakeCache.txt 的值
+#      一律生效，且**每次 configure 都不被自动值覆盖**。
+#   2. 未指定时按当前环境重算。自动值写进 cache，同时在一枚 INTERNAL 影子项
+#      `_AURORA_AUTO_<NAME>` 里记下「这个值是 aurora_option 算的」。下次 configure：
+#        - cache 现值 == 影子值  -> 仍归我们，重算并覆盖（依赖装上 / 卸掉即时反映）；
+#        - cache 现值 != 影子值  -> 用户改过，此后恒为显式；
+#        - 影子项不存在          -> 视为显式（既有构建目录升级后行为逐字不变）。
+#      ⚠️ 已知边界：用户显式传的值恰好等于当时的自动值时，二者不可区分，后续仍会随环境
+#      变化自动调整——configure 日志每行都标了来源，取值变化看得见。
+#   3. 登记日志。`NAME|取值|来源|原因` 追加进全局属性，由 aurora_option_summary() 在
+#      configure 末尾统一打印（开与关都打印）。
+#
+#   REASON 必须是 ASCII：`check_no_cjk_literals` 扫 cmake/*.cmake 的引号实参。
+# ---------------------------------------------------------------------------
+function(aurora_option _name _doc _auto)
+    cmake_parse_arguments(_aurora_opt "" "REASON" "" ${ARGN})
+    # 原因文本里的分号会被 cmake_parse_arguments 的列表语义拆成多余实参（实测：后半句被静默
+    # 吞掉，日志只剩前半句）。接回去，宁可日志里多个空格也不丢信息。
+    if (_aurora_opt_REASON AND _aurora_opt_UNPARSED_ARGUMENTS)
+        list(JOIN _aurora_opt_UNPARSED_ARGUMENTS " " _aurora_opt_extra)
+        string(APPEND _aurora_opt_REASON " ${_aurora_opt_extra}")
+    endif ()
+    set(_shadow "_AURORA_AUTO_${_name}")
+    set(_source "auto")
+    if (DEFINED CACHE{${_name}})
+        if (DEFINED CACHE{${_shadow}} AND "$CACHE{${_name}}" STREQUAL "$CACHE{${_shadow}}")
+            set(_source "auto")
+        else ()
+            set(_source "explicit")
+        endif ()
+    endif ()
+
+    if (_source STREQUAL "explicit")
+        set(_value "$CACHE{${_name}}")
+        if (_auto)
+            set(_auto_shown "ON")
+        else ()
+            set(_auto_shown "OFF")
+        endif ()
+        # 显式时把「自动值本会是什么」一并写出来：否则同一行只看得到当前值，判不清这次配置
+        # 到底偏离了环境探测多少。
+        if (_aurora_opt_REASON)
+            set(_reason "explicit override, auto default would be ${_auto_shown}: ${_aurora_opt_REASON}")
+        else ()
+            set(_reason "explicit override, auto default would be ${_auto_shown}")
+        endif ()
+    else ()
+        set(_value "${_auto}")
+        set(${_name} "${_value}" CACHE BOOL "${_doc}" FORCE)
+        set(${_shadow} "${_value}" CACHE INTERNAL
+                "Last value aurora_option computed for ${_name}; differs from the cache value once the user overrides it")
+        if (NOT _aurora_opt_REASON)
+            set(_reason "auto default")
+        else ()
+            set(_reason "${_aurora_opt_REASON}")
+        endif ()
+    endif ()
+
+    # 归一为 ON/OFF 再登记：缓存里可能是 1/0/TRUE/FALSE，日志表只印两种形态。
+    if (_value)
+        set(_shown "ON")
+    else ()
+        set(_shown "OFF")
+    endif ()
+    # 登记项以 `;` 拆字段、字段内以 `|` 分列：原因文本里出现这两个字符会被 CMake 列表语义
+    # 拆散（实测：原因里的分号把后面半句吞掉，还多出一条幽灵条目），故就地归一。
+    string(REPLACE ";" "," _reason "${_reason}")
+    string(REPLACE "|" "/" _reason "${_reason}")
+    set_property(GLOBAL APPEND PROPERTY AURORA_BUILD_OPTION_LOG
+            "${_name}|${_shown}|${_source}|${_reason}")
+endfunction()
+
+# aurora_option_summary()
+#   在 configure 末尾打印全量开关表（开关名 / 取值 / 来源 / 原因），每行一条 aurora_log。
+#   全局属性为空（没有任何开关经 aurora_option 声明）时静默返回。
+function(aurora_option_summary)
+    get_property(_entries GLOBAL PROPERTY AURORA_BUILD_OPTION_LOG)
+    if (NOT _entries)
+        return()
+    endif ()
+    set(_width 0)
+    foreach (_entry IN LISTS _entries)
+        string(FIND "${_entry}" "|" _bar)
+        string(SUBSTRING "${_entry}" 0 ${_bar} _entry_name)
+        string(LENGTH "${_entry_name}" _entry_len)
+        if (_entry_len GREATER _width)
+            set(_width ${_entry_len})
+        endif ()
+    endforeach ()
+    aurora_log("---- build options: value / source / reason ----")
+    foreach (_entry IN LISTS _entries)
+        string(REPLACE "|" ";" _fields "${_entry}")
+        list(GET _fields 0 _entry_name)
+        list(GET _fields 1 _entry_value)
+        list(GET _fields 2 _entry_source)
+        list(GET _fields 3 _entry_reason)
+        string(LENGTH "${_entry_name}" _entry_len)
+        math(EXPR _pad "${_width} - ${_entry_len}")
+        string(REPEAT " " ${_pad} _spaces)
+        aurora_log("${_entry_name}${_spaces}  ${_entry_value}  [${_entry_source}] ${_entry_reason}")
+    endforeach ()
+    aurora_log("---- end of build options ----")
+endfunction()
+
+# aurora_probe_program(<out_var> <candidate>...)
+#   每次 configure 都重新在 PATH 上找（先清掉上一次的 find_program 缓存条目，否则装上工具后
+#   仍读到旧的 NOTFOUND）。命中第一个候选即返回其绝对路径；一个都没有则写空串（不 FATAL）。
+function(aurora_probe_program _out)
+    set(_found "")
+    foreach (_candidate IN LISTS ARGN)
+        unset(_aurora_probe_hit CACHE)
+        unset(_aurora_probe_hit)
+        find_program(_aurora_probe_hit NAMES "${_candidate}")
+        if (_aurora_probe_hit)
+            set(_found "${_aurora_probe_hit}")
+            break()
+        endif ()
+    endforeach ()
+    set(${_out} "${_found}" PARENT_SCOPE)
 endfunction()
 
 # ---------------------------------------------------------------------------

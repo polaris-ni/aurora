@@ -5,14 +5,18 @@
 # 本文件的内容按原顺序整段拆出，include 顺序即原定义顺序。
 # ============================================================
 
-# ---- 音频（图模型 API 恒编译；内置设备后端 opt-in，默认 OFF） ----
+# ---- 音频（图模型 API 恒编译；内置设备后端默认开） ----
 # media/audio.h 的 AudioContext 图 API 始终编译（对齐 RHI 先例：契约恒在，能力运行期查询）；
 # AURORA_ENABLE_AUDIO 决定是否编入内置音频设备后端。未启用或设备初始化失败 →
 # AudioContext 静默模式（图照常运转、样本消费后丢弃），对齐 GPU 通道回退语义。
 # 四个平台设备后端由 AURORA_ENABLE_AUDIO ^ 平台推导注入，不提供独立 CMake 旋钮：
 # 每台构建机至多一枚可为 ON，四枚 option 的自由度只剩「关掉本平台后端」这一档，
 # 而该档无独立产品语义（AudioContext 静默降级已是运行期缺失）。
-option(AURORA_ENABLE_AUDIO "Build built-in audio device backends (graph API always compiled; OFF = silent mode)" OFF)
+# 归「特性类」默认开：零构建依赖（Windows 链 ole32 / Linux 走 dlopen / macOS 链系统框架 /
+# wasm 零导出），不需要构建机装任何开发包。
+aurora_option(AURORA_ENABLE_AUDIO
+        "Build built-in audio device backends (graph API always compiled; OFF = silent mode)"
+        ON REASON "feature: zero build dependency, silent-mode fallback when no device")
 if (AURORA_ENABLE_AUDIO)
     aurora_define_feature(AURORA_ENABLE_AUDIO EXPORT)
     if (WIN32)
@@ -65,7 +69,11 @@ endif ()
 # 降级为占位矩形，不构建失败、不运行崩溃。
 # 作用域取 PRIVATE 且不 EXPORT：公共头零宏引用（能力一律经 WebViewCapabilities 的运行时
 # 值或 debug::feature_flags() 查询），故消费端无需看见这几枚平台引擎宏。
-option(AURORA_ENABLE_WEBVIEW "Build the WebView control (native web embedding; OFF = placeholder degradation)" OFF)
+# 归「特性类」默认开：三枚平台引擎都是**运行期绑定**（WebView2 动态加载 / WebKitGTK dlopen /
+# WKWebView 直链系统框架），构建机不需要装任何开发包；探测不到引擎运行时即占位降级。
+aurora_option(AURORA_ENABLE_WEBVIEW
+        "Build the WebView control (native web embedding; OFF = placeholder degradation)"
+        ON REASON "feature: engines are runtime-bound, placeholder degradation when absent")
 if (AURORA_ENABLE_WEBVIEW)
     aurora_define_feature(AURORA_ENABLE_WEBVIEW SCOPE PRIVATE)
     # Windows 对位后端：WebView2（系统运行时，运行期动态加载，不静态链 WebView2Loader）。
@@ -76,10 +84,16 @@ if (AURORA_ENABLE_WEBVIEW)
     endif ()
     # Linux 对位后端：WebKitGTK（运行期 dlopen，构建机无需 dev 包）。
     if (LINUX)
-        option(AURORA_ENABLE_WEBVIEW_WEBKITGTK "Build WebKitGTK backend (Linux, runtime-bound)" ON)
+        set(_aurora_webkitgtk_default ON)
+        set(_aurora_webkitgtk_reason "platform: LINUX")
     else ()
-        option(AURORA_ENABLE_WEBVIEW_WEBKITGTK "Build WebKitGTK backend (Linux, runtime-bound)" OFF)
+        set(_aurora_webkitgtk_default OFF)
+        set(_aurora_webkitgtk_reason "platform: not LINUX")
     endif ()
+    aurora_option(AURORA_ENABLE_WEBVIEW_WEBKITGTK "Build WebKitGTK backend (Linux, runtime-bound)"
+            ${_aurora_webkitgtk_default} REASON "${_aurora_webkitgtk_reason}")
+    unset(_aurora_webkitgtk_default)
+    unset(_aurora_webkitgtk_reason)
     if (AURORA_ENABLE_WEBVIEW_WEBKITGTK)
         if (NOT LINUX)
             aurora_error("AURORA_ENABLE_WEBVIEW_WEBKITGTK is only supported on Linux;"
@@ -102,12 +116,23 @@ if (AURORA_ENABLE_WEBVIEW)
     endif ()
 endif ()
 
-# ---- 存储 SQLite 后端（记录仓储第三后端，opt-in，默认 OFF） ----
+# ---- 存储 SQLite 后端（记录仓储第三后端，源码入库，默认按依赖探测开） ----
 # 存储层 Memory/Filesystem 两后端恒编译；SqliteBackend（真事务 BEGIN/COMMIT/ROLLBACK +
 # 二进制载荷 BLOB 内联存储）由 AURORA_ENABLE_STORAGE_SQLITE 决定是否编入。sqlite3 以
 # amalgamation 源码入库（third_party/sqlite/，public domain），独立静态目标编译，
 # 不 FetchContent 联网拉取。未启用时公共头不声明该类，消费者构建口径由 EXPORT 宏对齐。
-option(AURORA_ENABLE_STORAGE_SQLITE "Build SqliteBackend storage backend (SQLite amalgamation under third_party/sqlite)" OFF)
+# 默认值 = 内置源码在库；缺源码即默认关（显式 -D 打开仍按下方既有逻辑硬失败）。
+set(_aurora_sqlite_default OFF)
+set(_aurora_sqlite_reason "third_party/sqlite/sqlite3.c missing")
+if (EXISTS "${AURORA_SOURCE_DIR}/third_party/sqlite/sqlite3.c")
+    set(_aurora_sqlite_default ON)
+    set(_aurora_sqlite_reason "third_party/sqlite amalgamation present")
+endif ()
+aurora_option(AURORA_ENABLE_STORAGE_SQLITE
+        "Build SqliteBackend storage backend (SQLite amalgamation under third_party/sqlite)"
+        ${_aurora_sqlite_default} REASON "${_aurora_sqlite_reason}")
+unset(_aurora_sqlite_default)
+unset(_aurora_sqlite_reason)
 if (AURORA_ENABLE_STORAGE_SQLITE)
     add_library(aurora_sqlite3 STATIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite/sqlite3.c)
     target_include_directories(aurora_sqlite3 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite)

@@ -24,7 +24,30 @@
 # 该变量追加在框架默认之后；ccache CLI 选项优先于同名 CCACHE_* 环境变量，覆盖直观可控。
 # ============================================================
 
-option(AURORA_ENABLE_CCACHE "Use ccache for compilation caching" ON)
+# 默认值按依赖探测取：PATH 上有可用的 ccache（`--version` 通过）才默认开；MSVC 下即使找到
+# 也默认关（ccache 不支持 /Yu+/FI PCH 旗标，模块内同样会再禁一次）。显式 -D 仍优先。
+set(_aurora_ccache_default OFF)
+set(_aurora_ccache_reason "ccache not found on PATH")
+aurora_probe_program(_aurora_ccache_probe ccache)
+if (_aurora_ccache_probe)
+    execute_process(COMMAND "${_aurora_ccache_probe}" --version
+            RESULT_VARIABLE _aurora_ccache_probe_rc
+            OUTPUT_QUIET ERROR_QUIET)
+    if (NOT _aurora_ccache_probe_rc EQUAL 0)
+        set(_aurora_ccache_reason "ccache found but --version failed")
+    elseif (CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        set(_aurora_ccache_reason "MSVC compiler: ccache does not support /Yu+/FI PCH flags")
+    else ()
+        set(_aurora_ccache_default ON)
+        set(_aurora_ccache_reason "ccache found on PATH")
+    endif ()
+endif ()
+aurora_option(AURORA_ENABLE_CCACHE "Use ccache for compilation caching"
+        ${_aurora_ccache_default} REASON "${_aurora_ccache_reason}")
+unset(_aurora_ccache_default)
+unset(_aurora_ccache_reason)
+unset(_aurora_ccache_probe)
+unset(_aurora_ccache_probe_rc)
 
 if (AURORA_ENABLE_CCACHE)
     # Aurora 不主动安装 ccache：仅在 PATH 中查找，不扫描 winget 等安装目录。

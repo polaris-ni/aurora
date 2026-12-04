@@ -22,7 +22,9 @@
 # 全部开关/宏/环境变量统一列于 codespec/BUILD_OPTIONS.md（唯一权威来源）。
 # ============================================================
 
-option(AURORA_BUILD_FUZZ "Define the libFuzzer targets under tests/fuzz/ (EXCLUDE_FROM_ALL)" OFF)
+aurora_option(AURORA_BUILD_FUZZ
+        "Define the libFuzzer targets under tests/fuzz/ (EXCLUDE_FROM_ALL)"
+        OFF REASON "build product: needs a Clang toolchain and a dedicated run, enable explicitly")
 
 if (NOT AURORA_BUILD_FUZZ)
     return()

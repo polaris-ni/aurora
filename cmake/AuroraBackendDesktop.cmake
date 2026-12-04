@@ -7,10 +7,16 @@
 
 # ---- Win32/GDI（Windows 默认 ON，否则 OFF） ----
 if (WIN32)
-    option(AURORA_BACKEND_WIN32 "Build Win32/GDI Surface backend" ON)
+    set(_aurora_win32_default ON)
+    set(_aurora_win32_reason "platform: WIN32")
 else ()
-    option(AURORA_BACKEND_WIN32 "Build Win32/GDI Surface backend" OFF)
+    set(_aurora_win32_default OFF)
+    set(_aurora_win32_reason "platform: not WIN32")
 endif ()
+aurora_option(AURORA_BACKEND_WIN32 "Build Win32/GDI Surface backend"
+        ${_aurora_win32_default} REASON "${_aurora_win32_reason}")
+unset(_aurora_win32_default)
+unset(_aurora_win32_reason)
 if (AURORA_BACKEND_WIN32)
     aurora_define_feature(AURORA_BACKEND_WIN32 EXPORT)
     if (WIN32)
@@ -25,8 +31,30 @@ if (AURORA_BACKEND_WIN32)
     endif ()
 endif ()
 
-# ---- D3D11（GPU 增量上屏后端，需 d3d11/dxgi/d3dcompiler；默认 OFF） ----
-option(AURORA_BACKEND_D3D11 "Build D3D11 (GPU incremental present) Surface backend" OFF)
+# ---- D3D11（GPU 增量上屏后端，需 d3d11/dxgi/d3dcompiler） ----
+# 默认值 = 「本平台是 Windows」且三枚系统库**真的能链接**。这里不用 find_library：三枚库随
+# Windows SDK / MinGW 运行时分发，find_library 默认不搜 SDK 的 lib 目录（实测在本机 clang 上
+# 三枚全 NOTFOUND，而链接器实际拿得到），改用一次真实的编译 + 链接探针（每次 configure 重算）。
+# 显式 -D 仍优先，且开关打开后缺库照样 configure 期硬失败。
+set(_aurora_d3d11_default OFF)
+set(_aurora_d3d11_reason "platform: not WIN32")
+if (WIN32)
+    include(CheckCXXSourceCompiles)
+    unset(AURORA_HAVE_D3D11_LINK CACHE)
+    set(CMAKE_REQUIRED_LIBRARIES d3d11 dxgi d3dcompiler)
+    check_cxx_source_compiles("#include <d3d11.h>\nint main() { return 0; }" AURORA_HAVE_D3D11_LINK)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    if (AURORA_HAVE_D3D11_LINK)
+        set(_aurora_d3d11_default ON)
+        set(_aurora_d3d11_reason "platform: WIN32, d3d11 + dxgi + d3dcompiler link check passed")
+    else ()
+        set(_aurora_d3d11_reason "platform: WIN32 but d3d11/dxgi/d3dcompiler link check failed")
+    endif ()
+endif ()
+aurora_option(AURORA_BACKEND_D3D11 "Build D3D11 (GPU incremental present) Surface backend"
+        ${_aurora_d3d11_default} REASON "${_aurora_d3d11_reason}")
+unset(_aurora_d3d11_default)
+unset(_aurora_d3d11_reason)
 if (AURORA_BACKEND_D3D11)
     aurora_define_feature(AURORA_BACKEND_D3D11 EXPORT)
     if (WIN32)
@@ -34,11 +62,32 @@ if (AURORA_BACKEND_D3D11)
     endif ()
 endif ()
 
-# ---- GLFW + OpenGL（跨平台真实窗口，默认 OFF） ----
+# ---- GLFW + OpenGL（跨平台真实窗口） ----
 # 依赖来源：仓库内置 third_party/glfw（GLFW 3.5.1）源码构建，与 FreeType/HarfBuzz 同口径
 # ——源码进仓库、断网可构建、版本确定；仅保留核心库（关 examples/tests/docs/install），
 # 静态链接无 DLL 依赖。源码缺失即 FATAL（无外部安装根回退，避免二进制发行版路径漂移）。
-option(AURORA_BACKEND_GLFW "Build GLFW platform Surface backend" OFF)
+# 默认值 = 「内置源码在库」且「本平台有可链的 OpenGL」（Windows 的 opengl32 恒在，其余平台
+# 走 find_package(OpenGL QUIET)）；探测不到即默认关并把缺失项写进日志。
+set(_aurora_glfw_default OFF)
+set(_aurora_glfw_reason "third_party/glfw sources missing")
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/glfw/CMakeLists.txt")
+    if (WIN32)
+        set(_aurora_glfw_default ON)
+        set(_aurora_glfw_reason "third_party/glfw present, opengl32 always available on WIN32")
+    else ()
+        find_package(OpenGL QUIET)
+        if (OPENGL_FOUND)
+            set(_aurora_glfw_default ON)
+            set(_aurora_glfw_reason "third_party/glfw present; OpenGL found")
+        else ()
+            set(_aurora_glfw_reason "third_party/glfw present but no OpenGL on this platform")
+        endif ()
+    endif ()
+endif ()
+aurora_option(AURORA_BACKEND_GLFW "Build GLFW platform Surface backend"
+        ${_aurora_glfw_default} REASON "${_aurora_glfw_reason}")
+unset(_aurora_glfw_default)
+unset(_aurora_glfw_reason)
 if (AURORA_BACKEND_GLFW)
     if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/glfw/CMakeLists.txt")
         aurora_error("AURORA_BACKEND_GLFW=ON but third_party/glfw sources are missing"

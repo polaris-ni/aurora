@@ -11,7 +11,9 @@
 # 由 tools/check/check_doc_comments.py 独立守护（两者互补，不重叠）。
 # doxygen 属外部工具：不在 PATH 时由使用者显式传入 -DAURORA_DOXYGEN_EXECUTABLE=<路径>，
 # 仓库内不写死任何本机路径（CODING_STANDARDS.md §10.5 第 10 条）。
-option(AURORA_BUILD_DOCS "Provide the 'docs' target that renders the API reference with Doxygen" ON)
+# 产物类开关默认 OFF：本仓开发与 CI 经预设 / 流水线显式打开；下游消费不需要 `docs` 目标。
+aurora_option(AURORA_BUILD_DOCS "Provide the 'docs' target that renders the API reference with Doxygen"
+        OFF REASON "build product: irrelevant to framework consumers, this repo turns it on via presets/CI")
 if (AURORA_BUILD_DOCS)
     set(AURORA_DOXYGEN_EXECUTABLE "" CACHE FILEPATH
             "Path to the doxygen executable (empty = search PATH)")

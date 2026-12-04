@@ -44,7 +44,10 @@ endfunction()
 #   Clang → LLVM 原生 source-based（-fprofile-instr-generate -fcoverage-mapping，.profraw）
 # ⚠️ Clang 下禁止注入 --coverage：clang 的 gcov 兼容运行时（llvm_gcda_*）在 Windows
 # 进程退出刷写 .gcda 时稳定崩溃（0xC0000005，关闭窗口/测试退出即触发）。
-option(AURORA_ENABLE_COVERAGE "Build with coverage instrumentation (GCC gcov / Clang source-based)" OFF)
+# 默认保持 OFF：插桩改的是产物语义与性能口径（覆盖率 / 消毒器会让时间类硬门槛与像素 golden
+# 全部失真），不属于平台 / 特性 / 依赖三类，不做自动探测。
+aurora_option(AURORA_ENABLE_COVERAGE "Build with coverage instrumentation (GCC gcov / Clang source-based)"
+        OFF REASON "kept off: instrumentation changes codegen and timing baselines")
 if (AURORA_ENABLE_COVERAGE)
     _aurora_strip_optimization_flags()
     set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
@@ -126,7 +129,8 @@ endif ()
 # clang/Windows（MSVC ABI）的 CRT 统一（release CRT）与 ASan 运行时 DLL 暂存是**前置决策**，
 # 位于 cmake/AuroraLLVM.cmake 的 ASan 前置决策——CMAKE_MSVC_RUNTIME_LIBRARY 只影响其后创建的
 # 目标，须先于三方 freetype/harfbuzz（_ITERATOR_DEBUG_LEVEL 混链约束），故不放在本模块。
-option(AURORA_ENABLE_ASAN "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+aurora_option(AURORA_ENABLE_ASAN "Build with AddressSanitizer and UndefinedBehaviorSanitizer"
+        OFF REASON "kept off: sanitizer runtime changes CRT, link surface and timing")
 if (AURORA_ENABLE_ASAN)
     if (AURORA_ENABLE_COVERAGE)
         aurora_error("AURORA_ENABLE_COVERAGE and AURORA_ENABLE_ASAN are mutually exclusive. "
@@ -180,7 +184,8 @@ endif ()
 
 # Chrome Trace Event 时间线导出：产出文件且开销显著，**两种构建下一律默认 OFF**。
 # 打开即隐含强制打开 PROFILING（TraceWriter 消费 Profiler 的 zone 样本，否则无数据可写）。
-option(AURORA_ENABLE_TRACING "Emit Chrome Trace Event timeline files (implies AURORA_ENABLE_PROFILING=ON)" OFF)
+aurora_option(AURORA_ENABLE_TRACING "Emit Chrome Trace Event timeline files (implies AURORA_ENABLE_PROFILING=ON)"
+        OFF REASON "kept off: implies PROFILING=ON and writes timeline files at runtime")
 if (AURORA_ENABLE_TRACING)
     aurora_define_feature(AURORA_ENABLE_TRACING)
     if (NOT AURORA_PROFILING_FORCED_ON)

@@ -20,6 +20,23 @@ permissions:
 # adding a job there would change that matrix and need a change proposal.
 # The fuzz targets are EXCLUDE_FROM_ALL, need a Clang-only runtime and a
 # dedicated build directory, and are not registered as CTest cases.
+env:
+  # CI 侧显式钉死「受影响开关」：这些开关的默认值已改为按平台 / 依赖自动推导（未指定时每次
+  # configure 重算），runner 上装了什么依赖就会编出什么产物。下列取值 = 改动之前各作业的
+  # 实际默认值，因此覆盖面与失败模式不变；作业自己的 -D 一律排在其后，命令行取最后一次出现的值。
+  # 维护口径：新增依赖探测类开关时，同步在这里补一条 OFF/ON。
+  AURORA_PINNED_DEFAULTS: >-
+    -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_E2E=ON -DAURORA_BUILD_DEMOS=ON
+    -DAURORA_BUILD_DOCS=ON -DAURORA_BUILD_VERIFY_TOOLS=OFF -DAURORA_BUILD_FUZZ=OFF
+    -DAURORA_BUILD_INSPECTOR_SERVER=OFF -DAURORA_BACKEND_D3D11=OFF
+    -DAURORA_BACKEND_GLFW=OFF -DAURORA_BACKEND_X11=OFF -DAURORA_BACKEND_WAYLAND=OFF
+    -DAURORA_BACKEND_GPU_WGPU=OFF -DAURORA_BACKEND_WASM=OFF -DAURORA_ENABLE_AUDIO=OFF
+    -DAURORA_ENABLE_WEBVIEW=OFF -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
+    -DAURORA_ENABLE_STORAGE_SQLITE=OFF -DAURORA_ENABLE_NET_TLS_MBEDTLS=OFF
+    -DAURORA_ENABLE_IMAGE_JPEG=OFF -DAURORA_ENABLE_IMAGE_WEBP=OFF
+    -DAURORA_ENABLE_IMAGE_PNG=OFF -DAURORA_ENABLE_CCACHE=ON -DAURORA_ENABLE_LLD=ON
+    -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_CLANG_FORMAT=ON
+
 jobs:
   fuzz:
     name: libFuzzer short sessions (ubuntu-clang)
@@ -36,7 +53,7 @@ jobs:
 
       - name: Configure independent Clang build
         run: |
-          cmake -S . -B build-fuzz -G Ninja \
+          cmake -S . -B build-fuzz ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DAURORA_BUILD_FUZZ=ON \

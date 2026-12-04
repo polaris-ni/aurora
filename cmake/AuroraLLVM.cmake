@@ -49,9 +49,27 @@ endif ()
 # 找不到 ld.lld 或链接检查失败时静默回退 GNU ld（不影响构建正确性）；
 # 显式关闭用 -DAURORA_ENABLE_LLD=OFF，非 PATH 安装用 -DAURORA_LLD_DIR=<LLVM bin 目录> 提示。
 # 守卫覆盖 GNU|Clang 两家编译器（lld 是 LLVM 工具，但 GCC 驱动亦可用 -fuse-ld=lld）。
-option(AURORA_ENABLE_LLD "Link with LLVM lld if available (much faster than GNU ld)" ON)
+# 默认值按依赖探测取：GNU / Clang 家族且找得到 ld.lld 才默认开（找不到时保持关，日志写明
+# 如何用 AURORA_LLD_DIR 指路）；显式 -D 仍优先。探测每次 configure 重算，不沿用旧的 NOTFOUND。
+set(AURORA_LLD_DIR "" CACHE PATH "Directory containing ld.lld (used when it is not on PATH)")
+set(_aurora_lld_default OFF)
+set(_aurora_lld_reason "ld.lld not found (point at it with -DAURORA_LLD_DIR=<dir>)")
+if (NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set(_aurora_lld_reason "compiler family does not take -fuse-ld=lld")
+else ()
+    unset(AURORA_LLD_EXECUTABLE CACHE)
+    unset(AURORA_LLD_EXECUTABLE)
+    find_program(AURORA_LLD_EXECUTABLE NAMES ld.lld HINTS "${AURORA_LLD_DIR}")
+    if (AURORA_LLD_EXECUTABLE)
+        set(_aurora_lld_default ON)
+        set(_aurora_lld_reason "ld.lld found")
+    endif ()
+endif ()
+aurora_option(AURORA_ENABLE_LLD "Link with LLVM lld if available (much faster than GNU ld)"
+        ${_aurora_lld_default} REASON "${_aurora_lld_reason}")
+unset(_aurora_lld_default)
+unset(_aurora_lld_reason)
 if (AURORA_ENABLE_LLD AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    set(AURORA_LLD_DIR "" CACHE PATH "Directory containing ld.lld (used when it is not on PATH)")
     # HINTS 须整体引用：目录含空格（如 C:/Program Files/LLVM/bin）时未引用会被拆成多个坏 hint。
     find_program(AURORA_LLD_EXECUTABLE NAMES ld.lld HINTS "${AURORA_LLD_DIR}")
     if (AURORA_LLD_EXECUTABLE)

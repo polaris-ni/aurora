@@ -16,7 +16,9 @@
 # PRIVATE 注入且不导出：内置实现属库内部，消费者与安装后口径一致（无该宏）。
 # ---------------------------------------------------------------------------
 
-option(AURORA_ENABLE_COMPRESSION "Build core compression capability (gzip/zlib/deflate decompression via wuffs)" ON)
+aurora_option(AURORA_ENABLE_COMPRESSION
+        "Build core compression capability (gzip/zlib/deflate decompression via wuffs)"
+        ON REASON "feature: bundled wuffs decoder is part of HTTP semantics")
 
 if (AURORA_ENABLE_COMPRESSION)
     # PRIVATE 注入且不导出：压缩能力属库内部，消费者与安装后口径一致（无该宏）。
@@ -24,8 +26,8 @@ if (AURORA_ENABLE_COMPRESSION)
 endif ()
 
 # ---- wuffs 单文件 C 库（图片 PNG 编解码与压缩能力共用一份 OBJECT 产物）----
-# ⚠️ 本块须在 include(AuroraImageCodecs) 之前执行：PNG codec 不再自建 OBJECT 库，
-# 改由此处按并集条件创建后直接链入 aurora。
+# ⚠️ 本块须在 `AURORA_ENABLE_IMAGE_PNG` 声明之后执行（顶层已把 include(AuroraImageCodecs)
+# 提到本模块之前）：PNG codec 不再自建 OBJECT 库，改由此处按并集条件创建后直接链入 aurora。
 if (AURORA_ENABLE_IMAGE_PNG OR AURORA_ENABLE_COMPRESSION)
     set(_WUFFS_C ${AURORA_SOURCE_DIR}/third_party/wuffs/release/c/wuffs-v0.3.c)
     add_library(aurora_wuffs OBJECT ${_WUFFS_C})

@@ -13,7 +13,11 @@
 # codespec/BUILD_OPTIONS.md）；拉取成功后 cargo 本地缓存即支持断网增量构建。
 # 构建机前提：rustup 工具链（host 三元组须与 C++ 编译器 ABI 一致：MinGW↔windows-gnu、
 # MSVC↔windows-msvc、Linux↔gnu），缺失或不匹配时 configure 阶段 FATAL 并给出安装指引。
-option(AURORA_BACKEND_GPU_WGPU "Build wgpu-native GPU RHI backend (WgpuRhi; requires Rust toolchain)" OFF)
+# 默认值刻意保持 OFF（不做依赖探测自动开）：cargo 源码构建要在线拉 crates.io 依赖图、
+# 冷构建数分钟，且要求 rustup 工具链的 host 三元组与 C++ 编译器 ABI 一致——「装了 Rust 就
+# 自动跑一遍 cargo 构建」对任何一台机器都是意外成本。需要时显式 -D 打开。
+aurora_option(AURORA_BACKEND_GPU_WGPU "Build wgpu-native GPU RHI backend (WgpuRhi; requires Rust toolchain)"
+        OFF REASON "kept off: cargo source build is expensive, enable explicitly")
 if (AURORA_BACKEND_GPU_WGPU)
     set(_wgpu_src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wgpu-native")
     if (NOT EXISTS "${_wgpu_src}/Cargo.toml" OR NOT EXISTS "${_wgpu_src}/ffi/wgpu.h"

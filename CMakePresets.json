@@ -9,13 +9,17 @@
     {
       "name": "ninja",
       "displayName": "Ninja (default, parallel)",
-      "description": "Use Ninja generator for maximum parallel build throughput (default recommended).",
+      "description": "Use Ninja generator for maximum parallel build throughput (default recommended). The build-product switches (tests / e2e / demos / docs) are explicitly ON here: their defaults are OFF so that add_subdirectory consumers need no configuration.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_COMPILER": "gcc",
-        "CMAKE_CXX_COMPILER": "g++"
+        "CMAKE_CXX_COMPILER": "g++",
+        "AURORA_BUILD_TESTS": "ON",
+        "AURORA_BUILD_E2E": "ON",
+        "AURORA_BUILD_DEMOS": "ON",
+        "AURORA_BUILD_DOCS": "ON"
       }
     },
     {
@@ -27,7 +31,11 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_COMPILER": "gcc",
-        "CMAKE_CXX_COMPILER": "g++"
+        "CMAKE_CXX_COMPILER": "g++",
+        "AURORA_BUILD_TESTS": "ON",
+        "AURORA_BUILD_E2E": "ON",
+        "AURORA_BUILD_DEMOS": "ON",
+        "AURORA_BUILD_DOCS": "ON"
       }
     },
     {
@@ -42,7 +50,9 @@
         "AURORA_BACKEND_WASM": "ON",
         "AURORA_ENABLE_AUDIO": "ON",
         "AURORA_BUILD_TESTS": "ON",
-        "AURORA_BUILD_DEMOS": "ON"
+        "AURORA_BUILD_E2E": "ON",
+        "AURORA_BUILD_DEMOS": "ON",
+        "AURORA_BUILD_DOCS": "ON"
       }
     },
     {

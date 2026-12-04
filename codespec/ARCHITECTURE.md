@@ -682,6 +682,8 @@ CI 配置位于 `.github/workflows/`：
 
 `ctest --preset ninja-test` 已含全部 `check_*`；`check_gen_api_merge` / `check_api_schema_sync` 须先构建生成器。门禁脚本实现见 `tools/check/`，注册见 `cmake/AuroraTests.cmake`。下表是完整矩阵，仓库根目录 `AGENTS.md` §3.1 只保留高频四类并指向本表。
 
+> ⚠️ **门禁与用例全部挂在 `AURORA_BUILD_TESTS` 之下**：`enable_testing()` 与 `include(AuroraTestGates)` 都在该开关为 `ON` 时才执行。该开关是产物类开关、**默认 `OFF`**（对下游消费无意义，见 `BUILD_OPTIONS.md` §1.3），因此**任何要跑门禁的构建目录都必须显式带 `-DAURORA_BUILD_TESTS=ON`**——本仓的 `CMakePresets.json` 各预设与 CI 各流水线已显式打开。开关为 `OFF` 时 configure 期会打一条 WARNING 明示「门禁与用例未注册、`ctest` 将空跑（空跑不是通过）」，避免把「没有用例」读成「全部通过」。
+
 | 改了什么 | 必跑门禁（CTest 名 / 目标） | 回写落点 |
 |:---|:---|:---|
 | 公共 API：签名、类 / 类型、信号、属性键、枚举 | `check_api_schema_sync`（先 `--target aurora_api_json`）、`check_naming_conventions`、`check_api_budget`、`check_doc_comments`、`lint`、`format-check` | `specification/NN-*.md`（按模块域）+ `CODING_STANDARDS.md` §6 + 必要时 `CONCEPTS.md` |

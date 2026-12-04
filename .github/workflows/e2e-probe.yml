@@ -40,6 +40,23 @@ concurrency:
   group: e2e-probe-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # CI 侧显式钉死「受影响开关」：这些开关的默认值已改为按平台 / 依赖自动推导（未指定时每次
+  # configure 重算），runner 上装了什么依赖就会编出什么产物。下列取值 = 改动之前各作业的
+  # 实际默认值，因此覆盖面与失败模式不变；作业自己的 -D 一律排在其后，命令行取最后一次出现的值。
+  # 维护口径：新增依赖探测类开关时，同步在这里补一条 OFF/ON。
+  AURORA_PINNED_DEFAULTS: >-
+    -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_E2E=ON -DAURORA_BUILD_DEMOS=ON
+    -DAURORA_BUILD_DOCS=ON -DAURORA_BUILD_VERIFY_TOOLS=OFF -DAURORA_BUILD_FUZZ=OFF
+    -DAURORA_BUILD_INSPECTOR_SERVER=OFF -DAURORA_BACKEND_D3D11=OFF
+    -DAURORA_BACKEND_GLFW=OFF -DAURORA_BACKEND_X11=OFF -DAURORA_BACKEND_WAYLAND=OFF
+    -DAURORA_BACKEND_GPU_WGPU=OFF -DAURORA_BACKEND_WASM=OFF -DAURORA_ENABLE_AUDIO=OFF
+    -DAURORA_ENABLE_WEBVIEW=OFF -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
+    -DAURORA_ENABLE_STORAGE_SQLITE=OFF -DAURORA_ENABLE_NET_TLS_MBEDTLS=OFF
+    -DAURORA_ENABLE_IMAGE_JPEG=OFF -DAURORA_ENABLE_IMAGE_WEBP=OFF
+    -DAURORA_ENABLE_IMAGE_PNG=OFF -DAURORA_ENABLE_CCACHE=ON -DAURORA_ENABLE_LLD=ON
+    -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_CLANG_FORMAT=ON
+
 jobs:
   probe-windows:
     name: probe-windows (win32 + d3d11 + glfw)
@@ -59,7 +76,7 @@ jobs:
 
       - name: Configure
         shell: bash
-        run: cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON
 
       - name: Build runner
         shell: bash
@@ -86,7 +103,7 @@ jobs:
         run: sudo apt-get update -y && sudo apt-get install -y libx11-dev libxfixes-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_X11=ON -DAURORA_BACKEND_GLFW=ON
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_X11=ON -DAURORA_BACKEND_GLFW=ON
 
       - name: Build runner
         run: cmake --build build --target aurora_test_runner
@@ -109,7 +126,7 @@ jobs:
       # AppKit 后端一旦编入，`auto_detect_surface()` 在 Apple 上就会选它，故 etest 的建窗路径从
       # 「只剩 GLFW 一条腿」变成「先试 AppKit、GLFW 作对照」——这正是本 job 想要的覆盖面。
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_COMPRESSION=ON
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_COMPRESSION=ON
 
       - name: Build runner
         run: cmake --build build --target aurora_test_runner
@@ -136,7 +153,7 @@ jobs:
       # AX 客户端加强腿（真 IPC 读回）在 runner 上恒不可用：未授权客户端的属性是退化的。
       - name: Build AX protocol probe
         run: |
-          cmake -S . -B build -G Ninja -DAURORA_BUILD_VERIFY_TOOLS=ON
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DAURORA_BUILD_VERIFY_TOOLS=ON
           cmake --build build --target aurora_verify_macos_ax
 
       - name: Probe AppKit accessibility projection
@@ -158,7 +175,7 @@ jobs:
       # 与 AX 探针同一前置（需图形会话）：退出码 1 红灯，退出码 2 记 runner 能力缺口。
       - name: Build OS-input probe
         run: |
-          cmake -S . -B build -G Ninja -DAURORA_BUILD_VERIFY_TOOLS=ON
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DAURORA_BUILD_VERIFY_TOOLS=ON
           cmake --build build --target aurora_verify_macos_os_input
 
       - name: Probe AppKit event-queue input injection

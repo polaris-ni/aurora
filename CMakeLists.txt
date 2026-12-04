@@ -107,10 +107,16 @@ endif ()
 # 下方 OBJCXX 语言是否要前置，故两者同处。口径与 AURORA_BACKEND_WIN32 及四枚
 # AURORA_ENABLE_AUDIO_* 一致：自己平台的原生后端默认开，其余平台默认关。
 if (APPLE)
-    option(AURORA_BACKEND_MACOS "Enable macOS (Cocoa/AppKit) backend (Apple only)" ON)
+    set(_aurora_macos_default ON)
+    set(_aurora_macos_reason "platform: APPLE")
 else ()
-    option(AURORA_BACKEND_MACOS "Enable macOS (Cocoa/AppKit) backend (Apple only)" OFF)
+    set(_aurora_macos_default OFF)
+    set(_aurora_macos_reason "platform: not APPLE")
 endif ()
+aurora_option(AURORA_BACKEND_MACOS "Enable macOS (Cocoa/AppKit) backend (Apple only)"
+        ${_aurora_macos_default} REASON "${_aurora_macos_reason}")
+unset(_aurora_macos_default)
+unset(_aurora_macos_reason)
 
 # macOS 后端语言前置：macos_surface.cpp 被标记为 OBJCXX（见 cmake/AuroraBackends.cmake），
 # OBJCXX 语言规则必须在 aurora 目标定义（下方 add_library）之前启用；否则 Ninja 生成器
@@ -231,10 +237,13 @@ endif ()
 # 把各 codec 的 OBJECT 库链入 aurora，若 aurora 目标尚未创建会报 "not built by this project"。
 # feature 宏单一入口（aurora_define_feature）须先于首个调用点加载。
 include(AuroraFeatures)
-# 压缩能力须先于图片编解码：wuffs OBJECT 库由 AuroraCompression 统一持有（并集条件），
-# AuroraImageCodecs 的 PNG 块只保留宏注入，不再自建 OBJECT 库。
-include(AuroraCompression)
+# 图片编解码开关须先于压缩能力声明：wuffs OBJECT 库由 AuroraCompression 按
+# 「PNG ∨ COMPRESSION」并集条件创建，而三枚图片开关的默认值现按依赖探测给出（未指定时
+# 由本模块写入 cache），若仍放在压缩之后声明，COMPRESSION=OFF + PNG 自动开这一组合会在
+# 并集判定时看不到 PNG，wuffs OBJECT 库不创建而 PNG codec TU 仍被编进来（链接期缺符号）。
+# AuroraImageCodecs 自身不引用 aurora_wuffs（PNG 块只注入能力宏），故本次序对装配无副作用。
 include(AuroraImageCodecs)
+include(AuroraCompression)
 
 # ---- PCH 门控决策 + 库自身 PCH（消费者锚点目标见 AuroraPCHTargets）----
 include(AuroraPCH)
@@ -285,3 +294,6 @@ include(AuroraLint)
 
 # ---- clang-format 门禁（按需 format / format-check 聚合目标；与目标定义无关，放最后亦可）----
 include(AuroraFormat)
+
+# ---- 全量编译开关表（每枚开关的取值 / 来源 / 原因；开与关都打印）----
+aurora_option_summary()

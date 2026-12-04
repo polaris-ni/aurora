@@ -22,7 +22,9 @@
 # 子模块沿用同一作用域中的变量与函数，目标定义顺序与拆分前逐字一致。
 # ============================================================
 
-option(AURORA_BUILD_VERIFY_TOOLS "Define the real-machine acceptance probes under tools/verify/ (EXCLUDE_FROM_ALL)" OFF)
+aurora_option(AURORA_BUILD_VERIFY_TOOLS
+        "Define the real-machine acceptance probes under tools/verify/ (EXCLUDE_FROM_ALL)"
+        OFF REASON "build product: real-machine probes disturb the desktop, enable explicitly")
 
 if (NOT AURORA_BUILD_VERIFY_TOOLS)
     aurora_log("Verify probes disabled (set AURORA_BUILD_VERIFY_TOOLS=ON to define tools/verify/ probes)")

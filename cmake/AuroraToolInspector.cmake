@@ -10,7 +10,8 @@
 # inspector_server.cpp 编入独立静态库 aurora_inspector_server（不编入核心 aurora 库）——
 # 隔离理由是「服务端实现不进核心」；socket 传输本身已由核心自带 aurora::net 提供（
 # Windows 的 ws2_32 经 aurora PUBLIC 传导），POSIX 腿仍需 Threads::Threads 供 worker 线程。
-option(AURORA_BUILD_INSPECTOR_SERVER "Build Inspector remote HTTP server" OFF)
+aurora_option(AURORA_BUILD_INSPECTOR_SERVER "Build Inspector remote HTTP server"
+        OFF REASON "build product: remote debug surface, enable explicitly")
 if (AURORA_BUILD_INSPECTOR_SERVER)
     add_library(aurora_inspector_server STATIC
             src/aurora/inspector/inspector_server.cpp

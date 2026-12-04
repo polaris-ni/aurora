@@ -6,15 +6,47 @@
 # （stb/bmp/svg/png-write，GLOB 自动收集）始终构建；本模块仅负责
 # 「外部库编解码器」：libjpeg-turbo (JPEG)、libwebp (WebP)、wuffs (PNG/GIF)。
 #
-# 三个开关默认 OFF，以保证仓库默认构建（MinGW Makefiles）零错误零警告。
+# 三个开关的默认值按依赖探测取（见下方声明处），不再是「一律 OFF」。
 # 启用任一开关时，对应 third_party 源码被编译为 OBJECT 库并链接进 aurora；
 # 各 codec .cpp（src/aurora/image/codecs/*_codec.cpp）内部以
 # `#ifdef AURORA_ENABLE_IMAGE_*` 包裹，OFF 时该 TU 为空，不会引入悬空引用。
 # ---------------------------------------------------------------------------
 
-option(AURORA_ENABLE_IMAGE_JPEG "Build JPEG codec via libjpeg-turbo" OFF)
-option(AURORA_ENABLE_IMAGE_WEBP "Build WebP codec via libwebp" OFF)
-option(AURORA_ENABLE_IMAGE_PNG "Build PNG/GIF codec via wuffs" OFF)
+# 三个开关的默认值按**依赖探测**取：对应 third_party 源码在库即默认开（编解码能力是
+# 图片加载的语义完整性件，不该默认缺席），缺源码即默认关并把缺失项写进日志。
+# 显式 -D 仍优先；开关打开后的既有装配与硬失败一字不动。
+set(_aurora_jpeg_default OFF)
+set(_aurora_jpeg_reason "third_party/libjpeg-turbo sources missing")
+if (EXISTS "${AURORA_SOURCE_DIR}/third_party/libjpeg-turbo/src/jconfig.h.in")
+    set(_aurora_jpeg_default ON)
+    set(_aurora_jpeg_reason "third_party/libjpeg-turbo sources present")
+endif ()
+aurora_option(AURORA_ENABLE_IMAGE_JPEG "Build JPEG codec via libjpeg-turbo"
+        ${_aurora_jpeg_default} REASON "${_aurora_jpeg_reason}")
+unset(_aurora_jpeg_default)
+unset(_aurora_jpeg_reason)
+
+set(_aurora_webp_default OFF)
+set(_aurora_webp_reason "third_party/libwebp sources missing")
+if (EXISTS "${AURORA_SOURCE_DIR}/third_party/libwebp/src" AND EXISTS "${AURORA_SOURCE_DIR}/third_party/libwebp/sharpyuv")
+    set(_aurora_webp_default ON)
+    set(_aurora_webp_reason "third_party/libwebp sources present")
+endif ()
+aurora_option(AURORA_ENABLE_IMAGE_WEBP "Build WebP codec via libwebp"
+        ${_aurora_webp_default} REASON "${_aurora_webp_reason}")
+unset(_aurora_webp_default)
+unset(_aurora_webp_reason)
+
+set(_aurora_png_default OFF)
+set(_aurora_png_reason "third_party/wuffs sources missing")
+if (EXISTS "${AURORA_SOURCE_DIR}/third_party/wuffs/release/c/wuffs-v0.3.c")
+    set(_aurora_png_default ON)
+    set(_aurora_png_reason "third_party/wuffs sources present")
+endif ()
+aurora_option(AURORA_ENABLE_IMAGE_PNG "Build PNG/GIF codec via wuffs"
+        ${_aurora_png_default} REASON "${_aurora_png_reason}")
+unset(_aurora_png_default)
+unset(_aurora_png_reason)
 
 # ---------------------------------------------------------------------------
 # JPEG (libjpeg-turbo)
@@ -146,6 +178,24 @@ if (AURORA_ENABLE_IMAGE_WEBP)
             ${_WEBP_SRC}/src/demux)
     target_compile_definitions(aurora_webp PRIVATE WEBP_HAVE_SSE2=0)
     target_compile_options(aurora_webp PRIVATE -w)
+    # libwebp 的 `src/dsp/cpu.h` 按 `_MSC_VER` 判定 SSE2 / SSE4.1 / AVX2 可用（MSVC 允许不带目标
+    # 特性旗标直接用 intrinsics）。Windows 上的 clang（vanilla clang 与 clang-cl 都算）在 MSVC ABI
+    # 下同样定义 `_MSC_VER`，却**要求显式目标特性**，于是 `*_sse41.c` / `*_avx2.c` 直接报
+    # `always_inline function '_mm_shuffle_epi8' requires target feature 'ssse3'`（实测：默认开
+    # WebP 解码后本机 clang 构建在此处失败）。与上游构建同口径：只给这几枚 dispatch TU 补目标
+    # 特性旗标，运行期仍由 libwebp 自己的 CPU 探测决定是否调用，故不抬高库整体的指令集下限。
+    # 只在「Clang 且 Windows」这一实测失败形态上生效，GCC / Linux / macOS 的既有口径不变。
+    if (CMAKE_C_COMPILER_ID STREQUAL "Clang" AND WIN32)
+        file(GLOB _WEBP_SSE41_SRCS ${_WEBP_SRC}/src/dsp/*_sse41.c)
+        file(GLOB _WEBP_AVX2_SRCS ${_WEBP_SRC}/src/dsp/*_avx2.c)
+        if (_WEBP_SSE41_SRCS)
+            set_source_files_properties(${_WEBP_SSE41_SRCS} PROPERTIES COMPILE_OPTIONS "-msse4.1")
+        endif ()
+        if (_WEBP_AVX2_SRCS)
+            set_source_files_properties(${_WEBP_AVX2_SRCS} PROPERTIES COMPILE_OPTIONS "-mavx2")
+        endif ()
+        aurora_log("WebP: SSE4.1 / AVX2 dispatch TUs get explicit target features (clang on Windows)")
+    endif ()
     # webp_codec.cpp 以 <webp/decode.h> 引用 libwebp 公共头，需把其 src 目录加入 aurora 的 include 路径。
     target_include_directories(aurora PRIVATE ${_WEBP_SRC}/src)
     target_link_libraries(aurora PRIVATE aurora_webp)

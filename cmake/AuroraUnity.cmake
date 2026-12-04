@@ -25,8 +25,11 @@
 # aurora_setup_consumer_target 统一接入，无需逐个目标接线。
 # ============================================================
 
-option(AURORA_UNITY_BUILD
-        "Combine target sources into unity (jumbo) batches to speed up full builds; slows single-file iteration" OFF)
+# 默认保持 OFF：Unity 是「全量构建更快、单文件迭代更慢」的折中，只有知道自己在做什么的
+# 场景才该开；它不属于平台 / 特性 / 依赖三类，不做自动探测。
+aurora_option(AURORA_UNITY_BUILD
+        "Combine target sources into unity (jumbo) batches to speed up full builds; slows single-file iteration"
+        OFF REASON "kept off: full-build vs single-file-iteration trade-off, enable explicitly")
 
 set(AURORA_UNITY_BATCH_SIZE "16" CACHE STRING
         "Maximum sources per unity TU when AURORA_UNITY_BUILD=ON (larger = faster full builds, slower single-file rebuilds)")
@@ -41,7 +44,7 @@ function(aurora_apply_unity _tgt)
         return()
     endif ()
     # 插桩关闭口径与 cmake/AuroraPCH.cmake 的 AURORA_PCH_ENABLED 一致：依赖 -D 传入时 cache 项
-    # 在 include 本模块前已存在（option() 定义在 AuroraInstrumentation，最后 include）。
+    # 在 include 本模块前已存在（开关声明在 AuroraInstrumentation，最后 include）。
     if (AURORA_ENABLE_COVERAGE OR AURORA_ENABLE_ASAN)
         return()
     endif ()
@@ -49,10 +52,10 @@ function(aurora_apply_unity _tgt)
     # 变成构建目录里的生成文件（内容 = 被合并的全部源），按路径的排除名单、分片与
     # --git-diff 挑选全部失真；CI lint 作业经 -DAURORA_ENABLE_CLANG_TIDY=ON 传入，
     # 需要真实 TU 路径，故其构建目录不合并。
-    # ⚠️ 极性判定（勿改）：该 option 默认 ON，其 cache 项在**首次 configure 后即存在**，
-    # 若按「clang-tidy 当前值」直接判定，普通构建目录的任何一次 reconfigure
-    # （glob verify / cmake 文件变更）都会把 unity 悄悄关掉——首次 configure 时
-    # option() 尚未运行、项不存在故放行，之后恒存在故拦截。改为「clang-tidy 开
+    # ⚠️ 极性判定（勿改）：该开关经 aurora_option 声明，其 cache 项在**首次 configure 后即存在**
+    # （自动值也会写进 cache），若按「clang-tidy 当前值」直接判定，普通构建目录的任何一次
+    # reconfigure（glob verify / cmake 文件变更）都会把 unity 悄悄关掉——首次 configure 时
+    # 声明尚未运行、项不存在故放行，之后恒存在故拦截。改为「clang-tidy 开
     # **且** 用户未显式开 unity 才跳过」：AURORA_UNITY_BUILD=ON 由 -D 持久进 cache，
     # 用户意图跨 reconfigure 稳定；显式同时开两者时以用户意图为准（lint 将看到
     # unity TU，属已知取舍，见 BUILD_OPTIONS.md §4.8）。
