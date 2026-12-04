@@ -273,28 +273,27 @@ AURORA_TEST_CASE(gpu_effect_cmd_degradation_is_counted_not_silent) {
     rhi::GpuGlRhi gpu(fake.fn);
     AURORA_TEST_REQUIRE(gpu.valid());
 
-    // 申报口径：GL 只报 gpu 位，四位效果位保持 false（降级分支的触发条件）。
+    // 申报口径：GL 报 gpu + backdrop_filter / refraction / color_matrix / noise（专用片元 pass 已兑现）。
     const rhi::RhiCapabilities caps = gpu.backend().capabilities();
     AURORA_TEST_CHECK_TRUE(caps.gpu);
-    AURORA_TEST_CHECK_FALSE(caps.backdrop_filter);
-    AURORA_TEST_CHECK_FALSE(caps.refraction);
-    AURORA_TEST_CHECK_FALSE(caps.color_matrix);
-    AURORA_TEST_CHECK_FALSE(caps.noise);
+    AURORA_TEST_CHECK_TRUE(caps.backdrop_filter);
+    AURORA_TEST_CHECK_TRUE(caps.refraction);
+    AURORA_TEST_CHECK_TRUE(caps.color_matrix);
+    AURORA_TEST_CHECK_TRUE(caps.noise);
 
     AURORA_TEST_REQUIRE(gpu.begin_frame(64, 48, 1.0F));
     DisplayList dl;
     dl.push_cmd(make_fill_cmd(rect_at(0.0F, 0.0F, 64.0F, 48.0F), Color{200, 40, 40, 255}));
     dl.push_cmd(make_effect_cmd(CmdKind::BackdropFilter));
     dl.push_cmd(make_effect_cmd(CmdKind::ColorMatrix));
-    dl.push_cmd(make_effect_cmd(CmdKind::Ellipse));
-    dl.push_cmd(make_effect_cmd(CmdKind::EllipseStroke));
     dl.push_cmd(make_effect_cmd(CmdKind::Noise));
     dl.replay(gpu.backend());
     gpu.end_frame();
 
-    // 逐条计数（非逐种类计数）：五条效果命令 → skipped_cmds=5。
+    // 逐条计数（非逐种类计数）：三条效果命令 → skipped_cmds=3。其中 ColorMatrix 与 Noise 虽已
+    // 申报能力位，但本组命令未携带各自参数池（裸 push_cmd，flt_idx = -1），按不可执行计入降级。
     const auto stats = gpu.stats();
-    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 5U);
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 3U);
     // 其余命令的统计不受影响：单条 fill 仍是 1 批 / 4 顶点。
     AURORA_TEST_CHECK_EQ(stats.draw_calls, 1U);
     AURORA_TEST_CHECK_EQ(stats.vertices, 4U);
@@ -308,6 +307,158 @@ AURORA_TEST_CASE(gpu_effect_cmd_degradation_is_counted_not_silent) {
     frame2.replay(gpu.backend());
     gpu.end_frame();
     AURORA_TEST_CHECK_EQ(gpu.stats().skipped_cmds, 0U);
+}
+
+AURORA_TEST_CASE(gpu_color_matrix_effect_is_consumed_not_skipped) {
+    // 颜色矩阵实路径：带完整 20 元素参数池的 ColorMatrix 命令不进入降级分支，而是
+    // resolve 已绘内容后以专用片元 pass 回写（每帧多一次效果 quad 绘制）。
+    FakeGl fake;
+    rhi::GpuGlRhi gpu(fake.fn);
+    AURORA_TEST_REQUIRE(gpu.valid());
+    AURORA_TEST_CHECK_TRUE(gpu.backend().capabilities().color_matrix);
+
+    AURORA_TEST_REQUIRE(gpu.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill_cmd(rect_at(0.0F, 0.0F, 64.0F, 48.0F), Color{200, 40, 40, 255}));
+    DrawCmd cm;
+    cm.kind = CmdKind::ColorMatrix;
+    cm.bounds = rect_at(4.0F, 4.0F, 24.0F, 24.0F);
+    cm.f0 = 1.0F;
+    const ColorMatrix gray = ColorMatrix::saturation(0.0F);
+    cm.flt_idx = dl.add_floats(std::vector<float>(gray.m.begin(), gray.m.end()));
+    dl.push_cmd(cm);
+    dl.replay(gpu.backend());
+    gpu.end_frame();
+
+    const auto stats = gpu.stats();
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 0U);
+    AURORA_TEST_CHECK_EQ(stats.draw_calls, 2U);  // 单条 fill 批 + 颜色矩阵效果 quad
+    AURORA_TEST_CHECK_EQ(fake.draw_calls, 2);
+}
+
+AURORA_TEST_CASE(gpu_backdrop_filter_effect_is_consumed_not_skipped) {
+    // 背景滤镜实路径：带 7 元素参数池的 BackdropFilter 命令不进入降级分支；模糊半径 > 0
+    // 时走「水平 box blur → 垂直合成」两遍，故每帧多两次效果 quad 绘制。
+    FakeGl fake;
+    rhi::GpuGlRhi gpu(fake.fn);
+    AURORA_TEST_REQUIRE(gpu.valid());
+    AURORA_TEST_CHECK_TRUE(gpu.backend().capabilities().backdrop_filter);
+
+    AURORA_TEST_REQUIRE(gpu.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill_cmd(rect_at(0.0F, 0.0F, 64.0F, 48.0F), Color{180, 120, 90, 255}));
+    DrawCmd cm;
+    cm.kind = CmdKind::BackdropFilter;
+    cm.bounds = rect_at(8.0F, 8.0F, 32.0F, 24.0F);
+    cm.color = Color{255, 220, 160, 255};
+    cm.blend_mode = BlendMode::Overlay;
+    cm.flt_idx = dl.add_floats(std::vector<float>{2.0F, 0.0F, 0.0F, 1.0F, 0.5F, 6.0F, 1.0F});
+    dl.push_cmd(cm);
+    dl.replay(gpu.backend());
+    gpu.end_frame();
+
+    const auto stats = gpu.stats();
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 0U);
+    AURORA_TEST_CHECK_EQ(stats.draw_calls, 3U);  // 单条 fill 批 + 水平遍 + 合成遍
+    AURORA_TEST_CHECK_EQ(fake.draw_calls, 3);
+}
+
+AURORA_TEST_CASE(gpu_noise_effect_is_consumed_not_skipped) {
+    // 噪声实路径：带 [intensity, cell_size, seed] 参数池的 Noise 命令不进入降级分支。
+    FakeGl fake;
+    rhi::GpuGlRhi gpu(fake.fn);
+    AURORA_TEST_REQUIRE(gpu.valid());
+    AURORA_TEST_CHECK_TRUE(gpu.backend().capabilities().noise);
+
+    AURORA_TEST_REQUIRE(gpu.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill_cmd(rect_at(0.0F, 0.0F, 64.0F, 48.0F), Color{180, 150, 120, 255}));
+    DrawCmd cm;
+    cm.kind = CmdKind::Noise;
+    cm.bounds = rect_at(8.0F, 8.0F, 32.0F, 24.0F);
+    cm.blend_mode = BlendMode::Overlay;
+    cm.flt_idx = dl.add_floats(std::vector<float>{1.0F, 1.0F, 1234.0F});
+    dl.push_cmd(cm);
+    dl.replay(gpu.backend());
+    gpu.end_frame();
+
+    const auto stats = gpu.stats();
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 0U);
+    AURORA_TEST_CHECK_EQ(stats.draw_calls, 2U);
+    AURORA_TEST_CHECK_EQ(fake.draw_calls, 2);
+}
+
+AURORA_TEST_CASE(gpu_refraction_effect_is_consumed_not_skipped) {
+    // 折射实路径：带 [corner_radius, edge_width, strength, chromatic_shift, respect_shape] 参数池
+    // 的 Refraction 命令不进入降级分支，而是 resolve 后以专用片元 pass 回写（每帧多一次效果 quad）。
+    FakeGl fake;
+    rhi::GpuGlRhi gpu(fake.fn);
+    AURORA_TEST_REQUIRE(gpu.valid());
+    AURORA_TEST_CHECK_TRUE(gpu.backend().capabilities().refraction);
+
+    AURORA_TEST_REQUIRE(gpu.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill_cmd(rect_at(0.0F, 0.0F, 64.0F, 48.0F), Color{200, 40, 40, 255}));
+    DrawCmd cm;
+    cm.kind = CmdKind::Refraction;
+    cm.bounds = rect_at(4.0F, 4.0F, 32.0F, 24.0F);
+    cm.flt_idx = dl.add_floats(std::vector<float>{6.0F, 8.0F, 5.0F, 1.0F, 1.0F});
+    dl.push_cmd(cm);
+    dl.replay(gpu.backend());
+    gpu.end_frame();
+
+    const auto stats = gpu.stats();
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 0U);
+    AURORA_TEST_CHECK_EQ(stats.draw_calls, 2U);  // 单条 fill 批 + 折射效果 quad
+    AURORA_TEST_CHECK_EQ(fake.draw_calls, 2);
+}
+
+AURORA_TEST_CASE(gpu_geometry_effects_are_consumed_not_skipped) {
+    // 几何效果族实路径：形状阴影 / 渐变描边 / 椭圆填充 / 椭圆描边均携带合法参数，
+    // 不进入降级分支；四者分属不同 Pipeline 或不同 uniform，各自切一次批。
+    FakeGl fake;
+    rhi::GpuGlRhi gpu(fake.fn);
+    AURORA_TEST_REQUIRE(gpu.valid());
+
+    AURORA_TEST_REQUIRE(gpu.begin_frame(64, 64, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill_cmd(rect_at(0.0F, 0.0F, 64.0F, 64.0F), Color{200, 40, 40, 255}));
+
+    DrawCmd shadow;
+    shadow.kind = CmdKind::ShadowSDF;
+    shadow.bounds = rect_at(8.0F, 8.0F, 20.0F, 16.0F);
+    shadow.color = Color{0, 0, 0, 160};
+    shadow.flt_idx = dl.add_floats(std::vector<float>{2.0F, 2.0F, 4.0F, 1.0F, 5.0F, 0.0F});
+    dl.push_cmd(shadow);
+
+    DrawCmd border;
+    border.kind = CmdKind::BorderGradient;
+    border.bounds = rect_at(4.0F, 4.0F, 56.0F, 20.0F);
+    border.color = Color{255, 255, 255, 255};
+    border.col_idx = dl.add_colors(std::vector<Color>{Color{255, 90, 40, 255}, Color{40, 90, 255, 255}});
+    border.flt_idx = dl.add_floats(std::vector<float>{3.0F, 8.0F, 0.0F, 0.0F, 1.0F});
+    dl.push_cmd(border);
+
+    DrawCmd ellipse;
+    ellipse.kind = CmdKind::Ellipse;
+    ellipse.bounds = rect_at(8.0F, 30.0F, 24.0F, 20.0F);
+    ellipse.color = Color{60, 120, 220, 255};
+    dl.push_cmd(ellipse);
+
+    DrawCmd stroke;
+    stroke.kind = CmdKind::EllipseStroke;
+    stroke.bounds = rect_at(36.0F, 30.0F, 24.0F, 20.0F);
+    stroke.color = Color{30, 30, 120, 255};
+    stroke.f0 = 3.0F;
+    dl.push_cmd(stroke);
+
+    dl.replay(gpu.backend());
+    gpu.end_frame();
+
+    const auto stats = gpu.stats();
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 0U);
+    AURORA_TEST_CHECK_EQ(stats.draw_calls, 5U);  // fill 批 + 四次几何效果批
+    AURORA_TEST_CHECK_EQ(fake.draw_calls, 5);
 }
 
 }  // namespace aurora::test_cases::utest_rhi

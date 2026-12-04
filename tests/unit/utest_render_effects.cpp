@@ -19,6 +19,7 @@
 #include "aurora/render/rhi/software_rhi.h"
 #include "framework/aurora_test.h"
 #include "framework/golden.h"
+#include "support/gpu_golden_scenes.h"
 
 namespace aurora::test_cases::utest_render_effects {
 
@@ -615,6 +616,69 @@ AURORA_TEST_CASE(golden_material_effect_primitives_match_baseline) {
     p.fill_ellipse(rect_at(6.0F, 36.0F, 22.0F, 12.0F), Color{250, 160, 40, 200});
     p.stroke_ellipse(rect_at(34.0F, 38.0F, 22.0F, 20.0F), 3.0F, Color{20, 20, 120, 255});
     golden::compare_or_update_painter("material_effect_primitives", p);
+}
+
+AURORA_TEST_CASE(golden_color_matrix_matches_baseline) {
+    // 颜色矩阵像素 golden（GPU 容差层共用的软件 SSOT）：三段区域分别是全强度去饱和、
+    // 半强度过饱和、亮度偏移，覆盖矩阵乘加 + 强度插值两条公式。
+    Painter p;
+    p.begin(64, 64);
+    testing::gpu_golden::draw_color_matrix(p);
+    golden::compare_or_update_painter("material_color_matrix", p);
+}
+
+AURORA_TEST_CASE(golden_noise_matches_baseline) {
+    // 噪声像素 golden（GPU 容差层共用的软件 SSOT）：全强度逐像素 Overlay + 半强度 3dp 胞元
+    // Screen，覆盖整数混淆、8 种混合算式与向零截断插值。
+    Painter p;
+    p.begin(64, 64);
+    testing::gpu_golden::draw_noise(p);
+    golden::compare_or_update_painter("material_noise", p);
+}
+
+AURORA_TEST_CASE(golden_backdrop_filter_matches_baseline) {
+    // 背景滤镜像素 golden（GPU 容差层共用的软件 SSOT）：矩形模糊 + 圆角形状档的
+    // 模糊/快照还原/去饱和/染色四段合成同源口径。
+    Painter p;
+    p.begin(64, 64);
+    testing::gpu_golden::draw_backdrop_filter(p);
+    golden::compare_or_update_painter("material_backdrop_filter", p);
+}
+
+AURORA_TEST_CASE(golden_refraction_matches_baseline) {
+    // 折射像素 golden（GPU 容差层共用的软件 SSOT）：矩形档无色散 + 圆角形状档色散，
+    // 覆盖形状覆盖度、朝盒心双线性重采样与 R/B 分通道位移三条公式。
+    Painter p;
+    p.begin(64, 64);
+    testing::gpu_golden::draw_refraction(p);
+    golden::compare_or_update_painter("material_refraction", p);
+}
+
+AURORA_TEST_CASE(golden_shadow_sdf_matches_baseline) {
+    // 形状阴影像素 golden（GPU 容差层共用的软件 SSOT）：软外阴影 + 内阴影 + 硬边阴影，
+    // 覆盖圆角盒 SDF、模糊线性衰减与 spread 外扩三条公式。
+    Painter p;
+    p.begin(64, 64);
+    testing::gpu_golden::draw_shadow_sdf(p);
+    golden::compare_or_update_painter("material_shadow_sdf", p);
+}
+
+AURORA_TEST_CASE(golden_border_gradient_matches_baseline) {
+    // 渐变描边像素 golden（GPU 容差层共用的软件 SSOT）：水平双色档 + 垂直三色档，
+    // 覆盖投影轴取色与环带覆盖度。
+    Painter p;
+    p.begin(64, 64);
+    testing::gpu_golden::draw_border_gradient(p);
+    golden::compare_or_update_painter("material_border_gradient", p);
+}
+
+AURORA_TEST_CASE(golden_ellipse_matches_baseline) {
+    // 椭圆像素 golden（GPU 容差层共用的软件 SSOT）：实心 / 半透明实心 / 环带描边，
+    // 覆盖归一化半径 SDF 覆盖度与环带羽化。
+    Painter p;
+    p.begin(64, 64);
+    testing::gpu_golden::draw_ellipse(p);
+    golden::compare_or_update_painter("material_ellipse", p);
 }
 
 AURORA_TEST_CASE(software_rhi_reports_effect_capabilities) {

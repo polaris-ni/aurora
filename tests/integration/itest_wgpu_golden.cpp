@@ -40,6 +40,13 @@ constexpr std::size_t AURORA_POLYLINE_BUDGET = 320;  // 64×64 ≈ 8% 画布（�
 constexpr std::size_t AURORA_SECTOR_BUDGET = 256;  // 64×64 曲线边界同理
 constexpr std::size_t AURORA_TEXT_BUDGET = 2048;  // 240×120 字形边缘 AA 与次像素定位抖动
 constexpr std::size_t AURORA_CHART_BUDGET = 12800;  // 320×200 网格细线 + 小字号文本复合
+constexpr std::size_t AURORA_COLOR_MATRIX_BUDGET = 64;  // 区域乘加量化后逐位一致，留跨驱动取整余量
+constexpr std::size_t AURORA_NOISE_BUDGET = 64;  // 整数混淆与截断混合逐位一致，留跨驱动余量
+constexpr std::size_t AURORA_BACKDROP_BUDGET = 64;  // 整数域 box blur + 快照插值逐位一致，留跨驱动余量
+constexpr std::size_t AURORA_REFRACTION_BUDGET = 64;  // 整数域双线性重采样逐位一致，留跨驱动余量
+constexpr std::size_t AURORA_SHADOW_SDF_BUDGET = 320;  // 模糊外环 + 内阴影的 SDF 距离残差（半像素采样口径差）
+constexpr std::size_t AURORA_BORDER_GRAD_BUDGET = 256;  // 环带羽化与 LUT 半像素对齐残差
+constexpr std::size_t AURORA_ELLIPSE_BUDGET = 256;  // 归一化半径近似 SDF 的边缘覆盖度残差
 
 /// @brief 每例独立 adapter 装载口径：`WgpuRhi` 禁搬移，须逐例就地构造后查 `valid()`。
 [[nodiscard]] auto gpu_options() -> au::rhi::WgpuRhiOptions {
@@ -81,6 +88,48 @@ AURORA_TEST_CASE(gpu_text_column_within_tolerance_of_software_golden) {
     golden::compare_gpu_tolerance("golden_basic_column", current, AURORA_GEOMETRY_TOL, AURORA_TEXT_BUDGET, &root);
 }
 
+AURORA_TEST_CASE(gpu_color_matrix_within_tolerance_of_software_golden) {
+    AURORA_ITEST_WGPU_GPU_OR_SKIP(gpu);
+    const auto current = scenes::render_display_list(gpu, 64, 64, scenes::draw_color_matrix, false);
+    golden::compare_gpu_tolerance("material_color_matrix", current, AURORA_GEOMETRY_TOL, AURORA_COLOR_MATRIX_BUDGET);
+}
+
+AURORA_TEST_CASE(gpu_noise_within_tolerance_of_software_golden) {
+    AURORA_ITEST_WGPU_GPU_OR_SKIP(gpu);
+    const auto current = scenes::render_display_list(gpu, 64, 64, scenes::draw_noise, false);
+    golden::compare_gpu_tolerance("material_noise", current, AURORA_GEOMETRY_TOL, AURORA_NOISE_BUDGET);
+}
+
+AURORA_TEST_CASE(gpu_backdrop_filter_within_tolerance_of_software_golden) {
+    AURORA_ITEST_WGPU_GPU_OR_SKIP(gpu);
+    const auto current = scenes::render_display_list(gpu, 64, 64, scenes::draw_backdrop_filter, false);
+    golden::compare_gpu_tolerance("material_backdrop_filter", current, AURORA_GEOMETRY_TOL, AURORA_BACKDROP_BUDGET);
+}
+
+AURORA_TEST_CASE(gpu_refraction_within_tolerance_of_software_golden) {
+    AURORA_ITEST_WGPU_GPU_OR_SKIP(gpu);
+    const auto current = scenes::render_display_list(gpu, 64, 64, scenes::draw_refraction, false);
+    golden::compare_gpu_tolerance("material_refraction", current, AURORA_GEOMETRY_TOL, AURORA_REFRACTION_BUDGET);
+}
+
+AURORA_TEST_CASE(gpu_shadow_sdf_within_tolerance_of_software_golden) {
+    AURORA_ITEST_WGPU_GPU_OR_SKIP(gpu);
+    const auto current = scenes::render_display_list(gpu, 64, 64, scenes::draw_shadow_sdf, false);
+    golden::compare_gpu_tolerance("material_shadow_sdf", current, AURORA_GEOMETRY_TOL, AURORA_SHADOW_SDF_BUDGET);
+}
+
+AURORA_TEST_CASE(gpu_border_gradient_within_tolerance_of_software_golden) {
+    AURORA_ITEST_WGPU_GPU_OR_SKIP(gpu);
+    const auto current = scenes::render_display_list(gpu, 64, 64, scenes::draw_border_gradient, false);
+    golden::compare_gpu_tolerance("material_border_gradient", current, AURORA_GEOMETRY_TOL, AURORA_BORDER_GRAD_BUDGET);
+}
+
+AURORA_TEST_CASE(gpu_ellipse_within_tolerance_of_software_golden) {
+    AURORA_ITEST_WGPU_GPU_OR_SKIP(gpu);
+    const auto current = scenes::render_display_list(gpu, 64, 64, scenes::draw_ellipse, false);
+    golden::compare_gpu_tolerance("material_ellipse", current, AURORA_GEOMETRY_TOL, AURORA_ELLIPSE_BUDGET);
+}
+
 AURORA_TEST_CASE(gpu_bar_chart_within_tolerance_of_software_golden) {
     AURORA_ITEST_WGPU_GPU_OR_SKIP(gpu);
     au::Node root = scenes::build_bar_chart();
@@ -104,6 +153,27 @@ AURORA_TEST_CASE(gpu_text_column_within_tolerance_of_software_golden) {
     AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
 }
 AURORA_TEST_CASE(gpu_bar_chart_within_tolerance_of_software_golden) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
+}
+AURORA_TEST_CASE(gpu_noise_within_tolerance_of_software_golden) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
+}
+AURORA_TEST_CASE(gpu_color_matrix_within_tolerance_of_software_golden) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
+}
+AURORA_TEST_CASE(gpu_backdrop_filter_within_tolerance_of_software_golden) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
+}
+AURORA_TEST_CASE(gpu_refraction_within_tolerance_of_software_golden) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
+}
+AURORA_TEST_CASE(gpu_shadow_sdf_within_tolerance_of_software_golden) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
+}
+AURORA_TEST_CASE(gpu_border_gradient_within_tolerance_of_software_golden) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
+}
+AURORA_TEST_CASE(gpu_ellipse_within_tolerance_of_software_golden) {
     AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU not enabled");
 }
 

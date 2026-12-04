@@ -40,6 +40,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <numbers>
 #include <span>
 #include <string>
 #include <thread>
@@ -48,12 +49,13 @@
 
 #include "aurora/core/log.h"
 #include "aurora/render/detail/gpu_layer.h"
+#include "aurora/render/effects.h"
 #include "aurora/render/glyph_emit.h"
 
 namespace aurora::rhi {
 namespace {
-// ---- WGSL 单一模块：全部管线共享（vs_main + 12 个入口片元着色器）----
-// Globals 布局 11×vec4f（176B）：逐管线取用相关分量，未用分量恒 0；uniform 与
+// ---- WGSL 单一模块：全部管线共享（vs_main + 18 个入口片元着色器 + 5 个 compute 入口）----
+// Globals 布局 18×vec4f（288B）：逐管线取用相关分量，未用分量恒 0；uniform 与
 // bind group（binding 1..3 = 源纹理 + 两级采样器）跨管线统一，断批仅由 key 变化驱动。
 
 // CJK-LITERAL: shader-source - comment inside GPU shader source, never printed
@@ -65,11 +67,18 @@ struct Globals {
     shape: vec4f,      // Border/Shadow：SDF 盒 cx, cy, half_w, half_h（逻辑 dp）
     grad_ab: vec4f,    // 渐变：起点 a（linear 终点 b 或 radial 圆心占 xy）+ bx,by
     grad_cd: vec4f,    // 渐变：radial 半径、radial 标志（0/1）
-    ctl: vec4f,        // border: (radius, thickness)；shadow: blur@z；blend: mode@w；mask: kind@z
-    fx: vec4f,         // blend tint.rgb / mask+blend strength@a
+    ctl: vec4f,        // border: (radius, thickness)；shadow: blur@z；blend: mode@w；mask: kind@z；refraction: radius@x, respect@y
+    fx: vec4f,         // blend tint.rgb / mask+blend strength@a；refraction: strength/edge/chroma @ xyz
     region: vec4f,     // 效果区域（设备像素）ox, oy, w, h
     canvas_ctl: vec4f, // 效果源纹理设备尺寸 w, h（uv 归一化基准）
     tex_ctl: vec4f,    // image: (片元内 PMA, NEAREST 采样, MIP 三线性)；blur: (0,0, radius, dir)
+    cm_r0: vec4f,      // 颜色矩阵 R 行系数（输入 R/G/B/A）
+    cm_r1: vec4f,      // G 行
+    cm_r2: vec4f,      // B 行
+    cm_r3: vec4f,      // A 行
+    cm_off: vec4f,     // 四行偏移 m[4] / m[9] / m[14] / m[19]
+    cm_ctl: vec4f,     // x = 生效强度 [0,1]
+    noise_ctl: vec4f,  // noise: (强度, 1/胞元边长, 种子, BlendMode)
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var t_src: texture_2d<f32>;
@@ -83,6 +92,9 @@ struct Globals {
 // 区域效果 compute 专用绑定（独立 bind group layout，仅 cs_blur/cs_blend/cs_mask 引用）：
 // binding 0/1 与渲染路同构（uniform + 源纹理），binding 7 = 区域写出的 storage 目标。
 @group(0) @binding(7) var t_fx_dst: texture_storage_2d<rgba8unorm, write>;
+// 背景滤镜合成专用绑定：效果前快照（形状外还原与边界插值的原值来源）。渲染路 bind group
+// 统一携带（未用该绑定的入口点忽略），compute 路布局不含此 binding。
+@group(0) @binding(8) var t_snap: texture_2d<f32>;
 
 struct VSOut {
     @builtin(position) fb: vec4f,
@@ -195,6 +207,52 @@ fn fs_shadow(in: VSOut) -> @location(0) vec4f {
     return vec4f(in.color.rgb, in.color.a * atten * clip_cov(in.pos));
 }
 
+// 形状阴影（ShadowSDF）：圆角盒 SDF + spread/内阴影/模糊衰减，与 GL/软件 draw_shadow 同构。
+// 外阴影 d>0 线性衰减、d≤0 走圆角填充 AA；内阴影仅 d<0 生效并随深度变淡；blur≤0 退化为圆角填充。
+// 距离按设备像素（in.fb.xy）计算，与软件物理像素口径一致；spread 已在 CPU 侧烘进盒尺寸。
+@fragment
+fn fs_shadow_sdf(in: VSOut) -> @location(0) vec4f {
+    let d = sd_rbox(in.fb.xy - g.shape.xy, g.shape.zw, g.ctl.x);
+    let blur = g.ctl.y;
+    var cov = clamp(0.5 - d, 0.0, 1.0);
+    if (g.ctl.z > 0.5) {
+        cov = select(0.0, clamp(1.0 + d / max(blur, 1e-6), 0.0, 1.0), d < 0.0);
+    } else if (blur > 0.0) {
+        cov = select(clamp(0.5 - d, 0.0, 1.0), clamp(1.0 - d / blur, 0.0, 1.0), d > 0.0);
+    }
+    return vec4f(in.color.rgb, in.color.a * cov * clip_cov(in.pos));
+}
+
+// 渐变描边（BorderGradient）：环带覆盖同 Border（线性羽化），源色按 angle_deg 投影轴取 LUT。
+@fragment
+fn fs_border_grad(in: VSOut) -> @location(0) vec4f {
+    let p = in.fb.xy;
+    let d = sd_rbox(p - g.shape.xy, g.shape.zw, g.ctl.x);
+    let t = g.ctl.y;
+    let cov = clamp(t * 0.5 + 0.5 - abs(d + t * 0.5), 0.0, 1.0);
+    let proj = dot(p - g.grad_ab.zw, g.grad_ab.xy);
+    let gr = clamp(0.5 + proj * g.grad_cd.x, 0.0, 1.0);
+    let lg = textureSampleLevel(t_src, smp_linear, vec2f((gr * 255.0 + 0.5) / 256.0, 0.5), 0.0);
+    return vec4f(lg.rgb, lg.a * cov * in.color.a * clip_cov(in.pos));
+}
+
+// 椭圆（Ellipse / EllipseStroke）：归一化半径近似 SDF，填充 saturate(0.5−d)；
+// 描边取宽 t 的环带 saturate(t/2 + 0.5 − |d|)（与软件 detail::sd_ellipse 同式）。
+fn sd_ellipse_px(p: vec2f, c: vec2f, r: vec2f) -> f32 {
+    let n = (p - c) / r;
+    return (length(n) - 1.0) * min(r.x, r.y);
+}
+
+@fragment
+fn fs_ellipse(in: VSOut) -> @location(0) vec4f {
+    let d = sd_ellipse_px(in.fb.xy, g.shape.xy, g.shape.zw);
+    var cov = clamp(0.5 - d, 0.0, 1.0);
+    if (g.ctl.x > 0.0) {
+        cov = clamp(g.ctl.x * 0.5 + 0.5 - abs(d), 0.0, 1.0);
+    }
+    return vec4f(in.color.rgb, in.color.a * cov * clip_cov(in.pos));
+}
+
 // 效果族共用直写拷贝：present（surface 上屏）与画布效果 B pass（alt → 画布区域回写）。
 @fragment
 fn fs_copy(in: VSOut) -> @location(0) vec4f {
@@ -292,6 +350,250 @@ fn fs_mask(in: VSOut) -> @location(0) vec4f {
     return vec4f(rgb / 255.0, s4.a / 255.0);
 }
 
+// 颜色矩阵（ColorMatrix）：与 GL / 软件 color_matrix_region 逐项同构——sRGB 域 4x5 乘加、
+// clamp [0,1]、+0.5 截断量化回 8bit；强度 < 1 时按 p + trunc(s × (n − p)) 向零截断插值。
+// 恒等阵与强度 ≤ 0 在命令分支早退。片元与 compute 共用同一像素函数，杜绝两路漂移。
+fn color_matrix_px(s4: vec4f) -> vec4f {
+    let s = s4 / 255.0;
+    let n = clamp(
+        vec4f(dot(g.cm_r0, s), dot(g.cm_r1, s), dot(g.cm_r2, s), dot(g.cm_r3, s)) + g.cm_off,
+        vec4f(0.0), vec4f(1.0));
+    let n4 = floor(n * 255.0 + 0.5);
+    let st = g.cm_ctl.x;
+    return select(s4 + trunc(st * (n4 - s4)), n4, st >= 1.0);
+}
+
+@fragment
+fn fs_color_matrix(in: VSOut) -> @location(0) vec4f {
+    // 绝对设备像素取源纹素（与 cs_color_matrix 同址），规避 uv 在缩放/层重定向下的换算偏差。
+    let s4 = floor(textureLoad(t_src, vec2i(floor(in.fb.xy)), 0) * 255.0 + 0.5);
+    return color_matrix_px(s4) / 255.0;
+}
+
+// 噪声（Noise）：与 GL / 软件 detail::noise_byte、blend_channel 逐位同构（u32 回绕混淆、
+// 胞元按绝对物理像素切分、整数截断混合、向零截断强度插值）。片元与 compute 共用像素函数。
+fn mix_u32(x0: u32) -> u32 {
+    var x = x0 + 0x9E3779B9u;
+    x = (x ^ (x >> 16u)) * 0x21F0AAADu;
+    x = (x ^ (x >> 15u)) * 0x735A2D97u;
+    return x ^ (x >> 15u);
+}
+
+fn blend_ch(mode: i32, tint: i32, dst: i32) -> i32 {
+    if (mode == 0) {
+        return tint;
+    }
+    if (mode == 1) {
+        return dst * tint / 255;
+    }
+    if (mode == 2) {
+        return 255 - ((255 - dst) * (255 - tint) / 255);
+    }
+    if (mode == 3) {
+        if (dst < 128) {
+            return 2 * dst * tint / 255;
+        }
+        return 255 - (2 * (255 - dst) * (255 - tint) / 255);
+    }
+    if (mode == 4) {
+        return min(dst, tint);
+    }
+    if (mode == 5) {
+        return max(dst, tint);
+    }
+    if (mode == 6) {
+        return abs(dst - tint);
+    }
+    if (mode == 7) {
+        return dst + tint - (2 * dst * tint / 255);
+    }
+    return dst;
+}
+
+fn noise_px(s4: vec4f, ipx: vec2f) -> vec4f {
+    let inv_cell = g.noise_ctl.y;
+    let cx = i32(floor(ipx.x * inv_cell));
+    let cy = i32(floor(ipx.y * inv_cell));
+    let h = mix_u32(u32(g.noise_ctl.z) ^ (u32(cx) * 0x27D4EB2Fu + u32(cy) * 0x165667B1u));
+    let grain = i32(h >> 24u);
+    let mode = i32(g.noise_ctl.w);
+    let r = i32(s4.r);
+    let gg = i32(s4.g);
+    let b = i32(s4.b);
+    let nr = blend_ch(mode, grain, r);
+    let ng = blend_ch(mode, grain, gg);
+    let nb = blend_ch(mode, grain, b);
+    let st = g.noise_ctl.x;
+    let full = vec4f(f32(nr), f32(ng), f32(nb), s4.a);
+    let blend = vec4f(f32(r + i32(st * f32(nr - r))), f32(gg + i32(st * f32(ng - gg))),
+                      f32(b + i32(st * f32(nb - b))), s4.a);
+    return select(blend, full, st >= 1.0);
+}
+
+@fragment
+fn fs_noise(in: VSOut) -> @location(0) vec4f {
+    let ipx = floor(in.fb.xy);
+    let s4 = floor(textureLoad(t_src, vec2i(ipx), 0) * 255.0 + 0.5);
+    return noise_px(s4, ipx) / 255.0;
+}
+
+// ---- 背景滤镜（BackdropFilter）：形状掩码两遍 box blur + 快照还原 + 调整 + 染色 ----
+// 与 GL / 软件 `Painter::backdrop_filter_region` 逐项同构：形状覆盖度为 0 的形状外 tap
+// 计零（镜像模糊前清屏），合成遍按覆盖度从快照还原边界，再依次施加颜色矩阵与染色。
+// wgpu framebuffer 行 0 在顶部，区域/形状坐标直接按自顶向下设备像素使用，无需翻转。
+fn backdrop_shape_sd(p: vec2f) -> f32 {
+    let r = min(g.ctl.y, min(g.shape.z, g.shape.w));
+    let q = abs(p - g.shape.xy) - g.shape.zw + vec2f(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, vec2f(0.0))) - r;
+}
+
+fn backdrop_shape_cov(p: vec2f) -> f32 {
+    return clamp(0.5 - backdrop_shape_sd(p), 0.0, 1.0);
+}
+
+@fragment
+fn fs_backdrop_h(in: VSOut) -> @location(0) vec4f {
+    let ipx = floor(in.fb.xy) - g.region.xy;
+    let r = i32(g.tex_ctl.z);
+    var acc = vec4f(0.0);
+    for (var k: i32 = -r; k <= r; k = k + 1) {
+        let t = blur_tap(ipx, k, false, g.region.zw);
+        let ap = g.region.xy + t;
+        var v = floor(textureLoad(t_src, vec2i(ap), 0) * 255.0 + 0.5);
+        if (g.ctl.z > 0.5 && backdrop_shape_cov(ap) <= 0.0) {
+            v = vec4f(0.0);
+        }
+        acc = acc + v;
+    }
+    return floor(acc / f32(2 * r + 1)) / 255.0;
+}
+
+@fragment
+fn fs_backdrop_v(in: VSOut) -> @location(0) vec4f {
+    let gp = floor(in.fb.xy);
+    let ipx = gp - g.region.xy;
+    let s4 = floor(textureLoad(t_snap, vec2i(gp), 0) * 255.0 + 0.5);
+    let r = i32(g.tex_ctl.z);
+    var b4 = vec4f(0.0);
+    if (r > 0) {
+        var acc = vec4f(0.0);
+        for (var k: i32 = -r; k <= r; k = k + 1) {
+            let t = blur_tap(ipx, k, true, g.region.zw);
+            let ap = g.region.xy + t;
+            var v = floor(textureLoad(t_src, vec2i(ap), 0) * 255.0 + 0.5);
+            if (g.ctl.z > 0.5 && backdrop_shape_cov(ap) <= 0.0) {
+                v = vec4f(0.0);
+            }
+            acc = acc + v;
+        }
+        b4 = floor(acc / f32(2 * r + 1));
+    } else {
+        b4 = floor(textureLoad(t_src, vec2i(gp), 0) * 255.0 + 0.5);
+    }
+    var cov = 1.0;
+    if (g.ctl.z > 0.5) {
+        cov = backdrop_shape_cov(gp);
+        if (cov <= 0.0) {
+            return s4 / 255.0;
+        }
+    }
+    var p = b4;
+    if (g.tex_ctl.w > 0.5 && cov < 1.0) {
+        p = floor(s4 + trunc(cov * (b4 - s4)));
+    }
+    if (g.cm_ctl.x > 0.5) {
+        let sf = p / 255.0;
+        let n = clamp(vec4f(dot(g.cm_r0, sf), dot(g.cm_r1, sf), dot(g.cm_r2, sf), dot(g.cm_r3, sf)) + g.cm_off,
+                      vec4f(0.0), vec4f(1.0));
+        let n4 = floor(n * 255.0 + 0.5);
+        p = select(p + trunc(cov * (n4 - p)), n4, cov >= 1.0);
+    }
+    if (g.cm_ctl.y > 0.5) {
+        let ts = g.fx.w * cov;
+        let sr = i32(p.x);
+        let sg = i32(p.y);
+        let sb = i32(p.z);
+        let br = f32(blend_ch(i32(g.ctl.w), i32(g.fx.x), sr));
+        let bg = f32(blend_ch(i32(g.ctl.w), i32(g.fx.y), sg));
+        let bb = f32(blend_ch(i32(g.ctl.w), i32(g.fx.z), sb));
+        let blended = p.rgb + trunc(ts * (vec3f(br, bg, bb) - p.rgb));
+        p = vec4f(select(blended, vec3f(br, bg, bb), ts >= 1.0), p.a);
+    }
+    return p / 255.0;
+}
+
+// ---- 折射（Refraction）：形状覆盖度 + 朝盒心双线性重采样 + 色散 ----
+// 与 GL / 软件 `Painter::refract_region` + `detail::sample_bilinear` 逐项同构：形状内像素按
+// 「到边界内侧深度」线性衰减的位移朝盒心取样，色散档 R/B 各多走一档。wgpu 帧缓冲行 0 在顶部，
+// 绝对设备像素直接取自 in.fb.xy（无需翻转）；region/shape 坐标均为自顶向下设备像素。
+fn refr_sd(p: vec2f) -> f32 {
+    let r = min(g.ctl.x, min(g.shape.z, g.shape.w));
+    let q = abs(p - g.shape.xy) - g.shape.zw + vec2f(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, vec2f(0.0))) - r;
+}
+
+fn refr_fetch(c: vec2i) -> vec4f {
+    return floor(textureLoad(t_src, c, 0) * 255.0 + 0.5);
+}
+
+fn refr_bilinear(s: vec2f) -> vec4f {
+    let max_x = g.region.z - 1.0;
+    let max_y = g.region.w - 1.0;
+    let cl = clamp(s, vec2f(0.0), vec2f(max_x, max_y));
+    let lo = floor(cl);
+    let hi = min(lo + vec2f(1.0), vec2f(max_x, max_y));
+    let tx = cl.x - lo.x;
+    let ty = cl.y - lo.y;
+    let o0 = vec2i(i32(g.region.x), i32(g.region.y));
+    let tl = refr_fetch(o0 + vec2i(i32(lo.x), i32(lo.y)));
+    let tr = refr_fetch(o0 + vec2i(i32(hi.x), i32(lo.y)));
+    let ll = refr_fetch(o0 + vec2i(i32(lo.x), i32(hi.y)));
+    let lr = refr_fetch(o0 + vec2i(i32(hi.x), i32(hi.y)));
+    let top = tl + tx * (tr - tl);
+    let bot = ll + tx * (lr - ll);
+    return floor(top + ty * (bot - top) + 0.5);
+}
+
+fn refr_mix1(p: f32, s: f32, cov: f32) -> f32 {
+    return clamp(p + trunc(cov * (s - p)), 0.0, 255.0);
+}
+
+@fragment
+fn fs_refraction(in: VSOut) -> @location(0) vec4f {
+    let gp = floor(in.fb.xy);
+    let s4 = refr_fetch(vec2i(i32(gp.x), i32(gp.y)));
+    let lp = gp - g.region.xy;
+    var cov = 1.0;
+    if (g.ctl.y > 0.5) {
+        cov = clamp(0.5 - refr_sd(gp), 0.0, 1.0);
+        if (cov <= 0.0) {
+            return s4 / 255.0;
+        }
+    }
+    let d = g.shape.xy - gp;
+    let dlen = length(d);
+    if (dlen <= 0.0) {
+        return s4 / 255.0;
+    }
+    let dir = d / dlen;
+    let depth = max(0.0, -refr_sd(gp));
+    let mag = g.fx.x * (1.0 - min(depth, g.fx.y) / g.fx.y);
+    if (mag <= 0.0) {
+        return s4 / 255.0;
+    }
+    let base = lp + dir * mag;
+    if (g.fx.z == 0.0) {
+        let smp = refr_bilinear(base);
+        return vec4f(refr_mix1(s4.x, smp.x, cov), refr_mix1(s4.y, smp.y, cov), refr_mix1(s4.z, smp.z, cov),
+                     refr_mix1(s4.w, smp.w, cov)) / 255.0;
+    }
+    let sr = refr_bilinear(base + dir * g.fx.z);
+    let sg = refr_bilinear(base);
+    let sb = refr_bilinear(base - dir * g.fx.z);
+    return vec4f(refr_mix1(s4.x, sr.x, cov), refr_mix1(s4.y, sg.y, cov), refr_mix1(s4.z, sb.z, cov),
+                 refr_mix1(s4.w, sg.w, cov)) / 255.0;
+}
+
 // compute mip 链（capabilities().compute 的实路径）：每线程对上一级 2×2 盒均值写一级
 // mip。rgba8unorm 逐 texel 精确 /255 域，×0.25 求和即整数域盒平均——奇数尺寸边缘经
 // 钳位重复取样兜底（WebGPU 允许非 2 幂 mip 逐级 ceil/2）。
@@ -369,6 +671,29 @@ fn cs_mask(@builtin(global_invocation_id) gid: vec3u) {
     let rgb = clamp(floor(s4.rgb / 255.0 * factor * 255.0), vec3f(0.0), vec3f(255.0));
     textureStore(t_fx_dst, q, vec4f(rgb / 255.0, s4.a / 255.0));
 }
+
+@compute @workgroup_size(8, 8)
+fn cs_color_matrix(@builtin(global_invocation_id) gid: vec3u) {
+    let ipx = vec2f(f32(gid.x), f32(gid.y));
+    let sz = g.region.zw;
+    if (ipx.x >= sz.x || ipx.y >= sz.y) {
+        return;
+    }
+    let q = vec2i(g.region.xy + ipx);
+    let s4 = floor(textureLoad(t_src, q, 0) * 255.0 + 0.5);
+    textureStore(t_fx_dst, q, color_matrix_px(s4) / 255.0);
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_noise(@builtin(global_invocation_id) gid: vec3u) {
+    let local = vec2f(f32(gid.x), f32(gid.y));
+    if (local.x >= g.region.z || local.y >= g.region.w) {
+        return;
+    }
+    let p = g.region.xy + local;
+    let s4 = floor(textureLoad(t_src, vec2i(p), 0) * 255.0 + 0.5);
+    textureStore(t_fx_dst, vec2i(p), noise_px(s4, p) / 255.0);
+}
 )";
 
 // 顶点布局与 GL 路径同构：20 字节（pos2f + uv2f + color4ub 归一化）。
@@ -385,7 +710,7 @@ struct Vertex {
 
 static_assert(sizeof(Vertex) == 20, "vertex layout must stay packed at 20 bytes");
 
-// uniform 块（与 WGSL Globals 逐 vec4f 对齐，176 字节）。
+// uniform 块（与 WGSL Globals 逐 vec4f 对齐，288 字节）。
 struct Globals {
     float cv4[4] = {};
     float clip[4] = {};
@@ -398,11 +723,18 @@ struct Globals {
     float region[4] = {};
     float canvas_ctl[4] = {};
     float tex_ctl[4] = {};
+    float cm_r0[4] = {};
+    float cm_r1[4] = {};
+    float cm_r2[4] = {};
+    float cm_r3[4] = {};
+    float cm_off[4] = {};
+    float cm_ctl[4] = {};
+    float noise_ctl[4] = {};
 };
 
-static_assert(sizeof(Globals) == 176, "uniform block must stay 176 bytes");
+static_assert(sizeof(Globals) == 288, "uniform block must stay 288 bytes");
 
-// ---- 管线目录：13 条（含 solid 无混合变体与 image PMA/直色变体）× 2 采样数集 ----
+// ---- 管线目录：21 条（含 solid 无混合变体与 image PMA/直色变体）× 2 采样数集 ----
 // 混合语义：std = 直色 src-over（color SRC_ALPHA/OMSA + alpha ONE/OMSA）；pma = 全量
 // ONE/OMSA（PMA 内容）；none = 直写替换（ClearRect 与效果回写族）。
 
@@ -418,6 +750,14 @@ enum class PipeId : std::uint8_t {
     Blur,
     Blend,
     Mask,
+    ColorMatrix,  ///< 颜色矩阵区域效果（片元 / compute 双路）
+    Noise,  ///< 噪声区域效果（片元 / compute 双路）
+    BackdropH,  ///< 背景滤镜水平遍（形状掩码 box blur）
+    BackdropV,  ///< 背景滤镜垂直遍 + 快照还原 + 颜色调整 + 染色
+    Refraction,  ///< 折射区域效果（形状掩码朝盒心双线性重采样 + 色散）
+    ShadowSdf,  ///< 形状阴影（圆角盒 SDF + spread/内阴影/模糊）
+    BorderGrad,  ///< 渐变描边（环带覆盖 + 投影轴 LUT 采样）
+    Ellipse,  ///< 椭圆填充 / 圈带描边（归一化半径近似 SDF）
     Copy,  ///< 效果 B pass 区域回写 + present 上屏
     Count
 };
@@ -428,15 +768,29 @@ struct PipeSpec {
 };
 
 // 批 key 基管线（GL 路径 Pipeline 同构；Solid 无混合 / Image PMA 变体在 flush 期解析）。
-enum class BasePipe : std::uint8_t { Solid = 0, Border = 1, Grad = 2, Image = 3, Text = 4, Shadow = 5 };
+enum class BasePipe : std::uint8_t {
+    Solid = 0,
+    Border = 1,
+    Grad = 2,
+    Image = 3,
+    Text = 4,
+    Shadow = 5,
+    ShadowSdf = 6,
+    BorderGrad = 7,
+    Ellipse = 8
+};
 
 constexpr PipeSpec AURORA_PIPE_SPECS[static_cast<std::size_t>(PipeId::Count)] = {
-    PipeSpec{.fs = "fs_solid", .blend = 1},  PipeSpec{.fs = "fs_solid", .blend = 0},
-    PipeSpec{.fs = "fs_border", .blend = 1}, PipeSpec{.fs = "fs_grad", .blend = 1},
-    PipeSpec{.fs = "fs_image", .blend = 2},  PipeSpec{.fs = "fs_image", .blend = 1},
-    PipeSpec{.fs = "fs_text", .blend = 1},   PipeSpec{.fs = "fs_shadow", .blend = 1},
-    PipeSpec{.fs = "fs_blur", .blend = 0},   PipeSpec{.fs = "fs_blend", .blend = 0},
-    PipeSpec{.fs = "fs_mask", .blend = 0},   PipeSpec{.fs = "fs_copy", .blend = 0},
+    PipeSpec{.fs = "fs_solid", .blend = 1},      PipeSpec{.fs = "fs_solid", .blend = 0},
+    PipeSpec{.fs = "fs_border", .blend = 1},     PipeSpec{.fs = "fs_grad", .blend = 1},
+    PipeSpec{.fs = "fs_image", .blend = 2},      PipeSpec{.fs = "fs_image", .blend = 1},
+    PipeSpec{.fs = "fs_text", .blend = 1},       PipeSpec{.fs = "fs_shadow", .blend = 1},
+    PipeSpec{.fs = "fs_blur", .blend = 0},       PipeSpec{.fs = "fs_blend", .blend = 0},
+    PipeSpec{.fs = "fs_mask", .blend = 0},       PipeSpec{.fs = "fs_color_matrix", .blend = 0},
+    PipeSpec{.fs = "fs_noise", .blend = 0},      PipeSpec{.fs = "fs_backdrop_h", .blend = 0},
+    PipeSpec{.fs = "fs_backdrop_v", .blend = 0}, PipeSpec{.fs = "fs_refraction", .blend = 0},
+    PipeSpec{.fs = "fs_shadow_sdf", .blend = 1}, PipeSpec{.fs = "fs_border_grad", .blend = 1},
+    PipeSpec{.fs = "fs_ellipse", .blend = 1},    PipeSpec{.fs = "fs_copy", .blend = 0},
 };
 
 constexpr std::uint64_t AURORA_UNIFORM_ALIGN = 256;  // uniform buffer offset 对齐下限
@@ -631,6 +985,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
     Tex canvas{};  ///< RGBA8 resolve 目标（可采样 + 读回拷贝源）
     Tex msaa{};  ///< 4x 渲染附着（不可采样，pass 关闭时自动 resolve）
     Tex alt{};  ///< 画布区域效果 A pass 目标（≥ 画布尺寸，层效果可撑大）
+    Tex fx_snap{};  ///< 背景滤镜快照（画布→快照区域拷贝；避免采样同时作为 resolve 目标的画布）
     Tex dummy{};  ///< 1×1 RGBA8 全零：批不采样时的 binding 1 占位
     int device_w = 0;
     int device_h = 0;
@@ -659,6 +1014,8 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
     WGPUComputePipeline pipe_blur = nullptr;
     WGPUComputePipeline pipe_blend = nullptr;
     WGPUComputePipeline pipe_mask = nullptr;
+    WGPUComputePipeline pipe_color_matrix = nullptr;
+    WGPUComputePipeline pipe_noise = nullptr;
     // 区域效果 compute 路总开关（见 WgpuRhi::set_compute_effects_enabled）：false = 三效果族
     // 强制片元兜底路，如同管线未建；cs_mip 不受影响。默认 true。
     bool fx_compute_enabled = true;
@@ -709,6 +1066,16 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         float border_radius = 0.0F;  // Border 专用
         float border_width = 0.0F;
         float shadow_blur = 0.0F;  // Shadow 专用
+        // ShadowSdf 专用：形状盒（设备像素，复用 shape_cx/cy/hw/hh）+ 半径/模糊/内阴影标志
+        float sdf_radius = 0.0F;
+        float sdf_blur = 0.0F;
+        float sdf_inner = 0.0F;
+        // BorderGrad 专用：渐变轴（复用 grad_ax/ay 作方向、view 作 LUT）+ 中心/投影归一
+        float grad_cx = 0.0F;
+        float grad_cy = 0.0F;
+        float grad_inv_extent = 0.0F;
+        // Ellipse 专用：环带宽度（设备像素；<= 0 = 填充）
+        float ellipse_stroke = 0.0F;
         // Grad 专用：渐变几何参数 + LUT view
         bool grad_radial = false;
         float grad_ax = 0.0F;
@@ -875,6 +1242,8 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         wgpu_release(pipe_blur, wgpuComputePipelineRelease);
         wgpu_release(pipe_blend, wgpuComputePipelineRelease);
         wgpu_release(pipe_mask, wgpuComputePipelineRelease);
+        wgpu_release(pipe_color_matrix, wgpuComputePipelineRelease);
+        wgpu_release(pipe_noise, wgpuComputePipelineRelease);
         wgpu_release(pipeline_layout_fx, wgpuPipelineLayoutRelease);
         wgpu_release(bgl_fx, wgpuBindGroupLayoutRelease);
         for (LutEntry &e : lut_cache) {
@@ -902,6 +1271,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         release_tex(&canvas);
         release_tex(&msaa);
         release_tex(&alt);
+        release_tex(&fx_snap);
         release_tex(&dummy);
         wgpu_release(samp_point, wgpuSamplerRelease);
         wgpu_release(samp_linear, wgpuSamplerRelease);
@@ -1311,8 +1681,8 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
             return false;
         }
         // bind group：0 uniform，1 源纹理（Float：可滤性由格式推导），2/3/4 采样器
-        // （point/linear/mip 三线性）。
-        WGPUBindGroupLayoutEntry bge[5] = {};
+        // （point/linear/mip 三线性），8 快照纹理（仅背景滤镜合成遍历使用，其余入口点忽略）。
+        WGPUBindGroupLayoutEntry bge[6] = {};
         bge[0].binding = 0;
         bge[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
         bge[0].buffer.type = WGPUBufferBindingType_Uniform;
@@ -1330,8 +1700,12 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         bge[4].binding = 4;
         bge[4].visibility = WGPUShaderStage_Fragment;
         bge[4].sampler.type = WGPUSamplerBindingType_Filtering;
+        bge[5].binding = 8;
+        bge[5].visibility = WGPUShaderStage_Fragment;
+        bge[5].texture.sampleType = WGPUTextureSampleType_Float;
+        bge[5].texture.viewDimension = WGPUTextureViewDimension_2D;
         WGPUBindGroupLayoutDescriptor bgld{};
-        bgld.entryCount = 5;
+        bgld.entryCount = 6;
         bgld.entries = bge;
         bgl = wgpuDeviceCreateBindGroupLayout(device, &bgld);
         WGPUPipelineLayoutDescriptor playout{};
@@ -1468,13 +1842,16 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         pipe_blur = build_fx("cs_blur");
         pipe_blend = build_fx("cs_blend");
         pipe_mask = build_fx("cs_mask");
-        if (pipe_blur == nullptr || pipe_blend == nullptr || pipe_mask == nullptr) {
+        pipe_color_matrix = build_fx("cs_color_matrix");
+        pipe_noise = build_fx("cs_noise");
+        if (pipe_blur == nullptr || pipe_blend == nullptr || pipe_mask == nullptr || pipe_color_matrix == nullptr ||
+            pipe_noise == nullptr) {
             AURORA_LOG_WARN("gpu-wgpu",
                             "region-effect compute pipeline creation failed; effects stay on fragment path");
         }
     }
 
-    // 13 管线 × 2 采样数集（目标恒 RGBA8Unorm：画布/层/alt 全部离屏纹理；present 独立）。
+    // 15 管线 × 2 采样数集（目标恒 RGBA8Unorm：画布/层/alt 全部离屏纹理；present 独立）。
     [[nodiscard]] bool ensure_pipelines() {
         // NOLINTBEGIN(*-pro-bounds-constant-array-index)
 
@@ -1623,6 +2000,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         release_tex(&canvas);
         release_tex(&msaa);
         release_tex(&alt);
+        release_tex(&fx_snap);
         msaa = make_tex(w, h, WGPUTextureFormat_RGBA8Unorm, WGPUTextureUsage_RenderAttachment, AURORA_MSAA_SAMPLES);
         // canvas：compute blur V 段/回写通道的目标（CopyDst = alt→canvas 区域拷贝；Storage = compute 写）。
         canvas = make_tex(w, h, WGPUTextureFormat_RGBA8Unorm,
@@ -1652,6 +2030,19 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
                        WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc |
                            WGPUTextureUsage_CopyDst | storage_usage());
         return alt.tex != nullptr;
+    }
+
+    /// @brief 背景滤镜快照纹理（画布区域拷贝 → 合成遍采样；只读采样 + 拷贝写入）。
+    [[nodiscard]] bool ensure_fx_snap(int w, int h) {
+        if (fx_snap.width >= w && fx_snap.height >= h && fx_snap.tex != nullptr) {
+            return true;
+        }
+        const int nw = std::max({w, device_w, 1});
+        const int nh = std::max({h, device_h, 1});
+        release_tex(&fx_snap);
+        fx_snap =
+            make_tex(nw, nh, WGPUTextureFormat_RGBA8Unorm, WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst);
+        return fx_snap.tex != nullptr;
     }
 
     // ---- pass 管理 ----
@@ -2272,7 +2663,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
 
     // uniform → 环（256 对齐偏移 + CPU 暂存重放保偏移稳定），并建 bind group。
     [[nodiscard]] bool upload_globals_and_bind(const Globals &gu, WGPUTextureView view, std::uint64_t *uoff_out,
-                                               WGPUBindGroup *bg_out) {
+                                               WGPUBindGroup *bg_out, WGPUTextureView snap_view = nullptr) {
         const std::uint64_t uoff_raw = ustage.size();
         const std::uint64_t uoff = (uoff_raw + (AURORA_UNIFORM_ALIGN - 1)) & ~(AURORA_UNIFORM_ALIGN - 1);
         if (!grow_uniform_buffer(uoff + sizeof(Globals))) {
@@ -2283,7 +2674,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         ustage.insert(ustage.end(), gb, gb + sizeof(Globals));  // NOLINT(*-pro-bounds-pointer-arithmetic)
         wgpuQueueWriteBuffer(queue, uniform_buf, uoff, &gu, sizeof(Globals));
 
-        WGPUBindGroupEntry entries[5] = {};
+        WGPUBindGroupEntry entries[6] = {};
         entries[0].binding = 0;
         entries[0].buffer = uniform_buf;
         entries[0].offset = uoff;
@@ -2296,9 +2687,11 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         entries[3].sampler = samp_linear;
         entries[4].binding = 4;
         entries[4].sampler = samp_mip;
+        entries[5].binding = 8;
+        entries[5].textureView = snap_view != nullptr ? snap_view : dummy.view;
         WGPUBindGroupDescriptor bgd{};
         bgd.layout = bgl;
-        bgd.entryCount = 5;
+        bgd.entryCount = 6;
         bgd.entries = entries;
         *bg_out = wgpuDeviceCreateBindGroup(device, &bgd);
         *uoff_out = uoff;
@@ -2357,6 +2750,15 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
                 break;
             case BasePipe::Shadow:
                 pipe = PipeId::Shadow;
+                break;
+            case BasePipe::ShadowSdf:
+                pipe = PipeId::ShadowSdf;
+                break;
+            case BasePipe::BorderGrad:
+                pipe = PipeId::BorderGrad;
+                break;
+            case BasePipe::Ellipse:
+                pipe = PipeId::Ellipse;
                 break;
             default:
                 break;
@@ -2427,6 +2829,23 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
             case BasePipe::Shadow:
                 gu.ctl[2] = bk.shadow_blur;
                 break;
+            case BasePipe::ShadowSdf:
+                gu.ctl[0] = bk.sdf_radius;
+                gu.ctl[1] = bk.sdf_blur;
+                gu.ctl[2] = bk.sdf_inner;
+                break;
+            case BasePipe::BorderGrad:
+                gu.ctl[0] = bk.border_radius;
+                gu.ctl[1] = bk.border_width;
+                gu.grad_ab[0] = bk.grad_ax;
+                gu.grad_ab[1] = bk.grad_ay;
+                gu.grad_ab[2] = bk.grad_cx;
+                gu.grad_ab[3] = bk.grad_cy;
+                gu.grad_cd[0] = bk.grad_inv_extent;
+                break;
+            case BasePipe::Ellipse:
+                gu.ctl[0] = bk.ellipse_stroke;
+                break;
             case BasePipe::Image:
                 gu.tex_ctl[0] = bk.pma_in_shader ? 1.0F : 0.0F;
                 gu.tex_ctl[1] = bk.nearest_filter ? 1.0F : 0.0F;
@@ -2442,7 +2861,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
 
     // 效果 pass 即时 quad；失败仅计诊断（无分支消费方），不设 nodiscard。
     bool immediate_quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, PipeId pipe,
-                        WGPUTextureView src_view, const Globals &gu) {
+                        WGPUTextureView src_view, const Globals &gu, WGPUTextureView snap_view = nullptr) {
         if (pass == nullptr) {
             return false;
         }
@@ -2469,7 +2888,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         }
         std::uint64_t uoff = 0;
         WGPUBindGroup bg = nullptr;
-        if (!upload_globals_and_bind(gu, src_view, &uoff, &bg)) {
+        if (!upload_globals_and_bind(gu, src_view, &uoff, &bg, snap_view)) {
             return false;
         }
         wgpuRenderPassEncoderSetPipeline(pass, rp);
@@ -2512,6 +2931,12 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         }
         if (pipe_fx == PipeId::Mask) {
             return pipe_mask;
+        }
+        if (pipe_fx == PipeId::ColorMatrix) {
+            return pipe_color_matrix;
+        }
+        if (pipe_fx == PipeId::Noise) {
+            return pipe_noise;
         }
         return nullptr;
     }
@@ -2708,6 +3133,129 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
         immediate_quad(
             lx0, ly0, lx1, ly1, 0.0F, 0.0F, 1.0F, 1.0F, PipeId::Blur, alt.view,
             make_gu(static_cast<float>(alt.width), static_cast<float>(alt.height), 1, logical_w(), logical_h()));
+        // 层 pass 保持打开。
+    }
+
+    // ---- 背景滤镜（两遍片元：H → alt，V+合成 → 目标；合成需双源，故不走 compute 区域 dispatch）----
+
+    void canvas_backdrop(const Globals &gu_h, const Globals &gu_v, int r, int rx0, int ry0, int rx1, int ry1) {
+        flush_batch();
+        close_pass();
+        const float s = scale > 0.0F ? scale : 1.0F;
+        const auto lx0 = static_cast<float>(rx0) / s;
+        const auto ly0 = static_cast<float>(ry0) / s;
+        const auto lx1 = static_cast<float>(rx1) / s;
+        const auto ly1 = static_cast<float>(ry1) / s;
+        // 画布在本帧末是 MSAA 的 resolve 目标：合成遍若直接采样 canvas.view 会与同一 pass 的
+        // resolve 目标形成 usage 冲突。先把区域内容拷到只读快照，合成遍读快照写 MSAA。
+        if (!ensure_fx_snap(device_w, device_h)) {
+            return;
+        }
+        copy_region(canvas, fx_snap, rx0, ry0, rx1 - rx0, ry1 - ry0);
+        if (r > 0) {
+            if (!ensure_alt(device_w, device_h)) {
+                return;
+            }
+            Globals gh = gu_h;
+            gh.cv4[0] = static_cast<float>(alt.width) / s;
+            gh.cv4[1] = static_cast<float>(alt.height) / s;
+            if (open_pass(alt, nullptr, true, PassKind::Alt)) {
+                immediate_quad(lx0, ly0, lx1, ly1, 0.0F, 0.0F, 1.0F, 1.0F, PipeId::BackdropH, canvas.view, gh);
+                close_pass();
+            }
+        }
+        Globals gv = gu_v;
+        gv.cv4[0] = static_cast<float>(device_w) / s;
+        gv.cv4[1] = static_cast<float>(device_h) / s;
+        if (open_pass(msaa, canvas.view, false, PassKind::Canvas)) {
+            immediate_quad(lx0, ly0, lx1, ly1, 0.0F, 0.0F, 1.0F, 1.0F, PipeId::BackdropV,
+                           r > 0 ? alt.view : fx_snap.view, gv, fx_snap.view);
+            close_pass();
+        }
+    }
+
+    void layer_backdrop(const Globals &gu_h, const Globals &gu_v, int r, int rx0, int ry0, int rx1, int ry1) {
+        LayerEntry *entry = current_layer_entry();
+        if (entry == nullptr || entry->tex.tex == nullptr) {
+            return;
+        }
+        if (!copy_layer_to_aux(*entry)) {
+            return;
+        }
+        const float s = scale > 0.0F ? scale : 1.0F;
+        const auto lx0 = static_cast<float>(rx0) / s;
+        const auto ly0 = static_cast<float>(ry0) / s;
+        const auto lx1 = static_cast<float>(rx1) / s;
+        const auto ly1 = static_cast<float>(ry1) / s;
+        if (r > 0) {
+            if (!ensure_alt(entry->width, entry->height)) {
+                (void)ensure_target_pass();
+                return;
+            }
+            Globals gh = gu_h;
+            gh.cv4[0] = static_cast<float>(alt.width) / s;
+            gh.cv4[1] = static_cast<float>(alt.height) / s;
+            if (open_pass(alt, nullptr, true, PassKind::Alt)) {
+                immediate_quad(lx0, ly0, lx1, ly1, 0.0F, 0.0F, 1.0F, 1.0F, PipeId::BackdropH, entry->aux.view, gh);
+                close_pass();
+            }
+        }
+        Globals gv = gu_v;
+        gv.cv4[0] = logical_w();
+        gv.cv4[1] = logical_h();
+        if (!ensure_target_pass()) {
+            return;
+        }
+        immediate_quad(lx0, ly0, lx1, ly1, 0.0F, 0.0F, 1.0F, 1.0F, PipeId::BackdropV,
+                       r > 0 ? alt.view : entry->aux.view, gv, entry->aux.view);
+        // 层 pass 保持打开。
+    }
+
+    // ---- 折射（单遍片元：采样区域快照 → 朝盒心双线性重采样 → 回写目标）----
+
+    void canvas_refraction(const Globals &gu, int rx0, int ry0, int rx1, int ry1) {
+        flush_batch();
+        close_pass();
+        const float s = scale > 0.0F ? scale : 1.0F;
+        const auto lx0 = static_cast<float>(rx0) / s;
+        const auto ly0 = static_cast<float>(ry0) / s;
+        const auto lx1 = static_cast<float>(rx1) / s;
+        const auto ly1 = static_cast<float>(ry1) / s;
+        // 画布在本帧末是 MSAA 的 resolve 目标：直接采样 canvas.view 会与同一 pass 的 resolve 目标
+        // 形成 usage 冲突。先把区域内容拷到只读快照，重采样遍读快照写 MSAA。
+        if (!ensure_fx_snap(device_w, device_h)) {
+            return;
+        }
+        copy_region(canvas, fx_snap, rx0, ry0, rx1 - rx0, ry1 - ry0);
+        Globals gv = gu;
+        gv.cv4[0] = static_cast<float>(device_w) / s;
+        gv.cv4[1] = static_cast<float>(device_h) / s;
+        if (open_pass(msaa, canvas.view, false, PassKind::Canvas)) {
+            immediate_quad(lx0, ly0, lx1, ly1, 0.0F, 0.0F, 1.0F, 1.0F, PipeId::Refraction, fx_snap.view, gv);
+            close_pass();
+        }
+    }
+
+    void layer_refraction(const Globals &gu, int rx0, int ry0, int rx1, int ry1) {
+        LayerEntry *entry = current_layer_entry();
+        if (entry == nullptr || entry->tex.tex == nullptr) {
+            return;
+        }
+        if (!copy_layer_to_aux(*entry)) {
+            return;
+        }
+        const float s = scale > 0.0F ? scale : 1.0F;
+        const auto lx0 = static_cast<float>(rx0) / s;
+        const auto ly0 = static_cast<float>(ry0) / s;
+        const auto lx1 = static_cast<float>(rx1) / s;
+        const auto ly1 = static_cast<float>(ry1) / s;
+        Globals gv = gu;
+        gv.cv4[0] = logical_w();
+        gv.cv4[1] = logical_h();
+        if (!ensure_target_pass()) {
+            return;
+        }
+        immediate_quad(lx0, ly0, lx1, ly1, 0.0F, 0.0F, 1.0F, 1.0F, PipeId::Refraction, entry->aux.view, gv);
         // 层 pass 保持打开。
     }
 
@@ -3357,20 +3905,355 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
                 verts.insert(verts.end(), std::begin(quad), std::end(quad));
                 break;
             }
-            case CmdKind::BackdropFilter:
-            case CmdKind::Refraction:
-            case CmdKind::ColorMatrix:
-            case CmdKind::Noise:
-            case CmdKind::ShadowSDF:
-            case CmdKind::BorderGradient:
-            case CmdKind::Ellipse:
-            case CmdKind::EllipseStroke:
-                // 材质效果命令（wgpu 后端未申报效果能力位，见 RhiCapabilities）：按能力位降级——
-                // 不产生几何/批次，计入 stats.skipped_cmds，每种命令首次跳过记一条 Warn
-                // （去重口径见 note_effect_cmd_skipped；降级矩阵见规格 §11.2）。
-                // 能力位申报后由 compute/片元路承接。
-                note_effect_cmd_skipped(cmd.kind, caps, stats);
+            case CmdKind::ColorMatrix: {
+                // 软件契约（`Painter::color_matrix_region`）：strength 截断到 [0,1]，≤ 0 直接
+                // 返回；恒等阵在任意强度下像素逐位不变。参数池缺失/不足 20 元素视为不可执行，
+                // 仍计入降级观测点。compute 优先（cs_color_matrix），不可用时回落片元路。
+                const float strength = cmd.f0 < 0.0F ? 0.0F : (cmd.f0 > 1.0F ? 1.0F : cmd.f0);
+                if (strength <= 0.0F) {
+                    break;
+                }
+                if (data.params == nullptr || data.params->size() < 20U) {
+                    note_effect_cmd_skipped(cmd.kind, caps, stats);
+                    break;
+                }
+                static constexpr std::array<float, 20> AURORA_COLOR_IDENTITY = {
+                    1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F,
+                    0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
+                const std::vector<float> &m = *data.params;
+                if (std::equal(AURORA_COLOR_IDENTITY.begin(), AURORA_COLOR_IDENTITY.end(), m.begin())) {
+                    break;
+                }
+                int rx0 = 0;
+                int ry0 = 0;
+                int rx1 = 0;
+                int ry1 = 0;
+                if (!effect_region_px(cmd.bounds, rx0, ry0, rx1, ry1)) {
+                    break;
+                }
+                Globals gu{};
+                gu.cm_r0[0] = m[0];
+                gu.cm_r0[1] = m[1];
+                gu.cm_r0[2] = m[2];
+                gu.cm_r0[3] = m[3];
+                gu.cm_r1[0] = m[5];
+                gu.cm_r1[1] = m[6];
+                gu.cm_r1[2] = m[7];
+                gu.cm_r1[3] = m[8];
+                gu.cm_r2[0] = m[10];
+                gu.cm_r2[1] = m[11];
+                gu.cm_r2[2] = m[12];
+                gu.cm_r2[3] = m[13];
+                gu.cm_r3[0] = m[15];
+                gu.cm_r3[1] = m[16];
+                gu.cm_r3[2] = m[17];
+                gu.cm_r3[3] = m[18];
+                gu.cm_off[0] = m[4];
+                gu.cm_off[1] = m[9];
+                gu.cm_off[2] = m[14];
+                gu.cm_off[3] = m[19];
+                gu.cm_ctl[0] = strength;
+                gu.region[0] = static_cast<float>(rx0);
+                gu.region[1] = static_cast<float>(ry0);
+                gu.region[2] = static_cast<float>(rx1 - rx0);
+                gu.region[3] = static_cast<float>(ry1 - ry0);
+                if (!layer_stack.empty()) {
+                    layer_blend_mask(PipeId::ColorMatrix, gu, rx0, ry0, rx1, ry1);
+                } else {
+                    canvas_blend_mask(PipeId::ColorMatrix, gu, rx0, ry0, rx1, ry1);
+                }
                 break;
+            }
+            case CmdKind::Noise: {
+                // 参数池布局见 `Painter::noise_region` 录制端：[intensity, cell_size, seed]。
+                if (data.params == nullptr || data.params->size() < 3U) {
+                    note_effect_cmd_skipped(cmd.kind, caps, stats);
+                    break;
+                }
+                const std::vector<float> &np = *data.params;
+                const float intensity = np[0] < 0.0F ? 0.0F : (np[0] > 1.0F ? 1.0F : np[0]);
+                if (intensity <= 0.0F) {
+                    break;
+                }
+                int rx0 = 0;
+                int ry0 = 0;
+                int rx1 = 0;
+                int ry1 = 0;
+                if (!effect_region_px(cmd.bounds, rx0, ry0, rx1, ry1)) {
+                    break;
+                }
+                const float s = scale > 0.0F ? scale : 1.0F;
+                const float cell_size = np[1] > 0.0F ? np[1] : 1.0F;
+                Globals gu{};
+                gu.noise_ctl[0] = intensity;
+                gu.noise_ctl[1] = 1.0F / std::max(1.0F, cell_size * s);
+                gu.noise_ctl[2] = np[2];
+                gu.noise_ctl[3] = static_cast<float>(static_cast<int>(cmd.blend_mode));
+                gu.region[0] = static_cast<float>(rx0);
+                gu.region[1] = static_cast<float>(ry0);
+                gu.region[2] = static_cast<float>(rx1 - rx0);
+                gu.region[3] = static_cast<float>(ry1 - ry0);
+                if (!layer_stack.empty()) {
+                    layer_blend_mask(PipeId::Noise, gu, rx0, ry0, rx1, ry1);
+                } else {
+                    canvas_blend_mask(PipeId::Noise, gu, rx0, ry0, rx1, ry1);
+                }
+                break;
+            }
+            case CmdKind::BackdropFilter: {
+                // 参数池布局见 `Painter::backdrop_filter_region` 录制端：
+                // [blur_radius, saturation, brightness, contrast, tint_strength, corner_radius, respect_shape]。
+                if (data.params == nullptr || data.params->size() < 7U) {
+                    note_effect_cmd_skipped(cmd.kind, caps, stats);
+                    break;
+                }
+                const std::vector<float> &bp = *data.params;
+                const float blur = bp[0];
+                const ColorAdjust adjust{bp[1], bp[2], bp[3]};
+                const ColorMatrix matrix = adjust.matrix();
+                const bool adjust_on = !(matrix.m == ColorMatrix::identity().m);
+                const float tint_strength = bp[4] < 0.0F ? 0.0F : (bp[4] > 1.0F ? 1.0F : bp[4]);
+                const bool tint_on = tint_strength > 0.0F;
+                if (blur <= 0.0F && !adjust_on && !tint_on) {
+                    break;
+                }
+                int rx0 = 0;
+                int ry0 = 0;
+                int rx1 = 0;
+                int ry1 = 0;
+                if (!effect_region_px(cmd.bounds, rx0, ry0, rx1, ry1)) {
+                    break;
+                }
+                const float s = scale > 0.0F ? scale : 1.0F;
+                const int r = blur > 0.0F ? std::max(1, static_cast<int>(blur * s)) : 0;
+                const float rad = bp[5] * s;
+                const bool shaped = bp[6] != 0.0F && rad > 0.0F;
+                Globals gu_h{};
+                gu_h.region[0] = static_cast<float>(rx0);
+                gu_h.region[1] = static_cast<float>(ry0);
+                gu_h.region[2] = static_cast<float>(rx1 - rx0);
+                gu_h.region[3] = static_cast<float>(ry1 - ry0);
+                gu_h.tex_ctl[2] = static_cast<float>(r);
+                gu_h.ctl[1] = rad;
+                gu_h.ctl[2] = shaped ? 1.0F : 0.0F;
+                gu_h.shape[0] = (cmd.bounds.origin.x + (cmd.bounds.size.width * 0.5F)) * s;
+                gu_h.shape[1] = (cmd.bounds.origin.y + (cmd.bounds.size.height * 0.5F)) * s;
+                gu_h.shape[2] = cmd.bounds.size.width * 0.5F * s;
+                gu_h.shape[3] = cmd.bounds.size.height * 0.5F * s;
+                Globals gu_v = gu_h;
+                gu_v.tex_ctl[3] = (shaped && r > 0) ? 1.0F : 0.0F;
+                gu_v.cm_r0[0] = matrix.m[0];
+                gu_v.cm_r0[1] = matrix.m[1];
+                gu_v.cm_r0[2] = matrix.m[2];
+                gu_v.cm_r0[3] = matrix.m[3];
+                gu_v.cm_r1[0] = matrix.m[5];
+                gu_v.cm_r1[1] = matrix.m[6];
+                gu_v.cm_r1[2] = matrix.m[7];
+                gu_v.cm_r1[3] = matrix.m[8];
+                gu_v.cm_r2[0] = matrix.m[10];
+                gu_v.cm_r2[1] = matrix.m[11];
+                gu_v.cm_r2[2] = matrix.m[12];
+                gu_v.cm_r2[3] = matrix.m[13];
+                gu_v.cm_r3[0] = matrix.m[15];
+                gu_v.cm_r3[1] = matrix.m[16];
+                gu_v.cm_r3[2] = matrix.m[17];
+                gu_v.cm_r3[3] = matrix.m[18];
+                gu_v.cm_off[0] = matrix.m[4];
+                gu_v.cm_off[1] = matrix.m[9];
+                gu_v.cm_off[2] = matrix.m[14];
+                gu_v.cm_off[3] = matrix.m[19];
+                gu_v.cm_ctl[0] = adjust_on ? 1.0F : 0.0F;
+                gu_v.cm_ctl[1] = tint_on ? 1.0F : 0.0F;
+                gu_v.fx[0] = static_cast<float>(cmd.color.r);
+                gu_v.fx[1] = static_cast<float>(cmd.color.g);
+                gu_v.fx[2] = static_cast<float>(cmd.color.b);
+                gu_v.fx[3] = tint_strength;
+                gu_v.ctl[3] = static_cast<float>(static_cast<int>(cmd.blend_mode));
+                if (!layer_stack.empty()) {
+                    layer_backdrop(gu_h, gu_v, r, rx0, ry0, rx1, ry1);
+                } else {
+                    canvas_backdrop(gu_h, gu_v, r, rx0, ry0, rx1, ry1);
+                }
+                break;
+            }
+            case CmdKind::Refraction: {
+                // 参数池布局见 `Painter::refract_region` 录制端：
+                // [corner_radius, edge_width, strength, chromatic_shift, respect_shape]。
+                // 位移强度 0 或带宽非法时软件逐位不变（重采样无源即无差），直接跳过、不计降级。
+                if (data.params == nullptr || data.params->size() < 5U) {
+                    note_effect_cmd_skipped(cmd.kind, caps, stats);
+                    break;
+                }
+                const std::vector<float> &rp = *data.params;
+                if (rp[2] <= 0.0F || rp[1] <= 0.0F) {
+                    break;
+                }
+                int rx0 = 0;
+                int ry0 = 0;
+                int rx1 = 0;
+                int ry1 = 0;
+                if (!effect_region_px(cmd.bounds, rx0, ry0, rx1, ry1)) {
+                    break;
+                }
+                const float s = scale > 0.0F ? scale : 1.0F;
+                const bool respect = rp[4] != 0.0F;
+                Globals gu{};
+                gu.region[0] = static_cast<float>(rx0);
+                gu.region[1] = static_cast<float>(ry0);
+                gu.region[2] = static_cast<float>(rx1 - rx0);
+                gu.region[3] = static_cast<float>(ry1 - ry0);
+                gu.shape[0] = (cmd.bounds.origin.x + (cmd.bounds.size.width * 0.5F)) * s;
+                gu.shape[1] = (cmd.bounds.origin.y + (cmd.bounds.size.height * 0.5F)) * s;
+                gu.shape[2] = cmd.bounds.size.width * 0.5F * s;
+                gu.shape[3] = cmd.bounds.size.height * 0.5F * s;
+                gu.ctl[0] = respect ? (rp[0] * s) : 0.0F;
+                gu.ctl[1] = respect ? 1.0F : 0.0F;
+                gu.fx[0] = rp[2] * s;  // 位移强度（设备像素）
+                gu.fx[1] = rp[1] * s;  // 位移带宽（设备像素）
+                gu.fx[2] = rp[3] * s;  // 色散位移（设备像素）
+                if (!layer_stack.empty()) {
+                    layer_refraction(gu, rx0, ry0, rx1, ry1);
+                } else {
+                    canvas_refraction(gu, rx0, ry0, rx1, ry1);
+                }
+                break;
+            }
+            case CmdKind::ShadowSDF: {
+                // 参数池布局见 `Painter::draw_shadow` 录制端：
+                // [offset_x, offset_y, blur, spread, corner_radius, inner]。
+                if (cmd.color.a == 0 || cmd.bounds.size.width <= 0.0F || cmd.bounds.size.height <= 0.0F) {
+                    break;
+                }
+                if (data.params == nullptr || data.params->size() < 6U) {
+                    note_effect_cmd_skipped(cmd.kind, caps, stats);
+                    break;
+                }
+                const std::vector<float> &sp = *data.params;
+                const Rect grown{
+                    .origin = Point{.x = cmd.bounds.origin.x + sp[0] - sp[3], .y = cmd.bounds.origin.y + sp[1] - sp[3]},
+                    .size = Size{.width = cmd.bounds.size.width + (sp[3] * 2.0F),
+                                 .height = cmd.bounds.size.height + (sp[3] * 2.0F)}};
+                if (grown.size.width <= 0.0F || grown.size.height <= 0.0F) {
+                    break;
+                }
+                const float s = scale > 0.0F ? scale : 1.0F;
+                const bool inner = sp[5] != 0.0F;
+                const float blur = sp[2];
+                const float pad = inner ? 0.0F : ((blur > 0.0F) ? (blur * 2.0F) : 1.0F);
+                BatchKey k{};
+                k.pipeline = BasePipe::ShadowSdf;
+                k.clip = effective_clip();
+                k.shape_cx = (grown.origin.x + (grown.size.width * 0.5F)) * s;
+                k.shape_cy = (grown.origin.y + (grown.size.height * 0.5F)) * s;
+                k.shape_hw = grown.size.width * 0.5F * s;
+                k.shape_hh = grown.size.height * 0.5F * s;
+                k.sdf_radius = std::min(sp[4] * s, std::min(k.shape_hw, k.shape_hh));
+                k.sdf_blur = blur * s;
+                k.sdf_inner = inner ? 1.0F : 0.0F;
+                begin_batch(k);
+                push_quad(grown.origin.x - pad, grown.origin.y - pad, grown.origin.x + grown.size.width + pad,
+                          grown.origin.y + grown.size.height + pad, bake_alpha(cmd.color, alpha));
+                break;
+            }
+            case CmdKind::BorderGradient: {
+                // 参数池：[width, radius, angle_deg, stop0, stop1, ...]；色标走 color 池。
+                // 非法渐变形态（色标 < 2 或停靠数不等）回落纯色描边，与软件退化档逐位等价。
+                if (cmd.bounds.size.width <= 0.0F || cmd.bounds.size.height <= 0.0F) {
+                    break;
+                }
+                if (data.params == nullptr || data.params->size() < 3U) {
+                    note_effect_cmd_skipped(cmd.kind, caps, stats);
+                    break;
+                }
+                const std::vector<float> &bp = *data.params;
+                const float width = bp[0];
+                if (width <= 0.0F) {
+                    break;
+                }
+                const float radius = std::min(bp[1], std::min(cmd.bounds.size.width, cmd.bounds.size.height) * 0.5F);
+                const bool gradient = data.colors != nullptr && data.colors->size() >= 2U &&
+                                      data.params->size() == data.colors->size() + 3U;
+                if (!gradient) {
+                    if (cmd.color.a == 0) {
+                        break;
+                    }
+                    BatchKey k{};
+                    k.pipeline = BasePipe::Border;
+                    k.clip = effective_clip();
+                    k.border_radius = radius;
+                    k.border_width = width;
+                    k.shape_cx = cmd.bounds.origin.x + (cmd.bounds.size.width * 0.5F);
+                    k.shape_cy = cmd.bounds.origin.y + (cmd.bounds.size.height * 0.5F);
+                    k.shape_hw = cmd.bounds.size.width * 0.5F;
+                    k.shape_hh = cmd.bounds.size.height * 0.5F;
+                    begin_batch(k);
+                    push_quad(cmd.bounds.origin.x - 1.0F, cmd.bounds.origin.y - 1.0F,
+                              cmd.bounds.origin.x + cmd.bounds.size.width + 1.0F,
+                              cmd.bounds.origin.y + cmd.bounds.size.height + 1.0F, bake_alpha(cmd.color, alpha));
+                    break;
+                }
+                const std::vector<float> stops(bp.begin() + 3, bp.end());
+                const WGPUTextureView lut = acquire_lut(*data.colors, stops);
+                if (lut == nullptr) {
+                    break;
+                }
+                const float s = scale > 0.0F ? scale : 1.0F;
+                const float rad_axis = bp[2] * std::numbers::pi_v<float> / 180.0F;
+                const float ax = std::cos(rad_axis);
+                const float ay = std::sin(rad_axis);
+                const float hw = cmd.bounds.size.width * 0.5F * s;
+                const float hh = cmd.bounds.size.height * 0.5F * s;
+                const float extent = std::fabs(hw * ax) + std::fabs(hh * ay);
+                BatchKey k{};
+                k.pipeline = BasePipe::BorderGrad;
+                k.clip = effective_clip();
+                k.shape_cx = (cmd.bounds.origin.x + (cmd.bounds.size.width * 0.5F)) * s;
+                k.shape_cy = (cmd.bounds.origin.y + (cmd.bounds.size.height * 0.5F)) * s;
+                k.shape_hw = hw;
+                k.shape_hh = hh;
+                k.border_radius = radius * s;
+                k.border_width = width * s;
+                k.grad_ax = ax;
+                k.grad_ay = ay;
+                k.grad_cx = k.shape_cx;
+                k.grad_cy = k.shape_cy;
+                k.grad_inv_extent = extent > 0.0F ? (0.5F / extent) : 0.0F;
+                k.view = lut;
+                begin_batch(k);
+                push_quad(cmd.bounds.origin.x - 1.0F, cmd.bounds.origin.y - 1.0F,
+                          cmd.bounds.origin.x + cmd.bounds.size.width + 1.0F,
+                          cmd.bounds.origin.y + cmd.bounds.size.height + 1.0F,
+                          bake_alpha(Color{255, 255, 255, 255}, alpha));
+                break;
+            }
+            case CmdKind::Ellipse:
+            case CmdKind::EllipseStroke: {
+                const bool stroke = cmd.kind == CmdKind::EllipseStroke;
+                if (cmd.color.a == 0 || cmd.bounds.size.width <= 0.0F || cmd.bounds.size.height <= 0.0F) {
+                    break;
+                }
+                if (stroke && cmd.f0 <= 0.0F) {
+                    break;
+                }
+                const float s = scale > 0.0F ? scale : 1.0F;
+                const float rx = cmd.bounds.size.width * 0.5F;
+                const float ry = cmd.bounds.size.height * 0.5F;
+                const float cx = cmd.bounds.origin.x + rx;
+                const float cy = cmd.bounds.origin.y + ry;
+                const float t = stroke ? cmd.f0 * s : 0.0F;
+                const float reach = std::max(rx, ry) + (stroke ? ((cmd.f0 * 0.5F) + 1.0F) : 1.0F);
+                BatchKey k{};
+                k.pipeline = BasePipe::Ellipse;
+                k.clip = effective_clip();
+                k.shape_cx = cx * s;
+                k.shape_cy = cy * s;
+                k.shape_hw = rx * s;
+                k.shape_hh = ry * s;
+                k.ellipse_stroke = t;
+                begin_batch(k);
+                push_quad(cx - reach, cy - reach, cx + reach, cy + reach, bake_alpha(cmd.color, alpha));
+                break;
+            }
             default:
                 // 越界命令值（枚举扩项未落到上面的分支）：跳过、不产生几何/批次，也不计入
                 // skipped_cmds——该字段口径是「后端按能力位主动降级的效果命令条数」，不含未知命令。
@@ -3712,6 +4595,12 @@ auto WgpuRhi::capabilities() const -> RhiCapabilities {
     if (impl_ != nullptr && impl_->device_ok) {
         caps.gpu = true;
         caps.compute = impl_->compute_cap;
+        // 颜色矩阵与噪声由片元 pass + compute 实路径兑现（compute 不可用时片元兜底），背景
+        // 滤镜由片元两遍实路径兑现，折射由片元单遍实路径兑现，故均与 compute 位解耦、恒按已实现申报。
+        caps.backdrop_filter = true;
+        caps.refraction = true;
+        caps.color_matrix = true;
+        caps.noise = true;
     }
     // native_surface_import：wgpu-native v29 C API 无外部共享纹理导入入口，恒 false。
     return caps;

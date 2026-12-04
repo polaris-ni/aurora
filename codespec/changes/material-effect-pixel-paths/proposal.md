@@ -4,7 +4,7 @@
 |:---|:---|
 | 变更编号 | CHG-157 |
 | 提出日期 | 2026-12-02 |
-| 当前状态 | 实施中 |
+| 当前状态 | 已归档 |
 | 关联需求 | SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001 |
 | 影响面 | `src/aurora/render/painter.cpp`（七枚效果原语由「记录一次 `Warn` 后跳过」改为实际落像素，删除一次性告警助手）、`include/aurora/render/painter.h`（新增私有 `std::vector<std::uint8_t> effect_scratch_`，与既有 `blur_scratch_` 同形态）、`src/aurora/render/detail/`（新增效果内核头）、`tests/unit/utest_render_effects.cpp`、`tests/golden/`（新增效果基线）。**公共 API 签名零变化**：不改 `effects.h` 的参数语义、不改 `CmdKind` / `PaintKind` / `RhiCapabilities`，`aurora_api.json` 预期无差异 |
 

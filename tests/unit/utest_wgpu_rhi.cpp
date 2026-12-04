@@ -11,8 +11,10 @@
 /// 读回证明装饰条带/悬停红底/图标像素上屏、装饰带以下仍是内容色、命令族零 skipped；
 /// compute 区域效果实路径（cs_blur/cs_blend/cs_mask）——blur 整数域可分离 box CPU 参照
 /// 精确匹配、blend Multiply/mask LinearFade ±1 量化容差比对、区域外 untouched，无 compute
-/// adapter 整体 SKIP；效果命令按能力位降级——八类效果逐条计入 skipped_cmds、不断批不产几何、
-/// 区域内像素仍是内容色，下一帧复位。
+/// adapter 整体 SKIP；颜色矩阵（cs_color_matrix / fs_color_matrix）——饱和度为 0 时区域内
+/// 折成中性灰、区域外不变；噪声（cs_noise / fs_noise）——已申报命令零 skipped、区域内像素
+/// 偏离内容色而区域外保持不变；效果命令按能力位降级——未申报效果逐条计入 skipped_cmds、
+/// 不断批不产几何、区域内像素仍是内容色，下一帧复位。
 /// 依赖 Vulkan/D3D12 adapter：无可用设备环境整体 SKIP（真实 GPU 断言不做假通过）。
 
 #include <algorithm>
@@ -36,6 +38,10 @@ namespace aurora::test_cases::utest_wgpu_rhi {
 namespace rhi = aurora::rhi;
 
 namespace {
+
+auto rect_at(float x, float y, float w, float h) -> Rect {
+    return Rect{.origin = Point{.x = x, .y = y}, .size = Size{.width = w, .height = h}};
+}
 
 auto make_fill(Rect bounds, Color color) -> DrawCmd {
     DrawCmd cmd;
@@ -555,18 +561,20 @@ AURORA_TEST_CASE(wgpu_replays_csd_decoration_over_content) {
 }
 
 AURORA_TEST_CASE(wgpu_effect_cmd_degradation_is_counted_not_silent) {
-    // 能力位降级可观测面：四位效果位（含无独立位的形状阴影 / 渐变描边 / 椭圆族）未申报 →
-    // 逐条计入 skipped_cmds，且不产生几何（其余命令统计与像素不受影响）。
+    // 能力位降级可观测面：本组命令均未携带参数池（裸 push_cmd，flt_idx = -1），按不可执行
+    // 计入 skipped_cmds，且不产生几何（其余命令统计与像素不受影响）。四类已申报能力位
+    // （BackdropFilter / Refraction / ColorMatrix / Noise）与几何效果族（ShadowSDF /
+    // BorderGradient）同走这条「缺参数即降级」观测点；椭圆族已全部消费，故不在此列。
     // 依赖 Vulkan/D3D12 adapter：无可用设备环境整体 SKIP（不做假通过）。
     rhi::WgpuRhi rhi_obj(offscreen(64, 48));
     if (!rhi_obj.valid()) {
         AURORA_TEST_SKIP("no wgpu adapter/device available; effect-command degradation assertions skipped");
     }
     const rhi::RhiCapabilities caps = rhi_obj.backend().capabilities();
-    AURORA_TEST_CHECK_FALSE(caps.backdrop_filter);
-    AURORA_TEST_CHECK_FALSE(caps.refraction);
-    AURORA_TEST_CHECK_FALSE(caps.color_matrix);
-    AURORA_TEST_CHECK_FALSE(caps.noise);
+    AURORA_TEST_CHECK_TRUE(caps.backdrop_filter);
+    AURORA_TEST_CHECK_TRUE(caps.refraction);
+    AURORA_TEST_CHECK_TRUE(caps.color_matrix);
+    AURORA_TEST_CHECK_TRUE(caps.noise);
 
     AURORA_TEST_REQUIRE(rhi_obj.begin_frame(64, 48, 1.0F));
     DisplayList dl;
@@ -578,15 +586,13 @@ AURORA_TEST_CASE(wgpu_effect_cmd_degradation_is_counted_not_silent) {
     dl.push_cmd(make_effect_cmd(CmdKind::Noise));
     dl.push_cmd(make_effect_cmd(CmdKind::ShadowSDF));
     dl.push_cmd(make_effect_cmd(CmdKind::BorderGradient));
-    dl.push_cmd(make_effect_cmd(CmdKind::Ellipse));
-    dl.push_cmd(make_effect_cmd(CmdKind::EllipseStroke));
     dl.replay(rhi_obj.backend());
 
     const auto mid = rhi_obj.stats();
-    AURORA_TEST_CHECK_EQ(mid.skipped_cmds, 8U);  // 逐条计数，非逐种类
+    AURORA_TEST_CHECK_EQ(mid.skipped_cmds, 6U);  // 逐条计数，非逐种类
     rhi_obj.end_frame();
     const auto stats = rhi_obj.stats();
-    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 8U);
+    AURORA_TEST_CHECK_EQ(stats.skipped_cmds, 6U);
     AURORA_TEST_CHECK_EQ(stats.draw_calls, 1U);  // 效果命令既不参与合批也不另起批
     AURORA_TEST_CHECK_EQ(stats.vertices, 6U);  // 仅那条 fill 的几何（无索引三角列 = 2 三角形）
     std::vector<std::uint8_t> px;
@@ -604,6 +610,170 @@ AURORA_TEST_CASE(wgpu_effect_cmd_degradation_is_counted_not_silent) {
     frame2.replay(rhi_obj.backend());
     rhi_obj.end_frame();
     AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+}
+
+AURORA_TEST_CASE(wgpu_color_matrix_effect_is_consumed_not_skipped) {
+    // 颜色矩阵实路径：带完整 20 元素参数池的 ColorMatrix 命令不进入降级分支；compute 可用时
+    // 走 cs_color_matrix，否则片元路兜底，两条路都应与软件口径同源的灰度结果一致。
+    rhi::WgpuRhi rhi_obj(offscreen(64, 48));
+    if (!rhi_obj.valid()) {
+        AURORA_TEST_SKIP("no wgpu adapter/device available; color-matrix effect assertions skipped");
+    }
+    AURORA_TEST_REQUIRE(rhi_obj.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 64.0F, .height = 48.0F}},
+                          Color{200, 40, 40, 255}));
+    DrawCmd cm;
+    cm.kind = CmdKind::ColorMatrix;
+    cm.bounds = Rect{.origin = Point{.x = 8.0F, .y = 8.0F}, .size = Size{.width = 24.0F, .height = 24.0F}};
+    cm.f0 = 1.0F;
+    const ColorMatrix gray = ColorMatrix::saturation(0.0F);
+    cm.flt_idx = dl.add_floats(std::vector<float>(gray.m.begin(), gray.m.end()));
+    dl.push_cmd(cm);
+    dl.replay(rhi_obj.backend());
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+    rhi_obj.end_frame();
+
+    std::vector<std::uint8_t> px;
+    AURORA_TEST_REQUIRE(rhi_obj.read_pixels(px));
+    // 区域内：红按 Rec.709 权重折成近中性灰（约 74）；区域外仍是内容红。
+    const auto inner = pixel_at(px, 64, 16, 16);
+    AURORA_TEST_CHECK(inner[0] > 60 && inner[0] < 90);
+    AURORA_TEST_CHECK(inner[1] > 60 && inner[1] < 90);
+    AURORA_TEST_CHECK(inner[2] > 60 && inner[2] < 90);
+    AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 40, 40), (std::array<int, 4>{200, 40, 40, 255}));
+}
+
+AURORA_TEST_CASE(wgpu_backdrop_filter_effect_is_consumed_not_skipped) {
+    // 背景滤镜实路径：带 7 元素参数池的 BackdropFilter 命令不走降级分支；两遍片元
+    // （水平 box blur → 垂直合成 + 快照还原）在区域边界两侧产生混色，区域外保持内容色。
+    rhi::WgpuRhi rhi_obj(offscreen(64, 48));
+    if (!rhi_obj.valid()) {
+        AURORA_TEST_SKIP("no wgpu adapter/device available; backdrop-filter effect assertions skipped");
+    }
+    AURORA_TEST_REQUIRE(rhi_obj.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 64.0F, .height = 48.0F}},
+                          Color{200, 40, 40, 255}));
+    dl.push_cmd(make_fill(Rect{.origin = Point{.x = 32.0F, .y = 0.0F}, .size = Size{.width = 32.0F, .height = 48.0F}},
+                          Color{40, 80, 220, 255}));
+    DrawCmd cm;
+    cm.kind = CmdKind::BackdropFilter;
+    cm.bounds = Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 64.0F, .height = 48.0F}};
+    cm.flt_idx = dl.add_floats(std::vector<float>{2.0F, 1.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F});
+    dl.push_cmd(cm);
+    dl.replay(rhi_obj.backend());
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+    rhi_obj.end_frame();
+
+    std::vector<std::uint8_t> px;
+    AURORA_TEST_REQUIRE(rhi_obj.read_pixels(px));
+    // 分界 x=32 附近被 5-tap 水平模糊混色（红蓝都不再是极值）；远离边界的左侧仍是内容红。
+    const auto edge = pixel_at(px, 64, 32, 20);
+    AURORA_TEST_CHECK(edge[0] > 60 && edge[0] < 190);
+    AURORA_TEST_CHECK(edge[2] > 60 && edge[2] < 190);
+    AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 8, 20), (std::array<int, 4>{200, 40, 40, 255}));
+}
+
+AURORA_TEST_CASE(wgpu_noise_effect_is_consumed_not_skipped) {
+    // 噪声实路径：带 [intensity, cell_size, seed] 参数池的 Noise 命令走 cs_noise / fs_noise，
+    // 不计入降级；区域外像素保持内容色，区域内被确定性颗粒改写。
+    rhi::WgpuRhi rhi_obj(offscreen(64, 48));
+    if (!rhi_obj.valid()) {
+        AURORA_TEST_SKIP("no wgpu adapter/device available; noise effect assertions skipped");
+    }
+    AURORA_TEST_REQUIRE(rhi_obj.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 64.0F, .height = 48.0F}},
+                          Color{120, 170, 90, 255}));
+    DrawCmd cm;
+    cm.kind = CmdKind::Noise;
+    cm.bounds = Rect{.origin = Point{.x = 8.0F, .y = 8.0F}, .size = Size{.width = 24.0F, .height = 24.0F}};
+    cm.blend_mode = BlendMode::Overlay;
+    cm.flt_idx = dl.add_floats(std::vector<float>{1.0F, 1.0F, 99.0F});
+    dl.push_cmd(cm);
+    dl.replay(rhi_obj.backend());
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+    rhi_obj.end_frame();
+
+    std::vector<std::uint8_t> px;
+    AURORA_TEST_REQUIRE(rhi_obj.read_pixels(px));
+    AURORA_TEST_CHECK_NE(pixel_at(px, 64, 16, 16), (std::array<int, 4>{120, 170, 90, 255}));
+    AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 40, 40), (std::array<int, 4>{120, 170, 90, 255}));
+}
+
+AURORA_TEST_CASE(wgpu_refraction_effect_is_consumed_not_skipped) {
+    // 折射实路径：带五元素参数池的 Refraction 命令走 fs_refraction 单遍片元，不计入降级；
+    // 左右半色块的硬边界被朝盒心的双线性重采样混色，边界远处像素保持内容色。
+    rhi::WgpuRhi rhi_obj(offscreen(64, 48));
+    if (!rhi_obj.valid()) {
+        AURORA_TEST_SKIP("no wgpu adapter/device available; refraction effect assertions skipped");
+    }
+    AURORA_TEST_REQUIRE(rhi_obj.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 32.0F, .height = 48.0F}},
+                          Color{200, 40, 40, 255}));
+    dl.push_cmd(make_fill(Rect{.origin = Point{.x = 32.0F, .y = 0.0F}, .size = Size{.width = 32.0F, .height = 48.0F}},
+                          Color{40, 80, 220, 255}));
+    DrawCmd cm;
+    cm.kind = CmdKind::Refraction;
+    cm.bounds = Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 64.0F, .height = 48.0F}};
+    cm.flt_idx = dl.add_floats(std::vector<float>{0.0F, 64.0F, 10.0F, 0.0F, 0.0F});
+    dl.push_cmd(cm);
+    dl.replay(rhi_obj.backend());
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+    rhi_obj.end_frame();
+
+    std::vector<std::uint8_t> px;
+    AURORA_TEST_REQUIRE(rhi_obj.read_pixels(px));
+    // x=31（贴近分界）朝盒心重采样越过边界取到右侧蓝，红通道下降、蓝通道上升。
+    const auto edge = pixel_at(px, 64, 31, 24);
+    AURORA_TEST_CHECK(edge[0] < 120);
+    AURORA_TEST_CHECK(edge[2] > 120);
+    // x=0 位移取样仍在左侧红段内，保持内容色。
+    AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 0, 24), (std::array<int, 4>{200, 40, 40, 255}));
+}
+
+AURORA_TEST_CASE(wgpu_geometry_effects_are_consumed_not_skipped) {
+    // 几何效果族实路径：形状阴影 / 渐变描边 / 椭圆填充均携带合法参数，走各自几何管线、
+    // 不计入降级；椭圆中心为覆盖完整的实心色，未被任何效果覆盖的角落保持背景色。
+    rhi::WgpuRhi rhi_obj(offscreen(64, 64));
+    if (!rhi_obj.valid()) {
+        AURORA_TEST_SKIP("no wgpu adapter/device available; geometry effect assertions skipped");
+    }
+    AURORA_TEST_REQUIRE(rhi_obj.begin_frame(64, 64, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill(rect_at(0.0F, 0.0F, 64.0F, 64.0F), Color{200, 40, 40, 255}));
+
+    DrawCmd shadow;
+    shadow.kind = CmdKind::ShadowSDF;
+    shadow.bounds = rect_at(2.0F, 2.0F, 10.0F, 10.0F);
+    shadow.color = Color{0, 0, 0, 120};
+    shadow.flt_idx = dl.add_floats(std::vector<float>{1.0F, 1.0F, 2.0F, 0.0F, 3.0F, 0.0F});
+    dl.push_cmd(shadow);
+
+    DrawCmd border;
+    border.kind = CmdKind::BorderGradient;
+    border.bounds = rect_at(4.0F, 4.0F, 56.0F, 20.0F);
+    border.color = Color{255, 255, 255, 255};
+    border.col_idx = dl.add_colors(std::vector<Color>{Color{255, 90, 40, 255}, Color{40, 90, 255, 255}});
+    border.flt_idx = dl.add_floats(std::vector<float>{3.0F, 8.0F, 0.0F, 0.0F, 1.0F});
+    dl.push_cmd(border);
+
+    DrawCmd ellipse;
+    ellipse.kind = CmdKind::Ellipse;
+    ellipse.bounds = rect_at(8.0F, 8.0F, 48.0F, 32.0F);
+    ellipse.color = Color{60, 120, 220, 255};
+    dl.push_cmd(ellipse);
+
+    dl.replay(rhi_obj.backend());
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+    rhi_obj.end_frame();
+
+    std::vector<std::uint8_t> px;
+    AURORA_TEST_REQUIRE(rhi_obj.read_pixels(px));
+    AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 32, 24), (std::array<int, 4>{60, 120, 220, 255}));
+    AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 63, 63), (std::array<int, 4>{200, 40, 40, 255}));
 }
 
 }  // namespace aurora::test_cases::utest_wgpu_rhi
@@ -628,6 +798,15 @@ AURORA_TEST_CASE(wgpu_replays_csd_decoration_over_content) { AURORA_TEST_SKIP("A
 AURORA_TEST_CASE(wgpu_effect_cmd_degradation_is_counted_not_silent) {
     AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off");
 }
+AURORA_TEST_CASE(wgpu_color_matrix_effect_is_consumed_not_skipped) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off");
+}
+AURORA_TEST_CASE(wgpu_backdrop_filter_effect_is_consumed_not_skipped) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off");
+}
+AURORA_TEST_CASE(wgpu_noise_effect_is_consumed_not_skipped) { AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off"); }
+AURORA_TEST_CASE(wgpu_refraction_effect_is_consumed_not_skipped) { AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off"); }
+AURORA_TEST_CASE(wgpu_geometry_effects_are_consumed_not_skipped) { AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off"); }
 
 }  // namespace aurora::test_cases::utest_wgpu_rhi
 

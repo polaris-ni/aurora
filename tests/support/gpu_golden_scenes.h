@@ -63,8 +63,131 @@ inline auto draw_sector(au::Painter &p) -> void {
                  au::Color{0, 0, 0, 255});
 }
 
-// ---- 场景构造体（控件树组：240×120 / 320×200）----
+/// @brief 颜色矩阵场景：全强度去饱和 + 半强度过饱和 + 亮度偏移三段区域。
+/// 全部为区域算术（无字体、无曲线），软件与 GPU 两条路径的差异只来自浮点乘加与量化。
+inline auto draw_color_matrix(au::Painter &p) -> void {
+    constexpr int size = 64;
+    p.fill_rect(rect_f(0.0F, 0.0F, static_cast<float>(size), static_cast<float>(size)), au::Color{235, 235, 240, 255});
+    p.fill_rect(rect_f(4.0F, 4.0F, 28.0F, 28.0F), au::Color{220, 60, 60, 255});
+    p.fill_rect(rect_f(10.0F, 10.0F, 28.0F, 20.0F), au::Color{60, 120, 220, 255});
+    p.fill_rect(rect_f(36.0F, 4.0F, 24.0F, 24.0F), au::Color{70, 180, 90, 255});
+    p.fill_rect(rect_f(4.0F, 36.0F, 56.0F, 24.0F), au::Color{240, 200, 40, 255});
+    p.color_matrix_region(rect_f(4.0F, 4.0F, 28.0F, 28.0F), au::ColorMatrix::saturation(0.0F), 1.0F);
+    p.color_matrix_region(rect_f(34.0F, 4.0F, 26.0F, 26.0F), au::ColorMatrix::saturation(1.8F), 0.5F);
+    p.color_matrix_region(rect_f(4.0F, 36.0F, 56.0F, 24.0F), au::ColorMatrix::brightness(0.12F), 0.75F);
+}
 
+/// @brief 噪声场景：全强度逐像素 Overlay + 半强度 3dp 胞元 Screen 两段。
+/// 同一 seed 同参数逐位确定，软件与 GPU 的整数混淆 / 混合 / 强度插值应完全一致。
+inline auto draw_noise(au::Painter &p) -> void {
+    constexpr int size = 64;
+    p.fill_rect(rect_f(0.0F, 0.0F, static_cast<float>(size), static_cast<float>(size)), au::Color{180, 150, 120, 255});
+    p.fill_rect(rect_f(6.0F, 6.0F, 52.0F, 22.0F), au::Color{90, 160, 210, 255});
+    p.fill_rect(rect_f(6.0F, 36.0F, 52.0F, 22.0F), au::Color{230, 90, 40, 255});
+    p.noise_region(rect_f(6.0F, 6.0F, 52.0F, 22.0F),
+                   au::NoiseSpec{.intensity = 1.0F, .cell_size = 1.0F, .seed = 1234U, .mode = au::BlendMode::Overlay});
+    p.noise_region(rect_f(6.0F, 36.0F, 52.0F, 22.0F),
+                   au::NoiseSpec{.intensity = 0.5F, .cell_size = 3.0F, .seed = 7U, .mode = au::BlendMode::Screen});
+}
+
+/// @brief 背景滤镜场景：上带「矩形模糊」+ 下带「圆角形状 + 模糊 + 去饱和 + 半强染色」。
+/// 覆盖形状掩码（外不写/不多采）、快照还原、颜色调整与整数域染色四段合成。
+inline auto draw_backdrop_filter(au::Painter &p) -> void {
+    constexpr int size = 64;
+    p.fill_rect(rect_f(0.0F, 0.0F, static_cast<float>(size), static_cast<float>(size)), au::Color{235, 235, 240, 255});
+    p.fill_rect(rect_f(4.0F, 4.0F, 52.0F, 24.0F), au::Color{220, 60, 60, 255});
+    p.fill_rect(rect_f(32.0F, 4.0F, 24.0F, 24.0F), au::Color{60, 120, 220, 255});
+    p.fill_rect(rect_f(4.0F, 36.0F, 52.0F, 24.0F), au::Color{70, 180, 90, 255});
+    p.fill_rect(rect_f(32.0F, 36.0F, 24.0F, 24.0F), au::Color{240, 200, 40, 255});
+    p.backdrop_filter_region(rect_f(4.0F, 4.0F, 52.0F, 24.0F), au::BackdropFilterSpec{.blur_radius = 3.0F});
+    p.backdrop_filter_region(rect_f(4.0F, 36.0F, 52.0F, 24.0F),
+                             au::BackdropFilterSpec{.blur_radius = 2.0F,
+                                                    .adjust = au::ColorAdjust{.saturation = 0.0F},
+                                                    .tint = au::Color{255, 220, 160, 255},
+                                                    .tint_strength = 0.5F,
+                                                    .tint_mode = au::BlendMode::Overlay,
+                                                    .corner_radius = 10.0F,
+                                                    .respect_shape = true});
+}
+
+/// @brief 折射场景：上带「矩形档无色散」+ 下带「圆角形状档 + 色散」。
+/// 覆盖形状覆盖度（形状外写回快照）、朝盒心双线性重采样与 R/B 分通道色散三路。
+inline auto draw_refraction(au::Painter &p) -> void {
+    constexpr int size = 64;
+    p.fill_rect(rect_f(0.0F, 0.0F, static_cast<float>(size), static_cast<float>(size)), au::Color{235, 235, 240, 255});
+    p.fill_rect(rect_f(4.0F, 4.0F, 52.0F, 24.0F), au::Color{220, 60, 60, 255});
+    p.fill_rect(rect_f(32.0F, 4.0F, 24.0F, 24.0F), au::Color{60, 120, 220, 255});
+    p.fill_rect(rect_f(4.0F, 36.0F, 52.0F, 24.0F), au::Color{70, 180, 90, 255});
+    p.fill_rect(rect_f(32.0F, 36.0F, 24.0F, 24.0F), au::Color{240, 200, 40, 255});
+    // 上带：矩形档、无色散（整盒生效，位移沿边界朝盒心重采样）。
+    p.refract_region(rect_f(4.0F, 4.0F, 52.0F, 24.0F), au::RefractionSpec{.corner_radius = 0.0F,
+                                                                          .edge_width = 8.0F,
+                                                                          .strength = 5.0F,
+                                                                          .chromatic_shift = 0.0F,
+                                                                          .respect_shape = false});
+    // 下带：圆角形状档 + 色散（边界内深度衰减，R/B 沿位移方向各偏一档）。
+    p.refract_region(rect_f(4.0F, 36.0F, 52.0F, 24.0F), au::RefractionSpec{.corner_radius = 10.0F,
+                                                                           .edge_width = 10.0F,
+                                                                           .strength = 6.0F,
+                                                                           .chromatic_shift = 1.5F,
+                                                                           .respect_shape = true});
+}
+
+/// @brief 形状阴影场景：软外阴影（偏移 + spread + 圆角）+ 内阴影 + 硬边阴影三档。
+/// 覆盖 SDF 圆角盒距离、模糊线性衰减、spread 外扩与内阴影深度衰减。
+inline auto draw_shadow_sdf(au::Painter &p) -> void {
+    constexpr int size = 64;
+    p.fill_rect(rect_f(0.0F, 0.0F, static_cast<float>(size), static_cast<float>(size)), au::Color{235, 235, 240, 255});
+    p.fill_rect(rect_f(4.0F, 4.0F, 24.0F, 20.0F), au::Color{220, 60, 60, 255});
+    p.fill_rect(rect_f(34.0F, 4.0F, 24.0F, 20.0F), au::Color{70, 180, 90, 255});
+    p.fill_rect(rect_f(4.0F, 32.0F, 24.0F, 20.0F), au::Color{60, 120, 220, 255});
+    p.fill_rect(rect_f(34.0F, 32.0F, 24.0F, 20.0F), au::Color{240, 200, 40, 255});
+    p.draw_shadow(rect_f(10.0F, 10.0F, 20.0F, 16.0F), au::ShadowSpec{.offset_x = 2.0F,
+                                                                     .offset_y = 3.0F,
+                                                                     .blur = 5.0F,
+                                                                     .spread = 1.0F,
+                                                                     .corner_radius = 6.0F,
+                                                                     .color = au::Color{0, 0, 0, 150}});
+    p.draw_shadow(
+        rect_f(38.0F, 8.0F, 16.0F, 14.0F),
+        au::ShadowSpec{.blur = 4.0F, .corner_radius = 5.0F, .inner = true, .color = au::Color{0, 0, 40, 170}});
+    p.draw_shadow(
+        rect_f(10.0F, 38.0F, 18.0F, 14.0F),
+        au::ShadowSpec{
+            .offset_x = 3.0F, .offset_y = 3.0F, .blur = 0.0F, .corner_radius = 4.0F, .color = au::Color{0, 0, 0, 120}});
+}
+
+/// @brief 渐变描边场景：水平双色档 + 垂直三色档（圆角）。
+/// 覆盖投影轴取色、多停靠插值与环带覆盖度。
+inline auto draw_border_gradient(au::Painter &p) -> void {
+    constexpr int size = 64;
+    p.fill_rect(rect_f(0.0F, 0.0F, static_cast<float>(size), static_cast<float>(size)), au::Color{235, 235, 240, 255});
+    p.draw_rounded_border(rect_f(4.0F, 4.0F, 56.0F, 24.0F),
+                          au::BorderSpec{.width = 3.0F,
+                                         .radius = 10.0F,
+                                         .colors = {au::Color{255, 90, 40, 255}, au::Color{40, 90, 255, 255}},
+                                         .stops = {0.0F, 1.0F},
+                                         .angle_deg = 0.0F});
+    p.draw_rounded_border(rect_f(4.0F, 36.0F, 56.0F, 24.0F),
+                          au::BorderSpec{.width = 2.0F,
+                                         .radius = 6.0F,
+                                         .colors = {au::Color{30, 200, 120, 255}, au::Color{250, 220, 60, 255},
+                                                    au::Color{200, 40, 160, 255}},
+                                         .stops = {0.0F, 0.5F, 1.0F},
+                                         .angle_deg = 90.0F});
+}
+
+/// @brief 椭圆场景：实心椭圆 + 半透明实心椭圆 + 环带描边。
+/// 覆盖归一化半径 SDF 覆盖度与环带羽化。
+inline auto draw_ellipse(au::Painter &p) -> void {
+    constexpr int size = 64;
+    p.fill_rect(rect_f(0.0F, 0.0F, static_cast<float>(size), static_cast<float>(size)), au::Color{235, 235, 240, 255});
+    p.fill_ellipse(rect_f(4.0F, 4.0F, 30.0F, 26.0F), au::Color{220, 60, 60, 255});
+    p.fill_ellipse(rect_f(36.0F, 4.0F, 24.0F, 24.0F), au::Color{60, 120, 220, 190});
+    p.stroke_ellipse(rect_f(4.0F, 34.0F, 56.0F, 26.0F), 4.0F, au::Color{30, 30, 120, 255});
+}
+
+// ---- 场景构造体（控件树组：240×120 / 320×200）----
 /// @brief 文本列场景（基线 `golden_basic_column`）。
 [[nodiscard]] inline auto build_text_column() -> au::Node {
     return au::Node{au::Column{
