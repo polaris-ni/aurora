@@ -68,9 +68,13 @@ endif ()
 # 静态链接无 DLL 依赖。源码缺失即 FATAL（无外部安装根回退，避免二进制发行版路径漂移）。
 # 默认值 = 「内置源码在库」且「本平台有可链的 OpenGL」（Windows 的 opengl32 恒在，其余平台
 # 走 find_package(OpenGL QUIET)）；探测不到即默认关并把缺失项写进日志。
+# Emscripten 目标下桌面窗口后端不适用，探测恒 OFF：emcc 的 GL 头会让「有可链 OpenGL」成假阳性，
+# GLFW 自己的 CMake 又会在该目标平台索要 wayland-scanner / pkg-config 模块，configure 直接炸。
 set(_aurora_glfw_default OFF)
 set(_aurora_glfw_reason "third_party/glfw sources missing")
-if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/glfw/CMakeLists.txt")
+if (EMSCRIPTEN)
+    set(_aurora_glfw_reason "platform: EMSCRIPTEN (browser surface is WASM; GLFW not applicable)")
+elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/glfw/CMakeLists.txt")
     if (WIN32)
         set(_aurora_glfw_default ON)
         set(_aurora_glfw_reason "third_party/glfw present, opengl32 always available on WIN32")

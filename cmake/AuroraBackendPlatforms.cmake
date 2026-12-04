@@ -17,7 +17,11 @@
 # REQUIRED 装配；显式 -D 仍优先，且开关打开而依赖缺失照样 configure 期硬失败。
 set(_aurora_x11_default OFF)
 set(_aurora_x11_reason "platform: not a non-Apple Unix host")
-if (UNIX AND NOT APPLE)
+if (EMSCRIPTEN)
+    # Emscripten 目标下桌面窗口后端不适用：X11 探测（libX11 / XFIXES）在本机装了开发包时
+    # 会产生假阳性，默认值直接判 OFF（显式 ON 仍按既有口径 configure 期硬失败）。
+    set(_aurora_x11_reason "platform: EMSCRIPTEN (X11 not applicable)")
+elseif (UNIX AND NOT APPLE)
     set(_aurora_x11_reason "libX11 or XFIXES not found (find_package(X11))")
     find_package(X11 QUIET)
     if (X11_FOUND AND X11_Xfixes_FOUND)
@@ -32,7 +36,11 @@ unset(_aurora_x11_reason)
 
 set(_aurora_wayland_default OFF)
 set(_aurora_wayland_reason "platform: not a non-Apple Unix host")
-if (UNIX AND NOT APPLE)
+if (EMSCRIPTEN)
+    # Emscripten 目标下桌面窗口后端不适用：wayland 探测（pkg-config 三件套 + scanner）在
+    # 宿主装了 Wayland 开发包时会产生假阳性，默认值直接判 OFF。
+    set(_aurora_wayland_reason "platform: EMSCRIPTEN (Wayland not applicable)")
+elseif (UNIX AND NOT APPLE)
     set(_aurora_wayland_reason "pkg-config not found")
     find_package(PkgConfig QUIET)
     if (PKG_CONFIG_FOUND)
