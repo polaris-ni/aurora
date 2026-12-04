@@ -3261,6 +3261,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
 
     // ---- 命令翻译（23 条 CmdKind，逐条对照 gpu_gl_rhi.cpp::translate）----
 
+    // NOLINTNEXTLINE(readability-function-size): 集中式命令翻译表，分支与 CmdKind 一对一，拆分破坏审计对应
     void translate(const DrawCmd &cmd, const CmdData &data, const RhiCapabilities &caps) {
         switch (cmd.kind) {
             case CmdKind::FillRect: {
@@ -4009,7 +4010,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
                 }
                 const std::vector<float> &bp = *data.params;
                 const float blur = bp[0];
-                const ColorAdjust adjust{bp[1], bp[2], bp[3]};
+                const ColorAdjust adjust{.saturation = bp[1], .brightness = bp[2], .contrast = bp[3]};
                 const ColorMatrix matrix = adjust.matrix();
                 const bool adjust_on = !(matrix.m == ColorMatrix::identity().m);
                 const float tint_strength = bp[4] < 0.0F ? 0.0F : (bp[4] > 1.0F ? 1.0F : bp[4]);
@@ -4147,7 +4148,7 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
                 k.shape_cy = (grown.origin.y + (grown.size.height * 0.5F)) * s;
                 k.shape_hw = grown.size.width * 0.5F * s;
                 k.shape_hh = grown.size.height * 0.5F * s;
-                k.sdf_radius = std::min(sp[4] * s, std::min(k.shape_hw, k.shape_hh));
+                k.sdf_radius = std::min({sp[4] * s, k.shape_hw, k.shape_hh});
                 k.sdf_blur = blur * s;
                 k.sdf_inner = inner ? 1.0F : 0.0F;
                 begin_batch(k);

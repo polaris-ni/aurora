@@ -2566,6 +2566,7 @@ struct GpuGlRhi::Impl {
         return Rect{.origin = Point{.x = x0, .y = y0}, .size = Size{.width = x1 - x0, .height = y1 - y0}};
     }
 
+    // NOLINTNEXTLINE(readability-function-size): 集中式命令翻译表，分支与 CmdKind 一对一，拆分破坏审计对应
     void translate(const DrawCmd &cmd, const CmdData &data, const RhiCapabilities &caps) {
         switch (cmd.kind) {
             case CmdKind::FillRect: {
@@ -3508,7 +3509,7 @@ struct GpuGlRhi::Impl {
                 }
                 const std::vector<float> &bp = *data.params;
                 const float blur = bp[0];
-                const ColorAdjust adjust{bp[1], bp[2], bp[3]};
+                const ColorAdjust adjust{.saturation = bp[1], .brightness = bp[2], .contrast = bp[3]};
                 const ColorMatrix matrix = adjust.matrix();
                 const bool adjust_on = !(matrix.m == ColorMatrix::identity().m);
                 const float tint_strength = bp[4] < 0.0F ? 0.0F : (bp[4] > 1.0F ? 1.0F : bp[4]);
@@ -3576,7 +3577,7 @@ struct GpuGlRhi::Impl {
                     if (!copy_layer_to_aux(entry)) {
                         break;
                     }
-                    const float oy = static_cast<float>(entry.height - ry1);
+                    const auto oy = static_cast<float>(entry.height - ry1);
                     gl.disable(BLEND);
                     if (r > 0) {
                         gl.use_program(program_backdrop_h);
@@ -3602,7 +3603,7 @@ struct GpuGlRhi::Impl {
                     break;
                 }
                 flush_and_resolve();
-                const float oy = static_cast<float>(device_h - ry1);
+                const auto oy = static_cast<float>(device_h - ry1);
                 gl.disable(BLEND);
                 if (r > 0) {
                     gl.use_program(program_backdrop_h);
@@ -3734,7 +3735,7 @@ struct GpuGlRhi::Impl {
                 k.shape_cy = (grown.origin.y + (grown.size.height * 0.5F)) * s;
                 k.shape_hw = grown.size.width * 0.5F * s;
                 k.shape_hh = grown.size.height * 0.5F * s;
-                k.sdf_radius = std::min(sp[4] * s, std::min(k.shape_hw, k.shape_hh));
+                k.sdf_radius = std::min({sp[4] * s, k.shape_hw, k.shape_hh});
                 k.sdf_blur = blur * s;
                 k.sdf_inner = inner ? 1.0F : 0.0F;
                 begin_batch(k);
