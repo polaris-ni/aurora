@@ -55,6 +55,40 @@ if (EMSCRIPTEN)
                     -DCMAKE_CXX_COMPILER=${AURORA_NATIVE_GXX})
         endif ()
     endif ()
+    # 宿主子工程只产出两枚生成器：产物类目标、桌面后端与 lint/format 一律显式关掉。
+    # 不钉死就会落到「依赖探测」默认值——宿主装了 OpenGL / Wayland 开发包时
+    # AURORA_BACKEND_GLFW 自动打开，third_party/glfw 随即在 configure 期要求 pkg-config 的
+    # wayland-client / wayland-cursor / wayland-egl 与 xkbcommon；只装 Emscripten 依赖的
+    # 作业因此在跑到生成器之前就硬失败（与本次要编的东西无关，纯宿主环境差异）。
+    # 产物类开关默认本就 OFF，这里一并写明使子项目形态完全确定、不随默认值策略变化。
+    # 显式值优先于探测，故一次钉死；新增探测类开关时按同一口径在此补一条。
+    set(_native_tools_toggles
+            -DAURORA_BUILD_TESTS=OFF
+            -DAURORA_BUILD_E2E=OFF
+            -DAURORA_BUILD_DEMOS=OFF
+            -DAURORA_BUILD_DOCS=OFF
+            -DAURORA_BUILD_FUZZ=OFF
+            -DAURORA_BUILD_VERIFY_TOOLS=OFF
+            -DAURORA_BUILD_INSPECTOR_SERVER=OFF
+            -DAURORA_BACKEND_D3D11=OFF
+            -DAURORA_BACKEND_GLFW=OFF
+            -DAURORA_BACKEND_GPU_WGPU=OFF
+            -DAURORA_BACKEND_X11=OFF
+            -DAURORA_BACKEND_WAYLAND=OFF
+            -DAURORA_BACKEND_WASM=OFF
+            -DAURORA_ENABLE_AUDIO=OFF
+            -DAURORA_ENABLE_WEBVIEW=OFF
+            -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
+            -DAURORA_ENABLE_IMAGE_JPEG=OFF
+            -DAURORA_ENABLE_IMAGE_PNG=OFF
+            -DAURORA_ENABLE_IMAGE_WEBP=OFF
+            -DAURORA_ENABLE_COMPRESSION=OFF
+            -DAURORA_ENABLE_NET_TLS_MBEDTLS=OFF
+            -DAURORA_ENABLE_STORAGE_SQLITE=OFF
+            -DAURORA_ENABLE_CCACHE=OFF
+            -DAURORA_ENABLE_LLD=OFF
+            -DAURORA_ENABLE_CLANG_TIDY=OFF
+            -DAURORA_ENABLE_CLANG_FORMAT=OFF)
     execute_process(
             COMMAND ${CMAKE_COMMAND} -E env CC= CXX=
                     ${CMAKE_COMMAND}
@@ -68,29 +102,14 @@ if (EMSCRIPTEN)
                     ${CMAKE_GENERATOR}
                     -DCMAKE_TOOLCHAIN_FILE=
                     -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-                    # ⚠️ 子项目只编 gen_error_codes / gen_i18n，不链 aurora 本体——后端与
-                    # 重型能力必须显式钉死 OFF。否则依赖探测类开关随宿主环境漂移：
-                    # CI 的 wasm lint 遍实锤（glfw 自动探测 ON → glfw 自带 CMake 在
-                    # configure 期 REQUIRED 找 wayland dev 包 → emsdk 环境下探测失败，
-                    # 整个 native 子项目 configure 连带失败）。产物类开关默认本就 OFF，
-                    # 此处一并写明使子项目形态完全确定、不随默认值策略变化。
-                    -DAURORA_BACKEND_X11=OFF
-                    -DAURORA_BACKEND_WAYLAND=OFF
-                    -DAURORA_BACKEND_GLFW=OFF
-                    -DAURORA_ENABLE_AUDIO=OFF
-                    -DAURORA_ENABLE_WEBVIEW=OFF
-                    -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
-                    -DAURORA_ENABLE_STORAGE_SQLITE=OFF
-                    -DAURORA_ENABLE_IMAGE_JPEG=OFF
-                    -DAURORA_ENABLE_IMAGE_WEBP=OFF
-                    -DAURORA_ENABLE_IMAGE_PNG=OFF
-                    -DAURORA_ENABLE_COMPRESSION=OFF
+                    ${_native_tools_toggles}
                     ${_native_tools_compilers}
             RESULT_VARIABLE _native_tools_cfg
             OUTPUT_QUIET ERROR_VARIABLE _native_tools_err)
     if (NOT _native_tools_cfg EQUAL 0)
         aurora_error("native generator subproject configure failed (required to run build-time tools under Emscripten): ${_native_tools_err}")
     endif ()
+    unset(_native_tools_toggles)
     add_custom_target(native_gen_tools ALL
             COMMAND ${CMAKE_COMMAND} --build "${AURORA_NATIVE_TOOLS_DIR}" --target gen_error_codes --target gen_i18n
             BYPRODUCTS "${_gen_error_codes_exe}" "${_gen_i18n_exe}"
