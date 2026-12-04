@@ -68,6 +68,23 @@ if (EMSCRIPTEN)
                     ${CMAKE_GENERATOR}
                     -DCMAKE_TOOLCHAIN_FILE=
                     -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+                    # ⚠️ 子项目只编 gen_error_codes / gen_i18n，不链 aurora 本体——后端与
+                    # 重型能力必须显式钉死 OFF。否则依赖探测类开关随宿主环境漂移：
+                    # CI 的 wasm lint 遍实锤（glfw 自动探测 ON → glfw 自带 CMake 在
+                    # configure 期 REQUIRED 找 wayland dev 包 → emsdk 环境下探测失败，
+                    # 整个 native 子项目 configure 连带失败）。产物类开关默认本就 OFF，
+                    # 此处一并写明使子项目形态完全确定、不随默认值策略变化。
+                    -DAURORA_BACKEND_X11=OFF
+                    -DAURORA_BACKEND_WAYLAND=OFF
+                    -DAURORA_BACKEND_GLFW=OFF
+                    -DAURORA_ENABLE_AUDIO=OFF
+                    -DAURORA_ENABLE_WEBVIEW=OFF
+                    -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
+                    -DAURORA_ENABLE_STORAGE_SQLITE=OFF
+                    -DAURORA_ENABLE_IMAGE_JPEG=OFF
+                    -DAURORA_ENABLE_IMAGE_WEBP=OFF
+                    -DAURORA_ENABLE_IMAGE_PNG=OFF
+                    -DAURORA_ENABLE_COMPRESSION=OFF
                     ${_native_tools_compilers}
             RESULT_VARIABLE _native_tools_cfg
             OUTPUT_QUIET ERROR_VARIABLE _native_tools_err)
