@@ -171,6 +171,7 @@
 | `include/aurora/render/offscreen.h` | 无头流程与逻辑快照是确定性纯函数，JSON 可逐字段比对 | `tests/unit/utest_offscreen.cpp`；离屏 PNG 产物人工核对见 TC-RENDER-001、TC-RENDER-011 |
 | `include/aurora/render/snapshot_diff.h` | 容差判定、区域聚合与归因是数值/算法问题，消费方为 golden 框架 | `tests/unit/utest_snapshot_diff.cpp`、`tests/framework/golden.h`、`tests/integration/itest_gl_golden.cpp`、`tests/integration/itest_wgpu_golden.cpp` |
 | `include/aurora/render/bidi.h` | UBA 层级与视觉重排是规格化算法；成品观感见 TC-RENDER-007 | `tests/unit/utest_bidi.cpp` |
+| `include/aurora/render/line_break.h` | 断点判定、禁则与切行是规格化算法（纯函数，桩度量即可穷举）；成品断行观感见 TC-RENDER-007 | `tests/unit/utest_line_break.cpp` |
 | `include/aurora/render/text_aa_mode.h` | 枚举与进程级切换无独立观感载体；ClearType 彩边观感并入 TC-RENDER-004 | `tests/unit/utest_text_aa_mode.cpp` |
 | `include/aurora/render/bitmap_font.h` `noto_font_data.h` `freetype_library.h` | 内置资源与第三方库封装，无独立人工观感 | `tests/unit/utest_bitmap_font.cpp`、`tests/unit/utest_noto_font_data.cpp` |
 | `include/aurora/render/glyph_atlas.h` `image_cache.h` | 缓存命中正确性程序可断言；失效异常会表现为可见残影，归 §2.6 用例 | `tests/unit/utest_glyph_atlas.cpp`、`tests/unit/utest_image_cache.cpp` |

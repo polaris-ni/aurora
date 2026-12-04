@@ -271,6 +271,7 @@ aurora/theming/detail/* -> 主题内部登记表（对比度档位 / 逐对归�
 aurora/widget/detail/* -> 库内滚动条几何与交互内核，四个滚动容器共读，消费者不经伞头取用
 aurora/render/rhi/* -> RHI 后端内部契约（软件 / GL / wgpu）
 aurora/render/bidi.h -> 段落基准方向推断，渲染内部机制
+aurora/render/line_break.h -> UAX #14 断行点判定与按行切分，渲染内部机制
 aurora/render/bitmap_font.h -> 内置位图字体，软件栅格后端内部资产
 aurora/render/font_discovery.h -> 系统字体面发现，字体引擎内部
 aurora/render/freetype_library.h -> 进程级 FT_Library 单例访问器，字体引擎内部

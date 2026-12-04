@@ -6,6 +6,7 @@
 #include "aurora/core/utf8.h"
 #include "aurora/event/keycode.h"
 #include "aurora/render/font_engine.h"
+#include "aurora/render/line_break.h"
 #include "aurora/theming/type_scale.h"
 #include "aurora/widget/descriptor.h"
 
@@ -261,110 +262,29 @@ auto Text::finalize_lines(std::vector<std::string> lines, std::vector<size_t> cp
     return {std::move(lines), std::move(cp_start)};
 }
 
-/// @brief 将文本按 max_w 折行（soft_wrap=false 时单行）；超长词回退按字符折；含排版 opts。
+/// @brief 将文本按 max_w 折行（soft_wrap=false 时单行）；断点取 UAX #14 务实子集
+///        （实现见 `render/line_break.h`），超宽单元回退按码点硬折；含排版 opts。
 ///        同时记录每个可视行首字符在原始 `text` 中的码点下标（line_cp_start_），
 ///        供多行命中测试 / 选区把「可视行 + 行内偏移」还原为全局码点下标。
+/// @note 行内容取原文的**精确子串**（不再由分词重新拼接），故行内空白原样保留，
+///       `line_cp_start_[i] + 行内偏移` 与原文码点下标严格对应。
 auto Text::wrap_lines(const std::string &text, const Font &f, float max_w, bool soft_wrap, int max_lines,
                       TextOverflow overflow, const render::TextLayoutOpts &opts) -> WrapResult {
     if (!soft_wrap || max_w <= 0.0F) {
         return finalize_lines({text}, {0U}, f, max_w, max_lines, overflow, opts);
     }
-
-    // 逐词收集：记录每个「非空格词」在原始 text 中的字节范围 [start,end)。
-    struct Word {
-        size_t start;
-        size_t end;
-    };
-    std::vector<Word> words;
-    {
-        size_t i = 0;
-        while (i < text.size()) {
-            const auto c = static_cast<unsigned char>(text[i]);
-            const size_t cl = cp_len(c);
-            if (c == ' ') {
-                i += cl;
-                continue;
-            }
-            const size_t ws = i;
-            while (i < text.size()) {
-                const auto d = static_cast<unsigned char>(text[i]);
-                if (d == ' ') {
-                    break;
-                }
-                i += cp_len(d);
-            }
-            words.push_back(Word{.start = ws, .end = i});
-        }
-    }
-    if (words.empty()) {
-        return finalize_lines({std::string{}}, {0U}, f, max_w, max_lines, overflow, opts);
-    }
-
+    // 切行是纯逻辑（解码 / 断点 / 禁则 / 空白裁剪都在 render::detail），本函数只负责把切出的
+    // 字节区间还原成子串，并记录行首码点下标。
+    const auto wrapped = render::detail::wrap_utf8(text, max_w, [&](std::string_view line) -> float {
+        return render::FontEngine::measure_width(std::string{line}, f, opts);
+    });
     std::vector<std::string> lines;
     std::vector<size_t> starts;
-    std::string line;  // 当前行已累积的可见内容
-    size_t line_start_off = words[0].start;  // 当前行首字符在 text 中的字节偏移
-
-    const auto measure = [&](const std::string &s) -> float { return render::FontEngine::measure_width(s, f, opts); };
-    // 把当前行压入结果，并依据其首字节偏移记录全局码点下标。
-    const auto push_line = [&]() -> void {
-        lines.push_back(line);
-        starts.push_back(cp_count(text.substr(0, line_start_off)));
-    };
-    // 超长词按字符折：除最后一块外，每块各成一行；最后一块成为新当前行。
-    const auto char_split = [&](const std::string &word, size_t byte_off) -> void {
-        std::string chunk;
-        size_t chunk_off = byte_off;
-        size_t i = 0;
-        while (i < word.size()) {
-            const size_t cl = cp_len(static_cast<unsigned char>(word[i]));
-            const std::string ch = word.substr(i, cl);
-            const size_t ch_off = byte_off + i;
-            i += cl;
-            const std::string ccand = chunk.empty() ? ch : chunk + ch;
-            if (measure(ccand) <= max_w || chunk.empty()) {
-                if (chunk.empty()) {
-                    chunk_off = ch_off;  // 记录本块首字符的字节偏移（仅首次）
-                }
-                chunk = ccand;
-            } else {
-                lines.push_back(chunk);
-                starts.push_back(cp_count(text.substr(0, chunk_off)));
-                chunk = ch;
-                chunk_off = ch_off;  // 新块首字符字节偏移
-            }
-        }
-        line = chunk;
-        line_start_off = chunk_off;
-    };
-
-    for (const Word &w : words) {
-        const std::string word = text.substr(w.start, w.end - w.start);
-        if (line.empty()) {
-            if (measure(word) <= max_w) {
-                line = word;
-                line_start_off = w.start;
-            } else {
-                char_split(word, w.start);
-            }
-        } else {
-            std::string cand = line;
-            cand += ' ';
-            cand += word;
-            if (measure(cand) <= max_w) {
-                line = cand;
-            } else if (measure(word) <= max_w) {
-                push_line();
-                line = word;
-                line_start_off = w.start;
-            } else {
-                push_line();
-                char_split(word, w.start);
-            }
-        }
-    }
-    if (!line.empty()) {
-        push_line();
+    lines.reserve(wrapped.size());
+    starts.reserve(wrapped.size());
+    for (const auto &wl : wrapped) {
+        lines.push_back(text.substr(wl.byte_begin, wl.byte_end - wl.byte_begin));
+        starts.push_back(wl.first_cp);
     }
     return finalize_lines(std::move(lines), std::move(starts), f, max_w, max_lines, overflow, opts);
 }

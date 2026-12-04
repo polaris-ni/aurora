@@ -48,6 +48,8 @@ enum class Bc : std::uint8_t {
     ET,  // 欧洲数字终止符（# $ % 等）
     CS,  // 数字分隔符（, . : 等）
     WS,  // 空白
+    S,  // 段内分隔符（Tab / VT / US）：L1 重置对象，N1/N2 中按中性处理
+    B,  // 段分隔符（LF / CR / FS / GS / RS / NEL / U+2029）：L1 重置对象，N1/N2 中按中性处理
     ON,  // 其余中性
     BN,  // 边界中性（格式字符，参与解析但不参与显示）
     LRE,  // 显式嵌入控制（202A-202E）
@@ -153,10 +155,18 @@ enum class Bc : std::uint8_t {
     if (cp == 0x002CU || cp == 0x002EU || cp == 0x002FU || cp == 0x003AU) {
         return Bc::CS;
     }
-    // 空白。
-    if (cp == 0x0020U || cp == 0x00A0U || (cp >= 0x2000U && cp <= 0x200AU) || cp == 0x2028U || cp == 0x2029U ||
-        cp == 0x202FU || cp == 0x205FU || cp == 0x3000U) {
+    // 空白。U+2028（Zl）是 WS；U+2029（Zp）是段分隔符 B，落到下面单独判定。
+    if (cp == 0x0020U || cp == 0x00A0U || (cp >= 0x2000U && cp <= 0x200AU) || cp == 0x2028U || cp == 0x202FU ||
+        cp == 0x205FU || cp == 0x3000U) {
         return Bc::WS;
+    }
+    // 段内分隔符（S）：Tab / VT / US。
+    if (cp == 0x0009U || cp == 0x000BU || cp == 0x001FU) {
+        return Bc::S;
+    }
+    // 段分隔符（B）：LF / CR / FS / GS / RS / NEL / U+2029。
+    if (cp == 0x000AU || cp == 0x000DU || (cp >= 0x001CU && cp <= 0x001EU) || cp == 0x0085U || cp == 0x2029U) {
+        return Bc::B;
     }
     return Bc::ON;
 }
@@ -529,8 +539,9 @@ struct XResult {
     }
 
     // ---- N1/N2 阶段 ----
-    // 中性 = ON/WS（BN 已被 X9 占位排除）。EN/AN 在 N1 中视作 R。
-    auto neutral_of = [&](Bc bc) -> bool { return bc == Bc::ON || bc == Bc::WS; };
+    // 中性 = ON/WS/S/B（BN 已被 X9 占位排除；S/B 是中性初始类，N1/N2 中与 ON 同等待遇）。
+    // EN/AN 在 N1 中视作 R。
+    auto neutral_of = [&](Bc bc) -> bool { return bc == Bc::ON || bc == Bc::WS || bc == Bc::S || bc == Bc::B; };
     auto strong_side_of = [&](Bc bc) -> int {
         // N1 语境下的方向语义：L → 0；R/AL/EN/AN → 1。
         if (bc == Bc::L) {
@@ -593,6 +604,35 @@ struct XResult {
     }
     return levels;
 }
+
+// UAX #9 L1：把下列字符的嵌入层级重置为**段落基准层级**——
+// ① 段内分隔符（S）与段分隔符（B）自身；
+// ② 紧接在分隔符之前的空白与隔离格式符（LRI/RLI/FSI/PDI）序列；
+// ③ 行尾的空白与隔离格式符序列。
+// 效果：行尾空白落在行的视觉末端（与基准方向相反的那一侧），而不是被前文的嵌入方向拖走——
+// RTL 段里跟在希伯来词后面的空格若留在奇数层，L2 会把它反到行首，视觉上变成「行首多一个空格」。
+// 判据取**原始**双向类型（UAX #9 L1 如此规定），故这里重新分类而不是读 W/N/I 解析后的类型。
+// 必须在 L2 之前完成：`uba_visual_order` 读的就是这里重置后的层级。
+void apply_l1(const std::vector<char32_t> &text, std::vector<std::uint8_t> &levels, std::uint8_t base_level) {
+    const auto resets = [](Bc bc) -> bool {
+        return bc == Bc::WS || bc == Bc::S || bc == Bc::B || bc == Bc::LRI || bc == Bc::RLI || bc == Bc::FSI ||
+               bc == Bc::PDI;
+    };
+    // 从 end 向前吃掉连续的「空白 / 隔离格式符」，整段重置为基准层级。
+    const auto reset_run_before = [&](std::size_t end) -> void {
+        for (std::size_t k = end; k > 0 && resets(bidi_class_of(text[k - 1U])); --k) {
+            levels[k - 1U] = base_level;
+        }
+    };
+    for (std::size_t k = 0; k < text.size(); ++k) {
+        const Bc bc = bidi_class_of(text[k]);
+        if (bc == Bc::S || bc == Bc::B) {
+            levels[k] = base_level;
+            reset_run_before(k);
+        }
+    }
+    reset_run_before(text.size());  // 行尾序列
+}
 }  // namespace
 
 auto guess_paragraph_direction(std::string_view text) -> TextDirection {
@@ -636,7 +676,11 @@ auto uba_levels(const std::vector<char32_t> &text, std::uint8_t base_level) -> s
         return {};
     }
     const XResult x = resolve_x(text, base_level);
-    return resolve_wni(text, x);
+    std::vector<std::uint8_t> levels = resolve_wni(text, x);
+    // L1 按行施加：调用方必须传**单行**文本（font_engine 的 shape_line 与 RichTextEdit 的逐行
+    // 布局都满足），否则行尾判定会落到整段末尾而不是每一行末尾。
+    apply_l1(text, levels, base_level);
+    return levels;
 }
 
 auto uba_visual_order(const std::vector<std::uint8_t> &levels) -> std::vector<std::size_t> {
