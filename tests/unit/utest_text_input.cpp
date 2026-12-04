@@ -1323,4 +1323,132 @@ AURORA_TEST_CASE(primary_modifier_drives_select_all_and_copy) {
     (void)clipboard_memory::remove();
 }
 
+// ---- 撤销 / 重做 ----
+
+AURORA_TEST_CASE(typing_run_merges_into_one_undo_step) {
+    // 逐字符键入并入同一条撤销：一次 Ctrl+Z 应退掉整串输入，而不是退一个字符。
+    TextInput ti;
+    ti.on_focus_change(true);
+    for (const char *ch : {"a", "b", "c"}) {
+        TextInputEvent e;
+        e.text = ch;
+        ti.on_text_input(e);
+    }
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"abc"});
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{1});
+
+    KeyEvent undo_key;
+    undo_key.key = static_cast<int>(KeyCode::Z);
+    undo_key.modifiers = platform_primary_bit();
+    undo_key.action = KeyAction::Down;
+    ti.on_key_event(undo_key);
+    AURORA_TEST_CHECK_TRUE(undo_key.is_handled);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{});
+    AURORA_TEST_CHECK_FALSE(ti.undo_stack().can_undo());
+
+    KeyEvent redo_key;
+    redo_key.key = static_cast<int>(KeyCode::Y);
+    redo_key.modifiers = platform_primary_bit();
+    redo_key.action = KeyAction::Down;
+    ti.on_key_event(redo_key);
+    AURORA_TEST_CHECK_TRUE(redo_key.is_handled);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"abc"});
+}
+
+AURORA_TEST_CASE(multi_char_insert_is_its_own_undo_step) {
+    // 一次多字符插入（粘贴 / IME 上屏）自成一条，不与后续键入合并。
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent paste;
+    paste.text = "ab";
+    ti.on_text_input(paste);
+    TextInputEvent typed;
+    typed.text = "c";
+    ti.on_text_input(typed);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"abc"});
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{2});
+
+    KeyEvent undo_key;
+    undo_key.key = static_cast<int>(KeyCode::Z);
+    undo_key.modifiers = platform_primary_bit();
+    ti.on_key_event(undo_key);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"ab"});  // 只退掉键入那一条
+}
+
+AURORA_TEST_CASE(caret_move_breaks_the_typing_run) {
+    // 方向键把光标移走后，下一笔输入另起一条（否则一次撤销会连带退掉移动前后两段输入）。
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent ab;
+    ab.text = "ab";  // 一次多字符插入 = 一条
+    ti.on_text_input(ab);
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{1});
+
+    KeyEvent left;
+    left.key = static_cast<int>(KeyCode::ArrowLeft);
+    left.action = KeyAction::Down;
+    ti.on_key_event(left);
+
+    TextInputEvent typed;
+    typed.text = "c";
+    ti.on_text_input(typed);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"acb"});
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{2});
+}
+
+AURORA_TEST_CASE(backspace_has_its_own_undo_step) {
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent ab;
+    ab.text = "ab";
+    ti.on_text_input(ab);
+
+    KeyEvent bs;
+    bs.key = static_cast<int>(KeyCode::Backspace);
+    bs.action = KeyAction::Down;
+    ti.on_key_event(bs);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"a"});
+
+    KeyEvent undo_key;
+    undo_key.key = static_cast<int>(KeyCode::Z);
+    undo_key.modifiers = platform_primary_bit();
+    ti.on_key_event(undo_key);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"ab"});  // 撤销退格
+}
+
+AURORA_TEST_CASE(external_undo_stack_replaces_the_builtin_one) {
+    UndoStack ext;
+    TextInput ti;
+    ti.set_undo_stack(&ext);
+    ti.on_focus_change(true);
+    TextInputEvent e;
+    e.text = "x";
+    ti.on_text_input(e);
+
+    AURORA_TEST_CHECK_EQ(ext.count(), std::size_t{1});  // 用宿主的栈，不再写内置栈
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{1});
+}
+
+AURORA_TEST_CASE(undo_redo_do_not_record_new_undo_steps) {
+    // 撤销/重做自身不得再入栈（否则栈会自我嵌套、历史无限增长）。
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent e;
+    e.text = "ab";
+    ti.on_text_input(e);
+    const std::size_t depth = ti.undo_stack().count();
+
+    KeyEvent undo_key;
+    undo_key.key = static_cast<int>(KeyCode::Z);
+    undo_key.modifiers = platform_primary_bit();
+    ti.on_key_event(undo_key);
+    KeyEvent redo_key;
+    redo_key.key = static_cast<int>(KeyCode::Z);
+    redo_key.modifiers = platform_primary_bit() | ModifierKey::Shift;
+    ti.on_key_event(redo_key);
+
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), depth);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"ab"});
+}
+
 }  // namespace aurora::test_cases::utest_text_input

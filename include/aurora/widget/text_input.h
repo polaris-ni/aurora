@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
+#include "aurora/state/undo_stack.h"
 #include "aurora/theming/color_roles.h"  // 活令牌回落点：roles.on_surface / on_surface_variant / outline ...
 #include "aurora/theming/control_metrics.h"  // 活令牌回落点：controls.border_thickness
 #include "aurora/theming/theme_scope.h"  // inherit_theme
@@ -894,6 +896,14 @@ class TextInput : public LeafWidget, public TextInputProps {
         const bool primary = has_primary_modifier(e.modifiers);
         const size_t n = cp_count(v);
 
+        // 主修饰键+Z（或 +Shift 反向）、主修饰键+Y：撤销 / 重做（与 RichTextEdit 同键位）。
+        if (primary && (e.key == static_cast<int>(KeyCode::Z) || e.key == static_cast<int>(KeyCode::Y))) {
+            const bool redo = (e.key == static_cast<int>(KeyCode::Y)) || shift;
+            (void)(redo ? undo_stack().redo() : undo_stack().undo());
+            e.is_handled = true;
+            return;
+        }
+
         if (primary && e.key == static_cast<int>(KeyCode::A)) {
             if (n > 0) {
                 sel_start_ = 0;
@@ -1182,6 +1192,29 @@ class TextInput : public LeafWidget, public TextInputProps {
         return cp_slice(value_ref(), a, b - a + 1);  // 含尾计数
     }
 
+    // ---- 撤销 / 重做 ----
+
+    /// @brief 绑定外部撤销栈（不持有所有权）。
+    /// @param stack 外部撤销栈指针；传 nullptr 时回落到控件自带的撤销栈。
+    /// @return 本控件引用（链式调用）。
+    /// @note 控件自带一枚 `UndoStack` 并默认使用它——单行框的撤销是编辑器固有语义，
+    ///       不该要求宿主先接线才可用（与 `RichTextEdit` 的「外部注入」口径不同：
+    ///       那边是富文本编辑器的可选项，这边是单行框的基本编辑行为）。
+    auto set_undo_stack(UndoStack *stack) -> TextInput & {
+        undo_override_ = stack;
+        return *this;
+    }
+
+    /// @brief 当前生效的撤销栈（外部注入优先，否则控件自带）。
+    /// @return 撤销栈引用；生命周期随控件（外部注入时随宿主）。
+    [[nodiscard]] auto undo_stack() -> UndoStack & { return undo_override_ != nullptr ? *undo_override_ : undo_; }
+
+    /// @brief 当前生效的撤销栈（只读重载）。
+    /// @return 撤销栈常引用。
+    [[nodiscard]] auto undo_stack() const -> const UndoStack & {
+        return undo_override_ != nullptr ? *undo_override_ : undo_;
+    }
+
   protected:
     // ---- 内部读件：属性面上的行读件在控件侧的取用形态 ----
 
@@ -1416,8 +1449,20 @@ class TextInput : public LeafWidget, public TextInputProps {
         if (text.empty()) {
             return;
         }
+        // 满额且无选区：先判额度再开撤销点，免得留下一条第「什么也没发生」的空撤销。
+        if (max_length() > 0 && sel_end_ == AURORA_NO_SEL && cp_count(value_ref()) >= max_length()) {
+            return;
+        }
+        // 撤销点必须在改动之前定，且选区替换算**一次**编辑（删除不另记条目）。
+        // 连续单字符输入并入同一串：光标仍在上一串落点时才合并，方向键/点击移走光标的下一笔
+        // 自动另起一条，不必在每个移动分支里显式收尾。
+        const bool single = cp_count(text) == 1 && sel_end_ == AURORA_NO_SEL;
+        if (!can_merge_typing(single)) {
+            begin_edit_run(single ? "typing" : "insert");
+            active_run_->typing = single;
+        }
         if (sel_end_ != AURORA_NO_SEL) {
-            delete_selection();  // 选区替换
+            delete_selection_impl(false);  // 选区替换（撤销点已由上面覆盖）
         }
         std::string ins = text;
         if (max_length() > 0) {
@@ -1442,6 +1487,7 @@ class TextInput : public LeafWidget, public TextInputProps {
         ensure_caret_visible();
         notify_changed();
         mark_needs_paint();
+        update_edit_run();
     }
 
     /// @brief 组合显示串：把 preedit 插到 `base` 的光标处（`base` 可为掩码后的显示值）。
@@ -1541,6 +1587,10 @@ class TextInput : public LeafWidget, public TextInputProps {
     size_t sel_start_ = 0;
     size_t sel_end_ = AURORA_NO_SEL;
     size_t caret_ = 0;
+    // 撤销：自带一枚栈（单行框的撤销是固有编辑语义，不该要求宿主先接线），
+    // 宿主经 set_undo_stack 注入时改用它（不持有所有权）。
+    UndoStack undo_;
+    UndoStack *undo_override_ = nullptr;
     /// @brief 水平视口：文本空间左缘已滚出的距离（dp，0 = 首字符贴左内边距）。
     ///        只由 `ensure_caret_visible()` 推进；绘制/命中读生效值（按当前文本宽度与盒宽夹取）。
     float view_x_ = 0.0F;
@@ -1586,9 +1636,18 @@ class TextInput : public LeafWidget, public TextInputProps {
         }
         return cp;
     }
-    auto delete_selection() -> void {
+    /// @brief 删除当前选区（自成一条撤销）。
+    auto delete_selection() -> void { delete_selection_impl(true); }
+
+    /// @brief 删除选区主体。
+    /// @param record 是否自行记录撤销点：插入路径会先开好撤销点再调本函数（选区替换是一次编辑，
+    ///        不是「删 + 插」两条），此时传 false 以免多记一条。
+    auto delete_selection_impl(bool record) -> void {
         if (!has_selection()) {
             return;
+        }
+        if (record) {
+            begin_edit_run("delete selection");
         }
         const size_t a = std::min(sel_start_, sel_end_);
         const size_t b = std::max(sel_start_, sel_end_);
@@ -1610,11 +1669,17 @@ class TextInput : public LeafWidget, public TextInputProps {
         sel_start_ = a;
         sel_end_ = AURORA_NO_SEL;  // 删除后无选区
         ensure_caret_visible();
+        if (record) {
+            update_edit_run();
+        }
     }
+
+    /// @brief 删除光标前一个码点（自成一条撤销，不并进上一串输入）。
     auto delete_before_caret() -> void {
         if (caret_ == 0) {
             return;
         }
+        begin_edit_run("backspace");
         std::string v = value_ref();
         size_t i = 0;
         size_t cp = 0;
@@ -1634,6 +1699,90 @@ class TextInput : public LeafWidget, public TextInputProps {
         sel_start_ = caret_;
         sel_end_ = AURORA_NO_SEL;  // 退格后无选区
         ensure_caret_visible();
+        update_edit_run();
+    }
+
+    // ---- 撤销记录 ----
+
+    /// @brief 一次编辑的前后快照（撤销点）。`after_*` 由编辑过程就地刷新，
+    ///        故一条「打字串」只需在开头入栈一次，后续每敲一个字符只更新尾部状态。
+    struct EditRun {
+        std::string before_value;
+        std::size_t before_caret = 0;
+        std::size_t before_sel_start = 0;
+        std::size_t before_sel_end = AURORA_NO_SEL;
+        std::string after_value;
+        std::size_t after_caret = 0;
+        std::size_t after_sel_start = 0;
+        std::size_t after_sel_end = AURORA_NO_SEL;
+        bool typing = false;  ///< 由普通单字符输入打开：同串继续输入时不再另记撤销
+    };
+
+    std::shared_ptr<EditRun> active_run_;  ///< 当前未收尾的撤销点（打字串合并用；编辑结束即失效）
+
+    /// @brief 应用一条编辑快照（前向 = 重做，反向 = 撤销）。
+    /// @param run 快照。
+    /// @param forward true = 落到 `after_*`；false = 回到 `before_*`。
+    auto apply_edit_run(const EditRun &run, bool forward) -> void {
+        // 撤销/重做本身不再记录撤销点，否则会自我嵌套。
+        active_run_.reset();
+        const std::string &target = forward ? run.after_value : run.before_value;
+        // 值没变就不通知：`UndoStack::push` 会在入栈时立刻执行一次 redo，而此刻
+        // `after_*` 与 `before_*` 相同（编辑还没发生）——那次调用必须是无副作用的空操作，
+        // 否则一次键入会让 on_changed 触发两次。
+        const bool changed = target != value_ref();
+        TextInputProps::set_value(target);
+        caret_ = forward ? run.after_caret : run.before_caret;
+        sel_start_ = forward ? run.after_sel_start : run.before_sel_start;
+        sel_end_ = forward ? run.after_sel_end : run.before_sel_end;
+        ensure_caret_visible();
+        if (changed) {
+            notify_changed();
+            mark_needs_paint();
+        }
+    }
+
+    /// @brief 以当前状态为「编辑前」开一条撤销点并入栈。
+    /// @param description 命令描述（供历史面板/调试）。
+    /// @note 入栈时 `after_*` 与 `before_*` 相同，故 `push` 立即执行的那次 redo 是幂等的空操作；
+    ///       随后的实际编辑由 `update_edit_run` 刷新 `after_*`。
+    auto begin_edit_run(const char *description) -> void {
+        auto run = std::make_shared<EditRun>();
+        run->before_value = value_ref();
+        run->before_caret = caret_;
+        run->before_sel_start = sel_start_;
+        run->before_sel_end = sel_end_;
+        run->after_value = run->before_value;
+        run->after_caret = run->before_caret;
+        run->after_sel_start = run->before_sel_start;
+        run->after_sel_end = run->before_sel_end;
+        undo_stack().push(UndoCommand{
+            .redo = [this, run]() -> void { apply_edit_run(*run, true); },
+            .undo = [this, run]() -> void { apply_edit_run(*run, false); },
+            .description = description,
+        });
+        active_run_ = std::move(run);
+    }
+
+    /// @brief 编辑完成后刷新当前撤销点的「后」状态。
+    auto update_edit_run() -> void {
+        if (active_run_ == nullptr) {
+            return;
+        }
+        active_run_->after_value = value_ref();
+        active_run_->after_caret = caret_;
+        active_run_->after_sel_start = sel_start_;
+        active_run_->after_sel_end = sel_end_;
+    }
+
+    /// @brief 当前是否有可继续合并的打字串。
+    /// @param single 本次是否为单字符插入。
+    /// @return 可并入上一条撤销时为 true。
+    /// @note 合并判据含「光标仍在上一串的落点」——方向键 / Home / End / 点击把光标移走后
+    ///       自动断开，不必在每个移动分支里显式收尾。
+    [[nodiscard]] auto can_merge_typing(bool single) const -> bool {
+        return single && active_run_ != nullptr && active_run_->typing && caret_ == active_run_->after_caret &&
+               sel_end_ == AURORA_NO_SEL;
     }
 };
 
