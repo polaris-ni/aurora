@@ -129,6 +129,34 @@ struct MigratingBlob {
     return Result<aus::StorageBytes>{std::move(bytes)};
 }
 
+/// @brief 带降版钩子的类型（当前版本 1）：读 v2 记录时由钩子把新字段折掉。
+struct DowngradingDoc {
+    std::string name;
+};
+
+[[maybe_unused]] auto storage_version(const DowngradingDoc * /*doc*/) -> std::uint32_t { return 1; }
+
+[[maybe_unused]] auto to_storage_json(const DowngradingDoc &d) -> aurora::json::Value {
+    return testing::json_obj({{"name", d.name}});
+}
+
+[[maybe_unused]] auto from_storage_json(DowngradingDoc &d, const aurora::json::Value &j) -> Result<void> {
+    if (!j.contains("name")) {
+        return Result<void>{make_error(ErrorCode::StorageRecordCorrupt, "downgrading doc missing name")};
+    }
+    d.name = j.as_or<std::string>("name", "");
+    return Result<void>{};
+}
+
+/// @brief 降版钩子：v2 记录多一个 "future" 字段，折回 v1 时丢弃；更老的记录不归它管（原样透传）。
+[[maybe_unused]] auto downgrade_storage(std::uint32_t new_version, const DowngradingDoc * /*doc*/,
+                                        aurora::json::Value j) -> Result<aurora::json::Value> {
+    if (new_version > 1) {
+        (void)j.erase("future");
+    }
+    return Result<aurora::json::Value>{std::move(j)};
+}
+
 /// @brief 用例临时目录（fs 门面用例专用）。
 [[nodiscard]] auto make_case_dir(std::string_view tag) -> std::filesystem::path {
     return std::filesystem::path{aurora::testing::isolation::temp_dir()} / "aurora_utest_storage" /
@@ -602,6 +630,53 @@ AURORA_TEST_CASE(typed_get_error_and_migration_branches) {
     AURORA_TEST_REQUIRE(s.put_record(old_bin.id, old_bin));
     auto unmigratable = s.get<MigratingBlob>("v0-blob");
     AURORA_TEST_CHECK_FALSE(unmigratable.ok());
+}
+
+AURORA_TEST_CASE(newer_version_record_needs_a_downgrade_hook) {
+    auto s = make_mem_storage();
+
+    // ① 无降版钩子的类型（MigratingDoc 当前 v2）读到 v3 记录：必须报 storage-version-unsupported。
+    //    关键在「不许静默按新版本解析」——拿老结构去解新载荷会「成功」得到错数据，比读不出来更糟。
+    aus::StorageRecord future;
+    future.id = "future-doc";
+    future.type = "__raw__";
+    future.version = 3;
+    future.encoding = aus::StorageEncoding::Json;
+    future.payload = testing::json_obj({{"name", "x"}, {"level", 9}, {"extra", 1}});
+    future.mtime = std::chrono::system_clock::now();
+    AURORA_TEST_REQUIRE(s.put_record(future.id, future));
+
+    auto no_hook = s.get<MigratingDoc>("future-doc");
+    AURORA_TEST_CHECK_FALSE(no_hook.ok());
+    AURORA_TEST_CHECK_EQ(no_hook.error().code_enum, ErrorCode::StorageVersionUnsupported);
+
+    // ② 带降版钩子的类型（DowngradingDoc 当前 v1）读同一形状的 v2 记录：经钩子折回后可成功读出。
+    future.id = "future-doc-2";
+    future.version = 2;
+    future.payload = testing::json_obj({{"name", "y"}, {"future", 1}});
+    AURORA_TEST_REQUIRE(s.put_record(future.id, future));
+
+    auto downgraded = s.get<DowngradingDoc>("future-doc-2");
+    AURORA_TEST_REQUIRE(downgraded.ok());
+    AURORA_TEST_CHECK_EQ(downgraded.value().name, std::string{"y"});
+}
+
+AURORA_TEST_CASE(binary_record_newer_version_needs_a_downgrade_hook) {
+    // 二进制线同口径：没有降版钩子时同样报 storage-version-unsupported，而不是把新字节流硬塞给
+    // 老结构的 from_storage_bytes。
+    auto s = make_mem_storage();
+    aus::StorageRecord future;
+    future.id = "future-bin";
+    future.type = "__raw__";
+    future.version = 5;
+    future.encoding = aus::StorageEncoding::Binary;
+    future.payload = aus::StorageBytes{std::byte{0x01}, std::byte{0x02}};
+    future.mtime = std::chrono::system_clock::now();
+    AURORA_TEST_REQUIRE(s.put_record(future.id, future));
+
+    auto no_hook = s.get<MigratingBlob>("future-bin");
+    AURORA_TEST_CHECK_FALSE(no_hook.ok());
+    AURORA_TEST_CHECK_EQ(no_hook.error().code_enum, ErrorCode::StorageVersionUnsupported);
 }
 
 }  // namespace aurora::test_cases::utest_storage

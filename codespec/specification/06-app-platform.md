@@ -1969,13 +1969,16 @@ PDF 写出器（`src/aurora/render/detail/pdf_writer.h`，内部头）产 PDF 1.
 | `put(id, const StorageBytes&)` / `get_bytes(id)` | 二进制载荷（`:43`–`:44`） |
 | `get_value(id)` | 返回原始 variant `StorageValue`（Json 或 bytes，`:45`） |
 | `put_record(id, const StorageRecord&)` / `get_record(id)` | 信封级记录读写（`:48`–`:49`） |
-| `put<T>(id, const T&)` / `get<T>(id)` | 类型化便捷层（`StorageStorable<T>` 约束，`:64`–`:125`）：自动信封化类型名 / 版本 / 编码（JSON 或二进制，按 `StorageBinarySerializable<T>` 分派）；`get<T>` 返回 `Result<T>`，类型不匹配报 `storage-type-mismatch`、编码不支持报 `storage-encoding-mismatch`；存储版本低于 `storage_version(const T*)` 时自动经 `migrate_storage(old_version, const T*, payload)` 升版迁移 |
+| `put<T>(id, const T&)` / `get<T>(id)` | 类型化便捷层（`StorageStorable<T>` 约束，`:64`–`:125`）：自动信封化类型名 / 版本 / 编码（JSON 或二进制，按 `StorageBinarySerializable<T>` 分派）；`get<T>` 返回 `Result<T>`，类型不匹配报 `storage-type-mismatch`、编码不支持报 `storage-encoding-mismatch`；存储版本**低于** `storage_version(const T*)` 时自动经 `migrate_storage(old_version, const T*, payload)` 升版迁移，**高于**时经 `downgrade_storage(new_version, const T*, payload)` 降版（无钩子报 `storage-version-unsupported`） |
 
 三个定制点（`serializable.h`）均以 `const T*` 指针实参触发 ADL，用户在 T 所在命名空间定义非模板同名函数即可覆盖（零参模板调用依赖「显式模板实参参与 ADL」，GCC/MSVC 未实现，故不用）：
 
 - `storage_version(const T*) -> std::uint32_t`：默认恒 1。
 - `storage_type_name(const T*) -> const std::string&`：默认 typeid 短名（static 缓存零分配）。
-- `migrate_storage(std::uint32_t old_version, const T*, Json|StorageBytes) -> Result<Json|StorageBytes>`：默认恒等返回。
+- `migrate_storage(std::uint32_t old_version, const T*, Json|StorageBytes) -> Result<Json|StorageBytes>`：升版钩子，默认恒等返回。
+- `downgrade_storage(std::uint32_t new_version, const T*, Json|StorageBytes) -> Result<Json|StorageBytes>`：降版钩子，**默认返回 `storage-version-unsupported` 而不是恒等透传**。
+
+**双向版本的纪律（为什么降版默认是错误）**：只有升版时，旧版客户端读到新版写的数据会走到「没有迁移钩子」的分支，按老结构去解析新载荷——解析很可能「成功」并得到错数据，这比读不出来更糟（错数据会被当真值继续写回）。故 `get<T>` 在记录版本高于当前版本时显式走降版钩子，而默认实现直接报 `storage-version-unsupported`（detail 点名记录版本），把选择权交回宿主：要么提供 `downgrade_storage` 把新结构折回当前版本，要么升级读取端；记录本身不被改写。二进制线同口径（两条 `get<T>` 分支各接一次）。断言在 `utest_storage`：`newer_version_record_needs_a_downgrade_hook`（无钩子 → 该错误码；有钩子 → 折回后正常读出）与 `binary_record_newer_version_needs_a_downgrade_hook`（二进制线同判）。
 
 **异步 API**（返回 `aurora::Task<...>`，见 [`02-state.md`](02-state.md) §5）
 

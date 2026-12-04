@@ -6234,6 +6234,16 @@
       "hint": "Check disk space/permissions; rename failure may be a cross-volume move, use a same-volume path"
     },
     {
+      "enum": "StorageVersionUnsupported",
+      "slug": "storage-version-unsupported",
+      "domain": "storage",
+      "kind": "unsupported",
+      "severity": "error",
+      "retryable": false,
+      "message": "Storage record was written by a newer schema version and no downgrade hook is installed: '{detail}'",
+      "hint": "Provide `downgrade_storage(new_version, const T*, payload)` in T's namespace to convert the record back to the current version, or upgrade the reader; the record is left untouched"
+    },
+    {
       "enum": "I18nBinMagicFailed",
       "slug": "i18n-bin-magic",
       "domain": "i18n",

@@ -198,6 +198,15 @@ class Storage {
                         return Result<T>{migrated.error()};
                     }
                     bytes = std::move(migrated.value());
+                } else if (rec.value().version > storage_version(static_cast<const T *>(nullptr))) {
+                    // 新版写、旧版读：走降版钩子。默认实现直接报 storage-version-unsupported，
+                    // 不会拿老结构去解析新载荷（那会「解析成功但得到错数据」，比读不出来更糟）。
+                    auto downgraded =
+                        downgrade_storage(rec.value().version, static_cast<const T *>(nullptr), std::move(bytes));
+                    if (!downgraded) {
+                        return Result<T>{downgraded.error()};
+                    }
+                    bytes = std::move(downgraded.value());
                 }
                 auto r = from_storage_bytes(out, bytes);
                 if (!r) {
@@ -216,6 +225,13 @@ class Storage {
                         return Result<T>{migrated.error()};
                     }
                     j = std::move(migrated.value());
+                } else if (rec.value().version > storage_version(static_cast<const T *>(nullptr))) {
+                    auto downgraded =
+                        downgrade_storage(rec.value().version, static_cast<const T *>(nullptr), std::move(j));
+                    if (!downgraded) {
+                        return Result<T>{downgraded.error()};
+                    }
+                    j = std::move(downgraded.value());
                 }
                 auto r = from_storage_json(out, j);
                 if (!r) {

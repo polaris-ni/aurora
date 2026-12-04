@@ -67,6 +67,36 @@ auto migrate_storage(std::uint32_t /*old_version*/, const T * /*tag*/, StorageBy
     return Result<StorageBytes>{std::move(b)};
 }
 
+/// @brief 默认降版钩子（JSON 线）：**不降版**，直接报 `storage-version-unsupported`。
+///
+/// 记录版本高于当前 `storage_version<T>()` 时（新版写、旧版读）走这里。默认实现刻意返回错误而不是
+/// 原样透传——透传会让旧版按自己的老结构去解析新字段，解析「成功」得到的是错数据，比读不出来更糟。
+/// 需要跨版本回读的类型在自身命名空间里覆写本函数，把新结构折回当前版本：
+/// `inline auto downgrade_storage(std::uint32_t v, const MyType*, aurora::json::Value j) ->
+/// aurora::Result<aurora::json::Value>`
+/// @tparam T 待持久化类型（ADL 标签指针的指向类型）。
+/// @param new_version 记录的落盘版本号（高于当前版本，进错误 detail）。
+/// @return 折回当前版本后的 JSON；默认返回 `storage-version-unsupported`。
+/// @note 载荷参数刻意不命名——默认实现不检视它（检视了就等于按某个假设去解析新结构）。
+template <typename T>
+auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, json::Value /*j*/) -> Result<json::Value> {
+    return Result<json::Value>{make_error(
+        ErrorCode::StorageVersionUnsupported,
+        "record version " + std::to_string(new_version) + " is newer than this build supports; no downgrade hook")};
+}
+
+/// @brief 默认降版钩子（二进制线）：同 JSON 重载，默认报 `storage-version-unsupported`。
+/// @tparam T 待持久化类型（ADL 标签指针的指向类型）。
+/// @param new_version 记录的落盘版本号（高于当前版本，进错误 detail）。
+/// @return 折回当前版本后的字节；默认返回 `storage-version-unsupported`。
+/// @note 载荷参数刻意不命名——同 JSON 重载：默认实现不检视它。
+template <typename T>
+auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, StorageBytes /*b*/) -> Result<StorageBytes> {
+    return Result<StorageBytes>{make_error(
+        ErrorCode::StorageVersionUnsupported,
+        "record version " + std::to_string(new_version) + " is newer than this build supports; no downgrade hook")};
+}
+
 /// @brief 类型 T 可经 JSON 持久化的充要条件（默认线格式）。
 /// @tparam T 待判定类型。
 template <typename T>
