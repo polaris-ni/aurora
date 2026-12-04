@@ -875,7 +875,11 @@ struct EmitContext {
 // 都与绘制侧选出**同一组面**，故 measure / caret / hit_test / 像素四者自动同源。漏掉任何一处
 // （例如只改绘制不改度量）都会让选区与实绘错位，且不会触发任何编译或运行错误。
 [[nodiscard]] auto resolve_faces_for(const Font &f, const TextLayoutOpts &opts) -> const std::vector<FontFace *> & {
-    return resolve_faces(f.family, f.weight, opts.fallback_chain_view());
+    const auto &base = resolve_faces(f.family, f.weight, opts.fallback_chain_view());
+    // 变轴在「选面」之后施加：先按族 / 字重 / 回退链定出候选面，再为每组轴取值派生独立的
+    // 字面实例。派生面各有新 id，故图集与 shaping 缓存自动分键——同一段文字用两种轴取值
+    // 渲染时不会互相串成同一份字形。`variations` 为空时这里直接返回上游列表（一次比较的代价）。
+    return resolve_variable_faces(base, f.variations);
 }
 
 [[nodiscard]] auto make_emit_context(const Font &f, const TextLayoutOpts &opts, float scale)
@@ -1159,6 +1163,10 @@ auto FontEngine::register_font_from_memory(const std::string &family, const std:
     register_font_memory(family, std::vector<std::uint8_t>(ttf_bytes));
 }
 
+auto FontEngine::variation_axes(const std::string &family, int weight) -> std::vector<FontAxisInfo> {
+    return font_variation_axes(family, weight);
+}
+
 auto FontEngine::set_text_aa_mode(TextAAMode mode) -> void {
     if (aa_mode() == mode) {
         return;  // 同值不自增世代：避免无谓击穿全树 DL / 离屏层缓存
@@ -1208,7 +1216,12 @@ auto FontEngine::display_caret_x(const std::string &text, std::size_t char_index
 }
 
 auto FontEngine::measure_height(const Font &f) -> float {
-    const auto &faces = resolve_faces(f.family, f.weight);
+    // 走与绘制同一条选面入口：变轴派生面与原面的度量可能不同（可变字体的字面框随轴变化），
+    // 这里若只按族 / 字重取面，行盒会按「默认轴取值」算，与实绘的轴取值错开。
+    // opts 用具名变量而非临时量：`resolve_faces_for` 返回的是缓存内引用，传临时量会让
+    // GCC 的 -Wdangling-reference 误判（它无法知道返回引用不指向参数）。
+    const TextLayoutOpts opts{};
+    const auto &faces = resolve_faces_for(f, opts);
     if (faces.empty()) {
         return BitmapFont::measure_height(f.size_pt);
     }
@@ -1216,7 +1229,8 @@ auto FontEngine::measure_height(const Font &f) -> float {
 }
 
 auto FontEngine::measure_ascent(const Font &f) -> float {
-    const auto &faces = resolve_faces(f.family, f.weight);
+    const TextLayoutOpts opts{};
+    const auto &faces = resolve_faces_for(f, opts);
     if (faces.empty()) {
         return BitmapFont::measure_ascent(f.size_pt);
     }

@@ -682,6 +682,13 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 **字体注入**：`set_default_font(ttf_path)` / `register_font(family, ttf_path)` / `register_font_from_memory(family, ttf_bytes)`（`family` 为空表示默认 sans-serif）。
 
+**设计轴（可变字体）**：`Font::variations` 携一组 `FontVariation{tag, value}`（`core/font.h`，`tag` 为四字符 OpenType 轴标签如 `wght` / `wdth` / `opsz`）；`FontEngine::variation_axes(family, weight)` 返回 `vector<FontAxisInfo{tag, name, min_value, default_value, max_value}>`，取值与范围原样来自字体的 `fvar` 表（设计坐标，非归一化坐标），非可变字体与解析不到面的族返回**空列表**（不是错误——「没有轴」就是查询结果，调用方据此决定是否显示滑杆）。
+
+- **按坐标派生独立字面，而不是在原 face 上设坐标**：`FT_Face` 的变轴坐标是**实例状态**，同一 face 被两处用不同取值必然互相覆盖；而字形图集与 shaping 缓存都以 `FontFace::id` 分键。故 `resolve_variable_faces(base, variations)` 为每组坐标各开一个同源 face（内存字体共享字节、文件字体按记录路径重开），**新 id** 使两张缓存自动分键——度量、绘制、命中三条路径一行都不用改。派生面按 `(基础面 id 序列 + 坐标摘要)` 缓存，随 `register_font_*` 与 `shutdown_font_discovery()` 一并释放：它们的 `FT_Face` 没有别的持有者，漏清就是每换一次轴泄漏一个 face。
+- **未指定的轴取字体默认值**（不是 0——0 对 `wght` 是越界值）；请求值越界**夹到该轴声明范围**；标签不在该字体上、或字体根本不是可变字体时**静默直通**（不派生、不改任何输出、不产生缓存条目）。这条直通路径是「同一份 UI 代码要能同时跑在可变与静态字体上」的实现处。
+- **`wght` 轴与 `Font::weight` 的关系**：派生面的 `weight` 记为轴取值，上层据此判「已有粗体面」而**不再叠合成粗体**——否则请求字重 700 的可变字体会被「真实字重 + 合成加粗」双重加粗。`Font::weight` 本身仍走既有的「按字重选文件 + 缺粗体时 `FT_Outline_Embolden` 合成」路径，故不给 `variations` 时渲染输出逐位不变（两个内置字体都是静态字体，默认路径零影响）。
+- **`Font` 的相等比较含变轴**：漏掉它会让两段只有轴取值不同的文本共用同一份 shaping 结果。行高与 ascent 也与绘制走同一条选面入口（`resolve_faces_for`）——可变字体的字面框随轴变化，度量若只按族 / 字重取面就会与实绘的轴取值错开。
+
 **字体族枚举（`render::list_font_families(monospace_only = false)` → `vector<FontFamilyInfo>`，见 `render/font_discovery.h`）**：供「字体族下拉」这类 UI 直接消费。此前的公共面**只**有按名解析（`resolve_faces(family, weight)`）——每一条都要求调用方**先知道族名**，而系统字体目录的扫描根本没有族名产出（既有 `register_system_fallbacks()` 只是固定候选文件清单，且经 `add_default_face()` 只挂进 `""` / `"sans-serif"` 两个键，不产生族名），于是消费方只能自己复制一套目录扫描或手写族名表，两者都会与框架的 `resolve_faces` 口径漂移。
 
 - **同源保证（核心不变量）**：返回的每个 `family` 都保证 `resolve_faces(family, weight)` 能解析出**属于该族**的面，而不是悄悄落到默认链——枚举出来的名字点下去解析不到 face 比不枚举更糟。实现上系统字体目录只建「族名 → 文件路径」的 catalog（不预开上百个 `FT_Face`），`resolve_faces` 未命中时按 catalog **懒加载**该族。**注意**：判这条不变量不能用「`resolve_faces` 非空」——它对任何未命中族都会 emit 默认链，因而**恒非空**，是一条空转判据；须与「必然落到纯默认链的哨兵族」做序列对拍（`utest_font_discovery` 已按此实现）。

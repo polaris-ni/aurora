@@ -7,6 +7,9 @@
 #include <span>
 #include <string>
 #include <vector>
+
+#include "aurora/core/font.h"
+
 #include FT_FREETYPE_H
 
 namespace aurora::render {
@@ -17,6 +20,7 @@ struct FontFace {
     int id = 0;  ///< 图集缓存键所用的稳定序号
     int weight = 400;  ///< CSS 字重 100..900；FT style_flags 判定（bold→700，否则 400）；供 resolve_faces 按字重选面
     std::shared_ptr<std::vector<std::uint8_t>> mem;  ///< 内存字体字节（须保持存活至 face 释放）
+    std::string path;  ///< 文件字体的路径（内存字体为空）；派生变轴字面时据此重开 face
 };
 
 /// @brief 初始化字体发现：懒注册内嵌 Noto Sans 与平台系统回退；重复调用为幂等。
@@ -74,6 +78,33 @@ auto set_default_font_file(const std::string &path) -> void;
 ///         勿持久化裸指针跨 shutdown）。
 [[nodiscard]] auto resolve_faces(const std::string &family, int weight, std::span<const std::string> fallback_families)
     -> const std::vector<FontFace *> &;
+
+/// @brief 按设计轴取值派生字面：返回与 `base` 等长、同序的候选面列表。
+///
+/// 派生而非「在原 face 上设坐标」的原因：FT_Face 的变轴坐标是**实例状态**，同一 face 被两处用
+/// 不同取值时必然互相覆盖；而本库的字形图集与 shaping 缓存都以 `FontFace::id` 分键。为每组取值
+/// 各开一个独立 face（新 id），这两张缓存自动分键，调用方（度量 / 绘制 / 命中）一行都不用改。
+///
+/// 每项的处理：`base[i]` 是可变字体且至少匹配到一条请求轴 → 派生新面（继承来源与字重，坐标取
+/// 请求值与轴默认值的合并）；否则**原样保留 `base[i]` 指针**。故非可变字体上请求变轴是一条
+/// 静默直通路径，不产生新面、不改任何输出。
+///
+/// @param base 上游 `resolve_faces` 的候选面列表（顺序即回退优先级，保持不变）。
+/// @param variations 请求的设计轴取值（空 = 直接返回 `base` 引用本身）。
+/// @return 派生后的候选面列表引用（内部缓存常驻，勿持久化裸指针跨 `shutdown_font_discovery`）。
+[[nodiscard]] auto resolve_variable_faces(const std::vector<FontFace *> &base,
+                                          std::span<const FontVariation> variations) -> const std::vector<FontFace *> &;
+
+/// @brief 查询某族支持的设计轴（`fvar` 表的静态信息）。
+///
+/// 取该 (family, weight) 的首个可解析面读取轴表：同一族的各字重文件轴集合通常相同，故以主面
+/// 为准足够；非可变字体、或族解析不到面时返回空列表（不是错误——「没有轴」就是查询结果）。
+/// 轴名与范围原样取自字体（设计坐标，非归一化坐标），后端不做推断或本地化。
+///
+/// @param family 逻辑字体族名（同 `resolve_faces` 的键）。
+/// @param weight 请求字重（同 `resolve_faces`，用于选出读轴表的主面）。
+/// @return 轴列表（顺序同字体内部顺序）；非可变字体为空。
+[[nodiscard]] auto font_variation_axes(const std::string &family, int weight = 400) -> std::vector<FontAxisInfo>;
 
 /// @brief 内部：向默认链追加候选 FT_Face（平台字体发现使用）。
 /// @param ff 待加入 `""`/`sans-serif` 默认链的字体面共享指针；空指针被忽略。
