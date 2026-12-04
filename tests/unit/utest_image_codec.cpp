@@ -4,6 +4,7 @@
 /// 按扩展名推测、ImageSource 两种来源构造、注册表调度与自定义编解码器接入、
 /// 编码→解码往返保真、畸形输入的结构化错误，以及静态图降级为单帧动图
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -169,6 +170,25 @@ AURORA_TEST_CASE(decode_garbage_returns_error_not_crash) {
 AURORA_TEST_CASE(decode_missing_file_returns_error) {
     const auto decoded = image::ImageCodecRegistry::instance().decode_file("no/such/file.png");
     AURORA_TEST_CHECK_FALSE(decoded.ok());
+}
+
+AURORA_TEST_CASE(missing_codec_is_reported_as_unsupported_not_corrupt) {
+    // 魔数是 WebP、内容不是合法 WebP 的字节流：编解码器在案时该报「解不出来」（换文件），
+    // 不在案时该报「本构建没有该格式的解码通路」（补构建开关）。两者动作完全不同，报同一句
+    // 会让宿主把「没编 WebP」误判成「图片损坏」——默认构建三个 AURORA_ENABLE_IMAGE_* 全 OFF，
+    // WebP 正是唯一会走到这条分支的格式。
+    const std::vector<std::uint8_t> webp{'R', 'I', 'F', 'F', 0x00, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P'};
+    const auto names = image::ImageCodecRegistry::instance().registered();
+    const bool has_webp_codec = std::ranges::find(names, std::string{"webp"}) != names.end();
+
+    const auto decoded = image::ImageCodecRegistry::instance().decode_memory(webp);
+    AURORA_TEST_REQUIRE_FALSE(decoded.ok());
+    if (has_webp_codec) {
+        AURORA_TEST_CHECK_EQ(decoded.error().code_enum, ErrorCode::IOImageDecodeFailed);
+    } else {
+        AURORA_TEST_CHECK_EQ(decoded.error().code_enum, ErrorCode::GeneralNotSupported);
+        AURORA_TEST_CHECK_TRUE(decoded.error().message.find("webp") != std::string::npos);
+    }
 }
 
 AURORA_TEST_CASE(static_image_degrades_to_single_frame_animation) {

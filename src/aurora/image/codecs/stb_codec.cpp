@@ -64,4 +64,18 @@ class StbCodec : public ImageCodec {
 
 auto create_stb_codec() -> std::shared_ptr<ImageCodec> { return std::make_shared<StbCodec>(); }
 
+auto stb_covers_format(ImageFormat f) -> bool {
+    // 与本文件 `StbCodec::sniff` 的魔数集合同源：stb_image 覆盖的通用光栅格式中，
+    // 落在 `ImageFormat` 枚举里的只有这四种（tga/psd/hdr/pic/pnm 未单列枚举，嗅探也只收 HDR）。
+    switch (f) {
+        case ImageFormat::PNG:
+        case ImageFormat::JPEG:
+        case ImageFormat::GIF:
+        case ImageFormat::BMP:
+            return true;
+        default:
+            return false;
+    }
+}
+
 }  // namespace aurora::image

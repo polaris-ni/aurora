@@ -134,6 +134,19 @@ auto read_file_bytes(const std::filesystem::path &p) -> Result<std::vector<std::
     return buf;
 }
 
+/// @brief 本构建里是否存在能解该容器格式的通路（专用编解码器或通用兜底）。
+/// @param codecs 已注册的编解码器序列。
+/// @param fmt 嗅探得到的容器格式（Unknown 时调用方不应询问）。
+/// @return 任一可解码器主责该格式、或兜底解码器覆盖该格式时为 true。
+auto format_has_decoder(const std::vector<std::shared_ptr<ImageCodec>> &codecs, ImageFormat fmt) -> bool {
+    for (const auto &c : codecs) {
+        if (c->can_decode() && c->format() == fmt) {
+            return true;
+        }
+    }
+    return stb_covers_format(fmt);
+}
+
 auto decode_bytes(const std::vector<std::shared_ptr<ImageCodec>> &codecs, std::span<const std::uint8_t> data,
                   const DecodeOptions &opt) -> Result<Image> {
     // 第一遍：按嗅探匹配的解码器优先
@@ -151,6 +164,16 @@ auto decode_bytes(const std::vector<std::shared_ptr<ImageCodec>> &codecs, std::s
                 return r;
             }
         }
+    }
+    // 全部候选都解不出来时，必须把「本构建没有该格式的解码通路」与「字节本身坏了」分开报：
+    // 前者宿主补一个构建开关即可挽回，后者只能换文件。两者报同一句话会让宿主把「没编 WebP」
+    // 误判成「图片损坏」，进而去查数据而不是查构建配置（默认构建三个 AURORA_ENABLE_IMAGE_* 全 OFF，
+    // WebP 正是唯一会走到这条分支的格式）。
+    const ImageFormat sniffed = detect_format(data);
+    if (sniffed != ImageFormat::Unknown && !format_has_decoder(codecs, sniffed)) {
+        return make_error(ErrorCode::GeneralNotSupported,
+                          std::string("no decoder for ") + std::string(format_name(sniffed)) +
+                              " in this build (enable the matching AURORA_ENABLE_IMAGE_* option)");
     }
     return make_error(ErrorCode::IOImageDecodeFailed, "no registered codec could decode the image");
 }

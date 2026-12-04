@@ -26,9 +26,13 @@
 /// 加严，命中失败落 `net-tls-pin-mismatch`。二者不可互相替代：把 pin 当校验开关用会让「pin 没命中但
 /// 链可信」的连接静默通过，而链可信恰恰是中间人最擅长伪造的那一半。
 ///
+/// ALPN 的口径：宣告集合就是本库**真能讲**的协议集，多宣告一枚会让协商结果指向本库并不实现的
+/// 协议——握手成功之后第一帧就协议错位，而失败点离根因（宣告错了）隔着一整个连接生命周期。
+/// 本库的 HTTP 层目前只讲 HTTP/1.1，故只应宣告 `http/1.1`；`h2` 留到 HTTP/2 落地后再加。
+///
 /// @code
 /// aurora::net::TlsContext tls;
-/// tls.alpn_protocols = {"h2", "http/1.1"};
+/// tls.alpn_protocols = {"http/1.1"};
 /// aurora::net::TlsTransport::handshake(
 ///     std::move(stream), "example.com", tls, aurora::net::Cancellation{},
 ///     [](auto result) {
