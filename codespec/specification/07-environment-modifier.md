@@ -502,6 +502,23 @@ locale 沿 `Environment` 向下传播，两个注入点：
 
 **帧内一致**：设定当帧的离屏快照仍是旧档，新档自下一帧整帧生效——一帧之内不会出现半中半英的混排。
 
+**书写方向随 locale 联动**：`set_locale` 同时驱动根级 `Directionality`——`Locale::text_direction()` 按
+`script`（优先）与语言子标签推导方向（`Arab`/`Hebr`/`Thaa`/`Nkoo`/`Adlm`/`Syrc`/`Mand`/`Samr`/`Rohg`/`Yezi`
+或 `ar`/`he`/`fa`/`ur`/`ps`/`sd`/`ug`/`yi`/`dv`/`ckb` 等语种 → `RTL`，其余 `LTR`），故换到 RTL 语言后不必
+宿主再手工调 `set_directionality`。三条口径：
+
+- **宿主显式方向优先**：`set_directionality` 置了 `host_set` 时注入宿主那一档，locale 只在宿主从未表态时
+  决定方向；两路**每帧写同一槽位**，故宿主中途改口下一帧即生效（`Environment` 没有撤销接口，靠「覆盖」
+  而不是「注入/撤注」保持一致，locale 由 RTL 换回 LTR 同理）。
+- **未设 locale 且宿主未表态时完全不注入**：`explicit_text_direction` 返回 `nullopt`，shaping 保持按内容
+  guess——这是默认行为逐位不变的前提，也是混合内容（英文界面里嵌阿拉伯文）仍能自动判向的原因。
+- **代价**：显式 `set_locale` 之后方向随语言固定，纯内容猜测让位于 locale 表态。想让某段混排文本自行判向，
+  仍走控件级 `Text.direction`（最高优先）或子树 `Directionality` 注入。
+
+断言在 `itest_locale_injection`：`window_locale_drives_root_text_direction`（未设 → 不注入；`ar` → RTL；
+换回 `en` → LTR）与 `explicit_host_direction_wins_over_locale`（宿主置 RTL + locale 为 `en` → RTL，宿主
+中途改口下一帧生效）。
+
 **换档必须向下失效缓存**：脏标记只有向上通道（`mark_needs_layout` / `invalidate_display_list_up` 沿布局父链
 溯祖先），而文本在**布局期**按环境 locale 解析并缓存解析结果。若只标脏注入点自身，子树后代仍按「约束未变 ⇒
 复用布局缓存 / 回放 Display List」短路，内容就会冻结在旧档。故：

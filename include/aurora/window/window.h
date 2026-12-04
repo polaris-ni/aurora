@@ -13,6 +13,7 @@
 #include "aurora/app/perf_overlay.h"
 #include "aurora/core/accessibility.h"
 #include "aurora/core/aurora_assert.h"
+#include "aurora/core/directionality.h"
 #include "aurora/core/log.h"
 #include "aurora/core/result.h"
 #include "aurora/core/strict_mode.h"
@@ -652,6 +653,9 @@ class Window {
     /// `LocaleProvider` 仍按「最近祖先优先」覆盖此窗口级默认；从未设定时不注入，控件
     /// 回落缺省档（`Locale{}`）的口径不变。
     /// 换档自带一次整子树缓存失效：文本在布局期按环境解析，后代不失效即停在旧档（低频调用，代价可接受）。
+    /// 同时驱动根级书写方向：`Locale::text_direction()` 推导出的方向自下一帧起注入 `Directionality`，
+    /// 故 RTL 语言（ar/he/fa/ur…）开箱即 RTL；宿主显式 `set_directionality` 仍优先（口径见
+    /// `specification/07-environment-modifier.md` §6）。
     /// @param loc 生效 locale（language / script / region 共同参与词条选择与数字日期格式化）。
     auto set_locale(Locale loc) -> void {
         locale_ = std::move(loc);
@@ -959,6 +963,10 @@ class Window {
     /// @brief 换档挂起标志：`set_locale` 置位，`prepare_context` 注入该档的那一帧消费并清零
     ///        （消费时顺带做一次整子树缓存失效，见 `Widget::invalidate_subtree_caches`）。
     bool locale_pending_ = false;
+    /// @brief 上一帧注入的书写方向（nullopt = 未注入）。用于检出方向换档：
+    ///        与 locale / theme 不同，方向没有 setter 置挂起位（它由 locale 或进程级方向派生），
+    ///        故判据取「与上一帧注入值不同」——同在 `prepare_context` 里做整子树缓存失效。
+    std::optional<TextDirection> injected_direction_;
     ColorScheme os_scheme_ = ColorScheme::Unspecified;  ///< OS 明暗偏好快照（由 Application 推入）。
     /// @brief 主题换档挂起标志：`set_theme` / `set_theme_style` / `set_os_color_scheme` 在**解算输入
     ///        实际变化**时置位，`prepare_context` 注入新档的那一帧消费并清零（同 `locale_pending_` 口径）。
@@ -1308,6 +1316,29 @@ class Window {
         // 撤销接口，注入与否只取决于本 setter 是否被调用过，「未注入回落缺省档」口径因此保持稳定。
         if (locale_.has_value()) {
             root_env_.set<Locale>(*locale_);
+        }
+        // 书写方向随 locale 走（`set_locale` 一设定即每帧参与）：RTL 语言（ar/he/fa/ur…）开箱即
+        // RTL，不必宿主再手工接线 `set_directionality`。三处细节：
+        //  - **宿主显式方向优先**：`set_directionality` 置了 `host_set` 就写宿主的档，locale 只
+        //    在「宿主从未表态」时决定方向。两路都每帧写同一槽位，故宿主中途改口也能立刻生效
+        //    （`Environment` 没有撤销接口，靠「每帧覆盖」而不是「注入/撤注」保持一致）。
+        //  - **未设 locale 且宿主未表态时不注入**：`explicit_text_direction` 返回 nullopt，shaping
+        //    保持按内容 guess——这是默认行为逐位不变的前提。
+        //  - **换档要向下失效**：文本的层序与对齐都按方向解算，只改环境不失效会让后代停在旧方向
+        //    （与 locale / theme 换档同口径，判据取「与上一帧注入值不同」而非每帧清）。
+        std::optional<TextDirection> next_direction;
+        if (const Directionality &host_dir = current_directionality(); host_dir.host_set) {
+            next_direction = host_dir.direction;
+        } else if (locale_.has_value()) {
+            next_direction = locale_->text_direction();
+        }
+        if (next_direction != injected_direction_) {
+            injected_direction_ = next_direction;
+            root.widget().invalidate_subtree_caches();
+        }
+        if (next_direction.has_value()) {
+            root_env_.set<Directionality>(
+                Directionality{.direction = *next_direction, .host_set = current_directionality().host_set});
         }
         // 换档那一帧：整子树布局 / Display List 缓存清零。脏标记只向上溯达祖先，后代若不被失效
         // 就会沿用旧 locale 在布局期解析出的文本（见 `Widget::invalidate_subtree_caches`）。

@@ -62,4 +62,38 @@ AURORA_TEST_CASE(value_semantics_copy_is_independent) {
     AURORA_TEST_CHECK_EQ(mutated.tag(), std::string("pt-PT"));
 }
 
+AURORA_TEST_CASE(text_direction_is_rtl_for_rtl_languages) {
+    // 判据只收「没有 LTR 书写传统」的语种：RTL 语言推出 RTL，其余一律 LTR。
+    const aurora::Locale arabic{.language = "ar"};
+    AURORA_TEST_CHECK_EQ(arabic.text_direction(), aurora::TextDirection::RTL);
+    const aurora::Locale hebrew{.language = "he"};
+    AURORA_TEST_CHECK_EQ(hebrew.text_direction(), aurora::TextDirection::RTL);
+    const aurora::Locale persian{.language = "fa"};
+    AURORA_TEST_CHECK_EQ(persian.text_direction(), aurora::TextDirection::RTL);
+    const aurora::Locale urdu{.language = "ur"};
+    AURORA_TEST_CHECK_EQ(urdu.text_direction(), aurora::TextDirection::RTL);
+    // 历史子标签 iw（希伯来旧码）同口径。
+    const aurora::Locale legacy_hebrew{.language = "iw"};
+    AURORA_TEST_CHECK_EQ(legacy_hebrew.text_direction(), aurora::TextDirection::RTL);
+}
+
+AURORA_TEST_CASE(text_direction_is_ltr_for_default_and_cjk) {
+    AURORA_TEST_CHECK_EQ(aurora::Locale{}.text_direction(), aurora::TextDirection::LTR);
+    const aurora::Locale chinese{.language = "zh", .script = "Hans", .region = "CN"};
+    AURORA_TEST_CHECK_EQ(chinese.text_direction(), aurora::TextDirection::LTR);
+    const aurora::Locale japanese{.language = "ja"};
+    AURORA_TEST_CHECK_EQ(japanese.text_direction(), aurora::TextDirection::LTR);
+}
+
+AURORA_TEST_CASE(text_direction_prefers_explicit_script_over_language) {
+    // az / ku 这类双语种：语言级判定会漏，由 script 显式表态决定方向。
+    const aurora::Locale az_arab{.language = "az", .script = "Arab"};
+    AURORA_TEST_CHECK_EQ(az_arab.text_direction(), aurora::TextDirection::RTL);
+    const aurora::Locale ku_latin{.language = "ku", .script = "Latn"};
+    AURORA_TEST_CHECK_EQ(ku_latin.text_direction(), aurora::TextDirection::LTR);
+    // 认得的 LTR 文字同样以 script 定档，不会因为语言是 RTL 语种而误判。
+    const aurora::Locale ar_latin{.language = "ar", .script = "Latn"};
+    AURORA_TEST_CHECK_EQ(ar_latin.text_direction(), aurora::TextDirection::LTR);
+}
+
 }  // namespace aurora::test_cases::utest_locale

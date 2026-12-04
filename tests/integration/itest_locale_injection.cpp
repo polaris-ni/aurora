@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "aurora/aurora.h"
+#include "aurora/core/directionality.h"
 #include "aurora/i18n/locale.h"
 #include "aurora/i18n/localized_string.h"
 #include "aurora/i18n/message_catalog.h"
@@ -82,6 +83,35 @@ class LocaleObserver final : public Widget {
     });
     return found;
 }
+
+/// 逐帧记录本控件读到的根级方向注入（未注入记 nullopt）的叶子探针。
+class DirectionObserver final : public Widget {
+  public:
+    std::vector<std::optional<TextDirection>> seen;  ///< 每帧一条：布局阶段读到的环境方向。
+
+    [[nodiscard]] auto type_name() const -> const char * override { return "DirectionObserver"; }
+
+  protected:
+    auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        const auto *dir = ctx.environment<Directionality>();
+        seen.push_back(dir != nullptr ? std::optional<TextDirection>{dir->direction} : std::nullopt);
+        return c.max;
+    }
+
+    auto on_paint(Painter & /*p*/, const Rect & /*bounds*/, const BuildContext & /*ctx*/) -> void override {}
+};
+
+/// 宿主显式方向的现场还原：`set_directionality` 是进程级状态，用例结束后必须复位，
+/// 否则会污染同进程内按内容 guess 的其他用例（`Environment` 无撤销接口，故只能改回来）。
+class ScopedHostDirection {
+  public:
+    explicit ScopedHostDirection(TextDirection dir) { set_directionality(Directionality{.direction = dir}); }
+    ~ScopedHostDirection() { current_directionality() = Directionality{}; }
+    ScopedHostDirection(const ScopedHostDirection &) = delete;
+    auto operator=(const ScopedHostDirection &) -> ScopedHostDirection & = delete;
+    ScopedHostDirection(ScopedHostDirection &&) = delete;
+    auto operator=(ScopedHostDirection &&) -> ScopedHostDirection & = delete;
+};
 
 }  // namespace
 
@@ -152,6 +182,54 @@ AURORA_TEST_CASE(provider_state_switch_reresolves_message_text) {
     locale_state.set(Locale{.language = "en"});
     (void)win->present_root(node);
     AURORA_TEST_CHECK_EQ(rendered->accessibility_label(), std::string("count 3"));
+}
+
+AURORA_TEST_CASE(window_locale_drives_root_text_direction) {
+    // 未设 locale 且宿主未表态：不注入方向，shaping 保持按内容 guess（默认行为不变）。
+    auto win = make_window("locale_direction");
+    auto probe = std::make_shared<DirectionObserver>();
+    Node node{probe};
+    (void)win->present_root(node);
+    AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 1U);
+    AURORA_TEST_CHECK_FALSE(probe->seen[0].has_value());
+
+    // 换成 RTL 语言：自下一帧起根级方向为 RTL。
+    win->set_locale(Locale{.language = "ar"});
+    (void)win->present_root(node);
+    AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 2U);
+    AURORA_TEST_REQUIRE_MSG(probe->seen[1].has_value(), "locale drives root text direction from the next frame");
+    AURORA_TEST_CHECK_EQ(testing::require_value(probe->seen[1]), TextDirection::RTL);
+
+    // 再换回 LTR 语言：方向必须跟着回落（`Environment` 无撤销接口，靠每帧覆盖而非注入/撤注）。
+    win->set_locale(Locale{.language = "en"});
+    (void)win->present_root(node);
+    AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 3U);
+    AURORA_TEST_REQUIRE_MSG(probe->seen[2].has_value(), "direction follows the locale back to LTR");
+    AURORA_TEST_CHECK_EQ(testing::require_value(probe->seen[2]), TextDirection::LTR);
+}
+
+AURORA_TEST_CASE(explicit_host_direction_wins_over_locale) {
+    // 宿主显式 set_directionality 后，即便 locale 是 LTR 语言也以宿主为准。
+    const ScopedHostDirection guard{TextDirection::RTL};
+    auto win = make_window("locale_direction_host");
+    win->set_locale(Locale{.language = "en"});
+
+    auto probe = std::make_shared<DirectionObserver>();
+    Node node{probe};
+    (void)win->present_root(node);
+
+    AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 1U);
+    AURORA_TEST_REQUIRE_MSG(probe->seen[0].has_value(), "host direction is injected as the root value");
+    AURORA_TEST_CHECK_EQ(testing::require_value(probe->seen[0]), TextDirection::RTL);
+
+    // 宿主中途改口：下一帧即生效（两路都每帧写同一槽位）。
+    {
+        const ScopedHostDirection flip{TextDirection::LTR};
+        (void)win->present_root(node);
+        AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 2U);
+        AURORA_TEST_REQUIRE_MSG(probe->seen[1].has_value(), "host switch takes effect on the next frame");
+        AURORA_TEST_CHECK_EQ(testing::require_value(probe->seen[1]), TextDirection::LTR);
+    }
 }
 
 }  // namespace aurora::test_cases::itest_locale_injection
