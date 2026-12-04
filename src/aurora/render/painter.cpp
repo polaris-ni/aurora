@@ -2103,10 +2103,66 @@ auto Painter::blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *
     }
 }
 
+auto Painter::blend_color_block(int x0, int y0, const std::uint8_t *src, int w, int h, int pitch) -> void {
+    if (w <= 0 || h <= 0 || src == nullptr) {
+        return;
+    }
+    init_gamma_tables();  // 与覆盖度路径共用同一份表：混合统一在 sRGB 解码后的线性空间进行
+    for (int row = 0; row < h; ++row) {
+        const int y = y0 + row;
+        if (y < clip_y0_ || y > clip_y1_) {
+            continue;
+        }
+        const std::uint8_t *prow = src + (static_cast<std::size_t>(row) * static_cast<std::size_t>(pitch));
+        for (int col = 0; col < w; ++col) {
+            const int x = x0 + col;
+            if (x < clip_x0_ || x > clip_x1_) {
+                continue;
+            }
+            const std::uint8_t *px = prow + (static_cast<std::size_t>(col) * 4U);
+            const std::uint8_t sa = px[3];
+            if (sa == 0) {
+                continue;  // 预乘源：alpha 为 0 即完全透明（加速度上「整像素全零」占多数）
+            }
+            float cov = 1.0F;
+            if (has_rounded_clip_) {
+                for (const ClipRegion &cr2 : clip_stack_) {
+                    cov *= cr2.coverage(static_cast<float>(x), static_cast<float>(y));
+                }
+                if (cov <= 0.0F) {
+                    continue;
+                }
+            }
+            cov *= global_alpha_;
+            // FreeType 的彩色位图是**预乘** BGRA（实测所有通道恒 <= alpha）。反预乘出源色，
+            // 再交给与文本同一个 sRGB 内核：`lerp(dst, src, a)` 在线性空间里正是预乘源的
+            // `dst·(1-a) + src_premult`。逐像素调用（n=1）是因为每个像素的源色都不同，
+            // 覆盖度路径那套「整块同色 + 批量混合」在这里不成立。
+            const float inv = 255.0F / static_cast<float>(sa);
+            const auto unpremultiply = [inv](std::uint8_t v) -> std::uint8_t {
+                const float t = static_cast<float>(v) * inv;
+                return static_cast<std::uint8_t>(t > 255.0F ? 255.0F : (t + 0.5F));
+            };
+            const std::uint8_t sr = unpremultiply(px[2]);
+            const std::uint8_t sg = unpremultiply(px[1]);
+            const std::uint8_t sb = unpremultiply(px[0]);
+            const float a = (static_cast<float>(sa) / 255.0F) * cov;
+            const std::size_t i =
+                ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x)) * 4U;
+            blend_srgb_over_region(&pixels_[i], sr, sg, sb, a, a, a, 1);
+        }
+    }
+}
+
 namespace detail {
 auto GlyphBlitAccess::blend_block(Painter &painter, int x0, int y0, Color c, const std::uint8_t *src, int w, int h,
                                   int pitch, bool lcd, float src_alpha) -> void {
     painter.blend_subpixel_block(x0, y0, c, src, w, h, pitch, lcd, src_alpha);
+}
+
+auto GlyphBlitAccess::blend_color_block(Painter &painter, int x0, int y0, const std::uint8_t *src, int w, int h,
+                                        int pitch) -> void {
+    painter.blend_color_block(x0, y0, src, w, h, pitch);
 }
 }  // namespace detail
 

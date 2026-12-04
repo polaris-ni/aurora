@@ -3602,12 +3602,32 @@ struct WgpuRhi::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
                     *data.text, *data.font, opts, scale, render::TextAAMode::Supersample, cmd.color, origin_x, origin_y,
                     [this, &clip, &cmd](const render::GlyphAtlas::Entry &entry, render::GlyphAtlas::Mode mode, int dx0,
                                         int dy0, std::uint64_t glyph_key) {
-                        if (mode != render::GlyphAtlas::Mode::Gray) {
-                            return;  // 防御：GPU 路径恒灰度
+                        // 与 GL 后端同一口径：只承载 A8 覆盖度，LCD 不进来；彩色字形明确降级为
+                        // 「取 alpha 当覆盖度、用文字色填充」的单色剪影（形状位置正确、颜色丢失）。
+                        // 详见 codespec/specification/03-layout-render.md §8.2。
+                        if (mode == render::GlyphAtlas::Mode::Lcd) {
+                            return;
+                        }
+                        render::GlyphAtlas::Entry alpha_entry;
+                        const render::GlyphAtlas::Entry *slot_entry = &entry;
+                        if (mode == render::GlyphAtlas::Mode::Color) {
+                            alpha_entry.mode = render::GlyphAtlas::Mode::Gray;
+                            alpha_entry.left = entry.left;
+                            alpha_entry.top = entry.top;
+                            alpha_entry.width = entry.width;
+                            alpha_entry.rows = entry.rows;
+                            alpha_entry.pitch = entry.width;
+                            alpha_entry.advance = entry.advance;
+                            alpha_entry.buf.resize(static_cast<std::size_t>(entry.width) *
+                                                   static_cast<std::size_t>(entry.rows));
+                            for (std::size_t i = 0; i < alpha_entry.buf.size(); ++i) {
+                                alpha_entry.buf[i] = entry.buf[(i * 4U) + 3U];  // B,G,R,A → alpha
+                            }
+                            slot_entry = &alpha_entry;
                         }
                         // 取槽位可能触发页新建/淘汰（不 flush：wgpu 引用保活），须在
                         // begin_batch 之前完成。
-                        const GlyphSlotRect slot = acquire_glyph_slot(glyph_key, entry);
+                        const GlyphSlotRect slot = acquire_glyph_slot(glyph_key, *slot_entry);
                         if (slot.w <= 0 || slot.h <= 0) {
                             return;
                         }

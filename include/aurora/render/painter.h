@@ -514,6 +514,20 @@ class Painter {
     auto blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *src, int w, int h, int pitch, bool lcd,
                               float src_alpha) -> void;
 
+    /// @brief 彩色字形位图整块混合的内部实现（`detail::GlyphBlitAccess` 转发，不属于公共 API 面）。
+    ///
+    /// 与 `blend_subpixel_block` 的差别是**源自带颜色**：覆盖度模式下颜色由调用方给（整块同色），
+    /// 彩色字形则每个像素有各自的颜色与 alpha（emoji 的语义是用字形自身的颜色，不受文字色影响）。
+    /// 源是 FreeType 在 `FT_LOAD_COLOR` 下产出的**预乘** BGRA：混合按 `dst = src + dst·(1-a)`
+    /// 在 sRGB 解码后的线性空间进行，与其余混合口径一致。
+    /// @param x0 位图左上角 x（物理像素）。
+    /// @param y0 位图左上角 y（物理像素）。
+    /// @param src 位图首字节（每像素 4 字节，内存序 B,G,R,A，alpha 已预乘）。
+    /// @param w 位图宽（像素列数）。
+    /// @param h 位图行数。
+    /// @param pitch 位图行步长（字节）。
+    auto blend_color_block(int x0, int y0, const std::uint8_t *src, int w, int h, int pitch) -> void;
+
     struct ClipRegion {
         Rect rect;  ///< 裁剪矩形（物理像素）
         bool rounded = false;  ///< 是否圆角裁剪（叠加 SDF 覆盖度）

@@ -21,7 +21,9 @@ namespace {
     entry.rows = rows;
     entry.pitch = width;
     entry.advance = 5.5F;
-    const std::size_t factor = (mode == render::GlyphAtlas::Mode::Lcd) ? 3U : 1U;
+    const std::size_t factor = (mode == render::GlyphAtlas::Mode::Lcd)     ? 3U
+                               : (mode == render::GlyphAtlas::Mode::Color) ? 4U
+                                                                           : 1U;
     entry.buf.assign(static_cast<std::size_t>(width) * rows * factor, 0xAB);
     return entry;
 }
@@ -149,6 +151,18 @@ AURORA_TEST_CASE(clear_then_reuse_key_returns_new_payload) {
     AURORA_TEST_REQUIRE_NOT_NULL(found);
     AURORA_TEST_CHECK_EQ(found->width, 4);
     AURORA_TEST_CHECK_EQ(found->rows, 2);
+}
+
+AURORA_TEST_CASE(insert_then_find_preserves_color_entry) {
+    // 彩色条目每像素 4 字节（预乘 BGRA），宽度就是像素列数——不像 LCD 那样含 3× 子像素。
+    render::GlyphAtlas atlas;
+    atlas.insert(99, make_entry(render::GlyphAtlas::Mode::Color, 5, 3));
+    const auto *found = atlas.find(99);
+    AURORA_TEST_REQUIRE_NOT_NULL(found);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(found->mode), static_cast<int>(render::GlyphAtlas::Mode::Color));
+    AURORA_TEST_CHECK_EQ(found->width, 5);
+    AURORA_TEST_CHECK_EQ(found->rows, 3);
+    AURORA_TEST_CHECK_EQ(found->buf.size(), static_cast<std::size_t>(5 * 3 * 4));
 }
 
 }  // namespace aurora::test_cases::utest_glyph_atlas

@@ -15,27 +15,35 @@ struct GlyphAtlasAccess;
 ///
 /// 按 (face_id, glyph_index, px, mode) 缓存 FreeType 解码后的覆盖度位图，避免逐帧重复
 /// 光栅化。覆盖度以 A8（灰度 `Supersample`）或 RGB（ClearType `FT_RENDER_MODE_LCD` 子像素）
-/// 存储；LRU 淘汰防止 CJK 等大量字形导致内存无限增长。
+/// 存储；**彩色字形**（COLR / CBDT 等，FreeType 在 `FT_LOAD_COLOR` 下渲染为 BGRA）以
+/// 预乘 RGBA 存储，绘制时用自带颜色而不是文字颜色。LRU 淘汰防止 CJK 等大量字形导致内存
+/// 无限增长。
 ///
 /// 当前为逐字形缓存（内存连续、矩形稳定），后续可直接重排为连续纹理上传 GPU。
 class GlyphAtlas {
   public:
-    /// @brief 光栅化模式：与 `TextAAMode` 对应，决定条目缓冲的像素排布（A8 或 RGB 三通道）。
-    enum class Mode : std::uint8_t { Gray, Lcd };
+    /// @brief 光栅化模式：决定条目缓冲的像素排布。
+    ///
+    /// `Gray` / `Lcd` 是**覆盖度**（颜色由调用方给，`Lcd` 为三通道子像素覆盖率）；`Color` 是
+    /// **自带颜色**的预乘 RGBA——彩色字形（emoji 等）的语义是「用字形自身的颜色」，与
+    /// `TextAAMode` 无关，也不参与 ClearType 判定。
+    enum class Mode : std::uint8_t { Gray, Lcd, Color };
 
     /// @brief LRU 容量上限（超出后淘汰最久未用条目），防止 CJK 等大量字形内存膨胀。
     static constexpr std::size_t AURORA_MAX_ENTRIES = 4096;
 
     /// @brief 单个字形的光栅化缓存条目：包含 FreeType 解码后的覆盖度缓冲与布局度量。
     struct Entry {
-        Mode mode = Mode::Gray;  ///< 覆盖度缓冲的像素排布模式（Gray=A8，Lcd=RGB 三通道）
+        Mode mode = Mode::Gray;  ///< 缓冲排布模式（Gray=A8，Lcd=RGB 三通道，Color=预乘 BGRA）
         int left = 0;  ///< bitmap_left：字形相对起笔点的左偏移（px）
         int top = 0;  ///< bitmap_top：基线到字形顶部的偏移（px，向上为正）
-        int width = 0;  ///< 逻辑列数；LCD 下 RGB 缓冲宽为 3 * width
+        int width = 0;  ///< 逻辑列数；LCD 下 RGB 缓冲宽为 3 * width，Color 下每像素 4 字节
         int rows = 0;  ///< 缓冲行数（覆盖度缓冲纵向尺寸）
         int pitch = 0;  ///< 源缓冲每行字节（诊断用，缓存副本按 width 紧密排列）
         float advance = 0.0F;  ///< 字形前进量（px）
-        std::vector<std::uint8_t> buf;  ///< Gray: width*rows 的 A8；Lcd: 3*width*rows 的 RGB
+        /// @brief 像素缓冲：Gray = width*rows 的 A8；Lcd = 3*width*rows 的 RGB；
+        ///        Color = 4*width*rows 的预乘 RGBA（内存序 B,G,R,A）。
+        std::vector<std::uint8_t> buf;
     };
 
     /// @brief 查缓存；命中则更新 LRU 并返回条目指针，未命中返回 nullptr。

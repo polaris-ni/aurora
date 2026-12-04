@@ -230,11 +230,13 @@ auto find_glyph(const std::vector<FontFace *> &faces, unsigned cp, FontFace *&ff
 // [40]    mode         (1 bit, 0=normal/Gray, 1=Lcd)
 // [41]    italic       (1 bit)
 // [42]    embolden     (1 bit，合成粗体：常规与加粗字形位图不同，必须分键避免图集碰撞)
-[[nodiscard]] constexpr auto make_key(std::uint32_t face_id, std::uint32_t glyph_index, std::uint32_t px, bool mode,
-                                      bool italic, bool embolden) -> std::uint64_t {
+[[nodiscard]] constexpr auto make_key(std::uint32_t face_id, std::uint32_t glyph_index, std::uint32_t px,
+                                      std::uint8_t mode, bool italic, bool embolden) -> std::uint64_t {
+    // mode 占 2 位（0=Gray / 1=Lcd / 2=Color）：彩色字形与同字号的覆盖度条目必须分开缓存，
+    // 否则同一 (face, glyph, px) 会在两种排布之间互相命中。italic/embolden 顺延到 42/43 位。
     return static_cast<std::uint64_t>(face_id) << 32U | static_cast<std::uint64_t>(glyph_index) |
-           static_cast<std::uint64_t>(px) << 16U | static_cast<std::uint64_t>(mode ? 1 : 0) << 40U |
-           static_cast<std::uint64_t>(italic ? 1 : 0) << 41U | static_cast<std::uint64_t>(embolden ? 1 : 0) << 42U;
+           static_cast<std::uint64_t>(px) << 16U | static_cast<std::uint64_t>(mode) << 40U |
+           static_cast<std::uint64_t>(italic ? 1 : 0) << 42U | static_cast<std::uint64_t>(embolden ? 1 : 0) << 43U;
 }
 
 auto apply_italic(FT_Face face, bool italic) -> void {
@@ -936,9 +938,9 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                 continue;
             }
             const FT_Face face = sg.face->face;  // NOLINT
-            const std::uint64_t key = make_key(static_cast<std::uint32_t>(sg.face->id),
-                                               static_cast<std::uint32_t>(sg.gi), static_cast<std::uint32_t>(ctx.px),
-                                               mode == GlyphAtlas::Mode::Lcd, opts.italic, ctx.synthetic_bold);
+            std::uint64_t key = make_key(static_cast<std::uint32_t>(sg.face->id), static_cast<std::uint32_t>(sg.gi),
+                                         static_cast<std::uint32_t>(ctx.px), static_cast<std::uint8_t>(mode),
+                                         opts.italic, ctx.synthetic_bold);
             // 直通缓存优先：键比较命中即跳过图集哈希查找（命中时仍按 `find` 语义提升 LRU）。
             void *record = nullptr;
             const GlyphAtlas::Entry *e = glyph_probe_lookup(key);
@@ -953,41 +955,57 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                 // blit 只用 atlas 字段，跳过 FT_Load_Glyph 省下每字形 ~10µs（文本快路径关键）。
                 FT_Set_Pixel_Sizes(face, 0, ctx.px);
                 apply_italic(face, opts.italic);  // 与首绘同字形变换，保证逐位一致
-                FT_Load_Glyph(face, sg.gi, FT_LOAD_DEFAULT);
+                // FT_LOAD_COLOR 让 FreeType 对 COLR / CBDT 等彩色字形产出 BGRA 位图；对普通
+                // 字形是无副作用的标志位（不改变灰度/子像素渲染结果）。
+                FT_Load_Glyph(face, sg.gi, FT_LOAD_DEFAULT | FT_LOAD_COLOR);
                 const FT_GlyphSlot slot = face->glyph;  // NOLINT
                 // 合成粗体：加载后、渲染前加粗轮廓（strength 为 F26.6 像素）。仅可缩放轮廓有效。
                 if (ctx.synthetic_bold && (slot->format == FT_GLYPH_FORMAT_OUTLINE)) {
                     FT_Outline_Embolden(&slot->outline, ctx.embolden_strength);
                 }
                 FT_Render_Glyph(slot, mode == GlyphAtlas::Mode::Lcd ? FT_RENDER_MODE_LCD : FT_RENDER_MODE_NORMAL);
-                GlyphAtlas::Entry ne;
-                ne.mode = mode;
-                ne.left = slot->bitmap_left;
-                ne.top = slot->bitmap_top;
-                // LCD 模式下 FT 位图宽度为逻辑宽 ×3（RGB 子像素），但绘制循环按逻辑列遍历，
-                // 故 ne.width 存逻辑宽（bitmap.width/3）；Gray 模式两者一致。
-                ne.width =
-                    static_cast<int>(mode == GlyphAtlas::Mode::Lcd ? slot->bitmap.width / 3 : slot->bitmap.width);
-                ne.rows = static_cast<int>(slot->bitmap.rows);
-                ne.pitch = slot->bitmap.pitch;
-                ne.advance =
-                    (static_cast<float>(slot->advance.x) / 64.0F) + (ctx.synthetic_bold ? ctx.embolden_px : 0.0F);
-                // copy_w 为 FT 位图每行真实字节数（LCD 已含 3× 子像素宽度），与绘制循环的行步长一致。
-                const int copy_w = static_cast<int>(slot->bitmap.width);
-                ne.buf.resize(static_cast<std::size_t>(copy_w) * static_cast<std::size_t>(ne.rows));
-                const std::span<const std::uint8_t> src_span(
-                    slot->bitmap.buffer,
-                    static_cast<std::size_t>(slot->bitmap.pitch) * static_cast<std::size_t>(ne.rows));
-                for (int y = 0; y < ne.rows; ++y) {
-                    const std::size_t src_off =
-                        static_cast<std::size_t>(y) * static_cast<std::size_t>(slot->bitmap.pitch);
-                    const std::size_t dst_off = static_cast<std::size_t>(y) * static_cast<std::size_t>(copy_w);
-                    std::copy_n(src_span.subspan(src_off, static_cast<std::size_t>(copy_w)).begin(),
-                                static_cast<std::size_t>(copy_w),
-                                ne.buf.begin() + static_cast<std::ptrdiff_t>(dst_off));
+                // 彩色字形：自带颜色，故 AA 模式（子像素）与合成粗体（对位图无效）都不适用。
+                // 此时缓存键必须换成 Color 模式——否则会与同字号的灰度条目共用一条，
+                // 两种排布互相命中。换键后要再查一次（别的字号/路径可能已插入过）。
+                const bool colored = slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA;
+                if (colored) {
+                    key = make_key(static_cast<std::uint32_t>(sg.face->id), static_cast<std::uint32_t>(sg.gi),
+                                   static_cast<std::uint32_t>(ctx.px),
+                                   static_cast<std::uint8_t>(GlyphAtlas::Mode::Color), opts.italic, false);
+                    record = nullptr;
+                    e = detail::GlyphAtlasAccess::lookup(atlas(), key, record);
                 }
-                atlas().insert(key, std::move(ne));
-                e = detail::GlyphAtlasAccess::lookup(atlas(), key, record);
+                if (e == nullptr) {
+                    GlyphAtlas::Entry ne;
+                    ne.mode = colored ? GlyphAtlas::Mode::Color : mode;
+                    ne.left = slot->bitmap_left;
+                    ne.top = slot->bitmap_top;
+                    // LCD 模式下 FT 位图宽度为逻辑宽 ×3（RGB 子像素），但绘制循环按逻辑列遍历，
+                    // 故 ne.width 存逻辑宽（bitmap.width/3）。Gray / Color 下宽度即像素列数。
+                    ne.width = static_cast<int>(mode == GlyphAtlas::Mode::Lcd && !colored ? slot->bitmap.width / 3
+                                                                                          : slot->bitmap.width);
+                    ne.rows = static_cast<int>(slot->bitmap.rows);
+                    ne.pitch = slot->bitmap.pitch;
+                    ne.advance =
+                        (static_cast<float>(slot->advance.x) / 64.0F) + (ctx.synthetic_bold ? ctx.embolden_px : 0.0F);
+                    // copy_w 为 FT 位图每行真实字节数（LCD 已含 3× 子像素宽度、Color 为 4 字节/像素，
+                    // 均与绘制循环的行步长一致）。
+                    const int copy_w = static_cast<int>(slot->bitmap.width) * (colored ? 4 : 1);
+                    ne.buf.resize(static_cast<std::size_t>(copy_w) * static_cast<std::size_t>(ne.rows));
+                    const std::span<const std::uint8_t> src_span(
+                        slot->bitmap.buffer,
+                        static_cast<std::size_t>(slot->bitmap.pitch) * static_cast<std::size_t>(ne.rows));
+                    for (int y = 0; y < ne.rows; ++y) {
+                        const std::size_t src_off =
+                            static_cast<std::size_t>(y) * static_cast<std::size_t>(slot->bitmap.pitch);
+                        const std::size_t dst_off = static_cast<std::size_t>(y) * static_cast<std::size_t>(copy_w);
+                        std::copy_n(src_span.subspan(src_off, static_cast<std::size_t>(copy_w)).begin(),
+                                    static_cast<std::size_t>(copy_w),
+                                    ne.buf.begin() + static_cast<std::ptrdiff_t>(dst_off));
+                    }
+                    atlas().insert(key, std::move(ne));
+                    e = detail::GlyphAtlasAccess::lookup(atlas(), key, record);
+                }
             }
             if (record != nullptr) {
                 glyph_probe_store(key, record);
@@ -996,7 +1014,7 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
             // hb placement 偏移（x_off/y_off）已实现连字/复杂脚本的字形微位移。
             const int dx0 = floor_px(pen_x + sg.x_off) + e->left;
             const int dy0 = floor_px(pen_y + sg.y_off) - e->top;
-            sink(*e, mode, dx0, dy0, key);
+            sink(*e, e->mode, dx0, dy0, key);
 
             // 推进：hb 的 x_adv 已在物理 px 空间（已含 hinting/kerning/OT 特性），
             // 叠加 letter/word_spacing（dp 间距须乘 scale 换算到物理像素），与 metric 同源。
@@ -1050,7 +1068,11 @@ struct SoftwareBlitSink {
         -> void {
         // 字形位图通常只有十几行、每行不足十字：逐行调用时每行的入口检查、裁剪判定与源色
         // 查表会压过像素本身，故整块一次进内核；混合公式与写出口径逐字节不变。
-        if (mode == GlyphAtlas::Mode::Gray) {
+        if (mode == GlyphAtlas::Mode::Color) {
+            // 彩色字形自带颜色（预乘 BGRA），与文字色无关：整块按源自带色混合。
+            aurora::detail::GlyphBlitAccess::blend_color_block(*p, dx0, dy0, e.buf.data(), e.width, e.rows,
+                                                               e.width * 4);
+        } else if (mode == GlyphAtlas::Mode::Gray) {
             aurora::detail::GlyphBlitAccess::blend_block(*p, dx0, dy0, *c, e.buf.data(), e.width, e.rows, e.width,
                                                          false, static_cast<float>(c->a) / 255.0F);
         } else {
