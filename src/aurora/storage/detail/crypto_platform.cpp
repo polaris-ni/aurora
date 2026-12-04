@@ -138,13 +138,13 @@ void bind_symbol(LibCrypto &lib, const char *name, Fn &slot) {
 
 /// 解析并缓存 libcrypto（返回 nullptr 表示本机没有可用实现）。
 [[nodiscard]] auto lib_crypto() -> const LibCrypto * {
-    static const LibCrypto cached = []() -> LibCrypto {
+    static const LibCrypto RESOLVED = []() -> LibCrypto {
         // 版本化名优先：无版本号的那条通常是开发包装的同名软链，反而更少见于运行环境。
-        constexpr const char *AURORA_LIBCRYPTO_NAMES[] = {"libcrypto.so.3",  "libcrypto.so.1.1",
-                                                          "libcrypto.so",    "libcrypto.3.dylib",
-                                                          "libcrypto.dylib", "libcrypto.48.dylib"};
+        constexpr const char *libcrypto_names[] = {"libcrypto.so.3",  "libcrypto.so.1.1",
+                                                   "libcrypto.so",    "libcrypto.3.dylib",
+                                                   "libcrypto.dylib", "libcrypto.48.dylib"};
         LibCrypto out;
-        for (const char *name : AURORA_LIBCRYPTO_NAMES) {
+        for (const char *name : libcrypto_names) {
             void *h = dlopen(name, RTLD_NOW | RTLD_LOCAL);
             if (h != nullptr) {
                 out.handle = h;
@@ -170,13 +170,13 @@ void bind_symbol(LibCrypto &lib, const char *name, Fn &slot) {
                               out.encrypt_final != nullptr && out.decrypt_final != nullptr;
         return complete ? out : LibCrypto{};
     }();
-    return cached.handle != nullptr ? &cached : nullptr;
+    return RESOLVED.handle != nullptr ? &RESOLVED : nullptr;
 }
 
 /// EVP 上下文租约（RAII）。
 class EvpCtx {
   public:
-    explicit EvpCtx(const LibCrypto &lib) : lib_(&lib) { ctx_ = lib.ctx_new(); }
+    explicit EvpCtx(const LibCrypto &lib) : lib_(&lib), ctx_(lib.ctx_new()) {}
     ~EvpCtx() {
         if (ctx_ != nullptr) {
             lib_->ctx_free(ctx_);
@@ -300,8 +300,7 @@ auto random_bytes(std::span<std::uint8_t> out) -> bool {
     if (!f) {
         return false;
     }
-    f.read(reinterpret_cast<char *>(out.data()),
-           static_cast<std::streamsize>(out.size()));  // NOLINT(*-reinterpret-cast)
+    f.read(reinterpret_cast<char *>(out.data()), static_cast<std::streamsize>(out.size()));  // NOLINT(*-reinterpret-cast)
     return static_cast<std::size_t>(f.gcount()) == out.size();
 #endif
 }
@@ -440,10 +439,9 @@ auto gcm_open(std::span<const std::uint8_t, AURORA_GCM_KEY_BYTES> key,
     if (!ct.empty() && lib->decrypt_update(ctx.get(), out, &len, in, static_cast<int>(ct.size())) != 1) {
         return false;
     }
-    // EVP_CTRL_GCM_SET_TAG 的 ptr 形参是 `void *`，但它只读取标签。
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    // EVP_CTRL_GCM_SET_TAG 的 ptr 形参是 `void *`，但它只读取标签（须摘 const 才能过签名）。
     if (lib->ctx_ctrl(ctx.get(), AURORA_EVP_CTRL_GCM_SET_TAG, static_cast<int>(tag.size()),
-                      const_cast<std::uint8_t *>(tag.data())) != 1) {
+                      const_cast<std::uint8_t *>(tag.data())) != 1) {  // NOLINT(*-const-cast)
         return false;
     }
     // GCM 的认证在 final 里做：只有它返回 1 才说明标签匹配。

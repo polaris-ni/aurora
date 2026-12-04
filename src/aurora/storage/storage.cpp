@@ -83,7 +83,10 @@ auto Storage::create(const SqliteOptions &opts) -> Result<Storage> {
         return Result<Storage>{make_error(ErrorCode::StorageBackendUnavailable,
                                           "SQLite storage open failed: cannot open database or prepare schema")};
     }
-    return create(std::move(be), opts.encryption, std::filesystem::path(opts.path.string() + ".key"));
+    // 密钥文件落库文件旁边：路径解析与后端内部用同一份（resolve_path），空 path 不会派生出
+    // 裸 `.key` 相对当前工作目录、与库文件分家。
+    return create(std::move(be), opts.encryption,
+                  std::filesystem::path(SqliteBackend::resolve_path(opts).string() + ".key"));
 }
 #endif
 

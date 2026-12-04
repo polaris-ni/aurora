@@ -80,11 +80,17 @@ struct SqliteBackend::Impl {
     bool wal = false;
 };
 
+auto SqliteBackend::resolve_path(const SqliteOptions &opts) -> std::filesystem::path {
+    if (!opts.path.empty()) {
+        return opts.path;
+    }
+    return aurora::preferences::Preferences::default_config_dir() / "aurora_storage.db";
+}
+
 SqliteBackend::SqliteBackend(const SqliteOptions &opts) : impl_(std::make_unique<Impl>()) {
     std::filesystem::path path;
     if (!opts.in_memory) {
-        path = opts.path.empty() ? aurora::preferences::Preferences::default_config_dir() / "aurora_storage.db"
-                                 : opts.path;
+        path = resolve_path(opts);
         std::error_code ec;
         const auto parent = path.parent_path();
         if (!parent.empty()) {

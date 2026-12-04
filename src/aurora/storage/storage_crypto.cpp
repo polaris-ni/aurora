@@ -21,6 +21,7 @@ namespace {
 
 constexpr std::uint8_t AURORA_SEAL_VERSION = 1U;
 constexpr std::size_t AURORA_SEAL_HEADER = 18U;  // magic 4 + version 1 + marker 1 + nonce 12
+constexpr std::size_t AURORA_SEAL_NONCE_OFFSET = 6U;  // magic 4 + version 1 + marker 1
 // "AURS"：四字节魔数，用于在解封前识别「这是本实现的产物」。
 constexpr std::array<std::byte, 4> AURORA_SEAL_MAGIC{std::byte{0x41}, std::byte{0x55}, std::byte{0x52},
                                                      std::byte{0x53}};
@@ -117,12 +118,13 @@ auto AesGcmSealer::seal(std::span<const std::byte> plaintext, std::string_view c
     }
     const auto aad = build_aad(marker, context);
 
-    // 头单独组装再整段拷贝：偏移只出现在 std::copy 的迭代器算术里，不经裸指针。
+    // 头单独组装再整段拷贝：偏移经 span 的 subspan 表达，全程不碰裸指针算术。
     std::array<std::byte, AURORA_SEAL_HEADER> head{};
     std::copy(AURORA_SEAL_MAGIC.begin(), AURORA_SEAL_MAGIC.end(), head.begin());
     head[4] = static_cast<std::byte>(AURORA_SEAL_VERSION);
     head[5] = static_cast<std::byte>(marker);
-    std::transform(nonce.begin(), nonce.end(), head.begin() + 6,
+    auto head_tail = std::span<std::byte>{head}.subspan(AURORA_SEAL_NONCE_OFFSET);
+    std::transform(nonce.begin(), nonce.end(), head_tail.begin(),
                    [](std::uint8_t b) -> std::byte { return static_cast<std::byte>(b); });
 
     StorageBytes out(AURORA_SEAL_HEADER + plaintext.size() + detail::AURORA_GCM_TAG_BYTES, std::byte{0});

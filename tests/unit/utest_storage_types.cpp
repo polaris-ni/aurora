@@ -132,4 +132,26 @@ AURORA_TEST_CASE(filesystem_options_defaults_and_overrides) {
     AURORA_TEST_CHECK(custom.cross_process_lock);
 }
 
+AURORA_TEST_CASE(sqlite_options_encryption_defaults_and_overrides) {
+    // SqliteOptions 默认值：路径空（回退默认配置目录）、内存库关、WAL 开、静态加密关。
+    const aus::SqliteOptions opts;
+    AURORA_TEST_CHECK(opts.path.empty());
+    AURORA_TEST_CHECK(!opts.in_memory);
+    AURORA_TEST_CHECK(opts.wal);
+    AURORA_TEST_CHECK(!opts.encryption.enabled);
+    AURORA_TEST_CHECK(opts.encryption.key_source == aus::StorageKeySource::Keystore);
+    AURORA_TEST_CHECK(opts.encryption.custom_sealer == nullptr);
+
+    // 覆盖：内存库、关 WAL、开加密且主密钥由宿主给定（Keystore 路径依赖平台密钥库，不在类型层验证）。
+    const aus::StorageEncryptionOptions enc{
+        .enabled = true, .key_source = aus::StorageKeySource::HostProvided, .host_key = {1, 2, 3}};
+    const aus::SqliteOptions custom{
+        .path = "aurora_utest.db", .in_memory = true, .wal = false, .encryption = enc};
+    AURORA_TEST_CHECK_EQ(custom.path, std::filesystem::path{"aurora_utest.db"});
+    AURORA_TEST_CHECK(custom.in_memory);
+    AURORA_TEST_CHECK(!custom.wal);
+    AURORA_TEST_CHECK(custom.encryption.enabled);
+    AURORA_TEST_CHECK(custom.encryption.key_source == aus::StorageKeySource::HostProvided);
+}
+
 }  // namespace aurora::test_cases::utest_storage_types

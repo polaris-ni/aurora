@@ -7,6 +7,7 @@
 ///   - ClearType 子像素模式下彩色字形不变（彩色不进 LCD 通道）。
 ///   本机没有彩色字体时相关用例 SKIP——「这台机器没装 emoji 字体」不是库的缺陷。
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -77,19 +78,39 @@ constexpr Color AURORA_PROBE_BG{255, 255, 255, 255};
     return {best_x, best_y};
 }
 
-/// @brief 本机第一个真能画出 emoji 的族名（无则空串）。
+/// @brief 画布里是否存在真实彩色墨迹（最大通道差 ≥ 阈值的像素）。
 ///
-/// 判据是「画出来的确有墨迹」而不是「族能解析到面」：缺字会回退到默认族，`resolve_faces` 恒非空，
-/// 只看它会把「装了字体但没这个字形」误判成可用。
+/// 彩色 emoji 的语义本体是「带色相」；单色回退（灰度剪影）逐像素 r≈g≈b，通道差恒为 0。
+/// 阈值取 40：彩色字形的饱和色远超它，灰度 AA 的抗锯齿边只在灰阶内波动、不会触碰它。
+[[nodiscard]] auto has_chromatic_ink(const Painter &p) -> bool {
+    for (int y = 0; y < AURORA_PROBE_H; ++y) {
+        for (int x = 0; x < AURORA_PROBE_W; ++x) {
+            const Color c = p.get_pixel(x, y);
+            const int lo = std::min({c.r, c.g, c.b});
+            const int hi = std::max({c.r, c.g, c.b});
+            if (hi - lo >= 40) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// @brief 本机第一个真能画出**彩色** emoji 的族名（无则空串）。
+///
+/// 判据是「渲染结果真的带色相」而不是「族能解析到面」：缺字会回退到默认族，`resolve_faces`
+/// 恒非空、单色剪影照样有墨迹——只看这两条会把「装了字体但没这个字形/没彩色表」误判成可用，
+/// 后续断言在无彩色字体的机器上假红（Linux CI 实锤：回退字形随文字色走，被当成彩色判失败）。
 [[nodiscard]] auto find_color_family() -> std::string {
     for (const char *candidate : {"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"}) {
         const std::string family{candidate};
         if (render::resolve_faces(family, 400).empty()) {
             continue;
         }
+        // 探针用 Supersample（灰度 AA）：LCD 子像素模式自身就会引入通道差，会污染色相判据。
         const Painter probe = render_text(family, emoji_text(), Color{0, 0, 0, 255}, render::TextAAMode::Supersample);
         const auto [x, y] = strongest_pixel(probe);
-        if (x >= 0) {
+        if (x >= 0 && has_chromatic_ink(probe)) {
             return family;
         }
     }
