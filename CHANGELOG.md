@@ -140,6 +140,8 @@ freeze: minor-versions-are-additive
 
 ### Fixed
 
+- **JPEG 解码失败路径在 MSVC /O2 下不再崩溃**：libjpeg 错误回调此前以 `setjmp`/`longjmp` 恢复，而 MSVC CRT 的 `longjmp` 会对中间帧做 SEH 展开（Debug 实锤 `__FrameHandler4::FrameUnwindToState` 段错误）；改抛 C++ 异常后又暴露第二层——`/EHsc` 内含的 `/EHs` 文档化假设「extern "C" 函数不抛异常」，`/O2` 下异常穿越 libjpeg 的 extern "C" 帧后绕过 `catch` 直接终止进程（/Od 侥幸可用；GCC / Clang 无此假设故 CI 从未复现）。现 `jpeg_turbo_codec.cpp` 错误回调改抛 C++ 异常、decode / encode 以 try/catch 收口（顺带修复原 `longjmp` 路径错误时跳过局部对象析构的泄漏隐患，`quality` 的 `volatile` 防护随之删除），MSVC 编译器下该 TU 单独以 `/EHa` 编译（最小复现实验确认 /O2 下 catch 恢复正常）；encode 错误路径补上 `jpeg_mem_dest` 输出缓冲的释放。编解码器注册表的兜底解码会把任意非图像字节喂给所有未嗅探命中的解码器，故该失败路径必须对任何输入安全；五个 image 套件在 MSVC Debug / LLVM clang 全绿。
+
 - **`check_declared_gates` 在 CMake 3.31 上误报 489 项缺失**：声明门禁从 `CMakeLists.txt` 抽 `add_test` 名的正则把长括号收尾写成了 `]]`，CMake 3.31 生成的 `[=[name]=]` 形态因此一个都抽不到，全量 ctest 曾卡在 489/490。现收尾按 `]=]` 匹配，复跑 `[OK] 490 names`、全量 490/490 绿。
 - **`aurora_verify_tls_live` 在 macOS 无值班循环时握手回调永不到达**：探针走 `Landing` 等非 `Application` 载体，主线程没有 `MainQueue` 值班租约，网络完成回调投递后无人排空；现主线程先领 `MainQueue::on_duty` 租约、再以 `Landing::wait` 切片排空（该缺陷与平台无关，此前只在有帧循环的载体上被掩盖）。
 - **`ProxyEnvironment::from_system()` 在缺省 macOS 上误报配置非法**：系统代理例外表默认含 `169.254/16`，`NoProxy` 的 CIDR 解析器只认四段式，把省写形式判成畸形地址，于是「本机根本没配代理」也整份读取失败。现 `parse_cidr_entry` 先把不足四段的 IPv4 尾部补零（越界段值与主机位判据不变），`169.254/16` 与 `10/8` 按 `169.254.0.0/16` / `10.0.0.0/8` 落入同一匹配算式；`utest_net_proxy` 增例。

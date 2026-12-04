@@ -64,6 +64,16 @@ if (AURORA_ENABLE_IMAGE_JPEG)
     target_include_directories(aurora PRIVATE
             ${_JPEG_SRC}/src
             ${CMAKE_BINARY_DIR}/gen/jpeg)
+    # MSVC 的 /EHsc 内含 /EHs，其文档化语义是「假设 extern "C" 函数不抛异常」。JPEG 解码
+    # 错误恢复回调（error_exit）正是在 libjpeg 的 extern "C" 帧里抛出 C++ 异常：/O2 下
+    # 优化器落实该假设后，异常会绕过 decode()/encode() 的 catch 直接终止进程（Debug 的
+    # /Od 侥幸可用，/O2 实锤 abort）。该 TU 单独改 /EHa（异步模型，允许异常穿越
+    # extern "C" 帧，最小复现实验确认 /O2 下 catch 恢复正常）；GCC/Clang 无此假设，不动。
+    if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        set_source_files_properties(
+                "${AURORA_SOURCE_DIR}/src/aurora/image/codecs/jpeg_turbo_codec.cpp"
+                PROPERTIES COMPILE_OPTIONS "/EHa")
+    endif ()
     # 由模板生成 jconfig.h / jconfigint.h（MinGW/Windows 默认值）。
     # 仅编译 src/*.c（不含 simd/），故 WITH_SIMD / 算术编码一律关闭；
     # 下方临时设置与模板占位同名的变量供 @ONLY 替换，#cmakedefine 行在无对应变量时
