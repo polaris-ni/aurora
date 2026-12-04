@@ -14,6 +14,8 @@ enum class TransitionKind : std::uint8_t {
     Fade,  ///< 淡入淡出：旧页淡出 + 新页淡入
     Slide,  ///< 水平滑动：旧页左出 + 新页右入（整幅对开）
     Cupertino,  ///< 视差推入：新页整幅右入，旧页只左移三成并逐帧压暗（返回时反向）
+    Zoom,  ///< 缩放穿越：旧页放大淡出（1 → 1.12），新页自 0.88 放大淡入（对照 Material fade-through）
+    ContainersTransform,  ///< 容器变换：旧页缩回并淡出（1 → 0.92），新页自 0.92 放大淡入并轻微上抬
 };
 
 /// @brief 路由转场配置（specification/05-event-navigation.md §7.1）：驱动 NavigatorHost 的视觉合成。

@@ -726,7 +726,8 @@ player.attach(app.animator());
 - `push` / `push_replacement`：取**被推入**那条路由的配置。
 - `pop` / `pop_to_root`：取**正在离场**那条路由（即栈顶）的配置。声明了 `animated` 就按其形态 / 曲线 / 时长合成；未声明则退回缺省 `Fade` + `Curves::ease_in_out()` + 0.3 秒——缺省只是缺省，不代表配置被忽略。
 - 方向随导航动作翻转：`TransitionLayer` 构造带方向位（缺省正向），`push` / `push_replacement` 走正向——旧页左出、新页右入；`pop` / `pop_to_root` 置反向——旧页右出、新页左入。方向由动作决定而非路由声明，`RouteTransition` 不增字段；淡入淡出不读该位，像素与改动前逐位相同。
-- `TransitionKind` 三态：`Fade`（交叉淡变，无方向）、`Slide`（整幅平移：旧页左出、新页右入）、`Cupertino`（视差推入：新页整幅右入，旧页只左移三成并随进度压暗；返回时反向、离场页在上并逐帧提起压暗）。`Cupertino` 的两页在转场中段存在重叠区，故其层序按方向翻转——压入时新页在上，返回时离场页在上；`Fade` / `Slide` 仍是新页在上。`Slide` 与 `Cupertino` 都读方向位，`Fade` 不读。`RouteTransition` 的字段与缺省值不因本批改变。
+- `TransitionKind` 五态：`Fade`（交叉淡变，无方向）、`Slide`（整幅平移：旧页左出、新页右入）、`Cupertino`（视差推入：新页整幅右入，旧页只左移三成并随进度压暗；返回时反向、离场页在上并逐帧提起压暗）、`Zoom`（缩放穿越：旧页 1 → 1.12 放大淡出，新页 0.88 → 1 放大淡入）、`ContainersTransform`（容器变换：旧页 1 → 0.92 缩回淡出，新页 0.92 → 1 放大淡入并自下抬升 2% 层高）。`Cupertino` 的两页在转场中段存在重叠区，故其层序按方向翻转——压入时新页在上，返回时离场页在上；其余四种恒为新页在上。`Slide` / `Cupertino` 读方向位，`Fade` / `Zoom` / `ContainersTransform` 不读。`RouteTransition` 的字段与缺省值不因本批改变。
+- **缩放类走离屏合成**：`Painter` 没有「按矩形缩放绘制子树」的原语，故 `Zoom` / `ContainersTransform` 把每页先渲进一张与层同尺寸的离屏缓冲，再按「绕几何中心缩放 + 竖直偏移」的仿射矩阵 `composite` 回层（与 `Modifier` 的 Transform 同一手法）。代价是转场期间每帧两张全幅缓冲；收益是把「缩放」从「只能整幅平移」里解放出来，且**端点精确**——进度 0 与 1 处倍率恰为 1、偏移恰为 0，矩阵退化为平移，合成结果与直接绘制逐像素一致（`utest_navigator_host` 的收敛用例按端点像素钉死）。`Fade` / `Slide` / `Cupertino` 仍是直接绘制，路径与引入缩放前逐位不变。
 
 **声明式入口**：`PageRouteBuilder(Node root, std::string name = "")` 把「页面 + 转场」一次写成，链式 `set_animated(bool = true)` / `set_kind(TransitionKind)` / `set_curve(Curve)` / `set_duration(double)`，`transition()` 读回配置、`build()` 交出 `Route`。未调用 `set_animated` 时与 `RouteTransition{}` 的缺省一致（不动画、Fade、线性、0.3 秒）。
 
@@ -789,6 +790,8 @@ au::nav.push(au::PageRouteBuilder{detail_page(), "detail"}
 `Hero`（`navigation/hero.h`）构造 `Hero(std::string tag, Node child)`。
 
 同 `tag` 的源 / 目标 `Hero` 在 `Navigator` 转场期间被 `NavigatorHost` 配对，于 `TransitionLayer` 覆盖层上按转场进度 `lerp` 矩形 + 交叉淡变，形成「形变飞入」效果。
+
+- **形状插值**（`radius` 属性，dp，缺省 0 = 直角）：两端半径随进度线性插值，覆盖层按插值半径 `push_clip_rounded` 裁剪——「方角卡片 ↔ 胶囊」这类形状差因此逐帧过渡，而不是到终点突然换形。半径只在表态（>0）时落序列化键，负值入口即夹为 0；两端都为 0 时不进裁剪路径（零开销，与引入形状插值前逐位一致）。矩形仍是唯一的几何来源：形状插值只改裁剪轮廓，不参与布局。
 
 - **常态零开销**：仅当 `tag` 处于 morphing 时跳过自绘，由 `NavigatorHost` 经 `Provider<HeroRegistry>` 注入的注册表驱动。
 - `NavigatorHost` 持有注册表并在转场期注入子树环境。

@@ -96,6 +96,11 @@ class TransitionLayer : public Widget {
         Rect gb_new = bounds;
         double dim_old = 0.0;  // 压在旧页上的暗层不透明度（0..1）
         double dim_new = 0.0;  // 压在新页上的暗层不透明度（0..1）
+        // 缩放类（Zoom / ContainersTransform）的倍率与竖直偏移：几何矩形保持满幅，缩放交给矩阵。
+        float scale_old = 1.0F;
+        float scale_new = 1.0F;
+        float dy_old = 0.0F;
+        float dy_new = 0.0F;
         const auto w = static_cast<float>(bounds.size.width);
         if (kind_ == TransitionKind::Slide) {
             // 正向左出右入，反向右出左入。
@@ -133,6 +138,18 @@ class TransitionLayer : public Widget {
                     dim_new = AURORA_CUPERTINO_DIM * (1.0 - t);  // 露出过程中下层页由暗转亮
                 }
             }
+        } else if (kind_ == TransitionKind::Zoom || kind_ == TransitionKind::ContainersTransform) {
+            // 缩放类不走「矩形对开」，两页都留在原位、按绕中心的缩放 + 淡变合成（见下方绘制分支）。
+            // 这里只算两页的缩放倍率与竖直偏移，几何矩形保持满幅。
+            const bool containers = kind_ == TransitionKind::ContainersTransform;
+            scale_old = containers ? static_cast<float>(1.0 - (AURORA_CONTAINERS_SHRINK * t))
+                                   : static_cast<float>(1.0 + (AURORA_ZOOM_GROW * t));
+            scale_new = containers ? static_cast<float>(1.0 - (AURORA_CONTAINERS_SHRINK * (1.0 - t)))
+                                   : static_cast<float>(AURORA_ZOOM_SHRINK + ((1.0 - AURORA_ZOOM_SHRINK) * t));
+            if (containers) {
+                // 容器变换的「抬升」：新页自下方 2% 高度处升到位，旧页同时略微下沉，制造前后景分离。
+                dy_new = static_cast<float>(bounds.size.height * AURORA_CONTAINERS_LIFT * (1.0 - t));
+            }
         }
 
         // ---- Hero 共享元素：绘制前重置捕获态 ----
@@ -163,11 +180,23 @@ class TransitionLayer : public Widget {
             }
         };
 
-        const double alpha_old = (old_ && kind_ == TransitionKind::Fade) ? (1.0 - t) : 1.0;
-        const double alpha_new = (old_ && kind_ == TransitionKind::Fade) ? t : 1.0;
-        // 层序：Fade / Slide / Cupertino 压入都是新页在上；Cupertino 返回时离场页在上，下层页先画。
+        const double alpha_old = (old_ && (kind_ == TransitionKind::Fade || kind_ == TransitionKind::Zoom ||
+                                           kind_ == TransitionKind::ContainersTransform))
+                                     ? (1.0 - t)
+                                     : 1.0;
+        const double alpha_new = (old_ && (kind_ == TransitionKind::Fade || kind_ == TransitionKind::Zoom ||
+                                           kind_ == TransitionKind::ContainersTransform))
+                                     ? t
+                                     : 1.0;
+        // 层序：Fade / Slide / Cupertino / 缩放类压入都是新页在上；Cupertino 返回时离场页在上，下层页先画。
         const bool new_on_top = kind_ != TransitionKind::Cupertino || !reverse_;
-        if (new_on_top) {
+        // 缩放类走离屏合成（子树先渲一帧到单独缓冲，再按绕中心的缩放矩阵贴回）：两页都留在原位，
+        // 只有倍率与透明度在变。其余类型维持直接绘制，路径与引入缩放前逐位一致。
+        const bool scaled = kind_ == TransitionKind::Zoom || kind_ == TransitionKind::ContainersTransform;
+        if (scaled) {
+            paint_page_scaled(p, old_, bounds, scale_old, dy_old, alpha_old, /*is_target=*/false, ctx);
+            paint_page_scaled(p, new_, bounds, scale_new, dy_new, alpha_new, /*is_target=*/true, ctx);
+        } else if (new_on_top) {
             paint_page(old_, gb_old, alpha_old, dim_old, /*is_target=*/false);
             paint_page(new_, gb_new, alpha_new, dim_new, /*is_target=*/true);
         } else {
@@ -234,7 +263,49 @@ class TransitionLayer : public Widget {
     }
 
   private:
-    /// @brief 把新旧页中同 tag 的 Hero 配对，在插值矩形上交叉淡变绘制。
+    /// @brief 按「绕中心缩放 + 竖直偏移」把一页合成到本层。
+    ///
+    /// 子树先渲进一张离屏缓冲（与层同尺寸），再经仿射矩阵贴回——`Painter` 没有「按矩形缩放绘制
+    /// 子树」的原语，缩放只能走离屏合成（与 `Modifier` 的 Transform 同一手法）。开销是每帧两张
+    /// 全幅缓冲，只发生在缩放类转场期间（短时、两种类型），其余转场仍走直接绘制。
+    /// @param p 目标画布。
+    /// @param page 页节点（空则跳过）。
+    /// @param bounds 本层矩形（离屏尺寸与合成基准都取它）。
+    /// @param scale 绕几何中心的缩放倍率（1 = 恒等）。
+    /// @param dy 额外竖直偏移（dp，正值向下）。
+    /// @param alpha 合成透明度。
+    /// @param is_target true = 新页（决定 Hero 采集来源）。
+    /// @param ctx 构建上下文。
+    auto paint_page_scaled(Painter &p, Node &page, const Rect &bounds, float scale, float dy, double alpha,
+                           bool is_target, const BuildContext &ctx) -> void {
+        if (!page) {
+            return;
+        }
+        if (hero_reg_) {
+            hero_reg_->capture_mode = is_target ? HeroRegistry::CaptureMode::Target : HeroRegistry::CaptureMode::Source;
+        }
+        const int w = std::max(1, static_cast<int>(bounds.size.width));
+        const int h = std::max(1, static_cast<int>(bounds.size.height));
+        Painter sub;
+        sub.set_scale(p.scale());
+        sub.begin(w, h);
+        page.widget().paint(sub,
+                            Rect{.origin = Point{.x = 0.0F, .y = 0.0F},
+                                 .size = Size{.width = static_cast<float>(w), .height = static_cast<float>(h)}},
+                            ctx);
+        const float lcx = static_cast<float>(w) * 0.5F;
+        const float lcy = static_cast<float>(h) * 0.5F;
+        // 矩阵：先绕离屏中心缩放，再移到本层的绝对位置（并加竖直偏移）。
+        const Matrix2D m = Matrix2D::from_translate(bounds.origin.x, bounds.origin.y + dy)
+                               .compose(Matrix2D::from_translate(lcx, lcy))
+                               .compose(Matrix2D::from_scale(scale, scale))
+                               .compose(Matrix2D::from_translate(-lcx, -lcy));
+        p.set_alpha(alpha);
+        p.composite(std::move(sub), m);
+        p.set_alpha(1.0);
+    }
+
+    /// @brief 把新旧页中同 tag 的 Hero 配对，在插值矩形与插值圆角上交叉淡变绘制。
     auto draw_hero_morph(Painter &p, const BuildContext &ctx, double t) const -> void {
         for (auto &[tag, src] : hero_reg_->source) {
             auto it = hero_reg_->target.find(tag);
@@ -243,6 +314,14 @@ class TransitionLayer : public Widget {
             }
             HeroEntry &dst = it->second;
             const Rect r = lerp(src.bounds, dst.bounds, t);
+            // 形状插值：两端的圆角半径随进度线性过渡，覆盖层按插值半径裁剪——这是「矩形 lerp +
+            // 交叉淡变」之外新增的那一半：卡片从直角方框变成胶囊、或从胶囊变回方框时，中间帧的
+            // 形状是连续的，不再是一路方角突然换形。
+            const float radius = src.radius + ((dst.radius - src.radius) * static_cast<float>(t));
+            const bool clip = radius > 0.0F;
+            if (clip) {
+                p.push_clip_rounded(r, radius);
+            }
             if (t < 1.0) {
                 p.set_alpha(1.0 - t);
                 src.child.widget().paint(p, r, ctx);
@@ -252,6 +331,9 @@ class TransitionLayer : public Widget {
                 p.set_alpha(t);
                 dst.child.widget().paint(p, r, ctx);
                 p.set_alpha(1.0);
+            }
+            if (clip) {
+                p.pop_clip();
             }
             if (morphing_ != nullptr) {
                 morphing_->insert(tag);
@@ -271,6 +353,10 @@ class TransitionLayer : public Widget {
 
     static constexpr float AURORA_CUPERTINO_PARALLAX = 0.3F;  ///< 视差推入时下层页位移比例（× 层宽）
     static constexpr double AURORA_CUPERTINO_DIM = 0.12;  ///< 下层页最大压暗不透明度（0..1）
+    static constexpr float AURORA_ZOOM_SHRINK = 0.88F;  ///< 缩放穿越：新页起始倍率（1 → 由它升到 1）
+    static constexpr float AURORA_ZOOM_GROW = 0.12F;  ///< 缩放穿越：旧页最大放大增量（1 → 1.12）
+    static constexpr float AURORA_CONTAINERS_SHRINK = 0.08F;  ///< 容器变换：旧页缩小量 / 新页起始差（1 ∓ 0.08）
+    static constexpr float AURORA_CONTAINERS_LIFT = 0.02F;  ///< 容器变换：新页起始下移量（× 层高）
 
     Node old_;  ///< 旧页子树（转场结束由 NavigatorHost 丢弃）
     Node new_;  ///< 新页子树

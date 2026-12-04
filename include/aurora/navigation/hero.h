@@ -15,6 +15,7 @@ namespace aurora {
 /// 供 `TransitionLayer` 覆盖层做几何插值绘制。
 struct HeroEntry {
     Rect bounds{};  ///< 该 Hero 在所属页面内的绝对包围盒（paint 阶段捕获）。
+    float radius = 0.0F;  ///< 该 Hero 的圆角半径（dp，0 = 直角；覆盖层按两端插值后裁剪）。
     Node child;  ///< 共享元素内容（用于覆盖层插值绘制）。
 };
 
@@ -51,11 +52,23 @@ class Hero : public SingleChild {
     /// @param t 新标签（移入）。
     auto set_tag(std::string t) -> void { tag_ = std::move(t); }
 
+    /// @brief 共享元素的圆角半径（dp）。
+    /// @return 当前半径；0 表示直角。
+    [[nodiscard]] auto radius() const -> float { return radius_; }
+
+    /// @brief 设置圆角半径：转场期覆盖层按源/目标两端的半径插值后裁剪，故「方角卡片 ↔ 胶囊」
+    ///        这类形状差会逐帧过渡，而不是到终点突然换形。
+    /// @param r 半径（dp，负值夹为 0）。
+    auto set_radius(float r) -> void { radius_ = r > 0.0F ? r : 0.0F; }
+
     /// @brief 序列化：先输出基类公共属性，再写入 tag 字段。
     /// @param props 待填充的属性 JSON 对象。
     auto serialize_props(Json &props) const -> void override {
         Widget::serialize_props(props);
         props.set("tag", tag_);
+        if (radius_ > 0.0F) {
+            props.set("radius", static_cast<double>(radius_));
+        }
     }
     /// @brief 反序列化：读取基类公共属性；props 含 tag 字段时更新标签。
     /// @param props 来源属性 JSON 对象。
@@ -63,6 +76,9 @@ class Hero : public SingleChild {
         Widget::deserialize_props(props);
         if (props.contains("tag")) {
             tag_ = props.at("tag")->as_or<std::string>("");
+        }
+        if (props.contains("radius")) {
+            set_radius(static_cast<float>(props.at("radius")->as_or<double>(0.0)));
         }
     }
     /// @brief 单子控件：序列化重建时取首个子节点作为 child。
@@ -85,7 +101,8 @@ class Hero : public SingleChild {
     /// @return 恒为 false。
     [[nodiscard]] auto can_cache_display_list() const -> bool override { return false; }
 
-    /// @brief 自描述：名称 Hero，属性 tag（string，共享元素配对键，非必填），无事件，单子策略，附用法示例。
+    /// @brief 自描述：名称 Hero，属性 tag（string，共享元素配对键）、radius（number，形状插值半径），
+    ///        无事件，单子策略，附用法示例。
     /// @return 该控件的 WidgetDescriptor 快照。
     [[nodiscard]] auto describe() const -> WidgetDescriptor override {
         return WidgetDescriptor{
@@ -97,6 +114,12 @@ class Hero : public SingleChild {
                      .default_value = "",
                      .required = false,
                      .note = "Shared element pairing key"},
+                    {.name = "radius",
+                     .type = "number",
+                     .default_value = "0",
+                     .required = false,
+                     .note = "Corner radius for shape morphing (dp)",
+                     .json_type = "number"},
                 },
             .events = {},
             .children_policy = "single",
@@ -118,9 +141,9 @@ class Hero : public SingleChild {
             const auto reg = *regp;  // 拷贝 shared_ptr 以获得非 const 访问（共享同一 HeroRegistry 实例）。
             // 始终先捕获几何（即便处于 morphing 也要供覆盖层绘制），再决定是否跳过自绘。
             if (reg->capture_mode == HeroRegistry::CaptureMode::Source) {
-                reg->source[tag_] = HeroEntry{.bounds = bounds, .child = child_};
+                reg->source[tag_] = HeroEntry{.bounds = bounds, .radius = radius_, .child = child_};
             } else if (reg->capture_mode == HeroRegistry::CaptureMode::Target) {
-                reg->target[tag_] = HeroEntry{.bounds = bounds, .child = child_};
+                reg->target[tag_] = HeroEntry{.bounds = bounds, .radius = radius_, .child = child_};
             }
             if (reg->morphing.contains(tag_)) {
                 return;  // 转场期交给覆盖层绘制，跳过自绘，避免双重影像。
@@ -131,6 +154,7 @@ class Hero : public SingleChild {
 
   private:
     std::string tag_;
+    float radius_ = 0.0F;  ///< 形状插值半径（dp，0 = 直角）
 };
 
 }  // namespace aurora

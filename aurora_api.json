@@ -1446,6 +1446,12 @@
           "note": "Shared element pairing key"
         },
         {
+          "name": "radius",
+          "type": "number",
+          "note": "Corner radius for shape morphing (dp)",
+          "default_expr": "0"
+        },
+        {
           "name": "width",
           "type": "Length",
           "default": "auto"

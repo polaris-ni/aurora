@@ -14,7 +14,9 @@
 
 #include "aurora/environment/build_context.h"
 #include "aurora/event/dispatcher.h"
+#include "aurora/navigation/hero.h"
 #include "aurora/navigation/navigator_host.h"
+#include "aurora/navigation/transition_layer.h"
 #include "aurora/render/painter.h"
 #include "framework/aurora_test.h"
 
@@ -704,6 +706,55 @@ AURORA_TEST_CASE(edge_swipe_ignores_vertical_drag) {
     disp.dispatch_mouse(host, release);
     AURORA_TEST_CHECK_EQ(host.navigator().depth(), 2U);
     AURORA_TEST_CHECK_EQ(display_types(host)[0], std::string{"Provider"});
+}
+
+AURORA_TEST_CASE(zoom_and_containers_transitions_converge_to_their_endpoints) {
+    // 缩放类转场走离屏合成（子树先渲一张缓冲、再按绕中心的缩放矩阵贴回）。这条钉的是矩阵的
+    // 收敛性：进度 0 只能看到旧页、进度 1 只能看到新页，且倍率在端点回到 1——矩阵把中心或偏移
+    // 算错时，端点画面会出现错位或空隙，下面两条像素断言立刻转红。
+    for (const TransitionKind kind : {TransitionKind::Zoom, TransitionKind::ContainersTransform}) {
+        State<double> progress{0.0};
+        TransitionLayer layer(solid_page(Color{255, 0, 0}), solid_page(Color{0, 0, 255}), &progress, kind);
+        BuildContext const ctx;
+        layer.mount(ctx);
+        (void)layer.layout(bounded(80.0F, 60.0F), ctx);
+
+        Painter start;
+        start.begin(80, 60);
+        layer.paint(start, full_rect(80.0F, 60.0F), ctx);
+        AURORA_TEST_CHECK_EQ(start.get_pixel(40, 30), Color{255, 0, 0});  // 起点只有旧页
+
+        progress.set(1.0);
+        Painter end;
+        end.begin(80, 60);
+        layer.paint(end, full_rect(80.0F, 60.0F), ctx);
+        AURORA_TEST_CHECK_EQ(end.get_pixel(40, 30), Color{0, 0, 255});  // 终点只有新页且已复位
+        layer.unmount();
+    }
+}
+
+AURORA_TEST_CASE(hero_radius_survives_serialize_roundtrip) {
+    // 形状插值的半径是 Hero 的属性：序列化只在 >0 时落键（直角是默认、不占盘），反序列化夹掉负值。
+    Hero hero("card", solid_page(Color{0, 0, 0}));
+    AURORA_TEST_CHECK_NEAR(hero.radius(), 0.0F, 1e-6F);
+
+    Json plain = Json::object();
+    hero.serialize_props(plain);
+    AURORA_TEST_CHECK_FALSE(plain.contains("radius"));
+
+    hero.set_radius(24.0F);
+    AURORA_TEST_CHECK_NEAR(hero.radius(), 24.0F, 1e-6F);
+    Json with_radius = Json::object();
+    hero.serialize_props(with_radius);
+    AURORA_TEST_REQUIRE_TRUE(with_radius.contains("radius"));
+
+    Hero restored("card", solid_page(Color{0, 0, 0}));
+    restored.deserialize_props(with_radius);
+    AURORA_TEST_CHECK_NEAR(restored.radius(), 24.0F, 1e-6F);
+
+    // 负值夹为 0（直角），不让负半径进裁剪路径。
+    hero.set_radius(-5.0F);
+    AURORA_TEST_CHECK_NEAR(hero.radius(), 0.0F, 1e-6F);
 }
 
 }  // namespace aurora::test_cases::utest_navigator_host
