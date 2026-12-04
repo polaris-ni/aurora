@@ -122,7 +122,12 @@ auto LibDbus::instance() -> const LibDbus & {
             h = ::dlopen("libdbus-1.so", RTLD_NOW | RTLD_LOCAL);
         }
         if (h == nullptr) {
-            return a;  // 无 libdbus：loaded=false，桥整体降级
+            // 无 libdbus：桥整体降级。这条必须留痕——握手失败那几处都有 degraded 诊断，唯独
+            // 「库根本加载不了」原本是静默返回，宿主只看到 accessibility_provider() 恒 nullptr，
+            // 分不清「缺运行库」与「没有读屏在线」。打一次就够（`instance()` 是进程级单例）。
+            Diagnostics::warn("AtspiBridge: libdbus-1 not loadable (dlopen failed), accessibility bridge degraded",
+                              "aurora.atspi", {});
+            return a;  // loaded=false，桥整体降级
         }
         bool ok = true;
         const auto bind = [&ok, h](const char *name, auto &dst) {

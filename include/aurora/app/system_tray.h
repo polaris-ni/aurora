@@ -15,15 +15,24 @@ namespace aurora {
 /// - **macOS**：同一文件的公共方法转发到 `src/aurora/app/detail/macos_tray.cpp` 的
 ///   `NSStatusItem` 桥（tooltip / 状态栏图像 / `NSMenu` / 系统通知等价气泡），由
 ///   `AURORA_BACKEND_MACOS` 裁剪；
-/// - 其余平台 / Headless：所有方法为 no-op（仅记录 `last_balloon_message` 供测试）。
+/// - 其余平台 / Headless：所有方法为 no-op（仅记录 `last_balloon_message` 供测试）；宿主应先用
+///   `SystemTray::is_supported()` 判断要不要建托盘 UI。
 ///
 /// @note Thread: main-thread only
 /// @note Side-effects: none (interacts with OS tray)
 /// @note Rebuildable: no
 class SystemTray {
   public:
+    /// @brief 本构建的平台是否提供系统托盘。
+    /// @return Windows / macOS 构建为 true；其余平台（含 Headless）为 false。
+    /// @note 这是**编译期事实**，与运行期成败无关（图标注册失败仍走既有结果路径，不在此位体现）。
+    ///       缺位平台上构造与全部方法均为 no-op，故宿主应先问这一位再决定要不要建托盘 UI，
+    ///       而不是建完再期待它出现——「静默 no-op」是本位存在的原因（口径与
+    ///       `OsHotkeyRegistry::enabled()` 一致：能力查询由组件自己给，不另设第二个真相源）。
+    [[nodiscard]] static auto is_supported() -> bool;
+
     /// @brief 构造：记录悬浮提示并创建平台托盘（Windows 隐藏消息窗口 + 图标；macOS 状态栏项）；
-    /// 其余平台为 no-op。
+    /// 其余平台为 no-op（并打一条一次性诊断，避免「建了却什么也没出现」被当成 bug 静默排查）。
     /// @param title 悬浮提示文字。
     /// @param icon_path 图标文件路径（空串 = 默认应用图标）。
     explicit SystemTray(std::string title, const std::string &icon_path = "");

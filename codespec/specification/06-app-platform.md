@@ -644,7 +644,7 @@ app.set_on_os_color_scheme([](au::ColorScheme s) { apply_chrome_scheme(s); });
 
 ### 6.4 Linux 无障碍桥（AT-SPI2）
 
-**分层与 Win32 UIA 同构**，翻译目标换成 AT-SPI2 D-Bus 协议：语义树快照（平台中立）→ 中立折算层（`src/aurora/window/detail/atspi_protocol.{h,cpp}`：`AtspiModel` 把 `a11y::TreeSnapshot` 投影为 id 寻址的 AT-SPI 对象表，角色/状态/接口/几何/文本偏移全部在此折算，**零 D-Bus 依赖**，无头单测 `utest_atspi_protocol` 全覆盖）→ 传输桥（`src/aurora/window/detail/atspi_bridge.{h,cpp}`：运行时 `dlopen("libdbus-1.so.3")` + 对象注册表 + `Socket.Embed` 握手，实现 `a11y::Provider`）。编译门控 = `AURORA_PLATFORM_LINUX ∧ (AURORA_BACKEND_X11 ∨ AURORA_BACKEND_WAYLAND)`；libdbus 缺失、无会话总线、`org.a11y.Bus` 不可达或 **`NO_AT_BRIDGE=1`**（GNOME 惯例显式免提）⇒ `create()` 恒返回 `nullptr`，整桥静默降级。总线地址可经 **`AT_SPI_BUS_ADDRESS`** 直给（跳过 `org.a11y.Bus.GetAddress` 查询）。
+**分层与 Win32 UIA 同构**，翻译目标换成 AT-SPI2 D-Bus 协议：语义树快照（平台中立）→ 中立折算层（`src/aurora/window/detail/atspi_protocol.{h,cpp}`：`AtspiModel` 把 `a11y::TreeSnapshot` 投影为 id 寻址的 AT-SPI 对象表，角色/状态/接口/几何/文本偏移全部在此折算，**零 D-Bus 依赖**，无头单测 `utest_atspi_protocol` 全覆盖）→ 传输桥（`src/aurora/window/detail/atspi_bridge.{h,cpp}`：运行时 `dlopen("libdbus-1.so.3")` + 对象注册表 + `Socket.Embed` 握手，实现 `a11y::Provider`）。编译门控 = `AURORA_PLATFORM_LINUX ∧ (AURORA_BACKEND_X11 ∨ AURORA_BACKEND_WAYLAND)`；libdbus 缺失、无会话总线、`org.a11y.Bus` 不可达或 **`NO_AT_BRIDGE=1`**（GNOME 惯例显式免提）⇒ `create()` 恒返回 `nullptr`，整桥降级。**降级必须留痕**：libdbus 不可加载（`dlopen` 两条候选名都失败）与握手任一环节失败都经 `Diagnostics::warn`（tag `aurora.atspi`）报一次成因——「缺运行库」与「有总线但哪步断了」必须可区分，否则宿主只看得到 `accessibility_provider()` 恒 `nullptr` 而无法归因。宿主侧判据：**首个 `set_accessibility_root` 之后** `accessibility_provider()` 仍为 `nullptr` 即桥不可用（构造在首个根注入时一次性尝试，故该判据不受「尚未建桥」干扰）。总线地址可经 **`AT_SPI_BUS_ADDRESS`** 直给（跳过 `org.a11y.Bus.GetAddress` 查询）。
 
 **激活模型与 Win32 不同：宿主侧一次性尝试，而非平台查询驱动。** X11/Wayland 后端没有 `WM_GETOBJECT` 这类「读屏在线才出现」的查询信号（总线订阅对 app 不可见），故桥在**首个 `set_accessibility_root` 注入**时构造（`atspi_attempted` 一次性置位，失败 = 永久降级不再重试）；构造即向注册表 `Embed` 请求挂接。无读屏桌面下代价为一次总线握手 + 惰性方法派发；建树同步点 `sync_point()` 由「方法派发」与「帧循环 dirty」双侧驱动（见下文事件通道），首帧之前仍不构建语义树。
 
@@ -870,6 +870,13 @@ macOS 原生腿以 `runModal` 在调用线程内阻塞到用户作答；桌面�
 - **Win32**：经 `Shell_NotifyIcon` + 隐藏消息窗口实现，支持图标、气泡、激活回调 `on_activate` 与右键菜单。
 - **macOS**：`NSStatusBar` 的 `NSStatusItem`（AppKit 细节在 `src/aurora/app/detail/macos_tray.cpp`）——`set_title` 映射状态按钮 tooltip；`set_icon` 映射状态栏图像（空路径回退应用图标、按 18×18 点归一）；`show` / `hide` 切换状态项可见性；`set_context_menu` 重建 `NSMenu`（子菜单、勾选、禁用、分隔符逐项映射，叶子点击按扁平索引路由回 `MenuItem::on_click`）；无菜单时状态按钮的 target-action 触发 `on_activate`。`NSMenu` 根与子菜单一律 `autoenablesItems = NO`，否则 AppKit 会按 responder chain 改写声明式的 `enabled`。
 - **其余平台**：no-op（仅记录 `last_balloon_message`）。
+
+**缺位平台必须可预判，不许只靠「建了看有没有出现」**：`SystemTray::is_supported()` 是静态能力查询
+（Windows / macOS 为 `true`，其余含 Headless 为 `false`），宿主据此决定要不要建托盘 UI；缺位平台上
+构造会打一条一次性 `AURORA_LOG_WARN`（说明是平台缺位、且应先用该位预判），避免「托盘没出现」被当成
+应用代码 bug 静默排查。能力查询由组件自己给而不进 `PlatformCapabilities`——后者是全平台快照、
+每加一位都要九家后端同步翻位，而「本构建有没有托盘」是编译期事实，与 `OsHotkeyRegistry::enabled()`
+同款口径；两处各设一位会形成第二个真相源。
 
 **气泡语义的平台折算**：macOS 没有「托盘气泡」概念，`show_balloon` 复用本库系统通知（标识 `aurora-tray-balloon`，见 §8.7）；该通路要求 `.app` 包，裸可执行文件下按结构化失败记 WARN，不谎报成功。
 

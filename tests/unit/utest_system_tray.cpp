@@ -185,4 +185,14 @@ AURORA_TEST_CASE(tray_callback_classifies_legacy_whole_lparam_and_ignores_noise)
     AURORA_TEST_CHECK_FALSE(ev.context_menu);
 }
 
+AURORA_TEST_CASE(is_supported_matches_the_platform) {
+    // 能力查询是编译期事实：Windows / macOS 为 true，其余（含 Headless）为 false。
+    // 宿主靠这一位决定要不要建托盘 UI——缺位平台上构造是静默 no-op，只有事后查这个位才分得清。
+    bool expect = false;
+#if defined(AURORA_PLATFORM_WINDOWS) || defined(AURORA_PLATFORM_MACOS)
+    expect = true;
+#endif
+    AURORA_TEST_CHECK_EQ(aurora::SystemTray::is_supported(), expect);
+}
+
 }  // namespace aurora::test_cases::utest_system_tray
