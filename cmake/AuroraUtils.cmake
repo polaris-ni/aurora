@@ -26,7 +26,10 @@
 # ============================================================
 
 # ---------------------------------------------------------------------------
-# 配置期日志：aurora_log / aurora_warn / aurora_error
+# 三个日志宏（log / warn / error）共用同一形态：
+#   1. 实参数防御（上限 8）；
+#   2. `${ARGN}` 文本替换成实参列表后带引号落进普通变量，list(JOIN) 无分隔拼接；
+#   3. 前缀输出。
 #
 # 输出形态与 message() 一致，仅统一加 `BUILD AURORA:` 前缀。定位不写进消息文本：
 # CMake 原生 `CMake Warning/Error at <file>:<line>` 与 Call Stack 已给出真实调用点，
@@ -34,55 +37,51 @@
 # 本身无原生位置，保持纯输出行。行号不能靠 CMAKE_CURRENT_LIST_LINE 伪造——实测
 # 宏/函数里该变量取到的是定义处行号，而非调用行号。
 #
+# ⚠️ 两处宏实参引用陷阱（CI toggles 作业实锤，两次故障同源）：
+#   ① 裸 ARGC：if() 里的 ARGC 按变量名解析——宏实参引用只在「宏收到的实参数范围内」
+#      替换，AR GC=1 时 `${ARGV1}` 等**保留原文**随后按变量名在外层作用域解析；
+#      在外层 function（实参数 14）内调用 aurora_log 时，裸 ARGC 取到 14，
+#      单实参调用被误判超限 FATAL。防御必须写 `${ARGC}`。
+#   ② ARGV 引用同理：`${ARGV1}` 未替换时按变量名取到**外层 function 的 ARGV1**，
+#      消息内容整体错位（曾实锤于 unity 排除日志：每行把后续模式串拼进消息）。
+#      故一律不引用 ${ARGV<n>}，只走 ${ARGN}（替换总是发生）。
+#
 # 用**宏**而非函数：CMAKE_CURRENT_LIST_FILE 在宏内为调用点文件（函数为定义处文件）。
 # 变参语义与 message() 逐字一致：多实参无分隔符拼接，单实参含分号原样保留。
-# 逐项取 ARGV<n> 交给 _aurora_join_message()：把 ${ARGN} 再转发一层会被列表展开
-# 拆掉实参中的分号。当前仓库实际最多 6 个实参，上限取 8 作防御。
+# 当前仓库实际最多 6 个实参，上限取 8 作防御。
 # ---------------------------------------------------------------------------
-function(_aurora_join_message _out_var)
-    set(_joined "")
-    math(EXPR _last "${ARGC} - 2")
-    if (_last GREATER -1)
-        foreach (_i RANGE ${_last})
-            math(EXPR _index "${_i} + 1")
-            string(APPEND _joined "${ARGV${_index}}")
-        endforeach ()
-    endif ()
-    set(${_out_var} "${_joined}" PARENT_SCOPE)
-endfunction()
-
 macro(aurora_log)
-    if (ARGC GREATER 8)
+    if (${ARGC} GREATER 8)
         message(FATAL_ERROR "BUILD AURORA: aurora_log accepts at most 8 message arguments")
     endif ()
-    _aurora_join_message(_aurora_log_message
-            "${ARGV0}" "${ARGV1}" "${ARGV2}" "${ARGV3}"
-            "${ARGV4}" "${ARGV5}" "${ARGV6}" "${ARGV7}")
+    set(_aurora_log_args "${ARGN}")
+    list(JOIN _aurora_log_args "" _aurora_log_message)
     # STATUS 状态行：`-- BUILD AURORA: <msg>`。
     message(STATUS "BUILD AURORA: ${_aurora_log_message}")
+    unset(_aurora_log_args)
     unset(_aurora_log_message)
 endmacro()
 
 macro(aurora_warn)
-    if (ARGC GREATER 8)
+    if (${ARGC} GREATER 8)
         message(FATAL_ERROR "BUILD AURORA: aurora_warn accepts at most 8 message arguments")
     endif ()
-    _aurora_join_message(_aurora_warn_message
-            "${ARGV0}" "${ARGV1}" "${ARGV2}" "${ARGV3}"
-            "${ARGV4}" "${ARGV5}" "${ARGV6}" "${ARGV7}")
+    set(_aurora_warn_args "${ARGN}")
+    list(JOIN _aurora_warn_args "" _aurora_warn_message)
     message(WARNING "BUILD AURORA: ${_aurora_warn_message}")
+    unset(_aurora_warn_args)
     unset(_aurora_warn_message)
 endmacro()
 
 macro(aurora_error)
-    if (ARGC GREATER 8)
+    if (${ARGC} GREATER 8)
         message(FATAL_ERROR "BUILD AURORA: aurora_error accepts at most 8 message arguments")
     endif ()
-    _aurora_join_message(_aurora_error_message
-            "${ARGV0}" "${ARGV1}" "${ARGV2}" "${ARGV3}"
-            "${ARGV4}" "${ARGV5}" "${ARGV6}" "${ARGV7}")
+    set(_aurora_error_args "${ARGN}")
+    list(JOIN _aurora_error_args "" _aurora_error_message)
     # 复用 FATAL_ERROR，保证错误中断与退出码不变。
     message(FATAL_ERROR "BUILD AURORA: ${_aurora_error_message}")
+    unset(_aurora_error_args)
     unset(_aurora_error_message)
 endmacro()
 
