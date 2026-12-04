@@ -33,25 +33,25 @@ function(aurora_i18n_generate)
     cmake_parse_arguments(AURORA_I18N "" "${_one_value_args}" "${_multi_value_args}" ${ARGN})
 
     if (AURORA_I18N_UNPARSED_ARGUMENTS)
-        message(FATAL_ERROR
+        aurora_error(
                 "aurora_i18n_generate: unknown argument(s): ${AURORA_I18N_UNPARSED_ARGUMENTS} "
                 "(known: TARGET NAMESPACE BASE LOCALES OUT_DIR [ID_BASE])")
     endif ()
     foreach(_required IN ITEMS TARGET NAMESPACE BASE OUT_DIR)
         if (NOT AURORA_I18N_${_required})
-            message(FATAL_ERROR "aurora_i18n_generate: ${_required} is required")
+            aurora_error("aurora_i18n_generate: ${_required} is required")
         endif ()
     endforeach ()
     if (NOT AURORA_I18N_ID_BASE)
         set(AURORA_I18N_ID_BASE 1024)  # 内置保留区 [0, 1024) 之外的应用词表缺省基址
     endif ()
     if (NOT TARGET ${AURORA_I18N_TARGET})
-        message(FATAL_ERROR
+        aurora_error(
                 "aurora_i18n_generate: TARGET '${AURORA_I18N_TARGET}' does not exist yet "
                 "(call the helper after add_executable / add_library)")
     endif ()
     if (NOT DEFINED AURORA_GEN_I18N_EXE)
-        message(FATAL_ERROR
+        aurora_error(
                 "aurora_i18n_generate: the gen_i18n tool is not available in this configuration "
                 "(AuroraTools.cmake defines AURORA_GEN_I18N_EXE; downstream find_package users call "
                 "the built gen_i18n executable directly)")

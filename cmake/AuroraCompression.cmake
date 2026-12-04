@@ -31,12 +31,10 @@ if (AURORA_ENABLE_IMAGE_PNG OR AURORA_ENABLE_COMPRESSION)
     add_library(aurora_wuffs OBJECT ${_WUFFS_C})
     set_source_files_properties(${_WUFFS_C} PROPERTIES LANGUAGE C)
     target_compile_definitions(aurora_wuffs PRIVATE WUFFS_IMPLEMENTATION)
-    # -std=c99 为 GCC/Clang 专属；MSVC 对 C 目标用默认标准即可。
-    if (MSVC)
-        target_compile_options(aurora_wuffs PRIVATE /w)
-    else ()
-        target_compile_options(aurora_wuffs PRIVATE -std=c99 -w)
-    endif ()
+    # 编译器旗标归拢到 cmake/AuroraCompiler.cmake：MSVC 用默认 C 标准 + /w，
+    # GCC 风格编译器钉 -std=c99 + -w。
+    aurora_compiler_c_standard(aurora_wuffs)
+    aurora_compiler_suppress_third_party_warnings(aurora_wuffs)
     target_include_directories(aurora_wuffs PRIVATE ${AURORA_SOURCE_DIR}/third_party/wuffs/release/c)
     # compression.cpp 与图片 codec 均以 "wuffs/release/c/wuffs-v0.3.c" 声明式包含
     # （wuffs 官方单文件集成约定：整份 .c 当头包含取声明，WUFFS_IMPLEMENTATION 由

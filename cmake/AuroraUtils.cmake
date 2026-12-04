@@ -1,6 +1,9 @@
 # ============================================================
-# AuroraUtils.cmake — 公共辅助函数（消费者目标统一配置 + 工具链定位）
+# AuroraUtils.cmake — 公共辅助（配置期日志 + 消费者目标统一配置 + 工具链定位）
 # ------------------------------------------------------------
+# aurora_log / aurora_warn / aurora_error(<message>...)
+# 统一配置期日志前缀 `BUILD AURORA:`；调用形态与 message() 一致（见下方定义处注释）。
+#
 # aurora_setup_consumer_target(<tgt> [extra private include dirs...])
 # 统一处理所有「消费 aurora 库」的可执行目标（demo/测试/工具）的样板：
 #   - PRIVATE 链接 aurora（自动获得其 PUBLIC 头目录 / feature 宏 / PCH 锚点）
@@ -17,6 +20,67 @@
 # 定位「真能读懂本仓 .clang-format」的 clang-format（生成链与排版门禁共用同一判据，见函数上方注释）。
 # ============================================================
 
+# ---------------------------------------------------------------------------
+# 配置期日志：aurora_log / aurora_warn / aurora_error
+#
+# 输出形态与 message() 一致，仅统一加 `BUILD AURORA:` 前缀。定位不写进消息文本：
+# CMake 原生 `CMake Warning/Error at <file>:<line>` 与 Call Stack 已给出真实调用点，
+# 宏展开时 Call Stack 直接落到调用方（函数包装会多一层本文件内部帧）；STATUS 行
+# 本身无原生位置，保持纯输出行。行号不能靠 CMAKE_CURRENT_LIST_LINE 伪造——实测
+# 宏/函数里该变量取到的是定义处行号，而非调用行号。
+#
+# 用**宏**而非函数：CMAKE_CURRENT_LIST_FILE 在宏内为调用点文件（函数为定义处文件）。
+# 变参语义与 message() 逐字一致：多实参无分隔符拼接，单实参含分号原样保留。
+# 逐项取 ARGV<n> 交给 _aurora_join_message()：把 ${ARGN} 再转发一层会被列表展开
+# 拆掉实参中的分号。当前仓库实际最多 6 个实参，上限取 8 作防御。
+# ---------------------------------------------------------------------------
+function(_aurora_join_message _out_var)
+    set(_joined "")
+    math(EXPR _last "${ARGC} - 2")
+    if (_last GREATER -1)
+        foreach (_i RANGE ${_last})
+            math(EXPR _index "${_i} + 1")
+            string(APPEND _joined "${ARGV${_index}}")
+        endforeach ()
+    endif ()
+    set(${_out_var} "${_joined}" PARENT_SCOPE)
+endfunction()
+
+macro(aurora_log)
+    if (ARGC GREATER 8)
+        message(FATAL_ERROR "BUILD AURORA: aurora_log accepts at most 8 message arguments")
+    endif ()
+    _aurora_join_message(_aurora_log_message
+            "${ARGV0}" "${ARGV1}" "${ARGV2}" "${ARGV3}"
+            "${ARGV4}" "${ARGV5}" "${ARGV6}" "${ARGV7}")
+    # STATUS 状态行：`-- BUILD AURORA: <msg>`。
+    message(STATUS "BUILD AURORA: ${_aurora_log_message}")
+    unset(_aurora_log_message)
+endmacro()
+
+macro(aurora_warn)
+    if (ARGC GREATER 8)
+        message(FATAL_ERROR "BUILD AURORA: aurora_warn accepts at most 8 message arguments")
+    endif ()
+    _aurora_join_message(_aurora_warn_message
+            "${ARGV0}" "${ARGV1}" "${ARGV2}" "${ARGV3}"
+            "${ARGV4}" "${ARGV5}" "${ARGV6}" "${ARGV7}")
+    message(WARNING "BUILD AURORA: ${_aurora_warn_message}")
+    unset(_aurora_warn_message)
+endmacro()
+
+macro(aurora_error)
+    if (ARGC GREATER 8)
+        message(FATAL_ERROR "BUILD AURORA: aurora_error accepts at most 8 message arguments")
+    endif ()
+    _aurora_join_message(_aurora_error_message
+            "${ARGV0}" "${ARGV1}" "${ARGV2}" "${ARGV3}"
+            "${ARGV4}" "${ARGV5}" "${ARGV6}" "${ARGV7}")
+    # 复用 FATAL_ERROR，保证错误中断与退出码不变。
+    message(FATAL_ERROR "BUILD AURORA: ${_aurora_error_message}")
+    unset(_aurora_error_message)
+endmacro()
+
 function(aurora_setup_consumer_target _tgt)
     # 链接 aurora 静态库（PUBLIC 传递头目录 / feature 宏 / 版本定义）。
     target_link_libraries(${_tgt} PRIVATE aurora)
@@ -26,48 +90,20 @@ function(aurora_setup_consumer_target _tgt)
     # 单文件目标（各 demo / gen_* 生成器）合并没有收益，CMake 自动为空操作。
     aurora_apply_unity(${_tgt})
 
-    # 复用消费者共享 PCH（含 aurora.h，.gch 只编一份）；flags 不匹配时 GCC 安全回退为文本包含。
-    # 插桩构建下 PCH 关闭，跳过 REUSE_FROM（见 AURORA_PCH_ENABLED）。
-    if (AURORA_PCH_ENABLED)
-        target_precompile_headers(${_tgt} REUSE_FROM aurora_consumer_pch)
-    endif ()
+    # 复用消费者共享 PCH：门控与 REUSE_FROM 实现统一在 cmake/AuroraPCH.cmake。
+    aurora_pch_reuse(${_tgt})
 
-    # 项目统一告警（mirrors CODING_STANDARDS.md §10）。
-    # -Wno-missing-field-initializers：本库大量采用聚合 Props 的部分初始化，其余字段值初始化为零，
-    # 该告警纯属噪音，故关闭。
-    # MSVC 不识别 GCC 风格 -W*（D8021 硬错误），保持其默认 /W3 即可。
-    if (NOT MSVC)
-        target_compile_options(${_tgt} PRIVATE
-                -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
-    endif ()
-
-    # MinGW 的 COFF 目标文件默认段数上限（65535）会被超大消费者 TU 在 Debug（-g + 大量
-    # 模板/内联实体的 header-only 控件）下击穿，汇编器报 "too many sections" / "file too big"
-    #（实测最大的消费者 TU 达 33614 段——此前为已退役的应用级 demo）。
-    # -Wa,-mbig-obj 把上限放宽到 2^32 段，对象仍是标准 COFF，对链接器与其他平台透明。
-    # 与 AURORA_ENABLE_COVERAGE（AuroraInstrumentation.cmake）同口径，此处覆盖 demo / 测试 / 工具
-    # 全部消费者目标；MSVC / clang-cl 的汇编器无此限制，不加。
-    if (MINGW)
-        target_compile_options(${_tgt} PRIVATE -Wa,-mbig-obj)
-    endif ()
+    # 编译器旗标（告警 / MinGW -Wa,-mbig-obj）：实现见 cmake/AuroraCompiler.cmake 分发
+    # 与 cmake/AuroraGNUTargets.cmake，调用位置保持原有的「告警 → mbig-obj → include → link」次序。
+    aurora_compiler_consumer_options(${_tgt})
 
     # 可选额外 PRIVATE include 目录（如 examples/demos、tests/）。
     if (ARGN)
         target_include_directories(${_tgt} PRIVATE ${ARGN})
     endif ()
 
-    # 静态链接 GCC runtime（libgcc / libstdc++）与 winpthread，使开发工具自包含、双击即跑。
-    # MinGW 默认动态链接 libgcc_s_seh-1.dll / libstdc++-6.dll / libwinpthread-1.dll，这些 DLL
-    # 不在 exe 同目录、也不在普通终端（双击 / 裸 cmd / PowerShell）的 PATH 上，导致运行时报
-    # 「无法定位程序输入点 _gthr_win32_self」。
-    # 仅 MinGW 生效（GCC 或 clang 的 MinGW 目标，链接的是 GCC runtime 与 winpthread）。
-    # clang-cl / MSVC 模式链接 MSVCRT 且 lld-link 无 winpthread.lib，命中会「could not open
-    # 'winpthread.lib'」；MSVC 与其他平台亦忽略。故以 MINGW 为门禁而非「Clang + WIN32」。
-    if (MINGW)
-        target_link_options(${_tgt} PRIVATE
-                -static-libgcc -static-libstdc++
-                -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
-    endif ()
+    # MinGW 静态链接 GCC runtime / winpthread（实现见 cmake/AuroraGNUTargets.cmake）。
+    aurora_compiler_consumer_link_options(${_tgt})
 endfunction()
 
 # ---------------------------------------------------------------------------
@@ -119,7 +155,7 @@ function(aurora_find_clang_format _out)
         # （缺共享库 / 不是 clang-format）」在日志里长得一模一样，无法判因。
         string(STRIP "${_probe_err}${_probe_out}" _probe_msg)
         string(REGEX MATCH "[^\r\n]+" _probe_msg "${_probe_msg}")
-        message(STATUS "clang-format: '${_cand}' rejected (exit ${_rc}) ${_probe_msg} -- try the next candidate")
+        aurora_log("clang-format: '${_cand}' rejected (exit ${_rc}) ${_probe_msg} -- try the next candidate")
     endforeach()
     set(${_out} "${_picked}" PARENT_SCOPE)
 endfunction()

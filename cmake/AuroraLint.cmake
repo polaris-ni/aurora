@@ -84,13 +84,13 @@ if (AURORA_LINT_SHARD)
     # 而 `10#` 这种强制进位前缀 math() 根本不认（实测报 "cannot parse the expression"）。
     # 与其到处设数字陷阱，不如只收规范写法。
     if (NOT AURORA_LINT_SHARD MATCHES "^(0|[1-9][0-9]*)/(0|[1-9][0-9]*)$")
-        message(FATAL_ERROR "AURORA_LINT_SHARD must be '<index>/<total>' with plain decimal numbers "
+        aurora_error("AURORA_LINT_SHARD must be '<index>/<total>' with plain decimal numbers "
                             "(e.g. 0/6), got '${AURORA_LINT_SHARD}'")
     endif ()
     set(_shard_i "${CMAKE_MATCH_1}")
     set(_shard_n "${CMAKE_MATCH_2}")
     if (_shard_n LESS 1 OR _shard_i GREATER_EQUAL _shard_n)
-        message(FATAL_ERROR "AURORA_LINT_SHARD='${AURORA_LINT_SHARD}' is out of range: "
+        aurora_error("AURORA_LINT_SHARD='${AURORA_LINT_SHARD}' is out of range: "
                             "total must be >= 1 and index in [0, total)")
     endif ()
     set(_lint_shard_args --shard "${_shard_i}/${_shard_n}")

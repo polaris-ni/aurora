@@ -11,8 +11,8 @@
 #   ccache 亦不命中。故缺省 OFF，由使用者按场景显式开启（大重构、CI 全量）。
 #
 # ⚠️ 插桩构建（覆盖率 / ASan）强制关闭：覆盖率行归属会全部落到生成的 unity
-#   文件上，per-file 归因失效；ASan 的符号归因同样劣化。与主文件 PCH 门控
-#   （AURORA_PCH_ENABLED）同口径——同样依赖 -D 传入时 cache 项已存在。
+#   文件上，per-file 归因失效；ASan 的符号归因同样劣化。与 cmake/AuroraPCH.cmake
+#   的 PCH 门控（AURORA_PCH_ENABLED）同口径——同样依赖 -D 传入时 cache 项已存在。
 #
 # ⚠️ clang-tidy 门禁构建（-DAURORA_ENABLE_CLANG_TIDY=ON，CI lint 作业形态）
 #   强制关闭：lint 从 compile_commands.json 取 TU 清单，unity 下清单变成构建
@@ -31,7 +31,7 @@ option(AURORA_UNITY_BUILD
 set(AURORA_UNITY_BATCH_SIZE "16" CACHE STRING
         "Maximum sources per unity TU when AURORA_UNITY_BUILD=ON (larger = faster full builds, slower single-file rebuilds)")
 if (NOT AURORA_UNITY_BATCH_SIZE MATCHES "^[1-9][0-9]*$")
-    message(FATAL_ERROR "AURORA_UNITY_BATCH_SIZE must be a positive integer (got '${AURORA_UNITY_BATCH_SIZE}')")
+    aurora_error("AURORA_UNITY_BATCH_SIZE must be a positive integer (got '${AURORA_UNITY_BATCH_SIZE}')")
 endif ()
 
 # aurora_apply_unity(<tgt>)：对单个目标应用 unity 属性。
@@ -40,7 +40,7 @@ function(aurora_apply_unity _tgt)
     if (NOT AURORA_UNITY_BUILD)
         return()
     endif ()
-    # 插桩关闭口径与主文件 AURORA_PCH_ENABLED 一致：依赖 -D 传入时 cache 项
+    # 插桩关闭口径与 cmake/AuroraPCH.cmake 的 AURORA_PCH_ENABLED 一致：依赖 -D 传入时 cache 项
     # 在 include 本模块前已存在（option() 定义在 AuroraInstrumentation，最后 include）。
     if (AURORA_ENABLE_COVERAGE OR AURORA_ENABLE_ASAN)
         return()

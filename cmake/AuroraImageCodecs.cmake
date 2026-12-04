@@ -109,13 +109,9 @@ if (AURORA_ENABLE_IMAGE_JPEG)
     target_include_directories(aurora_jpeg PRIVATE
             ${_JPEG_SRC}/src
             ${CMAKE_BINARY_DIR}/gen/jpeg)
-    # 抑制第三方源码告警（不参与项目 -Wall/-Wextra/-Wpedantic）
-    # MSVC 不识别 GCC 的 -Wno-*（D8021/D9002），仅用 /w 全局静默。
-    if (MSVC)
-        target_compile_options(aurora_jpeg PRIVATE /w)
-    else ()
-        target_compile_options(aurora_jpeg PRIVATE -w -Wno-implicit-function-declaration)
-    endif ()
+    # 抑制第三方源码告警（不参与项目 -Wall/-Wextra/-Wpedantic）；编译器旗标归拢到
+    # cmake/AuroraCompiler.cmake。MSVC 不识别 GCC 的 -Wno-*（D8021/D9002），仅用 /w 全局静默。
+    aurora_compiler_suppress_third_party_warnings(aurora_jpeg -Wno-implicit-function-declaration)
     target_link_libraries(aurora PRIVATE aurora_jpeg)
 endif ()
 

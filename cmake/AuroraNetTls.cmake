@@ -77,7 +77,7 @@ if (AURORA_ENABLE_NET_TLS_SYSTEM)
     if (NOT _aurora_tls_system_engine)
         # 显式在不支持的平台上打开系统栈是拼错了平台，而不是「想要但没有」：静默无后端会把一次配置
         # 错误伪装成一次成功的构建。
-        message(FATAL_ERROR
+        aurora_error(
                 "AURORA_ENABLE_NET_TLS_SYSTEM=ON requires a platform with a system TLS stack that Aurora drives "
                 "(WIN32 or APPLE); on this platform use AURORA_NET_TLS_PROVIDERS=<static|shared>:<prefix> "
                 "instead, or turn the switch off.")
@@ -99,7 +99,7 @@ foreach (_aurora_tls_entry IN LISTS _aurora_tls_entries)
     # 分隔符只按第一个冒号切分：Windows 安装根可能带盘符冒号（C:\openssl）。
     string(FIND "${_aurora_tls_entry}" ":" _aurora_tls_colon)
     if (_aurora_tls_colon LESS 0)
-        message(FATAL_ERROR
+        aurora_error(
                 "AURORA_NET_TLS_PROVIDERS entries must be <static|shared>:<prefix>, got '${_aurora_tls_entry}' "
                 "(no ':' separator; e.g. static:/opt/mbedtls)")
     endif ()
@@ -108,18 +108,18 @@ foreach (_aurora_tls_entry IN LISTS _aurora_tls_entries)
     string(SUBSTRING "${_aurora_tls_entry}" ${_aurora_tls_rest} -1 _aurora_tls_prefix)
 
     if (NOT _aurora_tls_linkage STREQUAL "static" AND NOT _aurora_tls_linkage STREQUAL "shared")
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider linkage must be 'static' or 'shared', got '${_aurora_tls_linkage}' "
                 "(full entry: '${_aurora_tls_entry}')")
     endif ()
     if (_aurora_tls_prefix STREQUAL "")
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider entry needs an install root after the colon, got '${_aurora_tls_entry}' "
                 "(expected <static|shared>:<prefix> with <prefix>/include and <prefix>/lib)")
     endif ()
     file(TO_CMAKE_PATH "${_aurora_tls_prefix}" _aurora_tls_prefix)
     if (NOT IS_DIRECTORY "${_aurora_tls_prefix}/include")
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider prefix '${_aurora_tls_prefix}' has no include/ directory "
                 "(checked: ${_aurora_tls_prefix}/include). Only an install root is accepted.")
     endif ()
@@ -136,19 +136,19 @@ foreach (_aurora_tls_entry IN LISTS _aurora_tls_entries)
         endif ()
     elseif (EXISTS "${_aurora_tls_prefix}/include/mbedtls/ssl.h")
         # 只探到 mbedTLS 头：多半是旧「把 mbedTLS 当 provider」的写法。不静默降级——点名新入口。
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider prefix '${_aurora_tls_prefix}' offers only mbedTLS, but mbedTLS is no longer a "
                 "provider — it is built from the bundled source. Drop this entry from AURORA_NET_TLS_PROVIDERS "
                 "(the list now takes OpenSSL install roots only) and set -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON instead.")
     else ()
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider prefix '${_aurora_tls_prefix}' offers no OpenSSL: checked "
                 "${_aurora_tls_header_openssl}. AURORA_NET_TLS_PROVIDERS now accepts only OpenSSL install roots "
                 "(mbedTLS is bundled via -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON). Pass the install root (not include/ "
                 "itself), or drop the entry to use the system stack.")
     endif ()
     if (_aurora_tls_kind IN_LIST _aurora_tls_seen_kinds)
-        message(FATAL_ERROR
+        aurora_error(
                 "Two TLS providers resolve to the same backend kind '${_aurora_tls_kind}'. A provider list "
                 "selects *which stacks exist*, not which installation a given link line uses, so two roots of "
                 "one kind have no distinguishable meaning. Keep one ${_aurora_tls_kind} root "
@@ -180,7 +180,7 @@ foreach (_aurora_tls_entry IN LISTS _aurora_tls_entries)
     # Windows 上的 OpenSSL DLL 名不带 "openssl"（vcpkg 是 `libssl-3-x64.dll`），glob 按库名取。
     set(_aurora_tls_dll_glob "*ssl*.dll")
     if (NOT _aurora_tls_ssl_lib OR NOT _aurora_tls_crypto_lib)
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider '${_aurora_tls_kind}' has its headers under ${_aurora_tls_prefix}/include but its "
                 "libraries are missing in ${_aurora_tls_hints} "
                 "(ssl='${_aurora_tls_ssl_lib}' crypto='${_aurora_tls_crypto_lib}').")
