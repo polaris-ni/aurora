@@ -4,8 +4,8 @@ Aurora 在 `third_party/` 下以**仓库内源码**形式 vendored 以下第三�
 
 > **版本真值源**：`codespec/third_party_versions.json` 是机器可读的单一版本真值源，覆盖 `third_party/` 全部顶层项；`tools/check/check_third_party_versions.py` 在每次静态门禁中把它与 vendored 源码逐条核对（版本漂移、漏登、正则空命中均硬失败）。本台账只承担用途与许可全文索引，版本号须与清单一致，升级依赖时先改清单。上游版本滞后由 `.github/workflows/sca.yml` 每周出报告供人工复核。
 
-> 集成方式（CMake 顺序）：先 `freetype` 后 `harfbuzz`（`HB_HAVE_FREETYPE` 自动开启），二者 `target_link_libraries(aurora PUBLIC freetype harfbuzz)`。
-> FreeType 关闭内置 bzip2/png/HarfBuzz 模块（`FT_DISABLE_BZIP2=ON`、`FT_DISABLE_PNG=ON`、`FT_DISABLE_HARFBUZZ=ON`），shaping 由 aurora 直链 `harfbuzz`；保留 zlib（gzip）解压。
+> 集成方式（CMake 顺序）：`zlib` → `libpng` → `freetype` → `harfbuzz`（libpng 经 `find_package(ZLIB REQUIRED)` 取 zlib；freetype 经 `find_package(PNG)` 取 libpng；harfbuzz 在 `if (TARGET freetype)` 时自动开启 `HB_HAVE_FREETYPE`），后三者 `target_link_libraries(aurora PUBLIC …)`。
+> FreeType 关闭内置 bzip2/HarfBuzz 模块（`FT_DISABLE_BZIP2=ON`、`FT_DISABLE_HARFBUZZ=ON`），shaping 由 aurora 直链 `harfbuzz`；PNG 子模块由仓库内置 `third_party/zlib` + `third_party/libpng` 供给（`FT_DISABLE_PNG=OFF`）——CBDT 彩色位图字形（内嵌 PNG 图像）解码的硬前提。
 
 ---
 
@@ -15,7 +15,7 @@ Aurora 在 `third_party/` 下以**仓库内源码**形式 vendored 以下第三�
 - **来源**：vendored 于 `third_party/freetype/`
 - **用途**：将字体轮廓栅格化为位图（核心字渲染内核之一）
 - **许可**：FreeType License（FTL，GPL 兼容的自由许可），全文见 `third_party/freetype/LICENSE.TXT`
-- **内置解压**：FreeType 在 `src/gzip/` 内置 **zlib**（zlib 许可，见该目录 `zlib.h` 头注释）；bzip2/png 内置模块已禁用
+- **内置解压**：FreeType 在 `src/gzip/` 内置 **zlib**（zlib 许可，见该目录 `zlib.h` 头注释）；bzip2 内置模块已禁用；PNG 子模块由外部内置的 `third_party/libpng` + `third_party/zlib` 供给（见第 16 / 17 节）
 - **许可全文**
 
 ```
@@ -335,9 +335,32 @@ Full text: https://www.unicode.org/license.txt
 
 ---
 
+## 16. zlib — 数据压缩（字体 PNG 链依赖）
+
+- **版本**：1.4（`third_party/zlib/zlib.h`：`ZLIB_VERSION "1.4"`）
+- **来源**：vendored 于 `third_party/zlib/`（源码保持上游原样）
+- **用途**：libpng 的唯一硬依赖；FreeType 的 `FT_CONFIG_OPTION_SYSTEM_ZLIB` 也复用它。经
+  `cmake/AuroraThirdParty.cmake` 以 `add_subdirectory` 源码构建为静态目标 `zlibstatic`
+  （关 shared / testing / install），随字体引擎恒编入
+- **许可**：zlib License（宽松，兼容静态链接分发），全文见 `third_party/zlib/LICENSE`
+
+---
+
+## 17. libpng — PNG 解码（CBDT 彩色位图字形依赖）
+
+- **版本**：1.6.59（`third_party/libpng/png.h`：`PNG_LIBPNG_VER_STRING "1.6.59"`）
+- **来源**：vendored 于 `third_party/libpng/`（源码保持上游原样）
+- **用途**：CBDT/CBLC 彩色位图字形（如 Noto Color Emoji）的位图是内嵌 PNG；FreeType 需
+  `FT_CONFIG_OPTION_USE_PNG` 才能解码，禁用它则 `FT_LOAD_COLOR` 静默回退到兼容外轮廓
+  （彩色 emoji 渲染成单色文字色）。经 `cmake/AuroraThirdParty.cmake` 以 `add_subdirectory`
+  源码构建为静态目标 `png_static`（关 shared / tools / tests / install），随字体引擎恒编入
+- **许可**：PNG License（libpng license，宽松，兼容静态链接分发），全文见 `third_party/libpng/LICENSE`
+
+---
+
 ## 合规说明
 
 - 上述组件均以源码形式 vendored 于仓库内，版本锁定、可审计；除 wgpu-native 的 Rust 依赖树（首次构建需 cargo 在线拉取，见第 7 节）外均可无网络构建。第 11 节 Unicode UCD 与第 12 节 CLDR Plural Rules 是**同类例外**：源数据文件不入库，入库的是按其许可导出的判定表，版本与导出来源就写在各节内，可审计口径不变。
-- FreeType（FTL）与 HarfBuzz（Old MIT）、zlib（zlib）、stb_image（Public Domain/MIT 2.30）、Noto Sans（OFL）、GLFW（zlib/libpng，仅 `AURORA_BACKEND_GLFW=ON` 时编入）、wgpu-native（MIT OR Apache-2.0，仅 `AURORA_BACKEND_GPU_WGPU=ON` 时编入）、SQLite（Public Domain，仅 `AURORA_ENABLE_STORAGE_SQLITE=ON` 时编入）、mbedTLS（Apache-2.0 OR GPL-2.0-or-later 双许可，仅 `AURORA_ENABLE_NET_TLS_MBEDTLS=ON` 时编入）、libjpeg-turbo（IJG License + Modified BSD 3-Clause 双 BSD 风格许可，仅 `AURORA_ENABLE_IMAGE_JPEG=ON` 时编入）、libwebp（BSD 3-Clause，仅 `AURORA_ENABLE_IMAGE_WEBP=ON` 时编入）、Wuffs（Apache-2.0）、WebView2 SDK（仅 `AURORA_ENABLE_WEBVIEW=ON` 时的 Win32 头，许可见目录内 `LICENSE.txt`）、Unicode UCD（Unicode License v3，导出区间表随库交付）、CLDR Plural Rules（Unicode License v3，导出判定表随库交付）均为自由/宽松/公版许可，兼容 Aurora 的静态库分发模式。
+- FreeType（FTL）与 HarfBuzz（Old MIT）、zlib（zlib，字体 PNG 链）、libpng（PNG License，字体 PNG 链）、stb_image（Public Domain/MIT 2.30）、Noto Sans（OFL）、GLFW（zlib/libpng，仅 `AURORA_BACKEND_GLFW=ON` 时编入）、wgpu-native（MIT OR Apache-2.0，仅 `AURORA_BACKEND_GPU_WGPU=ON` 时编入）、SQLite（Public Domain，仅 `AURORA_ENABLE_STORAGE_SQLITE=ON` 时编入）、mbedTLS（Apache-2.0 OR GPL-2.0-or-later 双许可，仅 `AURORA_ENABLE_NET_TLS_MBEDTLS=ON` 时编入）、libjpeg-turbo（IJG License + Modified BSD 3-Clause 双 BSD 风格许可，仅 `AURORA_ENABLE_IMAGE_JPEG=ON` 时编入）、libwebp（BSD 3-Clause，仅 `AURORA_ENABLE_IMAGE_WEBP=ON` 时编入）、Wuffs（Apache-2.0）、WebView2 SDK（仅 `AURORA_ENABLE_WEBVIEW=ON` 时的 Win32 头，许可见目录内 `LICENSE.txt`）、Unicode UCD（Unicode License v3，导出区间表随库交付）、CLDR Plural Rules（Unicode License v3，导出判定表随库交付）均为自由/宽松/公版许可，兼容 Aurora 的静态库分发模式。
 - 版本清单中 `wgpu-native` 与 `webview2` 标为 proxy：前者上游仅有 `0.0.0` 占位与 `Unreleased` 变更日志，以 `Cargo.lock` 的 `wgpu-core 29.0.3` 作代理；后者无包清单，以 SDK 内嵌目标浏览器版本作代理。二者不可与上游发布号直接比较，由人工复核。
 - 许可全文以各组件目录内原始 `LICENSE.TXT` / `COPYING` / 头注释为权威来源；本文件仅作索引与归档。

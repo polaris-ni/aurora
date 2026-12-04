@@ -745,16 +745,23 @@ cmake -S . -B build -DAURORA_UNITY_BUILD=ON -DAURORA_TEST_OPT_LEVEL=2     # 叠�
 
 ## 5 强制缓存变量（三方库源码构建内部）
 
-FreeType 与 HarfBuzz 均从仓库内置源码（`third_party/freetype`、`third_party/harfbuzz`）经 `add_subdirectory` 编入 `aurora` 静态库（断网可构建、版本确定）。`CMakeLists.txt` 先 `add_subdirectory(third_party/freetype)` 后 `add_subdirectory(third_party/harfbuzz)`——harfbuzz 在 `if (TARGET freetype)` 时自动开启 `HB_HAVE_FREETYPE`（提供 `hb-ft.h` 并链接 freetype）。aurora 直接 `target_link_libraries(aurora PUBLIC freetype harfbuzz)`，文本 shaping 由 HarfBuzz（`hb_shape` + `hb_ft_font`）完成，故 FreeType 自身保持 `FT_DISABLE_HARFBUZZ=ON`（standalone，避免别名耦合）。
+FreeType 与 HarfBuzz 均从仓库内置源码（`third_party/freetype`、`third_party/harfbuzz`）经 `add_subdirectory` 编入 `aurora` 静态库（断网可构建、版本确定）。构建顺序 `zlib` → `libpng` → `freetype` → `harfbuzz`：libpng 以 `find_package(ZLIB REQUIRED)` 取内置 zlib（`cmake/AuroraThirdParty.cmake` 预置 cache + 同名 ALIAS 接入，见其注释），freetype 以 `find_package(PNG)` 取内置 libpng；harfbuzz 在 `if (TARGET freetype)` 时自动开启 `HB_HAVE_FREETYPE`（提供 `hb-ft.h` 并链接 freetype）。aurora 直接 `target_link_libraries(aurora PUBLIC freetype harfbuzz)`，文本 shaping 由 HarfBuzz（`hb_shape` + `hb_ft_font`）完成，故 FreeType 自身保持 `FT_DISABLE_HARFBUZZ=ON`（standalone，避免别名耦合）。
+
+**PNG 链（zlib + libpng）是 CBDT/CBLC 彩色位图字形的硬前提**：这类字体的彩色位图是内嵌 PNG（如 Noto Color Emoji），FreeType 需 `FT_CONFIG_OPTION_USE_PNG` 才能解码；禁用它则 `FT_LOAD_COLOR` 拿不到位图，静默回退到兼容外轮廓——彩色 emoji 渲染成单色文字色（CI 的 Linux 腿实锤过）。COLR 矢量彩色字形（如 Segoe UI Emoji）不依赖此链。
 
 以下变量由 Aurora 以 `CACHE BOOL "" FORCE` 强制设置，**普通消费者无需手动配置**：
 
 | 变量 | 值 | 说明 |
 |:---|:---|:---|
 | `FT_DISABLE_BZIP2` | `ON` | 关闭 FreeType 的 bzip2 依赖 |
-| `FT_DISABLE_PNG` | `ON` | 关闭 FreeType 的 PNG 依赖 |
+| `FT_DISABLE_PNG` | `OFF` | FreeType PNG 子模块开，取内置 `third_party/libpng` + `third_party/zlib`（CBDT 位图解码前提） |
 | `FT_DISABLE_HARFBUZZ` | `ON` | FreeType 不自带 HarfBuzz |
 | `BUILD_SHARED_LIBS` | `OFF` | 静态链接，消费者无需额外 DLL |
+| `SKIP_INSTALL_ALL` | `ON` | libpng / freetype 的 install(EXPORT) 要求依赖目标同 export set，本仓不安装三方产物，整体跳过 |
+| `ZLIB_BUILD_SHARED` | `OFF` | 内置 zlib 只出静态目标 `zlibstatic` |
+| `ZLIB_BUILD_TESTING` / `ZLIB_INSTALL` | `OFF` | 内置 zlib：关测试与安装规则 |
+| `PNG_SHARED` | `OFF` | 内置 libpng 只出静态目标 `png_static` |
+| `PNG_TOOLS` / `PNG_TESTS` / `PNG_EXECUTABLES` / `PNG_FRAMEWORK` | `OFF` | 内置 libpng：关工具、测试、安装规则与 macOS framework 形态 |
 | `HB_BUILD_SUBSET` | `OFF` | 关闭 HarfBuzz subset 库 |
 | `HB_BUILD_RASTER` | `OFF` | 关闭 HarfBuzz raster 库 |
 | `HB_BUILD_VECTOR` | `OFF` | 关闭 HarfBuzz vector 库 |

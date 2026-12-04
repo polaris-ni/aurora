@@ -116,6 +116,26 @@
       "version_kind": "proxy",
       "license": "MS-WebView2-SDK",
       "note": "The vendored tree holds only headers, with no NuGet package manifest. This macro is the SDK-embedded target browser version, the only stable numeric identifier; it is NOT the SDK package version and must not be compared against SDK releases."
+    },
+    {
+      "name": "zlib",
+      "version": "1.4",
+      "source": "third_party/zlib/zlib.h",
+      "pattern": "define ZLIB_VERSION\\s+\"([0-9.]+)\"",
+      "upstream": "madler/zlib",
+      "version_kind": "release",
+      "license": "Zlib",
+      "note": "Built as static target zlibstatic for libpng and FreeType PNG support (see cmake/AuroraThirdParty.cmake)."
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.59",
+      "source": "third_party/libpng/png.h",
+      "pattern": "define PNG_LIBPNG_VER_STRING\\s+\"([0-9.]+)\"",
+      "upstream": "pnggroup/libpng",
+      "version_kind": "release",
+      "license": "PNG",
+      "note": "Built as static target png_static; enables FT_CONFIG_OPTION_USE_PNG so CBDT color bitmap glyphs (embedded PNG images) decode."
     }
   ]
 }
