@@ -6250,6 +6250,26 @@
       "hint": "Provide `downgrade_storage(new_version, const T*, payload)` in T's namespace to convert the record back to the current version, or upgrade the reader; the record is left untouched"
     },
     {
+      "enum": "StorageCryptoUnavailable",
+      "slug": "storage-crypto-unavailable",
+      "domain": "storage",
+      "kind": "unavailable",
+      "severity": "error",
+      "retryable": false,
+      "message": "Storage encryption is unavailable: '{detail}'",
+      "hint": "Query storage_crypto_capabilities() first; on a platform without a keystore supply the master key via StorageKeySource::HostProvided, or install a custom StorageSealer"
+    },
+    {
+      "enum": "StorageDecryptFailed",
+      "slug": "storage-decrypt-failed",
+      "domain": "storage",
+      "kind": "corrupt",
+      "severity": "error",
+      "retryable": false,
+      "message": "Storage payload failed to unseal: '{detail}'",
+      "hint": "The record was sealed with a different master key or sealer, or it was tampered with; restore the matching key file or remove the record"
+    },
+    {
       "enum": "I18nBinMagicFailed",
       "slug": "i18n-bin-magic",
       "domain": "i18n",

@@ -164,15 +164,16 @@ auto SqliteBackend::put_record(const std::string &id, const StorageRecord &rec) 
         json_text = std::move(dumped).value();
     }
     static const std::vector<std::byte> AURORA_EMPTY_BYTES;
+    // 非 JSON 一律走 BLOB 列：Binary 与 Sealed 同为字节载荷。
     const std::vector<std::byte> &bytes =
-        rec.encoding == StorageEncoding::Binary ? std::get<StorageBytes>(rec.payload) : AURORA_EMPTY_BYTES;
+        rec.encoding != StorageEncoding::Json ? std::get<StorageBytes>(rec.payload) : AURORA_EMPTY_BYTES;
 
     sqlite3_stmt *stmt = nullptr;
     if (const int rc = sqlite3_prepare_v2(impl_->db,
                                           "INSERT OR REPLACE INTO aurora_records"
                                           "(id,type,version,encoding,mtime_ms,payload_json,payload_blob,blob_ref)"
                                           " VALUES(?1,?2,?3,?4,?5, CASE WHEN ?4=0 THEN ?6 ELSE NULL END,"
-                                          " CASE WHEN ?4=1 THEN ?7 ELSE NULL END, ?8);",
+                                          " CASE WHEN ?4<>0 THEN ?7 ELSE NULL END, ?8);",
                                           -1, &stmt, nullptr);
         rc != SQLITE_OK) {
         return sqlite_err<void>("prepare put", rc, impl_->db);
@@ -180,7 +181,7 @@ auto SqliteBackend::put_record(const std::string &id, const StorageRecord &rec) 
     sqlite3_bind_text(stmt, 1, id.data(), static_cast<int>(id.size()), AURORA_SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, rec.type.data(), static_cast<int>(rec.type.size()), AURORA_SQLITE_TRANSIENT);
     sqlite3_bind_int64(stmt, 3, static_cast<sqlite3_int64>(rec.version));
-    sqlite3_bind_int64(stmt, 4, static_cast<sqlite3_int64>(rec.encoding == StorageEncoding::Binary ? 1 : 0));
+    sqlite3_bind_int64(stmt, 4, static_cast<sqlite3_int64>(rec.encoding));
     sqlite3_bind_int64(stmt, 5, mtime_to_ms(rec.mtime));
     sqlite3_bind_text(stmt, 6, json_text.data(), static_cast<int>(json_text.size()), AURORA_SQLITE_TRANSIENT);
     sqlite3_bind_blob(stmt, 7, bytes.empty() ? nullptr : static_cast<const void *>(bytes.data()),
@@ -235,12 +236,15 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     rec.id = text_at(0);
     rec.type = text_at(1);
     rec.version = static_cast<std::uint32_t>(sqlite3_column_int64(stmt, 2));
-    rec.encoding = sqlite3_column_int64(stmt, 3) == 1 ? StorageEncoding::Binary : StorageEncoding::Json;
+    const auto enc_code = sqlite3_column_int64(stmt, 3);
+    rec.encoding = enc_code == 1   ? StorageEncoding::Binary
+                   : enc_code == 2 ? StorageEncoding::Sealed
+                                   : StorageEncoding::Json;
     rec.mtime = ms_to_mtime(sqlite3_column_int64(stmt, 4));
     rec.blob_ref = text_at(7);
 
     Result<StorageRecord> out = Result<StorageRecord>{std::move(rec)};
-    if (out.value().encoding == StorageEncoding::Binary) {
+    if (out.value().encoding != StorageEncoding::Json) {
         const void *blob = sqlite3_column_blob(stmt, 6);
         const int n = sqlite3_column_bytes(stmt, 6);
         StorageBytes bytes(static_cast<std::size_t>(n));

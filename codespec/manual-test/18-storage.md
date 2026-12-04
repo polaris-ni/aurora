@@ -8,7 +8,7 @@
 
 ### 1.1 被测模块
 
-`storage/` —— 持久化层（7 个公共头），在实测依赖分层中位于 L6。
+`storage/` —— 持久化层（8 个公共头），在实测依赖分层中位于 L6。
 
 | 头 | 职责 |
 |:---|:---|
@@ -18,6 +18,7 @@
 | `memory_backend.h` | 内存后端 |
 | `sqlite_backend.h` | SQLite 后端 |
 | `storage_types.h` | 类型定义 |
+| `storage_crypto.h` | 静态加密封存器（可选 / 可插拔 / 可定制） |
 | `serializable.h` | 可序列化契约 |
 
 本模块的人工增益集中在**跨进程与异常输入**：单元测试能断言「写进去再读出来一致」，但构造不出「上一次运行留下的文件被外部改动过」这类真实世界的输入，也观察不到「进程重启后界面是否真的回到了上次的状态」。
@@ -138,6 +139,7 @@
 | `memory_backend.h` | 内存后端为确定性容器语义 | `utest_memory_backend` |
 | `sqlite_backend.h` | SQL 语义为确定性；本机构建未将 SQLite 用于示例载体 | `utest_sqlite_backend` |
 | `storage_types.h` | 纯类型定义 | `utest_storage_types` |
+| `storage_crypto.h` | 封存/解封为确定性密码学运算；其**密钥落盘与跨进程可读性**由 TC-STORAGE-002 覆盖的同一份目录夹具间接验证，篡改/错密钥/自定封存器接管均可在单测内构造 | `utest_storage_crypto` |
 | `serializable.h` | 序列化契约定义 | `utest_serializable` |
 | `storage.h` | 门面转发，其**落盘与恢复的有效性**由 TC-STORAGE-002 至 TC-STORAGE-005 覆盖 | `utest_storage` |
 

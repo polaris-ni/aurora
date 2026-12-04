@@ -223,12 +223,15 @@ constexpr char AURORA_B64_URL[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrs
 
 }  // namespace
 
-FilesystemBackend::FilesystemBackend(FilesystemOptions opts) : opts_(std::move(opts)) {
-    if (opts_.root.empty()) {
-        root_ = aurora::preferences::Preferences::default_config_dir() / "aurora_storage";
-    } else {
-        root_ = opts_.root;
+auto FilesystemBackend::resolve_root(const FilesystemOptions &opts) -> std::filesystem::path {
+    if (!opts.root.empty()) {
+        return opts.root;
     }
+    return aurora::preferences::Preferences::default_config_dir() / "aurora_storage";
+}
+
+FilesystemBackend::FilesystemBackend(FilesystemOptions opts) : opts_(std::move(opts)) {
+    root_ = resolve_root(opts_);
 
     std::error_code ec;
     if (opts_.auto_create_dir) {
@@ -298,10 +301,13 @@ auto FilesystemBackend::put_record(const std::string &id, const StorageRecord &r
     env.set("id", rec.id.empty() ? id : rec.id);
     env.set("type", rec.type);
     env.set("version", static_cast<std::int64_t>(rec.version));
-    env.set("encoding", (rec.encoding == StorageEncoding::Binary) ? "binary" : "json");
+    env.set("encoding", (rec.encoding == StorageEncoding::Binary)   ? "binary"
+                        : (rec.encoding == StorageEncoding::Sealed) ? "sealed"
+                                                                    : "json");
     env.set("mtime", mtime_to_ms(rec.mtime));
 
-    if (rec.encoding == StorageEncoding::Binary) {
+    // Sealed 与 Binary 同为字节载荷：都走 sidecar，信封只记 blob_ref。
+    if (rec.encoding != StorageEncoding::Json) {
         const auto bin_path = root_ / (enc + ".bin");
         const auto &bytes = std::get<StorageBytes>(rec.payload);
         std::error_code ec;
@@ -363,10 +369,12 @@ auto FilesystemBackend::get_record(const std::string &id) -> Result<StorageRecor
     rec.type = env.as_or<std::string>("type", "");
     rec.version = static_cast<std::uint32_t>(env.as_or<std::int64_t>("version", 1));
     const auto enc_str = env.as_or<std::string>("encoding", "json");
-    rec.encoding = enc_str == "binary" ? StorageEncoding::Binary : StorageEncoding::Json;
+    rec.encoding = enc_str == "binary"   ? StorageEncoding::Binary
+                   : enc_str == "sealed" ? StorageEncoding::Sealed
+                                         : StorageEncoding::Json;
     rec.mtime = ms_to_mtime(env.as_or<std::int64_t>("mtime", 0));
 
-    if (rec.encoding == StorageEncoding::Binary) {
+    if (rec.encoding != StorageEncoding::Json) {
         const auto bin_path = root_ / (enc + ".bin");
         if (!std::filesystem::exists(bin_path, ec)) {
             return Result<StorageRecord>{make_error(ErrorCode::StorageRecordCorrupt, "Binary sidecar missing: " + id)};

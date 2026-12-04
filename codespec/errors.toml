@@ -505,7 +505,7 @@ retryable = false
 message = "Compression operation unavailable: '{detail}'"
 hint = "No codec is registered for this format ID (the detail names it; check for typos against the predefined AURORA_COMPRESS_FORMAT_* constants), or the registered codec does not support this direction (a decompression-only codec refuses compress), or the build was configured with AURORA_ENABLE_COMPRESSION=OFF so the builtin decoders are absent. Register an implementation with aurora::register_codec (it can also replace builtin slots), or rebuild with AURORA_ENABLE_COMPRESSION=ON"
 
-# ---- storage: key-value storage backend and record errors (7) ----
+# ---- storage: key-value storage backend and record errors (9) ----
 
 [[error]]
 enum = "StorageBackendUnavailable"
@@ -576,6 +576,26 @@ severity = "error"
 retryable = false
 message = "Storage record was written by a newer schema version and no downgrade hook is installed: '{detail}'"
 hint = "Provide `downgrade_storage(new_version, const T*, payload)` in T's namespace to convert the record back to the current version, or upgrade the reader; the record is left untouched"
+
+[[error]]
+enum = "StorageCryptoUnavailable"
+slug = "storage-crypto-unavailable"
+domain = "storage"
+kind = "unavailable"
+severity = "error"
+retryable = false
+message = "Storage encryption is unavailable: '{detail}'"
+hint = "Query storage_crypto_capabilities() first; on a platform without a keystore supply the master key via StorageKeySource::HostProvided, or install a custom StorageSealer"
+
+[[error]]
+enum = "StorageDecryptFailed"
+slug = "storage-decrypt-failed"
+domain = "storage"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Storage payload failed to unseal: '{detail}'"
+hint = "The record was sealed with a different master key or sealer, or it was tampered with; restore the matching key file or remove the record"
 
 # ---- i18n: localization message catalog errors (8) ----
 

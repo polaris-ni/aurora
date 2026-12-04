@@ -35,14 +35,17 @@ namespace aurora::storage {
 class Storage {
   public:
     /// @brief 默认文件系统后端（零额外依赖，始终可用）。打开失败返回错误（StorageBackendUnavailable）。
-    /// @param opts 根目录与锁策略；root 为空回退默认配置目录。
-    /// @return 成功携带就绪门面；打开失败携带错误。
+    /// @param opts 根目录与锁策略；root 为空回退默认配置目录。`opts.encryption` 非空配置时**先**装配
+    ///        封存器再打开存储：密钥不可用会在这里失败（`storage-crypto-unavailable`），而不是等到首次写入。
+    ///        密钥文件默认 `<root>/.aurora_master.key`（`resolve_root` 的同一份解析结果）。
+    /// @return 成功携带就绪门面；打开或密钥装配失败携带错误。
     [[nodiscard]] static auto create(FilesystemOptions opts = {}) -> Result<Storage>;
 
 #ifdef AURORA_ENABLE_STORAGE_SQLITE
     /// @brief SQLite 后端（需 `AURORA_ENABLE_STORAGE_SQLITE`，默认 OFF）。打开失败返回
     ///        StorageBackendUnavailable；真事务语义见 `SqliteBackend::transaction`。
-    /// @param opts 库路径与 WAL/内存模式选择。
+    /// @param opts 库路径与 WAL/内存模式选择；`opts.encryption` 语义同文件系统后端，
+    ///        密钥文件默认 `<库路径>.key`。
     /// @return 成功携带就绪门面；打开失败携带错误。
     [[nodiscard]] static auto create(const SqliteOptions &opts) -> Result<Storage>;
 #endif
@@ -51,6 +54,14 @@ class Storage {
     /// @param backend 后端实例（所有权转入，永不为空由调用方保证）。
     /// @return 就绪门面（无失败面：构造不触库）。
     [[nodiscard]] static auto create(std::unique_ptr<StorageBackend> backend) -> Storage;
+
+    /// @brief 注入任意后端并施加静态加密（自定义后端也能获得封存能力）。
+    /// @param backend 后端实例（所有权转入）；封存器装饰在它之上，事务内的写同样被封存。
+    /// @param enc 加密选项（`enabled=false` 且无 `custom_sealer` 时等同不加密）。
+    /// @param key_file 内置封存器的密钥文件路径（`custom_sealer` 非空时忽略）。
+    /// @return 成功携带就绪门面；封存器装配失败（缺能力 / 密钥读不出）携带错误。
+    [[nodiscard]] static auto create(std::unique_ptr<StorageBackend> backend, const StorageEncryptionOptions &enc,
+                                     const std::filesystem::path &key_file) -> Result<Storage>;
 
     /// @brief 原始 JSON 记录 API（用户视角 id → `json::Value`；内部自动信封化）。
     /// @param id 记录主键。
