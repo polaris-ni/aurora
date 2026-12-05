@@ -2000,14 +2000,14 @@ PDF 写出器（`src/aurora/render/detail/pdf_writer.h`，内部头）产 PDF 1.
 
 | 装配路径 | 主密钥来源 | 说明 |
 |:---|:---|:---|
-| `FilesystemOptions::encryption` | `key_source = Keystore` | 密钥文件 `<resolve_root(opts)>/.aurora_master.key`，首次使用自动生成 |
-| `SqliteOptions::encryption` | `key_source = Keystore` | 密钥文件 `<库路径>.key` |
+| `FilesystemOptions::encryption` | `key_source = Keystore` | 密钥标识 `<resolve_root(opts)>/.aurora_master.key`：Windows 为落盘密钥文件，Linux 为 Secret Service 条目 `id`；首次使用自动生成 |
+| `SqliteOptions::encryption` | `key_source = Keystore` | 密钥标识 `<库路径>.key`（Windows 落盘 / Linux Secret Service 条目），首次使用自动生成 |
 | 任意后端 | `key_source = HostProvided` | 宿主给定 32 字节主密钥：无密钥库平台的唯一出路 |
 | 任意后端 | `custom_sealer` | 宿主实现 `StorageSealer`，算法、密钥管理、线格式全部自负 |
 
 - **能力查询而不猜测**：`storage_crypto_capabilities()` 返回 `{cipher, keystore, cipher_backend, keystore_backend}`，后端名恒为静态字符串。缺能力时 `Storage::create` **直接失败**并报 `storage-crypto-unavailable`，绝不静默降级为明文落盘。
 - **内置算法** = AES-256-GCM（96 位 nonce / 128 位标签），经平台密码学栈实现：Windows 走 CNG（`BCRYPT_AES_ALGORITHM` + GCM 链模式，不引入任何第三方库），非 macOS 的 unix 走运行期 `dlopen` 的 libcrypto（**不进构建依赖**：一个可选的存储加密不该反向拖进整套密码学库，且它在 macOS 上并非系统库）。macOS 暂走「如实报告缺失」：macOS 26 的 dyld 对第三方签名的 libcrypto 判「unsafe way」加载并**强制 abort 整个进程**（CI runner 实证，进程级不可捕获），dlopen 路径在 macOS 上不可用；真实现（CommonCrypto / Keychain）按 ARCHITECTURE.md §4.8 待另行落地。三次封存三次随机 nonce，同一明文不会产生相同密文。
-- **密钥库**：Windows 用 DPAPI（`CryptProtectData`，用户作用域）把主密钥封装后落盘，故密钥文件本身跨用户不可读。macOS Keychain 与 Linux Secret Service **待建**：本仓当前无法在本机编译验证那两套 API，写未验证代码只会让对应平台的 CI 替作者承担后果；缺位期间如实报告 `keystore_backend = "none"`，`HostProvided` 是可用的替代路径。
+- **密钥库**：Windows 用 DPAPI（`CryptProtectData`，用户作用域）把主密钥封装后落盘，故密钥文件本身跨用户不可读。Linux 用 Secret Service：运行期 `dlopen` `libsecret-1.so.0`（不引构建依赖），按固定 schema `org.aurora.StorageMasterKey` 的字符串属性 `id`（即密钥标识）以 `application/octet-stream` 二进制条目存取 32 字节主密钥；库与 GLib/`SecretSchema` 的 ABI 在 TU 内按公开布局自声明，缺失 libsecret 或会话总线不可用时 `keystore_available()` 为假、`keystore_backend = "none"`。macOS Keychain **仍待建**：本仓当前无法在本机编译验证该 API，缺位期间如实报告 `keystore_backend = "none"`；三种缺位形态下 `HostProvided` 都是可用替代路径。
 - **认证绑位置**：AAD = 魔数 `AURS` + 格式版本 + marker（原始编码）+ 记录 id。把某条记录的密文挪到另一个 id 下直接认证失败（`storage-decrypt-failed`），而不是解出错乱数据。错主密钥、篡改密文、换封存器同样走这一条。
 - **与历史数据的相容**：编码不是 `Sealed` 的记录（启用加密之前写入的）原样透传可读，下次写入时才被封存——给已有存储打开加密不会废掉存量数据。反之用「不加密」打开一份含封存记录的存储，读该记录报 `storage-crypto-unavailable`（点名「缺封存器」），而不是含糊的编码不匹配。
 - **不加密是硬默认**：`enabled = false` 且无 `custom_sealer` 时落盘形态与引入加密前逐字节同构（`utest_storage_crypto` 的 `store_without_encryption_stays_plaintext` 按「盘上能找到明文」钉死这一点）。

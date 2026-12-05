@@ -64,7 +64,7 @@ using StorageChangeCallback = std::function<void(const StorageChange &)>;
 
 /// @brief 静态加密的主密钥来源。
 enum class StorageKeySource : std::uint8_t {
-    Keystore = 0,  ///< 平台密钥库（Windows DPAPI；macOS/Linux 待建）：首次使用时自动生成并封装落盘
+    Keystore = 0,  ///< 平台密钥库（Windows DPAPI / Linux Secret Service；macOS 待建）：首次使用时自动生成并保存
     HostProvided = 1,  ///< 宿主给定 32 字节主密钥：无密钥库的平台或宿主自管口令派生时使用
 };
 
@@ -97,7 +97,7 @@ struct SqliteOptions {
     bool in_memory = false;  ///< 使用 `:memory:` 库（进程生命周期，不落盘）
     bool wal = true;  ///< 文件库启用 WAL 日志模式（in_memory 时忽略）
     StorageEncryptionOptions
-        encryption;  ///< 静态加密（由 `Storage::create` 装配，后端本身不实现；密钥文件为 `<库路径>.key`）
+        encryption;  ///< 静态加密（由 `Storage::create` 装配，后端本身不实现；密钥标识为 `<库路径>.key`）
 };
 
 }  // namespace aurora::storage

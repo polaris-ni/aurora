@@ -226,9 +226,13 @@ AURORA_TEST_CASE(keystore_master_key_persists_across_instances) {
     }
     const auto dir = make_case_dir("keystore");
     const auto key_file = dir / "master.key";
+    const auto caps = aus::storage_crypto_capabilities();
     auto first = aus::AesGcmSealer::from_keystore(key_file);
     AURORA_TEST_REQUIRE_TRUE(first.ok());
-    AURORA_TEST_CHECK_TRUE(std::filesystem::exists(key_file));
+    // 只有落盘型密钥库（Windows DPAPI）才会产生密钥文件；Linux Secret Service 的标识不落盘。
+    if (std::string_view{caps.keystore_backend} == "dpapi") {
+        AURORA_TEST_CHECK_TRUE(std::filesystem::exists(key_file));
+    }
 
     auto sealed = first.value()->seal(to_bytes("persisted"), "rec", 1U);
     AURORA_TEST_REQUIRE_TRUE(sealed.ok());
@@ -242,6 +246,35 @@ AURORA_TEST_CASE(keystore_master_key_persists_across_instances) {
     auto unsealed_marker = std::uint8_t{0U};
     (void)second.value()->unseal(sealed.value(), "rec", &unsealed_marker);
     AURORA_TEST_CHECK_EQ(unsealed_marker, static_cast<std::uint8_t>(1));
+}
+
+AURORA_TEST_CASE(keystore_source_seals_store_and_reopens) {
+    const auto caps = aus::storage_crypto_capabilities();
+    if (!caps.keystore) {
+        AURORA_TEST_SKIP("no platform keystore on this platform");
+    }
+    if (!caps.cipher) {
+        AURORA_TEST_SKIP("no AES-256-GCM backend on this platform");
+    }
+    const auto dir = make_case_dir("keystore-store");
+    aus::FilesystemOptions opts;
+    opts.root = dir;
+    opts.encryption.enabled = true;
+    opts.encryption.key_source = aus::StorageKeySource::Keystore;
+    {
+        auto store = aus::Storage::create(opts);
+        AURORA_TEST_REQUIRE_TRUE(store.ok());
+        json::Value value = json::Value::object();
+        value.set("secret", std::string{AURORA_SECRET});
+        AURORA_TEST_REQUIRE_TRUE(store.value().put("greeting", value).ok());
+        AURORA_TEST_CHECK_FALSE(dir_contains(dir, AURORA_SECRET));
+    }
+    // 从平台密钥库取回同一主密钥：重开必须读得回来。
+    auto reopened = aus::Storage::create(opts);
+    AURORA_TEST_REQUIRE_TRUE(reopened.ok());
+    auto again = reopened.value().get("greeting");
+    AURORA_TEST_REQUIRE_TRUE(again.ok());
+    AURORA_TEST_CHECK_EQ(again.value().at("secret")->as_or<std::string>(""), std::string{AURORA_SECRET});
 }
 
 AURORA_TEST_CASE(sealed_store_hides_plaintext_on_disk_and_reopens) {

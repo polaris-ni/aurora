@@ -51,7 +51,7 @@ struct StorageCryptoCapabilities {
     bool cipher = false;  ///< 是否有可用的 AES-256-GCM 实现
     bool keystore = false;  ///< 是否有可用的平台密钥库（能安全保存主密钥）
     const char *cipher_backend = "none";  ///< 密码学后端名：`bcrypt` / `libcrypto` / `none`
-    const char *keystore_backend = "none";  ///< 密钥库后端名：`dpapi` / `none`（macOS/Linux 待建）
+    const char *keystore_backend = "none";  ///< 密钥库后端名：`dpapi` / `secret-service` / `none`（macOS 待建）
 };
 
 /// @brief 查询本平台静态加密能力（纯查询，不触发密钥生成、不碰磁盘）。
@@ -96,7 +96,8 @@ class StorageSealer {
 
 /// @brief 内置封存器：AES-256-GCM（96 位 nonce、128 位标签），经平台密码学栈实现。
 ///
-/// 密钥来源两路：平台密钥库（Windows DPAPI 封装后落盘）或宿主直接给定 32 字节。
+/// 密钥来源两路：平台密钥库（Windows DPAPI 封装后落盘、Linux Secret Service 条目）或宿主直接给定
+/// 32 字节。
 /// 每次封存重新生成 nonce，故同一明文两次封存的密文不同。
 class AesGcmSealer final : public StorageSealer {
   public:
@@ -106,11 +107,12 @@ class AesGcmSealer final : public StorageSealer {
     [[nodiscard]] static auto with_master_key(const std::array<std::uint8_t, AURORA_STORAGE_KEY_BYTES> &key)
         -> Result<std::shared_ptr<AesGcmSealer>>;
 
-    /// @brief 从平台密钥库取回主密钥；密钥文件不存在时生成一枚并封装落盘。
-    /// @param key_file 密钥文件路径（内容为平台密钥库封装后的不可读字节）。
-    /// @return 成功携带封存器；密钥库不可用、文件损坏或认证失败返回错误。
-    /// @note 首次调用会**写入**文件；多进程同时首用由「先写临时文件再 rename」保证最终一致（后者胜出，
-    ///       先写者已读到的密钥会失效——故推荐在应用启动期单点调用一次）。
+    /// @brief 从平台密钥库取回主密钥；条目不存在时生成一枚并写入密钥库。
+    /// @param key_file 密钥标识：Windows 为密钥文件路径（内容为 DPAPI 封装后的不可读字节），
+    ///        Linux 为 Secret Service 条目的 `id` 属性（不落盘）。不同标识对应不同主密钥。
+    /// @return 成功携带封存器；密钥库不可用、条目损坏或认证失败返回错误。
+    /// @note 首次调用会**写入**平台密钥库；Windows 多进程同时首用由「先写临时文件再 rename」保证
+    ///       最终一致（后者胜出，先写者已读到的密钥会失效）——故推荐在应用启动期单点调用一次。
     [[nodiscard]] static auto from_keystore(const std::filesystem::path &key_file)
         -> Result<std::shared_ptr<AesGcmSealer>>;
 

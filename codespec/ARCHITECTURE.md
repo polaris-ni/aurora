@@ -165,6 +165,7 @@ Aurora 是一个 C++20 跨平台 GUI 库，以**声明式 + 响应式**为核心
 - **信封** `StorageRecord{ id, type, version, encoding, mtime, payload, blob_ref }`：版本号支撑乐观并发与迁移。`StorageChange{ op(Put|Remove|Clear|Batch), id }` 供 `on_change` 投递。
 - **错误模型**：统一经 `Result<T>`；后端 IO 失败返回 `Error` 而非抛异常；`get` 未命中返回「未找到」错误（区分于 `null` 值）；事务语义取决于后端：默认实现不回滚（失败仅报告首个原因），仅 `MemoryBackend` 在快照失败时整体回滚并报告首个失败原因。
 - **线程模型**：门面 API 主线程调用，`async_*` 经 `au::async` 卸载到 worker 线程；同步 `get` 直通后端（门面无内存缓存）。后端实现须线程安全。
+- **静态加密（可选）**：`SealedBackend` 在门面层装饰真实后端，写路径把载荷封成 `StorageBytes`、读路径解封后还原原始编码，后端对密钥与算法零知识。内置 `AesGcmSealer` 用 AES-256-GCM；主密钥来源为 Windows DPAPI、Linux Secret Service（`libsecret` 运行期 `dlopen`）或宿主给定 32 字节，macOS Keychain 待建。能力缺失时 `Storage::create` 直接报 `storage-crypto-unavailable`，绝不静默降级为明文。详见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §9.2 的静态加密小节（含线格式与 AAD 绑定位）。
 
 API 契约以 `include/aurora/storage/*.h` 的落地声明为准（见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §9.2）。
 

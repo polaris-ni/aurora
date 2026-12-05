@@ -13,9 +13,11 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -26,10 +28,17 @@
 // libcrypto dlopen 路径只启用非 macOS 的 unix：macOS 26 的 dyld 把第三方签名的
 // libcrypto 判为「unsafe way」加载并强制 abort 整个进程（CI runner 实证，进程级
 // 不可捕获，本地无此环境），故 macOS 对 cipher 如实报告缺失；真实现（CommonCrypto
-// / Keychain）按 ARCHITECTURE.md §4.8 待另行落地。random_bytes / secure_zero /
-// keystore 的 POSIX 实现不涉及 dlopen，macOS 照常使用。
+// / Keychain）按 ARCHITECTURE.md §4.8 待另行落地。random_bytes / secure_zero 的 POSIX
+// 实现不涉及 dlopen，macOS 照常使用；Linux 密钥库另行 dlopen libsecret（见下方
+// AURORA_STORAGE_LIBSECRET），macOS 无对应分支。
 #if defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM) && !defined(AURORA_PLATFORM_MACOS)
 #define AURORA_STORAGE_LIBCRYPTO
+#endif
+
+// Linux 密钥库走 Secret Service：同样只在运行期 dlopen libsecret，不做构建依赖。
+// schema 属性只用来标识「哪一份存储的主密钥」，与线格式无关。
+#if defined(AURORA_PLATFORM_LINUX) && !defined(AURORA_PLATFORM_WASM)
+#define AURORA_STORAGE_LIBSECRET
 #endif
 
 #ifdef AURORA_PLATFORM_WINDOWS
@@ -44,7 +53,7 @@
 #include <bcrypt.h>
 #include <dpapi.h>
 // clang-format on
-#elif defined(AURORA_STORAGE_LIBCRYPTO)
+#elif defined(AURORA_STORAGE_LIBCRYPTO) || defined(AURORA_STORAGE_LIBSECRET)
 #include <dlfcn.h>
 #endif
 
@@ -218,6 +227,191 @@ class EvpCtx {
 
 #endif
 
+#ifdef AURORA_STORAGE_LIBSECRET
+
+// libsecret / GLib 的 ABI（取自 secret-schema.h / gerror.h，自 0.18 起稳定）。
+// `SecretSchema` 与 `GError` 是**按值**传给库的公开结构，但本仓不引其头，故按布局自声明；
+// 只作栈上/静态暂存区经 API 往返，不解引用库内字段。`SecretValue` 不透明，按指针传递。
+constexpr std::size_t AURORA_SECRET_SCHEMA_ATTRIBUTES = 32;
+
+struct SecretSchemaAttribute {
+    const char *name;
+    int type;
+};
+
+struct SecretSchema {
+    const char *name;
+    int flags;
+    SecretSchemaAttribute attributes[AURORA_SECRET_SCHEMA_ATTRIBUTES];
+    int reserved;
+    void *reserved1;
+    void *reserved2;
+    void *reserved3;
+    void *reserved4;
+    void *reserved5;
+    void *reserved6;
+    void *reserved7;
+};
+
+struct GError {
+    std::uint32_t domain;
+    std::int32_t code;
+    char *message;
+};
+
+using FnSecretStoreBinarySync = int (*)(const SecretSchema *, const char *, const char *, void *, void *, GError **,
+                                        ...);
+using FnSecretLookupBinarySync = void *(*)(const SecretSchema *, void *, GError **, ...);
+using FnSecretValueNew = void *(*)(const char *, std::intptr_t, const char *);
+using FnSecretValueGet = const char *(*)(void *, std::size_t *);
+using FnSecretValueUnref = void (*)(void *);
+using FnGErrorFree = void (*)(GError *);
+
+/// 运行期解析出的 libsecret 入口集合（缺任一符号即整体不可用）。
+struct SecretServiceApi {
+    void *secret_handle = nullptr;
+    void *glib_handle = nullptr;
+    FnSecretStoreBinarySync store_binary = nullptr;
+    FnSecretLookupBinarySync lookup_binary = nullptr;
+    FnSecretValueNew value_new = nullptr;
+    FnSecretValueGet value_get = nullptr;
+    FnSecretValueUnref value_unref = nullptr;
+    FnGErrorFree error_free = nullptr;
+};
+
+template <typename Fn>
+void bind_secret_symbol(void *handle, const char *name, Fn &slot) {
+    slot = reinterpret_cast<Fn>(dlsym(handle, name));  // NOLINT(*-reinterpret-cast)
+}
+
+/// 解析并缓存 libsecret（返回 nullptr 表示本机没有可用实现）。
+[[nodiscard]] auto secret_service_api() -> const SecretServiceApi * {
+    static const SecretServiceApi RESOLVED = []() -> SecretServiceApi {
+        SecretServiceApi out;
+        out.secret_handle = dlopen("libsecret-1.so.0", RTLD_LAZY | RTLD_LOCAL);
+        if (out.secret_handle == nullptr) {
+            return out;
+        }
+        // GError 由 GLib 分配，必须用同一套 ABI 释放；libsecret 本身即依赖它。
+        out.glib_handle = dlopen("libglib-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
+        if (out.glib_handle == nullptr) {
+            return out;
+        }
+        bind_secret_symbol(out.secret_handle, "secret_password_store_binary_sync", out.store_binary);
+        bind_secret_symbol(out.secret_handle, "secret_password_lookup_binary_sync", out.lookup_binary);
+        bind_secret_symbol(out.secret_handle, "secret_value_new", out.value_new);
+        bind_secret_symbol(out.secret_handle, "secret_value_get", out.value_get);
+        bind_secret_symbol(out.secret_handle, "secret_value_unref", out.value_unref);
+        bind_secret_symbol(out.glib_handle, "g_error_free", out.error_free);
+        const bool complete = out.store_binary != nullptr && out.lookup_binary != nullptr && out.value_new != nullptr &&
+                              out.value_get != nullptr && out.value_unref != nullptr && out.error_free != nullptr;
+        return complete ? out : SecretServiceApi{};
+    }();
+    return RESOLVED.store_binary != nullptr ? &RESOLVED : nullptr;
+}
+
+/// 会话总线是否可预期：环境变量优先，其次看 systemd 用户总线套接字。
+[[nodiscard]] auto secret_service_environment_ready() -> bool {
+    const char *address = std::getenv("DBUS_SESSION_BUS_ADDRESS");  // NOLINT(*-mt-unsafe)
+    if (address != nullptr && *address != '\0') {
+        return true;
+    }
+    const char *runtime = std::getenv("XDG_RUNTIME_DIR");  // NOLINT(*-mt-unsafe)
+    if (runtime == nullptr || *runtime == '\0') {
+        return false;
+    }
+    std::error_code ec;
+    return std::filesystem::exists(std::filesystem::path{runtime} / "bus", ec);
+}
+
+/// Secret Service 条目使用的 schema：唯一属性 `id` 承载门面传入的密钥路径。
+[[nodiscard]] auto secret_schema() -> const SecretSchema & {
+    static const SecretSchema SCHEMA = []() -> SecretSchema {
+        SecretSchema schema{};
+        schema.name = "org.aurora.StorageMasterKey";
+        schema.flags = 0;  // schema 名参与匹配，避免与其它应用的 id 属性串味
+        schema.attributes[0].name = "id";
+        schema.attributes[0].type = 0;  // SECRET_SCHEMA_ATTRIBUTE_STRING
+        return schema;
+    }();
+    return SCHEMA;
+}
+
+/// 串行化 libsecret 的同步调用：多线程同时首用时避免并发建条目。
+[[nodiscard]] auto secret_service_mutex() -> std::mutex & {
+    static std::mutex mutex;
+    return mutex;
+}
+
+/// 释放 libsecret 返回的 GError（未置位时什么都不做）。
+void release_gerror(const SecretServiceApi &api, GError **error) {
+    if (*error != nullptr) {
+        api.error_free(*error);
+        *error = nullptr;
+    }
+}
+
+/// 按 `id` 从 Secret Service 取回主密钥。
+[[nodiscard]] auto secret_keystore_load(const std::string &path, std::span<std::uint8_t, AURORA_GCM_KEY_BYTES> key)
+    -> KeyFileStatus {
+    const SecretServiceApi *api = secret_service_api();
+    if (api == nullptr || !secret_service_environment_ready()) {
+        return KeyFileStatus::Unavailable;
+    }
+    const std::scoped_lock lock(secret_service_mutex());
+    GError *error = nullptr;
+    void *value =
+        api->lookup_binary(&secret_schema(), nullptr, &error, "id", path.c_str(), static_cast<const char *>(nullptr));
+    if (error != nullptr) {
+        release_gerror(*api, &error);
+        return KeyFileStatus::Corrupt;
+    }
+    if (value == nullptr) {
+        return KeyFileStatus::Missing;
+    }
+    std::size_t length = 0;
+    const char *bytes = api->value_get(value, &length);
+    const bool ok = bytes != nullptr && length == key.size();
+    if (ok) {
+        std::memcpy(key.data(), bytes, key.size());
+    }
+    api->value_unref(value);
+    return ok ? KeyFileStatus::Ok : KeyFileStatus::Corrupt;
+}
+
+/// 生成主密钥并以同一 `id` 写入 Secret Service（store 按属性匹配替换同名条目）。
+[[nodiscard]] auto secret_keystore_create(const std::string &path, std::span<std::uint8_t, AURORA_GCM_KEY_BYTES> key)
+    -> KeyFileStatus {
+    const SecretServiceApi *api = secret_service_api();
+    if (api == nullptr || !secret_service_environment_ready()) {
+        return KeyFileStatus::Unavailable;
+    }
+    if (!random_bytes(key)) {
+        return KeyFileStatus::Corrupt;
+    }
+    void *value = api->value_new(reinterpret_cast<const char *>(key.data()),  // NOLINT(*-reinterpret-cast)
+                                 static_cast<std::intptr_t>(key.size()), "application/octet-stream");
+    if (value == nullptr) {
+        return KeyFileStatus::Corrupt;
+    }
+    const std::scoped_lock lock(secret_service_mutex());
+    GError *error = nullptr;
+    const int stored = api->store_binary(&secret_schema(), nullptr, "Aurora storage master key", value, nullptr, &error,
+                                         "id", path.c_str(), static_cast<const char *>(nullptr));
+    api->value_unref(value);
+    if (error != nullptr) {
+        release_gerror(*api, &error);
+        return KeyFileStatus::Corrupt;
+    }
+    return stored != 0 ? KeyFileStatus::Ok : KeyFileStatus::Corrupt;
+}
+
+#endif
+
+// DPAPI 的密钥封装产物仍落盘，文件读写只在 Windows 分支使用；其它平台由 Secret Service
+// 或「缺位」承担，故这里按平台剔除，避免未使用函数告警。
+#ifdef AURORA_PLATFORM_WINDOWS
+
 /// 读整个文件为字节；不存在时返回 nullopt。
 [[nodiscard]] auto read_file(const std::string &path) -> std::optional<std::vector<std::uint8_t>> {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
@@ -267,6 +461,8 @@ class EvpCtx {
     return true;
 }
 
+#endif  // AURORA_PLATFORM_WINDOWS
+
 }  // namespace
 
 auto cipher_backend_name() -> const char * {
@@ -282,6 +478,9 @@ auto cipher_backend_name() -> const char * {
 auto keystore_backend_name() -> const char * {
 #ifdef AURORA_PLATFORM_WINDOWS
     return "dpapi";
+#elif defined(AURORA_STORAGE_LIBSECRET)
+    // 名字与可用位保持一致：libsecret 未装载或会话总线缺失时如实回 `none`。
+    return keystore_available() ? "secret-service" : "none";
 #else
     return "none";
 #endif
@@ -300,8 +499,11 @@ auto cipher_available() -> bool {
 auto keystore_available() -> bool {
 #ifdef AURORA_PLATFORM_WINDOWS
     return true;  // DPAPI 自 Win2000 起恒在，不依赖用户配置以外的状态
+#elif defined(AURORA_STORAGE_LIBSECRET)
+    // 只看「能不能预期找到 Secret Service」：libsecret 可解析且会话总线在。
+    return secret_service_api() != nullptr && secret_service_environment_ready();
 #else
-    return false;  // macOS Keychain / Linux Secret Service：待建（见 ARCHITECTURE.md §4.8）
+    return false;  // macOS Keychain：待建（见 ARCHITECTURE.md §4.8）
 #endif
 }
 
@@ -496,6 +698,8 @@ auto keystore_load(const std::string &path, std::span<std::uint8_t, AURORA_GCM_K
     }
     LocalFree(out.pbData);
     return ok ? KeyFileStatus::Ok : KeyFileStatus::Corrupt;
+#elif defined(AURORA_STORAGE_LIBSECRET)
+    return secret_keystore_load(path, key);
 #else
     (void)path;
     (void)key;
@@ -519,6 +723,8 @@ auto keystore_create(const std::string &path, std::span<std::uint8_t, AURORA_GCM
     const bool written = write_file_atomic(path, std::span<const std::uint8_t>(out.pbData, out.cbData));
     LocalFree(out.pbData);
     return written ? KeyFileStatus::Ok : KeyFileStatus::Corrupt;
+#elif defined(AURORA_STORAGE_LIBSECRET)
+    return secret_keystore_create(path, key);
 #else
     (void)path;
     (void)key;
