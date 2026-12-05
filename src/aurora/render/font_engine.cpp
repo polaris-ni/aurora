@@ -1087,7 +1087,7 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                 std::vector<std::uint8_t> resampled;
                 int entry_left = slot->bitmap_left;
                 int entry_top = slot->bitmap_top;
-                int entry_advance = slot->advance.x;
+                int entry_advance = static_cast<int>(slot->advance.x);
                 int entry_width = static_cast<int>(slot->bitmap.width);
                 int entry_rows = static_cast<int>(slot->bitmap.rows);
                 int entry_pitch = slot->bitmap.pitch;
