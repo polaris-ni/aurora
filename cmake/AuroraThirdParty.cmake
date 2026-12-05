@@ -47,11 +47,25 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/third_party/libpng)
 add_library(PNG::PNG ALIAS png_static)
 set(PNG_PNG_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libpng" CACHE PATH "" FORCE)
 set(PNG_LIBRARY "png_static" CACHE STRING "" FORCE)
+# 随 aurora 安装的两枚依赖归档改用带前缀产物名，与系统 libpng / libz 区分，
+# 消费端装配（AuroraConfig）按名在安装前缀内定位。改的是输出文件名，
+# 目标名与 PNG::PNG / ZLIB::ZLIB 别名不受影响。PUBLIC_HEADER 一并清空：
+# 两个上游 CMake 在目标上挂了自带头集合，install(TARGETS) 会因无 DESTINATION 报错，
+# 而消费者不直接 include png.h / zlib.h（freetype2 头由 FreeType 自带规则安装）。
+set_target_properties(png_static PROPERTIES OUTPUT_NAME aurora_png PUBLIC_HEADER "")
+# zlib 对归档产物走的是 ARCHIVE_OUTPUT_NAME（z${zlib_static_suffix}，本机产出 libzs.a），
+# 比 OUTPUT_NAME 更具体，须用同一属性覆写才生效。
+set_target_properties(zlibstatic PROPERTIES ARCHIVE_OUTPUT_NAME aurora_z PUBLIC_HEADER "")
 
 set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
 set(FT_DISABLE_PNG OFF CACHE BOOL "" FORCE)
 set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+# ⚠️ SKIP_INSTALL_ALL 必须覆盖 freetype：其 install(TARGETS freetype EXPORT
+# freetype-targets) 把 png_static 拉进 export 集，而 libpng / zlib 已跳过安装——
+# export 集含未安装目标会在 generate 期硬失败（CI 实锤）。代价是 FreeType 自带
+# 安装规则整体不生效，libfreetype.a 与 freetype2 头改由 AuroraInstall.cmake 自行安装；
+# 其链接的 png / zlib 归档同批装（见 AuroraInstall 第 3 段）。
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/third_party/freetype)
 
 # FreeType 在 WIN32 下无条件 enable_language(RC) 并把 src/base/ftver.rc（仅一个

@@ -48,10 +48,25 @@ if(NOT TARGET harfbuzz)
         INTERFACE_INCLUDE_DIRECTORIES "${_aurora_root}/@CMAKE_INSTALL_INCLUDEDIR@/harfbuzz")
 endif()
 
-# FreeType 解压含压缩字体表（.ttc/.ttf）通常依赖 zlib；尽力定位并传递（找不到则跳过）。
-find_library(AURORA_ZLIB_LIB NAMES z libz)
+# FreeType 解压含压缩字体表（.ttc/.ttf）与 CBDT 的内嵌 PNG 位图，静态库引用 png 与
+# zlib 两枚依赖的符号。安装前缀里带随库分发的带前缀副本（aurora_png / aurora_z），
+# 优先取它们；缺位（旧包 / 系统自装形态）时回退系统库，仍缺则跳过（消费者可自补）。
+find_library(AURORA_PNG_LIB NAMES aurora_png
+             PATHS "${_aurora_root}/@CMAKE_INSTALL_LIBDIR@" NO_DEFAULT_PATH)
+if(NOT AURORA_PNG_LIB)
+    find_library(AURORA_PNG_LIB NAMES png libpng)
+endif()
+find_library(AURORA_ZLIB_LIB NAMES aurora_z
+             PATHS "${_aurora_root}/@CMAKE_INSTALL_LIBDIR@" NO_DEFAULT_PATH)
+if(NOT AURORA_ZLIB_LIB)
+    find_library(AURORA_ZLIB_LIB NAMES z libz)
+endif()
+set(_aurora_extra_links "")
+if(AURORA_PNG_LIB)
+    list(APPEND _aurora_extra_links "${AURORA_PNG_LIB}")
+endif()
 if(AURORA_ZLIB_LIB)
-    set(_aurora_extra_links "${AURORA_ZLIB_LIB}")
+    list(APPEND _aurora_extra_links "${AURORA_ZLIB_LIB}")
 endif()
 
 # HarfBuzz 在部分平台（含 MinGW）使用 pthread 实现内部互斥；静态链接需显式传递（置于 harfbuzz 之后）。
@@ -66,10 +81,13 @@ else()
     set(_aurora_thread_libs pthread)
 endif()
 
-# 平台系统库（与 aurora 构建期 PUBLIC 链接一致：Win32/GDI 后端需要）。
+# 平台系统库（与 aurora 构建期 PUBLIC 链接一致：Win32/GDI 后端需要。名单须与
+# AuroraBackendDesktop.cmake 的 target_link_libraries 同步——imm32 供输入法组合桥、
+# dwmapi 供 CSD 能力探测与帧扩展、advapi32/shlwapi/winspool 供 shell 集成与打印，
+# 缺一枚消费者就在静态链接期拿不到对应符号）。
 set(_aurora_sys_links "")
 if(WIN32)
-    list(APPEND _aurora_sys_links user32 gdi32 shell32 ole32 uuid)
+    list(APPEND _aurora_sys_links user32 gdi32 shell32 ole32 uuid imm32 dwmapi advapi32 shlwapi winspool)
 endif()
 
 # ---- Aurora 主目标 ----
