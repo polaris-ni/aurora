@@ -299,7 +299,7 @@ auto random_bytes(std::span<std::uint8_t> out) -> bool {
     if (!f) {
         return false;
     }
-    const auto bytes = reinterpret_cast<char *>(out.data());  // NOLINT(*-reinterpret-cast)
+    auto *const bytes = reinterpret_cast<char *>(out.data());  // NOLINT(*-reinterpret-cast)
     f.read(bytes, static_cast<std::streamsize>(out.size()));
     return static_cast<std::size_t>(f.gcount()) == out.size();
 #endif
