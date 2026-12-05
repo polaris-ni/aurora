@@ -145,8 +145,7 @@ AURORA_TEST_CASE(sqlite_options_encryption_defaults_and_overrides) {
     // 覆盖：内存库、关 WAL、开加密且主密钥由宿主给定（Keystore 路径依赖平台密钥库，不在类型层验证）。
     const aus::StorageEncryptionOptions enc{
         .enabled = true, .key_source = aus::StorageKeySource::HostProvided, .host_key = {1, 2, 3}};
-    const aus::SqliteOptions custom{
-        .path = "aurora_utest.db", .in_memory = true, .wal = false, .encryption = enc};
+    const aus::SqliteOptions custom{.path = "aurora_utest.db", .in_memory = true, .wal = false, .encryption = enc};
     AURORA_TEST_CHECK_EQ(custom.path, std::filesystem::path{"aurora_utest.db"});
     AURORA_TEST_CHECK(custom.in_memory);
     AURORA_TEST_CHECK(!custom.wal);

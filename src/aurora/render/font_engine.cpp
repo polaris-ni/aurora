@@ -239,6 +239,116 @@ auto find_glyph(const std::vector<FontFace *> &faces, unsigned cp, FontFace *&ff
            static_cast<std::uint64_t>(italic ? 1 : 0) << 42U | static_cast<std::uint64_t>(embolden ? 1 : 0) << 43U;
 }
 
+// ---- CBDT 彩色位图字形的字号适配 ----
+//
+// FreeType 对 CBDT/CBLC 位图只做精确 strike 匹配（FT_Match_Size 要求请求 ppem 与
+// strike ppem 逐字相等），无匹配即回落兼容外轮廓——彩色 emoji 渲染成单色文字色。
+// 彩色位图字号的适配由引擎承担：向最近的 strike 请求位图，再由 resample_bgra()
+// 重采样到目标字号。
+
+// 返回应向 FreeType 请求的位图分辨率：请求字号在彩色 face 的固定 strike 里精确
+// 命中（或 face 无彩色/无固定 strike）时返回 0（走 FreeType 既有路径）；否则返回
+// 最接近请求字号的 strike ppem。仅彩色 face 偏离既有行为，传统灰度 EBDT 字体
+// （精确匹配语义）不变。
+[[nodiscard]] auto match_color_strike_px(FT_Face face, int px) -> int {
+    if (px <= 0 || !FT_HAS_COLOR(face) || !FT_HAS_FIXED_SIZES(face)) {
+        return 0;
+    }
+    // FreeType 把 available_sizes 的 ppem 存成 26.6 定点数（sfobjs.c 里 `<< 6`），
+    // 此处换算回像素数；实测 Noto Color Emoji 2.051 的 strike 即以 ppem=109 登记
+    // （位图 136×128），按裸值请求必然 Invalid_Pixel_Size。
+    const std::span<const FT_Bitmap_Size> sizes(face->available_sizes, static_cast<std::size_t>(face->num_fixed_sizes));
+    int best = 0;
+    int best_diff = 0;
+    for (FT_Int i = 0; i < face->num_fixed_sizes; ++i) {
+        const int ppem = static_cast<int>(sizes[static_cast<std::size_t>(i)].y_ppem) >> 6;
+        if (ppem <= 0) {
+            continue;
+        }
+        if (ppem == px) {
+            return 0;  // 精确命中
+        }
+        const int diff = ppem > px ? ppem - px : px - ppem;
+        if (best == 0 || diff < best_diff) {
+            best = ppem;
+            best_diff = diff;
+        }
+    }
+    return best;
+}
+
+// BGRA 直通 alpha 位图的盒式重采样（CBDT strike 分辨率 → 目标字号）。
+// 先按 alpha 预乘再做覆盖度加权的面积平均，最后还原直通 alpha——透明像素不把
+// 颜色拉黑出暗边。输出为紧凑行距（4 字节/像素）的 BGRA 缓冲；算式确定性（纯
+// 定点化前的浮点面积权重，无随机源），同输入逐位同输出。
+[[nodiscard]] auto resample_bgra(std::span<const std::uint8_t> src, int src_w, int src_h, int src_pitch, int dst_w,
+                                 int dst_h) -> std::vector<std::uint8_t> {
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(dst_w) * static_cast<std::size_t>(dst_h) * 4U);
+    if (src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 || src.empty()) {
+        return out;
+    }
+    if (src_w == dst_w && src_h == dst_h) {
+        for (int y = 0; y < dst_h; ++y) {
+            std::copy_n(src.begin() + static_cast<std::ptrdiff_t>(y) * src_pitch, static_cast<std::size_t>(dst_w) * 4U,
+                        out.begin() + static_cast<std::ptrdiff_t>(y) * static_cast<std::ptrdiff_t>(dst_w) * 4);
+        }
+        return out;
+    }
+    const auto fx0 = static_cast<float>(src_w);
+    const auto fy0 = static_cast<float>(src_h);
+    for (int dy = 0; dy < dst_h; ++dy) {
+        const float sy0 = static_cast<float>(dy) * fy0 / static_cast<float>(dst_h);
+        const float sy1 = static_cast<float>(dy + 1) * fy0 / static_cast<float>(dst_h);
+        for (int dx = 0; dx < dst_w; ++dx) {
+            const float sx0 = static_cast<float>(dx) * fx0 / static_cast<float>(dst_w);
+            const float sx1 = static_cast<float>(dx + 1) * fx0 / static_cast<float>(dst_w);
+            float acc_b = 0.0F;
+            float acc_g = 0.0F;
+            float acc_r = 0.0F;
+            float acc_a = 0.0F;
+            float wsum = 0.0F;
+            const int sy_end = std::min(src_h, static_cast<int>(std::ceil(sy1)));
+            const int sx_end = std::min(src_w, static_cast<int>(std::ceil(sx1)));
+            for (int sy = static_cast<int>(sy0); sy < sy_end; ++sy) {
+                const float wy = std::min(sy1, static_cast<float>(sy + 1)) - std::max(sy0, static_cast<float>(sy));
+                if (wy <= 0.0F) {
+                    continue;
+                }
+                for (int sx = static_cast<int>(sx0); sx < sx_end; ++sx) {
+                    const float wx = std::min(sx1, static_cast<float>(sx + 1)) - std::max(sx0, static_cast<float>(sx));
+                    if (wx <= 0.0F) {
+                        continue;
+                    }
+                    const float w = wy * wx;
+                    const std::size_t base = (static_cast<std::size_t>(sy) * static_cast<std::size_t>(src_pitch)) +
+                                             (static_cast<std::size_t>(sx) * 4U);
+                    const float a = static_cast<float>(src[base + 3U]) / 255.0F;
+                    acc_b += static_cast<float>(src[base + 0U]) * a * w;
+                    acc_g += static_cast<float>(src[base + 1U]) * a * w;
+                    acc_r += static_cast<float>(src[base + 2U]) * a * w;
+                    acc_a += a * w;
+                    wsum += w;
+                }
+            }
+            const std::size_t oidx =
+                ((static_cast<std::size_t>(dy) * static_cast<std::size_t>(dst_w)) + static_cast<std::size_t>(dx)) * 4U;
+            const float out_a = wsum > 0.0F ? acc_a / wsum : 0.0F;
+            out[oidx + 3U] = static_cast<std::uint8_t>(std::clamp(std::lround(out_a * 255.0F), 0L, 255L));
+            if (acc_a > 0.0F) {
+                // 预乘平均后按平均 alpha 还原直通色：sum(p·a·w) / sum(a·w)
+                out[oidx + 0U] = static_cast<std::uint8_t>(std::clamp(std::lround(acc_b / acc_a), 0L, 255L));
+                out[oidx + 1U] = static_cast<std::uint8_t>(std::clamp(std::lround(acc_g / acc_a), 0L, 255L));
+                out[oidx + 2U] = static_cast<std::uint8_t>(std::clamp(std::lround(acc_r / acc_a), 0L, 255L));
+            } else {
+                out[oidx + 0U] = 0;
+                out[oidx + 1U] = 0;
+                out[oidx + 2U] = 0;
+            }
+        }
+    }
+    return out;
+}
+
 auto apply_italic(FT_Face face, bool italic) -> void {
     if (italic) {
         // 仿斜（oblique）：FT_Matrix 变换为 x' = xx·x + xy·y，y' = yx·x + yy·y（字形空间 y 向上）。
@@ -953,7 +1063,10 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
             if (e == nullptr) {
                 // atlas 未命中才加载/光栅化字形槽；命中时 left/top/advance 已在 atlas 中，
                 // blit 只用 atlas 字段，跳过 FT_Load_Glyph 省下每字形 ~10µs（文本快路径关键）。
-                FT_Set_Pixel_Sizes(face, 0, ctx.px);
+                // 彩色位图 face（CBDT/CBLC）在请求字号无精确 strike 时改向最近 strike 请求，
+                // 位图由下方重采样到目标字号（FreeType 自身不做 CBDT 缩放，见 helper 注释）。
+                const int bitmap_ppem = match_color_strike_px(face, ctx.px);
+                FT_Set_Pixel_Sizes(face, 0, bitmap_ppem > 0 ? static_cast<FT_UInt>(bitmap_ppem) : ctx.px);
                 apply_italic(face, opts.italic);  // 与首绘同字形变换，保证逐位一致
                 // FT_LOAD_COLOR 让 FreeType 对 COLR / CBDT 等彩色字形产出 BGRA 位图；对普通
                 // 字形是无副作用的标志位（不改变灰度/子像素渲染结果）。
@@ -968,6 +1081,34 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                 // 此时缓存键必须换成 Color 模式——否则会与同字号的灰度条目共用一条，
                 // 两种排布互相命中。换键后要再查一次（别的字号/路径可能已插入过）。
                 const bool colored = slot->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA;
+                // CBDT 位图重采样产物（非空 = 位图来自非请求字号的 strike，已缩放到 ctx.px）。
+                // 缓存条目整体按重采样后的几何填写：left/top/advance 同步按比例缩放，
+                // 布局推进（sg.x_adv，来自 hb 在目标字号的度量）与位图宽度因此一致。
+                std::vector<std::uint8_t> resampled;
+                int entry_left = slot->bitmap_left;
+                int entry_top = slot->bitmap_top;
+                int entry_advance = slot->advance.x;
+                int entry_width = static_cast<int>(slot->bitmap.width);
+                int entry_rows = static_cast<int>(slot->bitmap.rows);
+                int entry_pitch = slot->bitmap.pitch;
+                if (colored && bitmap_ppem > 0) {
+                    const float k = static_cast<float>(ctx.px) / static_cast<float>(bitmap_ppem);
+                    const int dst_w =
+                        std::max(1, static_cast<int>(std::lround(static_cast<float>(slot->bitmap.width) * k)));
+                    const int dst_h =
+                        std::max(1, static_cast<int>(std::lround(static_cast<float>(slot->bitmap.rows) * k)));
+                    resampled = resample_bgra(std::span<const std::uint8_t>(
+                                                  slot->bitmap.buffer, static_cast<std::size_t>(slot->bitmap.pitch) *
+                                                                           static_cast<std::size_t>(slot->bitmap.rows)),
+                                              static_cast<int>(slot->bitmap.width), static_cast<int>(slot->bitmap.rows),
+                                              slot->bitmap.pitch, dst_w, dst_h);
+                    entry_left = static_cast<int>(std::lround(static_cast<float>(slot->bitmap_left) * k));
+                    entry_top = static_cast<int>(std::lround(static_cast<float>(slot->bitmap_top) * k));
+                    entry_advance = static_cast<int>(std::lround(static_cast<float>(slot->advance.x) * k));
+                    entry_width = dst_w;
+                    entry_rows = dst_h;
+                    entry_pitch = dst_w * 4;
+                }
                 if (colored) {
                     key = make_key(static_cast<std::uint32_t>(sg.face->id), static_cast<std::uint32_t>(sg.gi),
                                    static_cast<std::uint32_t>(ctx.px),
@@ -978,30 +1119,35 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                 if (e == nullptr) {
                     GlyphAtlas::Entry ne;
                     ne.mode = colored ? GlyphAtlas::Mode::Color : mode;
-                    ne.left = slot->bitmap_left;
-                    ne.top = slot->bitmap_top;
+                    ne.left = entry_left;
+                    ne.top = entry_top;
                     // LCD 模式下 FT 位图宽度为逻辑宽 ×3（RGB 子像素），但绘制循环按逻辑列遍历，
                     // 故 ne.width 存逻辑宽（bitmap.width/3）。Gray / Color 下宽度即像素列数。
-                    ne.width = static_cast<int>(mode == GlyphAtlas::Mode::Lcd && !colored ? slot->bitmap.width / 3
-                                                                                          : slot->bitmap.width);
-                    ne.rows = static_cast<int>(slot->bitmap.rows);
-                    ne.pitch = slot->bitmap.pitch;
+                    ne.width = mode == GlyphAtlas::Mode::Lcd && !colored ? static_cast<int>(slot->bitmap.width) / 3
+                                                                         : entry_width;
+                    ne.rows = entry_rows;
+                    ne.pitch = entry_pitch;
                     ne.advance =
-                        (static_cast<float>(slot->advance.x) / 64.0F) + (ctx.synthetic_bold ? ctx.embolden_px : 0.0F);
-                    // copy_w 为 FT 位图每行真实字节数（LCD 已含 3× 子像素宽度、Color 为 4 字节/像素，
-                    // 均与绘制循环的行步长一致）。
-                    const int copy_w = static_cast<int>(slot->bitmap.width) * (colored ? 4 : 1);
-                    ne.buf.resize(static_cast<std::size_t>(copy_w) * static_cast<std::size_t>(ne.rows));
-                    const std::span<const std::uint8_t> src_span(
-                        slot->bitmap.buffer,
-                        static_cast<std::size_t>(slot->bitmap.pitch) * static_cast<std::size_t>(ne.rows));
-                    for (int y = 0; y < ne.rows; ++y) {
-                        const std::size_t src_off =
-                            static_cast<std::size_t>(y) * static_cast<std::size_t>(slot->bitmap.pitch);
-                        const std::size_t dst_off = static_cast<std::size_t>(y) * static_cast<std::size_t>(copy_w);
-                        std::copy_n(src_span.subspan(src_off, static_cast<std::size_t>(copy_w)).begin(),
-                                    static_cast<std::size_t>(copy_w),
-                                    ne.buf.begin() + static_cast<std::ptrdiff_t>(dst_off));
+                        (static_cast<float>(entry_advance) / 64.0F) + (ctx.synthetic_bold ? ctx.embolden_px : 0.0F);
+                    if (!resampled.empty()) {
+                        // CBDT 重采样：紧凑行距缓冲整体移交。
+                        ne.buf = std::move(resampled);
+                    } else {
+                        // copy_w 为 FT 位图每行真实字节数（LCD 已含 3× 子像素宽度、Color 为
+                        // 4 字节/像素，均与绘制循环的行步长一致）。
+                        const int copy_w = static_cast<int>(slot->bitmap.width) * (colored ? 4 : 1);
+                        ne.buf.resize(static_cast<std::size_t>(copy_w) * static_cast<std::size_t>(ne.rows));
+                        const std::span<const std::uint8_t> src_span(
+                            slot->bitmap.buffer,
+                            static_cast<std::size_t>(slot->bitmap.pitch) * static_cast<std::size_t>(ne.rows));
+                        for (int y = 0; y < ne.rows; ++y) {
+                            const std::size_t src_off =
+                                static_cast<std::size_t>(y) * static_cast<std::size_t>(slot->bitmap.pitch);
+                            const std::size_t dst_off = static_cast<std::size_t>(y) * static_cast<std::size_t>(copy_w);
+                            std::copy_n(src_span.subspan(src_off, static_cast<std::size_t>(copy_w)).begin(),
+                                        static_cast<std::size_t>(copy_w),
+                                        ne.buf.begin() + static_cast<std::ptrdiff_t>(dst_off));
+                        }
                     }
                     atlas().insert(key, std::move(ne));
                     e = detail::GlyphAtlasAccess::lookup(atlas(), key, record);

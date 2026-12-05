@@ -9,10 +9,12 @@
 ///   不是库的缺陷；装了 emoji 字体却只渲染出单色外轮廓则是缺陷面，用例必须跑、必须红）：
 ///   - **族级**：`list_font_families()` 里存在 emoji 族（Segoe UI Emoji / Apple Color Emoji /
 ///     Noto Color Emoji）才继续，族不在安装清单里不进断言。
-///   - **尺寸级**：CBDT 位图字形按 FreeType 的 `FT_Match_Size` **精确 ppem 匹配 strike、
-///     无缩放回退**——Noto Color Emoji 只有 128px 一档 strike，24pt 请求必然回落到单色
-///     外轮廓（Linux CI 实锤），与 PNG 解码是否就绪无关。故探针按 24 / 96 / 128 / 160
-///     pt 逐档尝试，命中「真的带色相」的档位再跑断言；全档位单色仍转红如实暴露。
+///   - **尺寸级**：探针按 24 / 96 / 128 / 160 pt 逐档尝试，命中「真的带色相」的档位
+///     再跑断言；全档位单色仍转红如实暴露。引擎侧已把 CBDT 位图按最近 strike 重采样
+///     到请求字号（FreeType 的 `FT_Match_Size` 只做精确 ppem 匹配、无缩放回退，
+///     Noto Color Emoji 2.051 的 strike 登记为 ppem=109 / 位图 136×128，任意常规字号
+///     都不精确命中），理论上所有字号都应带色相——逐档探测保留为回归网，真出问题时
+///     仍能定位「哪一档断了」。
 
 #include <algorithm>
 #include <cmath>
@@ -37,16 +39,15 @@ constexpr Color AURORA_PROBE_BG{255, 255, 255, 255};
 /// @brief U+1F600（ grinning face ），几乎所有 emoji 字体都有。
 [[nodiscard]] auto emoji_text() -> std::string { return "\xF0\x9F\x98\x80"; }
 
-/// @brief 在纯白画布上绘制一段文本；画布边长随字号伸缩（128pt 的 CBDT strike 远超 64px）。
+/// @brief 在纯白画布上绘制一段文本；画布边长随字号伸缩（大字号字形远超 64px 定长画布）。
 /// @param family 字体族名。
 /// @param text UTF-8 文本。
 /// @param c 文字颜色。
 /// @param aa 抗锯齿策略。
 /// @param size_pt 字号（pt，本库默认 72dpi 下 1pt = 1px）。
 /// @return 已绘制完成的画布（按值返回：Painter 可移动，画布像素随之外带）。
-[[nodiscard]] auto render_text(
-    const std::string &family, const std::string &text, Color c, render::TextAAMode aa, float size_pt)
-    -> Painter {
+[[nodiscard]] auto render_text(const std::string &family, const std::string &text, Color c, render::TextAAMode aa,
+                               float size_pt) -> Painter {
     const int side = static_cast<int>(size_pt) + 64;
     Painter p;
     p.begin(side, side);
@@ -58,8 +59,7 @@ constexpr Color AURORA_PROBE_BG{255, 255, 255, 255};
     f.family = family;
     f.size_pt = size_pt;
     p.draw_text(Rect{.origin = Point{.x = 4.0F, .y = 4.0F},
-                     .size = Size{.width = static_cast<float>(side) - 8.0F,
-                                  .height = static_cast<float>(side) - 8.0F}},
+                     .size = Size{.width = static_cast<float>(side) - 8.0F, .height = static_cast<float>(side) - 8.0F}},
                 text, f, c, aa, render::TextLayoutOpts{});
     return p;
 }
@@ -105,8 +105,8 @@ constexpr Color AURORA_PROBE_BG{255, 255, 255, 255};
 
 /// @brief 彩色字形探针的结论。
 struct ColorFontProbe {
-    std::string family;   ///< 选中的 emoji 族名；空 = 本机没装任何 emoji 字体（用例 SKIP）
-    float size_pt = 0.0F; ///< 断言用的字号；CBDT 字体须精确命中 strike 档位（见文件头说明）
+    std::string family;  ///< 选中的 emoji 族名；空 = 本机没装任何 emoji 字体（用例 SKIP）
+    float size_pt = 0.0F;  ///< 断言用的字号（探针命中的第一档；CBDT 经引擎重采样后任意档位都应命中）
 };
 
 /// @brief 从安装清单里找 emoji 族，并逐档字号探测「真能画出彩色」的那一档。
@@ -162,10 +162,10 @@ AURORA_TEST_CASE(color_glyph_keeps_its_own_colors) {
     }
     // 同一 emoji 用红、蓝两种文字色各画一次。彩色字形的语义是「用自身颜色」，
     // 故两幅图逐像素相同；覆盖度路径（普通字形）则会明显不同。
-    const Painter red = render_text(probe.family, emoji_text(), Color{255, 0, 0, 255},
-                                    render::TextAAMode::Supersample, probe.size_pt);
-    const Painter blue = render_text(probe.family, emoji_text(), Color{0, 0, 255, 255},
-                                     render::TextAAMode::Supersample, probe.size_pt);
+    const Painter red =
+        render_text(probe.family, emoji_text(), Color{255, 0, 0, 255}, render::TextAAMode::Supersample, probe.size_pt);
+    const Painter blue =
+        render_text(probe.family, emoji_text(), Color{0, 0, 255, 255}, render::TextAAMode::Supersample, probe.size_pt);
     const int side = static_cast<int>(probe.size_pt) + 64;
     const auto [x, y] = strongest_pixel(red, side);
     AURORA_TEST_REQUIRE_TRUE(x >= 0);  // 必须有墨迹，否则下面的「颜色相同」是空转判据
@@ -200,10 +200,10 @@ AURORA_TEST_CASE(color_glyph_is_identical_under_clear_type) {
         AURORA_TEST_SKIP("no emoji font family installed on this machine");
     }
     // 彩色字形不进 LCD 子像素通道：切到 ClearType 后结果必须与灰度 AA 逐像素一致。
-    const Painter gray = render_text(probe.family, emoji_text(), Color{0, 0, 0, 255},
-                                     render::TextAAMode::Supersample, probe.size_pt);
-    const Painter lcd = render_text(probe.family, emoji_text(), Color{0, 0, 0, 255},
-                                    render::TextAAMode::ClearType, probe.size_pt);
+    const Painter gray =
+        render_text(probe.family, emoji_text(), Color{0, 0, 0, 255}, render::TextAAMode::Supersample, probe.size_pt);
+    const Painter lcd =
+        render_text(probe.family, emoji_text(), Color{0, 0, 0, 255}, render::TextAAMode::ClearType, probe.size_pt);
     const int side = static_cast<int>(probe.size_pt) + 64;
     AURORA_TEST_CHECK_EQ(pixel_diff(gray, lcd, side), 0);
 }

@@ -140,9 +140,8 @@ void bind_symbol(LibCrypto &lib, const char *name, Fn &slot) {
 [[nodiscard]] auto lib_crypto() -> const LibCrypto * {
     static const LibCrypto RESOLVED = []() -> LibCrypto {
         // 版本化名优先：无版本号的那条通常是开发包装的同名软链，反而更少见于运行环境。
-        constexpr const char *libcrypto_names[] = {"libcrypto.so.3",  "libcrypto.so.1.1",
-                                                   "libcrypto.so",    "libcrypto.3.dylib",
-                                                   "libcrypto.dylib", "libcrypto.48.dylib"};
+        constexpr const char *libcrypto_names[] = {"libcrypto.so.3",    "libcrypto.so.1.1", "libcrypto.so",
+                                                   "libcrypto.3.dylib", "libcrypto.dylib",  "libcrypto.48.dylib"};
         LibCrypto out;
         for (const char *name : libcrypto_names) {
             void *h = dlopen(name, RTLD_NOW | RTLD_LOCAL);
@@ -300,7 +299,8 @@ auto random_bytes(std::span<std::uint8_t> out) -> bool {
     if (!f) {
         return false;
     }
-    f.read(reinterpret_cast<char *>(out.data()), static_cast<std::streamsize>(out.size()));  // NOLINT(*-reinterpret-cast)
+    f.read(reinterpret_cast<char *>(out.data()),
+           static_cast<std::streamsize>(out.size()));  // NOLINT(*-reinterpret-cast)
     return static_cast<std::size_t>(f.gcount()) == out.size();
 #endif
 }
