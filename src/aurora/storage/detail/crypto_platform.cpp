@@ -29,7 +29,7 @@
 // / Keychain）按 ARCHITECTURE.md §4.8 待另行落地。random_bytes / secure_zero /
 // keystore 的 POSIX 实现不涉及 dlopen，macOS 照常使用。
 #if defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM) && !defined(AURORA_PLATFORM_MACOS)
-#define AURORA_STORAGE_LIBCRYPTO 1
+#define AURORA_STORAGE_LIBCRYPTO
 #endif
 
 #ifdef AURORA_PLATFORM_WINDOWS
