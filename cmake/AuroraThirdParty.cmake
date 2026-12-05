@@ -93,6 +93,12 @@ set(CMAKE_MESSAGE_LOG_LEVEL ERROR)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/third_party/harfbuzz)
 unset(CMAKE_MESSAGE_LOG_LEVEL)
 
+# harfbuzz 顶层 CMakeLists 给每个 TU 都加 `-I${PROJECT_BINARY_DIR}/src`（生成头落点，
+# 默认配置下是真空目录，只在构建 harfbuzz 目标时物化）。lint 类作业只 configure 不构建，
+# clang-tidy 的 Emscripten 编译库校验会因该目录不存在整片拒跑（塌覆盖保护）——故在
+# configure 期显式建出，与 `<build>/generated` 一类生成目录同一处理口径。
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/third_party/harfbuzz/src")
+
 # 三方源码静音：harfbuzz 自身代码（如 hb-algs.hh 的 memcmp 边界分析）的编译告警不属
 # 本项目修复范围（上游官方构建是 Meson，CMake 构建为社区维护），统一 -w 关闭其全部告警。
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
