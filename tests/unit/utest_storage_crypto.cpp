@@ -138,11 +138,17 @@ class XorTestSealer final : public aus::StorageSealer {
 
 AURORA_TEST_CASE(capabilities_name_their_backends) {
     // 能力快照是「这台机器能不能加密」的唯一真相源：后端名恒为静态字符串，可用性与名字必须一致。
+    // 探测各步落 stderr（无缓冲，进程崩溃也能幸存）：macOS runner 曾在首个用例内无消息中止，
+    // 这组标记把崩溃定位到语句级。
+    AURORA_TEST_PRINTF_ERR("caps: probing storage_crypto_capabilities");
     const auto caps = aus::storage_crypto_capabilities();
+    AURORA_TEST_PRINTF_ERR("caps: probe returned cipher=%d keystore=%d cipher_name=%s keystore_name=%s",
+                           caps.cipher ? 1 : 0, caps.keystore ? 1 : 0, caps.cipher_backend, caps.keystore_backend);
     AURORA_TEST_REQUIRE_TRUE(caps.cipher_backend != nullptr);
     AURORA_TEST_REQUIRE_TRUE(caps.keystore_backend != nullptr);
     AURORA_TEST_CHECK_EQ(caps.cipher, std::string_view{caps.cipher_backend} != "none");
     AURORA_TEST_CHECK_EQ(caps.keystore, std::string_view{caps.keystore_backend} != "none");
+    AURORA_TEST_PRINTF_ERR("caps: done");
 }
 
 AURORA_TEST_CASE(host_key_seals_and_unseals_with_marker) {
