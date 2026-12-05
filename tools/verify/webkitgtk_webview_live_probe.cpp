@@ -84,6 +84,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -231,6 +232,13 @@ struct ChildInfo {
     bool mapped = false;
 };
 
+/// @brief 宿主 X 句柄：X11Surface 契约 = XID 存于 void*（只作身份，不解引用）。
+[[nodiscard]] auto host_xid_of(const aurora::Surface &surface) -> ::Window {
+    void *const raw = surface.native_handle();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, performance-no-int-to-ptr)
+    return static_cast<::Window>(reinterpret_cast<std::uintptr_t>(raw));
+}
+
 /// @brief 列宿主窗的全部子窗（XQueryTree 保序返回，几何与映射态逐个补齐）。
 [[nodiscard]] auto query_children(Display *dpy, ::Window host) -> std::vector<ChildInfo> {
     std::vector<ChildInfo> out;
@@ -241,9 +249,10 @@ struct ChildInfo {
     if (::XQueryTree(dpy, host, &root, &parent, &children, &nchildren) == 0 || children == nullptr) {
         return out;
     }
-    for (unsigned int i = 0; i < nchildren; ++i) {
+    const std::span<const ::Window> kids{children, nchildren};
+    for (const ::Window child_xid : kids) {
         ChildInfo ci;
-        ci.xid = children[i];
+        ci.xid = child_xid;
         ::Window child_root = 0;
         int px = 0;
         int py = 0;
@@ -251,14 +260,14 @@ struct ChildInfo {
         unsigned int ph = 0;
         unsigned int border = 0;
         unsigned int depth = 0;
-        if (::XGetGeometry(dpy, children[i], &child_root, &px, &py, &pw, &ph, &border, &depth) != 0) {
+        if (::XGetGeometry(dpy, child_xid, &child_root, &px, &py, &pw, &ph, &border, &depth) != 0) {
             ci.x = px;
             ci.y = py;
             ci.width = pw;
             ci.height = ph;
         }
         XWindowAttributes attrs{};
-        if (::XGetWindowAttributes(dpy, children[i], &attrs) != 0) {
+        if (::XGetWindowAttributes(dpy, child_xid, &attrs) != 0) {
             ci.mapped = attrs.map_state == IsViewable;
         }
         out.push_back(ci);
@@ -288,7 +297,7 @@ struct ChildInfo {
 }
 
 /// @brief 帧循环驱动的阶段状态机（语义化阶段名，不用编号标记）。
-enum class Stage {
+enum class Stage : std::uint8_t {
     Boot,  ///< 等挂载与能力落定
     Navigate,  ///< 等交互视图导航态与标题
     Script,  ///< evaluate 两次布尔往返
@@ -301,36 +310,47 @@ enum class Stage {
 };
 
 /// @brief 探针主体状态（帧回调与 main 共享；全部主线程内访问）。
+/// 字段按对齐从大到小分组、单字节布尔聚尾：clang-analyzer 的 Padding 检查要求
+/// 填充接近最优（重排前 65 字节填充）。
 struct Probe {
+    // ---- 控件与窗口 ----
+    aurora::Window *window = nullptr;
+    std::chrono::steady_clock::time_point stage_start = std::chrono::steady_clock::now();
+    std::shared_ptr<aurora::webview::WebView> interactive;
+    std::shared_ptr<aurora::webview::WebView> snapshot_view;
+
     Results results;
 
+    // ---- 几何阶段的中间量 ----
+    std::vector<ChildInfo> children_before;
+
     // ---- 异步证据（回调置位；状态机轮询）----
+    std::string nav_failed_detail;
+    std::string title_value;
+    std::string page_message;
+    std::string eval_ready_value;
+    std::string eval_title_value;
+    std::string eval_reflect_value;
+    aurora::Image snapshot_bitmap;
+
+    // ---- 标量 ----
+    int frames = 0;
+    int reflect_last_ms = -1;  ///< 上次发起反射求值的阶段相对毫秒（轮询节流用；-1=尚未发起）
+    aurora::webview::NativeViewRect expected_before{};
+
+    // ---- 单字节标志（聚尾减少填充）----
+    Stage stage = Stage::Boot;
     bool nav_loading = false;
     bool nav_finished = false;
     bool nav_failed = false;
-    std::string nav_failed_detail;
     bool title_seen = false;
-    std::string title_value;
     bool page_message_seen = false;
-    std::string page_message;
     bool eval_ready_done = false;
-    std::string eval_ready_value;
     bool eval_title_done = false;
-    std::string eval_title_value;
     bool eval_reflect_done = false;
-    std::string eval_reflect_value;
     bool snapshot_done = false;
-    aurora::Image snapshot_bitmap;
-
-    // ---- 控件与窗口 ----
-    std::shared_ptr<aurora::webview::WebView> interactive;
-    std::shared_ptr<aurora::webview::WebView> snapshot_view;
-    aurora::Window *window = nullptr;
-    int frames = 0;
-    Stage stage = Stage::Boot;
     bool stage_entered = false;
-    std::chrono::steady_clock::time_point stage_start = std::chrono::steady_clock::now();
-    int reflect_last_ms = -1;  ///< 上次发起反射求值的阶段相对毫秒（轮询节流用；-1=尚未发起）
+    bool have_expected_before = false;
 
     /// @brief 本阶段已消耗的墙钟毫秒（阶段由 `reset_stage()` 起算）。
     [[nodiscard]] auto stage_waited_ms() const -> int {
@@ -338,11 +358,6 @@ struct Probe {
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - stage_start)
                 .count());
     }
-
-    // ---- 几何阶段的中间量 ----
-    std::vector<ChildInfo> children_before;
-    aurora::webview::NativeViewRect expected_before{};
-    bool have_expected_before = false;
 
     auto reset_stage() -> void {
         stage_entered = false;
@@ -612,10 +627,7 @@ auto main(int argc, char **argv) -> int {
                     aurora::Surface &surface = probe.window->surface();
                     const float scale = surface.scale_factor();
                     const aurora::EdgeInsets inset = surface.content_inset();
-                    // 宿主 X 句柄：X11Surface 契约 = XID 存于 void*（只作身份，不解引用）。
-                    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, performance-no-int-to-ptr)
-                    const auto host_xid = static_cast<::Window>(
-                        reinterpret_cast<std::uintptr_t>(probe.window->surface().native_handle()));
+                    const auto host_xid = host_xid_of(probe.window->surface());
                     XConnection obs(nullptr);
                     if (!obs.ok()) {
                         probe.results.add(false, "x11-child-windows", "observation-side XOpenDisplay failed");
@@ -677,9 +689,7 @@ auto main(int argc, char **argv) -> int {
                 aurora::Surface &surface = probe.window->surface();
                 const float scale = surface.scale_factor();
                 const aurora::EdgeInsets inset = surface.content_inset();
-                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, performance-no-int-to-ptr)
-                const auto host_xid =
-                    static_cast<::Window>(reinterpret_cast<std::uintptr_t>(probe.window->surface().native_handle()));
+                const auto host_xid = host_xid_of(probe.window->surface());
                 XConnection obs(nullptr);
                 if (!obs.ok()) {
                     probe.results.add(false, "x11-geometry-follows-resize", "observation-side XOpenDisplay failed");
