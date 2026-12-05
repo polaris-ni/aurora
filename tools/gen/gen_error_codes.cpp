@@ -598,8 +598,14 @@ auto gen_api_json(const std::vector<ErrorEntry> &e) -> Json {
 
 // interchangeable
 void write_file(const std::string &path, const std::string &content) {
-    std::ofstream out(path, std::ios::binary);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << content;
+    // flush 发生在 close 时；磁盘满等 I/O 失败只体现在 close 后的流状态，必须核对，
+    // 否则留下静默截断的半截文件且本工具仍报成功（纪律同「绝不写空对象」）。
+    out.close();
+    if (out.fail()) {
+        throw std::ios_base::failure("write failed for " + path + " (stream bad after close; disk full?)");
+    }
 }
 
 }  // namespace

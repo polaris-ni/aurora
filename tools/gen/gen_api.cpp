@@ -413,12 +413,19 @@ auto main(int argc, char **argv) -> int {
         AURORA_LOG_RAW("genapi", text, "\n");
         return 0;
     }
-    std::ofstream out(output_path, std::ios::binary);
+    std::ofstream out(output_path, std::ios::binary | std::ios::trunc);
     if (!out) {
         AURORA_LOG_ERROR("genapi", "cannot open output file: ", output_path);
         return 1;
     }
     out << text << "\n";
+    // flush 发生在 close 时，失败（磁盘满等）只体现在 close 后的流状态；不核对就会留下
+    // 静默截断的半截 JSON，下游 gen_codegen_matrix 才报「unterminated string」。
+    out.close();
+    if (out.fail()) {
+        AURORA_LOG_ERROR("genapi", "write failed for: ", output_path, " (stream bad after close; disk full?)");
+        return 1;
+    }
     return 0;
 }
 

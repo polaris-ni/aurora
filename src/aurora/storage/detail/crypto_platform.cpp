@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "aurora/core/log.h"
 #include "aurora/core/platform.h"
 
 #ifdef AURORA_PLATFORM_WINDOWS
@@ -144,6 +145,9 @@ void bind_symbol(LibCrypto &lib, const char *name, Fn &slot) {
                                                    "libcrypto.3.dylib", "libcrypto.dylib",  "libcrypto.48.dylib"};
         LibCrypto out;
         for (const char *name : libcrypto_names) {
+            // macOS runner 曾在本静态初始化内无消息中止（REQUIRE 走异常不会 aborted，故为真崩溃）：
+            // 逐语句落 ERROR 级日志（stderr 无缓冲，崩溃幸存）定位到具体 dlopen/dlsym 步骤。
+            AURORA_LOG_ERROR("storage", std::string{"lib_crypto: dlopen probe -> "} + name);
             void *h = dlopen(name, RTLD_NOW | RTLD_LOCAL);
             if (h != nullptr) {
                 out.handle = h;
@@ -151,8 +155,10 @@ void bind_symbol(LibCrypto &lib, const char *name, Fn &slot) {
             }
         }
         if (out.handle == nullptr) {
+            AURORA_LOG_ERROR("storage", "lib_crypto: no libcrypto found on this machine");
             return out;
         }
+        AURORA_LOG_ERROR("storage", "lib_crypto: handle resolved, binding symbols");
         bind_symbol(out, "EVP_CIPHER_CTX_new", out.ctx_new);
         bind_symbol(out, "EVP_CIPHER_CTX_free", out.ctx_free);
         bind_symbol(out, "EVP_aes_256_gcm", out.aes_256_gcm);
@@ -163,6 +169,7 @@ void bind_symbol(LibCrypto &lib, const char *name, Fn &slot) {
         bind_symbol(out, "EVP_DecryptUpdate", out.decrypt_update);
         bind_symbol(out, "EVP_EncryptFinal_ex", out.encrypt_final);
         bind_symbol(out, "EVP_DecryptFinal_ex", out.decrypt_final);
+        AURORA_LOG_ERROR("storage", "lib_crypto: symbols bound, checking completeness");
         const bool complete = out.ctx_new != nullptr && out.ctx_free != nullptr && out.aes_256_gcm != nullptr &&
                               out.encrypt_init != nullptr && out.decrypt_init != nullptr && out.ctx_ctrl != nullptr &&
                               out.encrypt_update != nullptr && out.decrypt_update != nullptr &&
