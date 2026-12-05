@@ -18,7 +18,8 @@
     # 收养外部 X 窗口 / 页面加载与导航态 / 标题 / evaluate 往返 / 双向消息通道 /
     # X 子窗口几何与预期矩形闭环比对 / 改档后几何再下发 / 快照像素。强制 X11 路径
     # （Wayland 下收养机制不成立，引擎按设计报 UnsupportedPlatform）。仅用公共 API。
-    if (LINUX AND AURORA_BACKEND_X11 AND AURORA_ENABLE_WEBVIEW_WEBKITGTK)
+    # WebKitGTK 腿由 AURORA_ENABLE_WEBVIEW ^ LINUX 推导编入，无独立开关。
+    if (LINUX AND AURORA_BACKEND_X11 AND AURORA_ENABLE_WEBVIEW)
         aurora_add_verify_probe(aurora_verify_webview_webkitgtk
                 "${_aurora_verify_dir}/webkitgtk_webview_live_probe.cpp")
         list(APPEND _aurora_verify_targets aurora_verify_webview_webkitgtk)

@@ -298,9 +298,9 @@
         list(APPEND _registry_cmd
                 --tests-dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit"
                 --tests-dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration")
-        # tests/e2e 与上方 GLOB 同口径：Emscripten / AURORA_BUILD_E2E=OFF 下不纳入，
+        # tests/e2e 与上方 GLOB 同口径：Emscripten / AURORA_BUILD_TESTS 非 ALL 下不纳入，
         # 否则脚本会扫到未进 runner 的 stem 而误报「suite contributes zero cases」。
-        if (AURORA_BUILD_E2E AND NOT EMSCRIPTEN)
+        if (AURORA_BUILD_TESTS STREQUAL "ALL" AND NOT EMSCRIPTEN)
             list(APPEND _registry_cmd --tests-dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e")
         endif ()
         add_test(NAME registry_integrity ${_registry_cmd}

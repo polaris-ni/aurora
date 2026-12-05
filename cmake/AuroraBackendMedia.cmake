@@ -83,22 +83,9 @@ if (AURORA_ENABLE_WEBVIEW)
         aurora_log("WebView2 backend enabled (runtime-bound, zero link dependency)")
     endif ()
     # Linux 对位后端：WebKitGTK（运行期 dlopen，构建机无需 dev 包）。
+    # 实现只用 dlopen/dlsym 取符号、不含任何 GTK/WebKit 头（自声明最小 ABI），故由
+    # AURORA_ENABLE_WEBVIEW ^ LINUX 推导注入即可，无独立 CMake 旋钮（与 WebView2 / WKWebView 同形）。
     if (LINUX)
-        set(_aurora_webkitgtk_default ON)
-        set(_aurora_webkitgtk_reason "platform: LINUX")
-    else ()
-        set(_aurora_webkitgtk_default OFF)
-        set(_aurora_webkitgtk_reason "platform: not LINUX")
-    endif ()
-    aurora_option(AURORA_ENABLE_WEBVIEW_WEBKITGTK "Build WebKitGTK backend (Linux, runtime-bound)"
-            ${_aurora_webkitgtk_default} REASON "${_aurora_webkitgtk_reason}")
-    unset(_aurora_webkitgtk_default)
-    unset(_aurora_webkitgtk_reason)
-    if (AURORA_ENABLE_WEBVIEW_WEBKITGTK)
-        if (NOT LINUX)
-            aurora_error("AURORA_ENABLE_WEBVIEW_WEBKITGTK is only supported on Linux;"
-                    " disable it or turn off AURORA_ENABLE_WEBVIEW on other platforms.")
-        endif ()
         aurora_define_feature(AURORA_ENABLE_WEBVIEW_WEBKITGTK SCOPE PRIVATE)
         aurora_log("WebKitGTK backend enabled (runtime-bound, zero build dependency)")
     endif ()

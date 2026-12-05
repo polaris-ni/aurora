@@ -24,12 +24,16 @@ freeze: minor-versions-are-additive
 
 ### Breaking
 
+- **WebKitGTK 引擎开关删除，改按平台推导**：`AURORA_ENABLE_WEBVIEW_WEBKITGTK` 缓存变量删除；`AURORA_ENABLE_WEBVIEW=ON` 且 Linux 时注入同名 PRIVATE 宏，与 WebView2（`^ WIN32`）/ WKWebView（`^ APPLE`）两腿同形。宏名、`#ifdef` 门控与 `debug::FeatureFlags::webview_webkitgtk` / JSON 键全部保留；`engine_webkitgtk.cpp` 只用 `dlopen` / `dlsym`、不含任何 GTK/WebKit 头，构建机因此不需要 GTK3 / WebKitGTK dev 包。
+- **测试构建开关改为三档枚举**：`AURORA_BUILD_TESTS` 由布尔改为 `OFF` / `UNIT` / `ALL`（`UNIT` = 单元 + 集成，`ALL` = 再加 `tests/e2e/` 真实后端 E2E；Emscripten 下仍强制排除 E2E），`AURORA_BUILD_E2E` 删除。`TESTS=OFF` 时 `E2E=ON` 被静默忽略的无效组合随之消失，非法取值在 configure 期硬失败。
 - **压缩能力编译开关删除，能力恒编入**：`AURORA_ENABLE_COMPRESSION` 缓存变量与对应的 PRIVATE 宏删除；`cmake/AuroraCompression.cmake` 恒创建 `aurora_wuffs`，`CompressionCodecRegistry` 恒注册内置 wuffs gzip / zlib / deflate 三槽。`aurora::decompress` / `compression_available()` / HTTP 发起侧的 `Accept-Encoding` 注入与透明解压不再依赖构建开关；注册表覆盖 / 新增实现、流式解压与错误口径不变。
 - **编译开关收敛：删除四枚导出宏与两个 `FeatureFlags` 字段**。`AURORA_BACKEND_HEADLESS` / `AURORA_ENABLE_GLFW_GPU_GL` 从安装导出清单移除，`AURORA_ENABLE_SIMD` / `AURORA_ENABLE_TEST_HOOKS` 不再以 PUBLIC 编译定义下发；`debug::FeatureFlags` 删 `backend_headless` 与 `simd` 两字段，`feature_flags().to_json()` 随之删 `AURORA_BACKEND_HEADLESS` / `AURORA_ENABLE_SIMD` 两键。无头后端与 SIMD 恒编入、能力查询不再需要；测试注入点改由 `AURORA_ENABLE_DEBUG` 单宏裁切（默认组合行为逐位不变）。
 - **音频/WebView 平台子开关不再读取手工 `-D`**：`AURORA_ENABLE_AUDIO_WASAPI` / `AURORA_ENABLE_AUDIO_ALSA` / `AURORA_ENABLE_AUDIO_COREAUDIO` / `AURORA_ENABLE_AUDIO_WEBAUDIO` / `AURORA_ENABLE_WEBVIEW_WEBVIEW2` 的 option 删除，宏由父开关 ^ 平台推导注入（宏名、TU 门控与 `feature_flags` 镜像字段名不变，默认构建导出面不变）；`AURORA_ENABLE_NET_TLS_SCHANNEL` / `AURORA_ENABLE_NET_TLS_SECURE_TRANSPORT` 两枚 PRIVATE 内部宏删除，改为 `AURORA_ENABLE_NET_TLS_SYSTEM ^ 平台宏` 门控。
 
 ### Migration
 
+- 用 `-DAURORA_ENABLE_WEBVIEW_WEBKITGTK=ON|OFF` 的构建脚本：删除该参数；Linux 上 `AURORA_ENABLE_WEBVIEW=ON` 即编入 WebKitGTK 引擎（dlopen，无构建期依赖），要整体关闭用 `-DAURORA_ENABLE_WEBVIEW=OFF`。
+- 用 `-DAURORA_BUILD_TESTS=ON` 的构建脚本：改为 `ALL`（含真实后端 E2E）或 `UNIT`（不含 E2E）；`-DAURORA_BUILD_E2E=OFF|ON` 删除，`ON` 的等价写法是 `-DAURORA_BUILD_TESTS=ALL`。既有构建目录缓存里是旧布尔值时，需显式传新值或删除 `CMakeCache.txt` 后重新 configure。
 - 用 `-DAURORA_ENABLE_COMPRESSION=ON|OFF` 的构建脚本：缓存变量成为未使用项，删除即可（能力恒编入）。以 `#ifdef AURORA_ENABLE_COMPRESSION` 做条件编译的消费者：宏不再存在，直接移除守卫。此前用 `=OFF` 裁掉内置解码器的构建：该形态不再提供；确需替换解码器时用 `aurora::register_codec` 按格式 ID 覆盖内置槽。
 - 用 `-DAURORA_ENABLE_SIMD=OFF` / `-DAURORA_ENABLE_TEST_HOOKS=OFF` / `-DAURORA_ENABLE_GLFW_GPU_GL=ON` / `-DAURORA_ENABLE_AUDIO_*=ON|OFF` / `-DAURORA_ENABLE_WEBVIEW_WEBVIEW2=ON|OFF` 的构建脚本：这些缓存变量成为未使用项，删除即可（能力按父开关与平台推导，默认行为不变）。
 - 以 `#ifdef AURORA_BACKEND_HEADLESS` / `AURORA_ENABLE_GLFW_GPU_GL` 做条件编译的消费者：两能力恒真，直接移除守卫。

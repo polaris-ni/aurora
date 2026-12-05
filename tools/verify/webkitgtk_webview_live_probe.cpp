@@ -33,7 +33,8 @@
 // 构建：
 //   cmake -S . -B build-verify -G Ninja -DCMAKE_BUILD_TYPE=Release \
 //         -DAURORA_BACKEND_X11=ON -DAURORA_BUILD_VERIFY_TOOLS=ON \
-//         -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=ON
+//         -DAURORA_ENABLE_WEBVIEW=ON
+//   （WebKitGTK 引擎由 `AURORA_ENABLE_WEBVIEW ^ LINUX` 推导编入，无独立开关。）
 //   cmake --build build-verify --target aurora_verify_webview_webkitgtk
 //
 // 运行（需 X11 显示；WSLg 下 XWayland 即 DISPLAY=:0）：

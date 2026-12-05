@@ -9,15 +9,14 @@
     {
       "name": "ninja",
       "displayName": "Ninja (default, parallel)",
-      "description": "Use Ninja generator for maximum parallel build throughput (default recommended). The build-product switches (tests / e2e / demos / docs) are explicitly ON here: their defaults are OFF so that add_subdirectory consumers need no configuration.",
+      "description": "Use Ninja generator for maximum parallel build throughput (default recommended). The build-product switches (tests / demos / docs) are explicitly on here (AURORA_BUILD_TESTS=ALL also builds the real-backend E2E cases): their defaults are OFF so that add_subdirectory consumers need no configuration.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
-        "AURORA_BUILD_TESTS": "ON",
-        "AURORA_BUILD_E2E": "ON",
+        "AURORA_BUILD_TESTS": "ALL",
         "AURORA_BUILD_DEMOS": "ON",
         "AURORA_BUILD_DOCS": "ON"
       }
@@ -32,8 +31,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
-        "AURORA_BUILD_TESTS": "ON",
-        "AURORA_BUILD_E2E": "ON",
+        "AURORA_BUILD_TESTS": "ALL",
         "AURORA_BUILD_DEMOS": "ON",
         "AURORA_BUILD_DOCS": "ON"
       }
@@ -49,8 +47,7 @@
         "CMAKE_TOOLCHAIN_FILE": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
         "AURORA_BACKEND_WASM": "ON",
         "AURORA_ENABLE_AUDIO": "ON",
-        "AURORA_BUILD_TESTS": "ON",
-        "AURORA_BUILD_E2E": "ON",
+        "AURORA_BUILD_TESTS": "ALL",
         "AURORA_BUILD_DEMOS": "ON",
         "AURORA_BUILD_DOCS": "ON"
       }

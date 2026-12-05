@@ -1,7 +1,7 @@
 # ============================================================
 # AuroraTests.cmake — 注册式测试 runner（CTest）
 # ------------------------------------------------------------
-# tests/unit、tests/integration 与 tests/e2e（真实后端端到端，受 AURORA_BUILD_E2E 门控）
+# tests/unit、tests/integration 与 tests/e2e（真实后端端到端，AURORA_BUILD_TESTS=ALL 时纳入）
 # 下全部用例 TU 链入单一可执行 aurora_test_runner：
 #   - 全量构建从「每文件一个 exe、各自链接 libaurora」降为一次链接（极速构建的核心）；
 #   - 用例由框架静态注册，main 由框架唯一提供（tests/framework/test_main.cpp 的 main()）；
@@ -27,16 +27,20 @@
 # 以保证重写中间态下两项职责仍按原顺序生效。
 # ============================================================
 
-# 产物类开关默认 OFF：对「把 Aurora 当框架用」的下游（add_subdirectory / find_package 消费）
-# 没有意义，默认关才能让消费侧零配置。本仓自身开发与 CI 经 CMakePresets.json 与流水线显式
-# 打开，故 `ctest --preset ninja-test` 的覆盖面不变。
-aurora_option(AURORA_BUILD_TESTS "Build Aurora tests"
-        OFF REASON "build product: irrelevant to framework consumers, this repo turns it on via presets/CI")
-# 真实后端端到端用例（tests/e2e/，etest_ 前缀）：建真实窗口 + 走上屏链路，需要显示环境，
-# 故独立开关便于无显示环境整体退避；Emscripten 交叉构建下另行强制不纳入（见下方 GLOB）。
-aurora_option(AURORA_BUILD_E2E "Build Aurora end-to-end (real backend) tests"
-        OFF REASON "build product: needs a real display, enable explicitly")
-if (AURORA_BUILD_TESTS)
+# 测试构建三档（单枚举，消除「E2E=ON 而 TESTS=OFF」一类无效组合）：
+#   OFF  = 不建 runner、不注册任何 check_* 门禁（ctest 空跑，不是通过）
+#   UNIT = tests/*.cpp + tests/unit + tests/integration（无真实后端 E2E）
+#   ALL  = UNIT 再加 tests/e2e（etest_ 前缀；Emscripten 下仍强制排除）
+# 产物类开关默认 OFF：对「把 Aurora 当框架用」的下游没有意义，默认关才能让消费侧零配置。
+# 本仓自身开发与 CI 经 CMakePresets.json 与流水线显式打开，故 ctest 覆盖面不变。
+set(AURORA_BUILD_TESTS "OFF" CACHE STRING
+        "Build Aurora tests: OFF = none, UNIT = unit + integration, ALL = UNIT + real-backend E2E")
+set_property(CACHE AURORA_BUILD_TESTS PROPERTY STRINGS OFF UNIT ALL)
+if (NOT AURORA_BUILD_TESTS MATCHES "^(OFF|UNIT|ALL)$")
+    aurora_error("AURORA_BUILD_TESTS must be one of OFF, UNIT, ALL (got '${AURORA_BUILD_TESTS}';"
+            " the legacy boolean ON/OFF form is no longer accepted)")
+endif ()
+if (NOT AURORA_BUILD_TESTS STREQUAL "OFF")
     enable_testing()
     # 框架源（registry / runner / main）恒参与构建；用例源可为空（重写中间态）。
     file(GLOB AURORA_TEST_FRAMEWORK_SOURCES CONFIGURE_DEPENDS
@@ -48,7 +52,7 @@ if (AURORA_BUILD_TESTS)
     # 真实后端端到端用例（tests/e2e/）。Emscripten 交叉构建下不纳入：wasm 产物没有宿主
     # 窗口与显示（WASM E2E 走 opt-in 的真实浏览器 + CDP 通道）。此处口径必须与下方
     # registry_integrity 的 --tests-dir 完全一致，否则该配置会扫到未注册的 stem 而误红。
-    if (AURORA_BUILD_E2E AND NOT EMSCRIPTEN)
+    if (AURORA_BUILD_TESTS STREQUAL "ALL" AND NOT EMSCRIPTEN)
         file(GLOB AURORA_TEST_E2E_SOURCES CONFIGURE_DEPENDS
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e/*.cpp")
     else ()
@@ -71,6 +75,6 @@ else ()
     # if 里），本开关关掉时 ctest 在该构建目录里**一个用例都不注册**——空跑得全绿，不是通过。
     aurora_warn("AURORA_BUILD_TESTS=OFF: no test runner is built, enable_testing() is not called and"
             " NONE of the check_* gates are registered -- ctest in this build directory runs nothing"
-            " (an empty run is NOT a pass). Turn it on with -DAURORA_BUILD_TESTS=ON"
-            " (the repository presets and CI do exactly that).")
+            " (an empty run is NOT a pass). Turn it on with -DAURORA_BUILD_TESTS=UNIT or ALL"
+            " (the repository presets and CI use ALL).")
 endif ()

@@ -158,12 +158,12 @@ env:
   # 实际默认值，因此覆盖面与失败模式不变；作业自己的 -D 一律排在其后，命令行取最后一次出现的值。
   # 维护口径：新增依赖探测类开关时，同步在这里补一条 OFF/ON。
   AURORA_PINNED_DEFAULTS: >-
-    -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_E2E=ON -DAURORA_BUILD_DEMOS=ON
+    -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=ON
     -DAURORA_BUILD_DOCS=ON -DAURORA_BUILD_VERIFY_TOOLS=OFF -DAURORA_BUILD_FUZZ=OFF
     -DAURORA_BUILD_INSPECTOR_SERVER=OFF -DAURORA_BACKEND_D3D11=OFF
     -DAURORA_BACKEND_GLFW=OFF -DAURORA_BACKEND_X11=OFF -DAURORA_BACKEND_WAYLAND=OFF
     -DAURORA_BACKEND_GPU_WGPU=OFF -DAURORA_BACKEND_WASM=OFF -DAURORA_ENABLE_AUDIO=OFF
-    -DAURORA_ENABLE_WEBVIEW=OFF -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
+    -DAURORA_ENABLE_WEBVIEW=OFF
     -DAURORA_ENABLE_STORAGE_SQLITE=OFF -DAURORA_ENABLE_NET_TLS_MBEDTLS=OFF
     -DAURORA_ENABLE_IMAGE_JPEG=OFF -DAURORA_ENABLE_IMAGE_WEBP=OFF
     -DAURORA_ENABLE_IMAGE_PNG=OFF -DAURORA_ENABLE_CCACHE=ON -DAURORA_ENABLE_LLD=ON
@@ -172,8 +172,8 @@ env:
   #   LINT_CAPABILITY_FLAGS       — job 8 主遍、8p 辅助极性遍与 8i 的 native 编译库；
   #   LINT_CAPABILITY_FLAGS_WASM  — job 8w 辅助浏览器遍与 8i 的 build-wasm-lint（无 PROFILING/VERIFY）。
   # 集中一处维护，改这里即全部 lint 腿同步，消除四处粘贴漂移。
-  # WEBVIEW 宏是 PRIVATE：开启即让 webview 收口代码进入分析面；Linux 上显式关掉 WEBKITGTK
-  # （其引擎编译需 GTK3/WebKitGTK dev 头，lint 静态面不付这份依赖）。
+  # WEBVIEW 宏是 PRIVATE：开启即让 webview 收口代码进入分析面；Linux 上 WebKitGTK 引擎由
+  # WEBVIEW ^ LINUX 推导编入（dlopen 实现，不含 GTK/WebKit 头，无额外构建依赖）。
   # ⚠️ 折叠标量 >- 内部禁写 `#` 注释行：块标量里 `#` 是**字面内容**而非 YAML 注释，会随
   # ${{ env.* }} 展开进 shell，把该行剩余部分连同行尾续行 `\` 一起注释掉——轻则丢失参数，
   # 重则把下一行变成独立命令（`-D...: command not found`，exit 127）。注释一律写在键外。
@@ -185,7 +185,7 @@ env:
     -DAURORA_BACKEND_GPU_WGPU=ON
     -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON
     -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON
-    -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
+    -DAURORA_ENABLE_WEBVIEW=ON
     -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON
     -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
     -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON
@@ -727,14 +727,14 @@ jobs:
       matrix:
         include:
           # 可选子系统全开：图像编解码（libjpeg-turbo / libwebp / wuffs）+ Inspector HTTP 服务器
-          # + 内置音频设备后端 + SQLite 存储后端 + WebView 控件（WEBKITGTK 引擎关——引擎编译需
-          # GTK3/WebKitGTK dev 头，见顶层 env 注释；控件与 NativeViewHost 收口照常编译）。
+          # + 内置音频设备后端 + SQLite 存储后端 + WebView 控件（Linux 上 WebKitGTK 引擎随
+          # WEBVIEW 推导编入；dlopen 实现，无 GTK dev 包依赖）。
           # AUDIO / STORAGE_SQLITE 此前仅 lint 静态分析（不编二进制、不跑测试），现与编解码一并
           # 真正编译并跑单测（utest_audio / utest_audio_alsa / utest_sqlite_backend），
           # 覆盖链接与运行期守卫分支。
           # Linux 上 AUDIO=ON 自动带 ALSA（运行期 dlopen，无 dev 包依赖）。
           - name: optional-subsystems-on
-            cmake-flags: -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
+            cmake-flags: -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_WEBVIEW=ON
             run-tests: true
           # 插桩强制开（TRACING 隐含 PROFILING）：AURORA_PROFILE_* 宏活跃分支 + DEBUG=ON
           - name: profiling-tracing-debug-on
@@ -1239,7 +1239,7 @@ jobs:
       # lint-wasm 静态分析、无编译覆盖，本命令使其在两腿各真编一次，utest_audio 亦在
       # wasm runner 下运行（无设备线程语义、推式环缓冲分支）。
       - name: Configure (emcmake)
-        run: emcmake cmake -S . -B build-wasm ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DAURORA_ENABLE_AUDIO=ON ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}
+        run: emcmake cmake -S . -B build-wasm ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=OFF -DAURORA_ENABLE_AUDIO=ON ${{ matrix.cmake-flags }} ${{ steps.net-flags.outputs.flags }}
 
       - name: Build (library + tests)
         run: cmake --build build-wasm --parallel
@@ -1622,7 +1622,7 @@ jobs:
       # 只去掉 native 后端（X11/Wayland/GLFW 在 wasm 下无意义）——开关串维护在顶层 env。
       # 不分片：本作业只跑定向选集（或每周全量），故不传 AURORA_LINT_SHARD。
       - name: Configure (emcmake, export compile_commands.json)
-        run: emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
+        run: emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
 
       # 定向选集：按浏览器口径 token 从第一方源码里挑出 wasm 相关文件，再交由选集脚本保留
       # 其中「本身就是 TU」的那些（--changed-only）。不扫全仓，也不做分片。
@@ -1897,7 +1897,7 @@ jobs:
       - name: Lint wasm
         run: |
           set -euo pipefail
-          emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
+          emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
           python3 tools/check/select_lint_tus.py --build-dir build-wasm-lint --changed changed.txt --changed-only --out-dir build-wasm-lint/sel --shards 1
           list=build-wasm-lint/sel/tus_0.txt
           if [ ! -s "$list" ]; then

@@ -64,7 +64,6 @@ if (EMSCRIPTEN)
     # 显式值优先于探测，故一次钉死；新增探测类开关时按同一口径在此补一条。
     set(_native_tools_toggles
             -DAURORA_BUILD_TESTS=OFF
-            -DAURORA_BUILD_E2E=OFF
             -DAURORA_BUILD_DEMOS=OFF
             -DAURORA_BUILD_DOCS=OFF
             -DAURORA_BUILD_FUZZ=OFF
@@ -78,7 +77,6 @@ if (EMSCRIPTEN)
             -DAURORA_BACKEND_WASM=OFF
             -DAURORA_ENABLE_AUDIO=OFF
             -DAURORA_ENABLE_WEBVIEW=OFF
-            -DAURORA_ENABLE_WEBVIEW_WEBKITGTK=OFF
             -DAURORA_ENABLE_IMAGE_JPEG=OFF
             -DAURORA_ENABLE_IMAGE_PNG=OFF
             -DAURORA_ENABLE_IMAGE_WEBP=OFF

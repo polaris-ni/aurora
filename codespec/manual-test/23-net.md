@@ -54,7 +54,7 @@
 | 项目 | 要求 |
 |:---|:---|
 | 平台 | 四条腿：Windows 本机（MinGW/GCC + Ninja，系统栈 Schannel）、WSL Ubuntu（POSIX `poll`，分别以**内置源码 mbedTLS** 与 **OpenSSL provider**，外加一条两者**同时在案**的共存腿） |
-| 构建 | 每腿一个独立构建目录；WSL 各腿需 `-DAURORA_BUILD_TESTS=ON -DAURORA_BUILD_VERIFY_TOOLS=ON`，其中 mbedTLS 腿用 `-DAURORA_ENABLE_NET_TLS_MBEDTLS=ON`（源码在 `third_party/mbedtls`，无需开发包），OpenSSL 腿用 `-DAURORA_NET_TLS_PROVIDERS=<static\|shared>:<安装根>`（列表可多条，条目间以 `,` 或 `;` 分隔） |
+| 构建 | 每腿一个独立构建目录；WSL 各腿需 `-DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_VERIFY_TOOLS=ON`，其中 mbedTLS 腿用 `-DAURORA_ENABLE_NET_TLS_MBEDTLS=ON`（源码在 `third_party/mbedtls`，无需开发包），OpenSSL 腿用 `-DAURORA_NET_TLS_PROVIDERS=<static\|shared>:<安装根>`（列表可多条，条目间以 `,` 或 `;` 分隔） |
 | 终端 | 支持 UTF-8 输出；可分离重定向 stdout 与 stderr |
 | 网络 | **需出站访问 443**（本文档是全仓唯一允许出站的测试面）；`--host` 换成别的公网端点时 §2 的字段值断言须随之重取 |
 | 对照 | 证书字段的独立对照源为浏览器证书查看器或 `openssl s_client -connect <host>:443 -servername <host>`（后者不受本库代码影响，故是有效的外部对照） |

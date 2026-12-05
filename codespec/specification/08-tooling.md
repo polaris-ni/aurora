@@ -784,7 +784,7 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 
 ### 8.2 真实后端 E2E 驱动内核（`tools/include/e2e/harness.h`）
 
-真实后端端到端测试（`tests/e2e/` 下 `etest_` 用例，受 `AURORA_BUILD_E2E` 门控）的**框架无关**驱动
+真实后端端到端测试（`tests/e2e/` 下 `etest_` 用例，`AURORA_BUILD_TESTS=ALL` 时纳入）的**框架无关**驱动
 内核。它不是新增开发，而是**既有真实后端测试代码的抽取与统一**：建窗 / 帧推进 / 像素读回在仓库内
 只有这一份实现，不得出现第二套容差常量或第二套 skip 约定。
 
@@ -837,8 +837,8 @@ CI 默认范围，由真机或本地会话 opt-in。另有两点硬约束：CI �
 **覆盖引导模糊测试短跑判据**（`tools/check/fuzz_gate.sh`，独立 `.github/workflows/fuzz.yml`）：五个正式目标覆盖 URI list 往返、JSON 的 DOM 与 SAX 出口、HTTP 响应头与分块装配、WebSocket 解帧、内置 BMP 解码，各跑九十秒、输入长度上限四千零九十六字节；语料只入初始种子，每轮复制进临时目录，避免演化单元写回仓库。判定次序是**先让有效性自证转红**：`fuzz_effectiveness` 故意含一处有符号溢出与一处越界读，必须产生崩溃输入与消毒报告，否则说明 `UBSAN_OPTIONS=halt_on_error=1` 或插桩没接上，其余五个目标的零发现全部无效、作业整体失败。随后每个正式目标同时看退出码、崩溃输入文件、日志中的消毒报告正文与 `Done N runs` 正常收尾行；缺收尾行本身就是红信号（崩溃路径不打印它），通过用例的输出不会自动回显到作业日志，故日志须落盘后逐条 grep。每轮开头先清上轮残留。零发现只对内存错误与未定义行为成立，语义类缺陷（如合法解析出危险路径）不在此覆盖内；BMP 目标在头部校验即拒绝绝大多数输入，边覆盖显著偏低，其零发现置信度须打折。PNG / GIF / WebP 与 JPEG 走第三方解码器，归版本治理而非本仓模糊测试。
 
 另三条边界结论：wgpu（`AURORA_BACKEND_GPU_WGPU`，需 Rust 工具链与真机 GPU）不进任何 CI 默认作业，
-由真机探针（§7.5）与本地会话 opt-in；wasm 作业的 E2E 在 CMake 层即排除（`AURORA_BUILD_E2E` 在
-Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_package` / 静态链接 / feature 宏导出
+由真机探针（§7.5）与本地会话 opt-in；wasm 作业的 E2E 在 CMake 层即排除（`AURORA_BUILD_TESTS=ALL` 在
+Emscripten 下仍强制排除 `tests/e2e/`）；install-consumer 作业只验证 `find_package` / 静态链接 / feature 宏导出
 一致性，不构建 tests，故无 E2E 面。
 
 场景库与组件 demo **同源**：被 E2E 引用的组件在 `examples/demos/scenes/` 下建 header-only 场景头
