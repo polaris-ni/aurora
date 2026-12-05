@@ -237,11 +237,9 @@ endif ()
 # 把各 codec 的 OBJECT 库链入 aurora，若 aurora 目标尚未创建会报 "not built by this project"。
 # feature 宏单一入口（aurora_define_feature）须先于首个调用点加载。
 include(AuroraFeatures)
-# 图片编解码开关须先于压缩能力声明：wuffs OBJECT 库由 AuroraCompression 按
-# 「PNG ∨ COMPRESSION」并集条件创建，而三枚图片开关的默认值现按依赖探测给出（未指定时
-# 由本模块写入 cache），若仍放在压缩之后声明，COMPRESSION=OFF + PNG 自动开这一组合会在
-# 并集判定时看不到 PNG，wuffs OBJECT 库不创建而 PNG codec TU 仍被编进来（链接期缺符号）。
-# AuroraImageCodecs 自身不引用 aurora_wuffs（PNG 块只注入能力宏），故本次序对装配无副作用。
+# 图片编解码开关先于压缩能力声明：wuffs OBJECT 库现由 AuroraCompression 恒创建，不再依赖
+# PNG 开关的取值；保持此次序只为让开关表的输出顺序稳定（图片开关的默认值按依赖探测给出，
+# 未指定时由本模块写入 cache）。AuroraImageCodecs 自身不引用 aurora_wuffs（PNG 块只注入能力宏）。
 include(AuroraImageCodecs)
 include(AuroraCompression)
 

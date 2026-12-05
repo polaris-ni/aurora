@@ -153,7 +153,6 @@ template <std::size_t N>
 // `hello aurora` 的金样包装：gzip（RFC 1952）、裸 DEFLATE（RFC 1951）、以及先 gzip 再 zlib 的两层链。
 const unsigned char AURORA_GZIP_HELLO[] = {31, 139, 8,  0,   0,  0,  0, 0, 2,   255, 203, 72,  205, 201, 201, 87,
                                            72, 44,  45, 202, 47, 74, 4, 0, 214, 230, 105, 148, 12,  0,   0,   0};
-#ifdef AURORA_ENABLE_COMPRESSION
 // 高压缩比载荷：gzip 包装的 100 枚 'a'，线上 24 字节、解压产物 100 字节。用来把「跟随来的解压上限」
 // 与线上字节闸分开——取 50 字节上限时线上过得去、产物过不去。
 const unsigned char AURORA_GZIP_EXPANDS[] = {31,  139, 8, 0, 0,   0,   0,   0,   2,   255, 75, 76,
@@ -162,7 +161,6 @@ const unsigned char AURORA_RAW_HELLO[] = {203, 72, 205, 201, 201, 87, 72, 44, 45
 const unsigned char AURORA_GZIP_THEN_ZLIB[] = {120, 156, 147, 239, 230, 96,  0,   1,  166, 255, 167, 61,  206,
                                                158, 60,  25,  238, 161, 163, 123, 74, 223, 139, 133, 225, 218,
                                                179, 204, 41,  60,  12,  12,  12,  0,  162, 234, 10,  42};
-#endif
 
 /// @brief 拼一份 `Content-Length` 分帧的 200 应答：头部字段 + 原样字节体（压缩字节按长度分帧最省事）。
 /// @param fields 头部字段行（每行以 `\\r\\n` 结尾，可空）。
@@ -1172,8 +1170,6 @@ AURORA_TEST_CASE(a_cancelled_token_beats_a_fresh_cache_hit) {
     AURORA_TEST_CHECK_EQ(peer.accepts(), 1);  // 只有热身那一次
 }
 
-#ifdef AURORA_ENABLE_COMPRESSION
-
 /// @brief 拼一份 chunked 分帧的 200 应答：单块容纳整个体，再跟终止块。
 /// @param fields 头部字段行（每行以 `\\r\\n` 结尾，可空）。
 /// @param body 消息体字节（分块解码后应交出的字节）。
@@ -1363,7 +1359,7 @@ AURORA_TEST_CASE(send_keeps_the_callers_accept_encoding) {
     AURORA_TEST_CHECK(request_text.find("accept-encoding: identity\r\n") != std::string::npos);
 }
 
-AURORA_TEST_CASE(build_advertises_and_decodes_only_when_compression_is_compiled_in) {
+AURORA_TEST_CASE(build_advertises_and_decodes_the_supported_codings) {
 #ifdef AURORA_PLATFORM_WASM
     AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
 #endif
@@ -1379,7 +1375,7 @@ AURORA_TEST_CASE(build_advertises_and_decodes_only_when_compression_is_compiled_
     auto task = client.send(Request::get(loopback_url(peer.port())));
     AURORA_TEST_CHECK(aurora::test::net::drive_until("send done", [&task] { return task.is_done(); }).satisfied);
 
-    // 宣告与解码同源于「本构建真的带解码器」：这一腿里两者都必须在场。
+    // 宣告与解码同源于「本构建真的带解码器」：内置解码器随库恒编入，两者都必须在场。
     const auto request_text = lowered(recorded_request(recorded, guard));
     AURORA_TEST_CHECK_EQ(count_occurrences(request_text, "accept-encoding:"), std::size_t{1});
     AURORA_TEST_CHECK(request_text.find("accept-encoding: gzip, deflate\r\n") != std::string::npos);
@@ -1388,84 +1384,6 @@ AURORA_TEST_CASE(build_advertises_and_decodes_only_when_compression_is_compiled_
     const auto &plain = response.value().body();
     AURORA_TEST_CHECK_EQ(std::string(plain.begin(), plain.end()), "hello aurora");
 }
-
-#else
-
-// 能力缺席的腿按 TEST-R6 纪律把只在解码器在场时才成立的用例登记成 SKIP；两腿同名，用例数逐名可比。
-AURORA_TEST_CASE(send_decompresses_a_gzip_body) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(send_falls_back_to_a_raw_deflate_stream) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(send_undoes_a_multi_stage_chain_in_reverse) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(send_enforces_the_decompressed_ceiling) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(send_follows_materialized_body_ceiling_for_decompression) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(send_advertises_the_supported_codings_by_default) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(send_keeps_the_callers_accept_encoding) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(build_advertises_and_decodes_only_when_compression_is_compiled_in) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    std::mutex guard;
-    std::string recorded;
-    Client client;
-    allow_test_cleartext(client);
-    ScriptedPeer peer(
-        record_then_reply(recorded, guard, length_framed("Content-Encoding: gzip\r\n", bytes(AURORA_GZIP_HELLO))));
-    AURORA_TEST_REQUIRE(peer.valid());
-    const aurora::test::net::HostDriven host;
-
-    auto task = client.send(Request::get(loopback_url(peer.port())));
-    AURORA_TEST_CHECK(aurora::test::net::drive_until("send done", [&task] { return task.is_done(); }).satisfied);
-
-    // 不发宣告，也不把压缩字节当明文交出：落 unsupported 而不是交出一段乱码。
-    const auto request_text = lowered(recorded_request(recorded, guard));
-    AURORA_TEST_CHECK_EQ(count_occurrences(request_text, "accept-encoding:"), std::size_t{0});
-    const auto response = inner(task);
-    AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(response));
-    AURORA_TEST_CHECK_EQ(response.error().code_enum, aurora::ErrorCode::HttpContentEncodingUnsupported);
-}
-
-#endif
 
 AURORA_TEST_CASE(send_refuses_a_coding_outside_the_advertised_set) {
 #ifdef AURORA_PLATFORM_WASM
@@ -1502,13 +1420,8 @@ AURORA_TEST_CASE(send_refuses_a_body_that_fails_its_declared_coding) {
 
     const auto response = inner(task);
     AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(response));
-#ifdef AURORA_ENABLE_COMPRESSION
-    // 有解码器：分帧干净而字节不合流，成因是流损坏。
+    // 分帧干净而字节不合流，成因是流损坏；绝不回吐压缩字节。
     AURORA_TEST_CHECK_EQ(response.error().code_enum, aurora::ErrorCode::HttpBodyCorrupt);
-#else
-    // 无解码器：同一份拒绝姿态、另一种成因——环节本身就解不了。两腿都绝不回吐压缩字节。
-    AURORA_TEST_CHECK_EQ(response.error().code_enum, aurora::ErrorCode::HttpContentEncodingUnsupported);
-#endif
 }
 
 AURORA_TEST_CASE(send_skips_coding_validation_for_a_head_response) {

@@ -35,7 +35,7 @@
 | `cmake/AuroraLLVM.cmake` / `cmake/AuroraLLVMTargets.cmake` | LLVM / Clang 家族：clang/Windows ASan 的 release CRT 切换与运行时 DLL 暂存、`AURORA_ENABLE_LLD` 探测与 `-fuse-ld=lld` 注入（前置）；当前无专属后置设置 |
 | `cmake/AuroraEmscripten.cmake` / `cmake/AuroraEmscriptenTargets.cmake` | Emscripten 专用：`-fexceptions` 与 `AURORA_ENABLE_WASM_PTHREADS`（`-pthread`，编译 + 链接同参，前置）；当前无专属后置设置 |
 | `cmake/AuroraBackends.cmake` | 后端开关编排入口（Headless 恒编入说明 + 子模块 include 顺序）；开关声明与装配拆在 `AuroraBackendDesktop.cmake`（`AURORA_BACKEND_WIN32` / `AURORA_BACKEND_D3D11` / `AURORA_BACKEND_GLFW`）、`AuroraBackendWgpu.cmake`（`AURORA_BACKEND_GPU_WGPU`）、`AuroraBackendPlatforms.cmake`（`AURORA_BACKEND_X11` / `AURORA_BACKEND_WAYLAND` / `AURORA_BACKEND_WASM`，唯一例外 `AURORA_BACKEND_MACOS` 的默认值声明在顶层，理由见 §1.1）、`AuroraBackendMedia.cmake`（`AURORA_ENABLE_AUDIO` 及其四枚平台推导宏、`AURORA_ENABLE_WEBVIEW` / `AURORA_ENABLE_WEBVIEW_WEBKITGTK`、`AURORA_ENABLE_STORAGE_SQLITE`） |
-| `cmake/AuroraCompression.cmake` | core 级压缩能力开关（`AURORA_ENABLE_COMPRESSION`，默认 ON，**门控内置 wuffs 解码器的注册**）+ wuffs OBJECT 库 `aurora_wuffs`（图片 PNG 编解码与压缩能力共用，并集条件创建） |
+| `cmake/AuroraCompression.cmake` | core 级压缩能力（恒编入；内置 wuffs 解码器 gzip / zlib / deflate 恒注册）+ wuffs OBJECT 库 `aurora_wuffs`（图片 PNG 编解码与压缩能力共用，恒创建） |
 | `cmake/AuroraImageCodecs.cmake` | `AURORA_ENABLE_IMAGE_JPEG` / `AURORA_ENABLE_IMAGE_WEBP` / `AURORA_ENABLE_IMAGE_PNG`（编译期能力开关） |
 | `cmake/AuroraSimd.cmake` | 光栅内核 SIMD 双实现（恒开，无开关；`-ffp-contract=off` 无条件注入） |
 | `cmake/AuroraCcache.cmake` | `AURORA_ENABLE_CCACHE`（ccache 编译缓存启动器） |
@@ -94,7 +94,7 @@
 | 来源 | 判据 | 例子 |
 |:---|:---|:---|
 | **平台** | 当前编译平台 | `AURORA_BACKEND_WIN32`（`WIN32`）、`AURORA_BACKEND_WASM`（`EMSCRIPTEN`）、`AURORA_ENABLE_NET_TLS_SYSTEM`（`WIN32` / `APPLE`） |
-| **特性** | 零构建依赖、缺席即降级的能力，默认开 | `AURORA_ENABLE_AUDIO`、`AURORA_ENABLE_WEBVIEW`、`AURORA_ENABLE_COMPRESSION` |
+| **特性** | 零构建依赖、缺席即降级的能力，默认开 | `AURORA_ENABLE_AUDIO`、`AURORA_ENABLE_WEBVIEW` |
 | **依赖探测** | 依赖在场即默认开，缺席即默认关并把缺失项写进日志 | `AURORA_BACKEND_X11`（libX11 + XFIXES）、`AURORA_BACKEND_WAYLAND`（pkg-config 三件套 + `wayland-scanner` + xdg-shell XML）、`AURORA_BACKEND_GLFW`（内置源码 + OpenGL）、`AURORA_BACKEND_D3D11`（Windows + 三枚系统库链接探针）、`AURORA_ENABLE_IMAGE_JPEG` / `_WEBP` / `_PNG`、`AURORA_ENABLE_STORAGE_SQLITE`、`AURORA_ENABLE_NET_TLS_MBEDTLS`、`AURORA_ENABLE_CCACHE`、`AURORA_ENABLE_LLD`、`AURORA_ENABLE_CLANG_TIDY`、`AURORA_ENABLE_CLANG_FORMAT`。**平台例外**：Emscripten 目标下三个桌面窗口后端（GLFW / X11 / Wayland）探测恒 `OFF`——目标平台不适用，emcc 的 GL 头与宿主桌面开发包会让探测产生假阳性 |
 
 **不属于以上三类的开关保持显式 `OFF`**，由人决定：插桩与构建策略（`AURORA_ENABLE_COVERAGE` / `_ASAN` / `_TRACING` / `AURORA_UNITY_BUILD` / `AURORA_ENABLE_WASM_PTHREADS`，改产物语义与性能口径或对宿主有硬要求）、`AURORA_BACKEND_GPU_WGPU`（cargo 源码构建代价高），以及**全部产物类开关**（`AURORA_BUILD_TESTS` / `_E2E` / `_DEMOS` / `_DOCS` / `_VERIFY_TOOLS` / `_INSPECTOR_SERVER` / `_FUZZ`）——它们对「把 Aurora 当框架用」的下游没有意义，默认关才能让 `add_subdirectory` 消费零配置；本仓自身开发与 CI 经 `CMakePresets.json` 与流水线显式打开。
@@ -386,7 +386,6 @@ cmake --build build
 | `AURORA_ENABLE_WEBVIEW_WEBKITGTK` | `AURORA_ENABLE_WEBVIEW=ON` 时 Linux `ON`，否则 `OFF` | WebKitGTK 引擎后端（Linux 对位后端：系统 **GTK3 + WebKitGTK 4.1**，运行时 `dlopen`——零构建期链接依赖）。仅 **X11** 可行（收养外部 X11 句柄 `gdk_x11_window_foreign_new_for_display`）；Wayland 不能把另一客户端 GTK surface 作定位子 surface ⇒ `probe()` 报 `UnsupportedPlatform`。缺运行时 → 报 `MissingRuntime`。**前置依赖 `AURORA_ENABLE_WEBVIEW=ON`**；非 Linux 开启 FATAL | 注入 `AURORA_ENABLE_WEBVIEW_WEBKITGTK`（**SCOPE PRIVATE**，经 `aurora_define_feature` 注册） |
 | `AURORA_ENABLE_WEBVIEW_WKWEBVIEW` | `AURORA_ENABLE_WEBVIEW=ON` 时 Apple `ON`，否则 `OFF` | WKWebView 引擎后端（macOS 对位后端：系统 **WebKit 框架直链**——Apple 无「构建机缺 dev 包」问题，取 CoreAudio 直链先例，不做 dlopen 逃逸；运行期仍 `NSClassFromString(@"WKWebView")` 判类一次，缺类报 `MissingRuntime` → 占位降级）。WKWebView 作 `NSWindow.contentView`（flipped）子视图挂入，宿主物理像素矩形按 `backingScaleFactor` 除回 point 下发；快照走 `takeSnapshotWithConfiguration:`（隐藏视图捕获期临时可见并屏外停放，对位 WebView2 腿）。**功能下限 macOS 11**（`pageZoom` / `allowsContentJavaScript` 按 `@available` 守卫，11 以下如实空操作；不取已弃用的 `WKPreferences.javaScriptEnabled`）；js 开关作用于后续导航（挂载序「先设 js 再初始导航」覆盖主路径）。**由 `AURORA_ENABLE_WEBVIEW=ON ^ APPLE` 推导注入，无独立开关** | 注入 `AURORA_ENABLE_WEBVIEW_WKWEBVIEW`（**SCOPE PRIVATE**，经 `aurora_define_feature` 注册；`feature_flags().webview_wkwebview` 运行期可查）；另 PUBLIC 链接 `-framework WebKit`，引擎 TU 标记 OBJCXX（MRC，与 macOS 后端各桥同口径） |
 | `AURORA_ENABLE_STORAGE_SQLITE` | 依赖探测：`third_party/sqlite/sqlite3.c` 在库时 `ON`，否则 `OFF` | 存储层 `SqliteBackend` 后端（记录仓储第三后端：真事务 BEGIN IMMEDIATE/COMMIT/ROLLBACK、二进制载荷 BLOB 内联无 sidecar、`contains`/`clear` 单语句化）。存储门面与 Memory/Filesystem 两后端**恒编译**；本开关只决定是否编入 SQLite 后端与 `Storage::create(SqliteOptions)` 重载。sqlite3 以 amalgamation 源码入库 `third_party/sqlite/`（3.53.4，Public Domain），关闭时链接产物完全不含该组件 | 注入 `AURORA_ENABLE_STORAGE_SQLITE`（PUBLIC 传播，经 `aurora_define_feature` 注册；独立静态目标 `aurora_sqlite3` 编入 `sqlite3.c`，定义 `SQLITE_THREADSAFE=1` / `SQLITE_OMIT_LOAD_EXTENSION`，非 Win 另链 `dl`/`pthread`） |
-| `AURORA_ENABLE_COMPRESSION` | `ON` | core 级压缩解压能力（`core/compression.h`：字符串格式 ID + 编解码器抽象 + 注册表，内置 wuffs 解码器供 gzip / zlib / deflate 三槽，首个消费者是 HTTP 发起侧 `Content-Encoding` 透明解压）。**默认 ON**：内置解码器是网络栈语义完整性件；实测 wuffs 单 TU 编译约 6 秒、`-O2` 产物约 350 KB（可经 `WUFFS_CONFIG__MODULES` 再裁剪），默认开启代价很小。**宏只门控内置实现的注册**：编解码器抽象、注册表与自由函数恒编入——关闭时内置三槽缺席，未补位即各入口落 `compression-unavailable`、HTTP 侧同步不发 `Accept-Encoding`（诚实降级）；注册自定义编解码器（同 ID 覆盖 / 新 ID 新增）即可用，注入路径恒在。内置 wuffs 实现无编码器，压缩方向经注册表由应用供给，详见 `01-core.md` §12 | 注入 `AURORA_ENABLE_COMPRESSION`（仅库内部，不 PUBLIC 传播；wuffs OBJECT 库 `aurora_wuffs` 由 `cmake/AuroraCompression.cmake` 按「PNG ∨ COMPRESSION」并集创建，图片编解码与压缩能力共用同一份编译产物，避免双份符号链接冲突） |
 
 
 **约束**：
@@ -1019,7 +1018,6 @@ aurora_setup_consumer_target(my_app)      # 可选再追加若干 PRIVATE includ
 -D AURORA_ENABLE_WEBVIEW_WEBVIEW2=ON|OFF   # WebView2 引擎（依赖 ENABLE_WEBVIEW=ON；Win 默认 ON，否则 OFF；运行期绑定）
 -D AURORA_ENABLE_WEBVIEW_WEBKITGTK=ON|OFF  # WebKitGTK 引擎（依赖 ENABLE_WEBVIEW=ON；Linux 默认 ON，否则 OFF；运行期绑定）
 # WKWebView 引擎（macOS）无 -D 旋钮：由 ENABLE_WEBVIEW=ON ^ APPLE 推导注入（系统 WebKit 框架直链）
--D AURORA_ENABLE_COMPRESSION=ON|OFF # 内置压缩解码器 gzip/zlib/deflate 的注册（默认 ON；关闭=内置缺席、注入路径恒在）
 -D AURORA_ENABLE_IMAGE_JPEG=ON|OFF  # JPEG 解码 libjpeg-turbo（third_party 在库时 ON，否则 OFF；内部宏）
 -D AURORA_ENABLE_IMAGE_WEBP=ON|OFF  # WebP 解码 libwebp（同上；Clang + Windows 另给 SSE4.1/AVX2 dispatch TU 补目标特性）
 -D AURORA_ENABLE_IMAGE_PNG=ON|OFF   # PNG/GIF 解码 wuffs（同上）

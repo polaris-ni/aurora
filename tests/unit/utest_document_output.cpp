@@ -78,8 +78,7 @@ constexpr std::size_t AURORA_TEST_SQUARE_PIXELS = std::size_t{96U} * 96U;
 
 /// @brief 解析 zlib 包装的 stored DEFLATE 块（RFC 1950 + RFC 1951 BTYPE=00）。
 ///
-/// 不依赖 `AURORA_ENABLE_COMPRESSION`：写出器只产出 stored 块，测试因此能自证字节级往返；
-/// 能力开着的构建另在用例体内用 `aurora::decompress` 交叉复核。
+/// 写出器只产出 stored 块，测试因此能自证字节级往返；用例体内另用 `aurora::decompress` 交叉复核。
 /// @param stream zlib 流。
 /// @return 解压后的原始字节；结构不符返回空。
 [[nodiscard]] auto inflate_stored_zlib(std::span<const std::uint8_t> stream) -> std::vector<std::uint8_t> {
@@ -385,8 +384,7 @@ AURORA_TEST_CASE(pdf_image_streams_round_trip_through_zlib) {
     AURORA_TEST_CHECK(all_pixels_are(streams[0], 255U, 0U, 0U));
     AURORA_TEST_CHECK(all_pixels_are(streams[1], 0U, 0U, 255U));
 
-    // 能力开着的构建再用框架解压器复核同一份字节（stored 块亦须是合法 zlib 流）。
-#ifdef AURORA_ENABLE_COMPRESSION
+    // 再用框架解压器复核同一份字节（stored 块亦须是合法 zlib 流）。
     const auto data_start = pdf.find("/Filter /FlateDecode /Length ");
     AURORA_TEST_REQUIRE(data_start != std::string::npos);
     const auto length_end = pdf.find(' ', data_start + std::strlen("/Filter /FlateDecode /Length "));
@@ -405,7 +403,6 @@ AURORA_TEST_CASE(pdf_image_streams_round_trip_through_zlib) {
     const std::span<const std::uint8_t> raw(reinterpret_cast<const std::uint8_t *>(decompressed.value().data()),
                                             decompressed.value().size());
     AURORA_TEST_CHECK(std::vector<std::uint8_t>(raw.begin(), raw.end()) == streams[0]);
-#endif
 }
 
 AURORA_TEST_CASE(pdf_content_streams_carry_no_text_operators) {

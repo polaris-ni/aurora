@@ -21,8 +21,7 @@
 #   3. toggles     — feature 宏极性收口（ubuntu/gcc）：优化三开关全关（退化路径）、
 #                    图像编解码 + Inspector Server + WebView 控件
 #                    （WEBKITGTK 引擎关，见 env 注释）+ 内置音频 + SQLite 存储后端开
-#                    （真编译+跑单测）、COMPRESSION 关（解压不可用降级路径）、
-#                    DEBUG+TEST_HOOKS 双关（Release 发布态 PUBLIC 宏组合）、
+#                    （真编译+跑单测）、DEBUG+TEST_HOOKS 双关（Release 发布态 PUBLIC 宏组合）、
 #                    PROFILING/TRACING/DEBUG 强制开（Release 下 FORCE=ON 分支）。
 #  3b. tls-providers — TLS 后端装配腿（Linux 双引擎：内置源码 mbedTLS + 动态 OpenSSL(/usr) provider、
 #                    Windows 动态 OpenSSL(vcpkg) 与系统栈 Schannel 并存、
@@ -327,7 +326,7 @@ jobs:
             os: macos-latest
             build-type: Release
             # Apple 侧的「能力开关全开」腿：音频（`AURORA_ENABLE_AUDIO=ON` 后 CoreAudio 在 Apple 自动随开）、
-            # 三枚图片解码、SQLite、压缩、Tracing（强制连带 Profiling）、WebView 门面一并打开，使这些能力的
+            # 三枚图片解码、SQLite、Tracing（强制连带 Profiling）、WebView 门面一并打开，使这些能力的
             # TU 在 Apple 上至少被编译并跑一遍全量 ctest——此前本腿只按默认值构建，它们在 macOS 上从未进过
             # CI 编译面，能力开关在 Apple 的装配错误（漏链接框架、门控只读平台宏等）只能等本机暴露。
             # WEBVIEW 的 WKWebView 腿由 ENABLE_WEBVIEW ^ APPLE 推导编入（系统 WebKit 框架直链），
@@ -335,7 +334,7 @@ jobs:
             # 「有门面、无引擎即占位降级」那条真实代码路径。
             # 仍不开：Win32 / D3D11 / X11 / Wayland / WASM 后端与其对位音频腿（跨平台即 FATAL）、
             # wgpu 与 GLFW（后端矩阵的 macos-appkit-glfw 腿负责）、ASan / Coverage（诊断模式改变判据形态）。
-            cmake-flags: -G Ninja -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_COMPRESSION=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_WEBVIEW=ON
+            cmake-flags: -G Ninja -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_WEBVIEW=ON
             # demos 按公开 API 写，Apple 上持续可编译此前无人验证；聚合目标 EXCLUDE_FROM_ALL，单步拉起
             build-demos: true
             # 无人值守会话无窗口系统（探针实测，见 08-tooling §8.2），E2E 全部 skipped by policy
@@ -510,11 +509,11 @@ jobs:
             # `AURORA_ENABLE_DEBUG=ON`：`Surface::data()` 读回随它生效，macOS 的 etest 期望集仍为空
             # （无人值守会话无窗口系统），但读回链路与 AppKit 后端的 DEBUG 分支进入编译面。
             # GLFW_GPU_GL 随 GLFW 打开（GPU 特性探针的 TU 只在双门控下存在）；音频 / 三枚图片解码 /
-            # SQLite / 压缩 / WebView / Tracing 与 macos-clang 同串，两腿一根看默认装配、一根看
+            # SQLite / WebView / Tracing 与 macos-clang 同串，两腿一根看默认装配、一根看
             # 「真实后端 + 能力全开」的装配。VERIFY_TOOLS 打开后由下方「Build verify probes」步骤
             # 只编不跑，Apple 的九枚 ObjC++ 探针（窗口壳、拖放、菜单栏、最近文档、剪贴板、通知、
             # 托盘、热键、光标）随之进入 CI 编译面——探针里的 AppKit 调用写错过去只有本机能发现。
-            cmake-flags: -G Ninja -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_COMPRESSION=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
+            cmake-flags: -G Ninja -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
             # 无人值守会话无窗口系统（探针实测，见 08-tooling §8.2），E2E 全部 skipped by policy
             e2e-expect: ""
 
@@ -744,12 +743,6 @@ jobs:
           # DEBUG 关：Release 发布态——调试 API 与测试注入调用点必须可编译、运行返回 disabled / no-op
           - name: debug-off
             cmake-flags: -DAURORA_ENABLE_DEBUG=OFF
-            run-tests: true
-          # COMPRESSION 关：解压不可用的诚实降级路径（compression-unavailable、
-          # HTTP 侧不发 Accept-Encoding / 拒收压缩应答）。utest_core_compression 恒注册、
-          # 体内按宏 SKIP，用例面不塌缩。
-          - name: compression-off
-            cmake-flags: -DAURORA_ENABLE_COMPRESSION=OFF
             run-tests: true
           # TLS 反极性腿：本 job 各腿的公共网络串（NET_CAPABILITY_FLAGS_LINUX）给的是内置 mbedTLS
           # （`AURORA_ENABLE_NET_TLS_MBEDTLS=ON`），本腿追加一条 OpenSSL provider（`shared:/usr` 就是它的

@@ -126,7 +126,7 @@ jobs:
       # AppKit 后端一旦编入，`auto_detect_surface()` 在 Apple 上就会选它，故 etest 的建窗路径从
       # 「只剩 GLFW 一条腿」变成「先试 AppKit、GLFW 作对照」——这正是本 job 想要的覆盖面。
       - name: Configure
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_COMPRESSION=ON
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON
 
       - name: Build runner
         run: cmake --build build --target aurora_test_runner

@@ -24,11 +24,13 @@ freeze: minor-versions-are-additive
 
 ### Breaking
 
+- **压缩能力编译开关删除，能力恒编入**：`AURORA_ENABLE_COMPRESSION` 缓存变量与对应的 PRIVATE 宏删除；`cmake/AuroraCompression.cmake` 恒创建 `aurora_wuffs`，`CompressionCodecRegistry` 恒注册内置 wuffs gzip / zlib / deflate 三槽。`aurora::decompress` / `compression_available()` / HTTP 发起侧的 `Accept-Encoding` 注入与透明解压不再依赖构建开关；注册表覆盖 / 新增实现、流式解压与错误口径不变。
 - **编译开关收敛：删除四枚导出宏与两个 `FeatureFlags` 字段**。`AURORA_BACKEND_HEADLESS` / `AURORA_ENABLE_GLFW_GPU_GL` 从安装导出清单移除，`AURORA_ENABLE_SIMD` / `AURORA_ENABLE_TEST_HOOKS` 不再以 PUBLIC 编译定义下发；`debug::FeatureFlags` 删 `backend_headless` 与 `simd` 两字段，`feature_flags().to_json()` 随之删 `AURORA_BACKEND_HEADLESS` / `AURORA_ENABLE_SIMD` 两键。无头后端与 SIMD 恒编入、能力查询不再需要；测试注入点改由 `AURORA_ENABLE_DEBUG` 单宏裁切（默认组合行为逐位不变）。
 - **音频/WebView 平台子开关不再读取手工 `-D`**：`AURORA_ENABLE_AUDIO_WASAPI` / `AURORA_ENABLE_AUDIO_ALSA` / `AURORA_ENABLE_AUDIO_COREAUDIO` / `AURORA_ENABLE_AUDIO_WEBAUDIO` / `AURORA_ENABLE_WEBVIEW_WEBVIEW2` 的 option 删除，宏由父开关 ^ 平台推导注入（宏名、TU 门控与 `feature_flags` 镜像字段名不变，默认构建导出面不变）；`AURORA_ENABLE_NET_TLS_SCHANNEL` / `AURORA_ENABLE_NET_TLS_SECURE_TRANSPORT` 两枚 PRIVATE 内部宏删除，改为 `AURORA_ENABLE_NET_TLS_SYSTEM ^ 平台宏` 门控。
 
 ### Migration
 
+- 用 `-DAURORA_ENABLE_COMPRESSION=ON|OFF` 的构建脚本：缓存变量成为未使用项，删除即可（能力恒编入）。以 `#ifdef AURORA_ENABLE_COMPRESSION` 做条件编译的消费者：宏不再存在，直接移除守卫。此前用 `=OFF` 裁掉内置解码器的构建：该形态不再提供；确需替换解码器时用 `aurora::register_codec` 按格式 ID 覆盖内置槽。
 - 用 `-DAURORA_ENABLE_SIMD=OFF` / `-DAURORA_ENABLE_TEST_HOOKS=OFF` / `-DAURORA_ENABLE_GLFW_GPU_GL=ON` / `-DAURORA_ENABLE_AUDIO_*=ON|OFF` / `-DAURORA_ENABLE_WEBVIEW_WEBVIEW2=ON|OFF` 的构建脚本：这些缓存变量成为未使用项，删除即可（能力按父开关与平台推导，默认行为不变）。
 - 以 `#ifdef AURORA_BACKEND_HEADLESS` / `AURORA_ENABLE_GLFW_GPU_GL` 做条件编译的消费者：两能力恒真，直接移除守卫。
 - 读取 `feature_flags().backend_headless` / `.simd` 或 JSON 键 `AURORA_BACKEND_HEADLESS` / `AURORA_ENABLE_SIMD` 的工具：删除读取分支（前者恒真，后者运行期能力由 CPUID 分发承担）。

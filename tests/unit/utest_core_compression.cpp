@@ -9,9 +9,7 @@
 ///           `compression-unavailable`（wuffs 无编码器）。夹具为离线固定字节（python zlib/gzip
 ///           mtime=0 生成），零网络零平台分支。
 /// ⚠️ 平台与能力分支一律写在**用例体内**（registry_integrity 静态扫源码，被 #ifdef 摘掉的声明在
-///    另一种构建里必然单边失踪）。本文件按用例分腿：注册表契约用例**双腿实跑**（注册表与注入路径
-///    在 `AURORA_ENABLE_COMPRESSION=OFF` 的构建照常编译），仅依赖内置解码器的 golden 用例在 OFF
-///    构建里同名 SKIP；宏的宏观数值判据集中在 `builtin_slots_track_the_capability_macro` 体内分岔。
+///    另一种构建里必然单边失踪）。压缩能力随库恒编入，注册表契约与内置三族 golden 用例一律实跑。
 
 #include <algorithm>
 #include <array>
@@ -287,8 +285,8 @@ AURORA_TEST_CASE(compress_precheck_names_codec_and_direction) {
     unregister_codec("decompress-only-format");
 }
 
-// 内置三槽随宏转跳（体内分岔）：宏开恒三槽且 gzip 真解压成功；宏关恒零槽且入口全落 unavailable。
-AURORA_TEST_CASE(builtin_slots_track_the_capability_macro) {
+// 内置三槽恒注册：三族格式 ID 都在注册表里且 gzip 真解压成功。
+AURORA_TEST_CASE(builtin_slots_are_always_registered) {
     auto builtin_served = [] {
         std::size_t served = 0;
         for (const auto &entry : CompressionCodecRegistry::instance().registered()) {
@@ -298,17 +296,8 @@ AURORA_TEST_CASE(builtin_slots_track_the_capability_macro) {
         }
         return served;
     };
-#ifdef AURORA_ENABLE_COMPRESSION
     AURORA_TEST_CHECK_EQ(builtin_served(), std::size_t{3});
-#else
-    AURORA_TEST_CHECK_EQ(builtin_served(), std::size_t{0});
-    const auto out = decompress(AURORA_COMPRESS_FORMAT_GZIP, bytes_of("x"));
-    AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(out));
-    AURORA_TEST_CHECK_EQ(out.error().code_enum, ErrorCode::CompressionUnavailable);
-#endif
 }
-
-#ifdef AURORA_ENABLE_COMPRESSION
 
 namespace {
 
@@ -667,46 +656,5 @@ AURORA_TEST_CASE(decompress_empty_input_reports_corrupt) {
     AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(out));
     AURORA_TEST_CHECK_EQ(out.error().code_enum, aurora::ErrorCode::CompressionDataCorrupt);
 }
-
-#else  // AURORA_ENABLE_COMPRESSION 未开启：内置 golden 用例恒注册、体内 SKIP（TEST-R6 纪律）。
-
-AURORA_TEST_CASE(decompress_three_formats_roundtrip_to_payload) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(decompress_truncated_stream_reports_corrupt) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(decompress_corrupted_payload_reports_corrupt) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(decompress_over_max_output_bytes_reports_too_large) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(decompress_within_max_output_bytes_succeeds) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(streaming_push_finish_matches_one_shot_across_chunks) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(trailing_bytes_after_stream_end_report_corrupt) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(push_after_finish_reports_corrupt) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(finish_is_idempotent_after_complete) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(override_builtin_slot_and_unregister_restores) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(compress_reports_unavailable_for_every_format) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-AURORA_TEST_CASE(decompress_empty_input_reports_corrupt) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-#endif  // AURORA_ENABLE_COMPRESSION
 
 }  // namespace aurora::test_cases::utest_core_compression

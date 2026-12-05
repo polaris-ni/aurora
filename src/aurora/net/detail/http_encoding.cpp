@@ -168,7 +168,7 @@ auto to_http_error(const Error &source, std::string_view coding) -> Error {
     const std::string context = std::string{coding} + " [" + source.code + "]: " + source.message;
     switch (source.code_enum) {
         case ErrorCode::CompressionUnavailable:
-            // 未编入能力（AURORA_ENABLE_COMPRESSION=OFF）或对端用了本构建没有的编码，是同一件事的两种说法。
+            // 注册表里没有该编码的实现，或对端用了本构建没有的编码，是同一件事的两种说法。
             return unsupported_error(context);
         case ErrorCode::CompressionOutputTooLarge:
             return too_large_error(std::string{coding} +
@@ -316,11 +316,10 @@ auto StreamingDecoder::create(const std::vector<Coding> &chain, std::optional<st
     }
     if (!compression_available()) {
         // 与物化路径同一出口码，只是提前到建链这一步：本构建连 `Accept-Encoding` 都不该宣告，收到带编码的
-        // 载荷要么是畸形报文要么是对端越界，两种都没有「先收下半条流再失败」的理由。文案保留
-        // `AURORA_ENABLE_COMPRESSION` 字样：内置解码器只在宏开的构建编入，既有用例断言依赖该字样。
+        // 载荷要么是畸形报文要么是对端越界，两种都没有「先收下半条流再失败」的理由。
         return unsupported_error("the response declares Content-Encoding '" + joined_codings(chain) +
                                  "' but this build cannot serve it: not all of gzip / zlib / deflate have a "
-                                 "registered codec (builtin decoders require AURORA_ENABLE_COMPRESSION=ON)");
+                                 "registered codec");
     }
     built.stages_.reserve(chain.size());
     // 书写次序是应用次序（`RFC 9110 §8.4`），故还原从右往左：最后应用的环节最先建环、最先接线上字节。

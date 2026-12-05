@@ -213,10 +213,9 @@ endif ()
 
 # ---------------------------------------------------------------------------
 # PNG / GIF (wuffs) —— 单文件 C 库，最易接入
-# wuffs OBJECT 库（aurora_wuffs）已上移 AuroraCompression.cmake 统一持有，创建条件为
-# 「PNG ∨ COMPRESSION」并集（压缩能力与图片编解码共用同一份编译产物，避免双份符号
-# 链接冲突）；本块只保留能力宏注入，codec TU 经 AURORA_ENABLE_IMAGE_PNG 门控，
-# OFF 时该 TU 为空、不会引入悬空引用。
+# wuffs OBJECT 库（aurora_wuffs）已上移 AuroraCompression.cmake 恒持有（压缩能力与图片
+# 编解码共用同一份编译产物，避免双份符号链接冲突）；本块只保留能力宏注入，codec TU 经
+# AURORA_ENABLE_IMAGE_PNG 门控，OFF 时该 TU 为空、不会引入悬空引用。
 # ---------------------------------------------------------------------------
 if (AURORA_ENABLE_IMAGE_PNG)
     # PRIVATE 注入且不导出：编解码能力属库内部，消费者与安装后口径一致（无该宏）。

@@ -751,10 +751,8 @@ inline constexpr std::array<ErrorMeta, 169> AURORA_ERROR_TABLE = {
             .message_tpl = "Compression operation unavailable: '{detail}'",
             .hint = "No codec is registered for this format ID (the detail names it; check for typos against the "
                     "predefined AURORA_COMPRESS_FORMAT_* constants), or the registered codec does not support this "
-                    "direction (a decompression-only codec refuses compress), or the build was configured with "
-                    "AURORA_ENABLE_COMPRESSION=OFF so the builtin decoders are absent. Register an implementation with "
-                    "aurora::register_codec (it can also replace builtin slots), or rebuild with "
-                    "AURORA_ENABLE_COMPRESSION=ON",
+                    "direction (a decompression-only codec refuses compress). Register an implementation with "
+                    "aurora::register_codec (it can also replace builtin slots)",
         },
         {
             .code = ErrorCode::StorageBackendUnavailable,
@@ -2220,11 +2218,10 @@ inline constexpr std::array<ErrorMeta, 169> AURORA_ERROR_TABLE = {
             .retryable = false,
             .message_tpl = "HTTP response content encoding is not supported: '{detail}'",
             .hint = "The peer applied a content coding this client cannot undo - either the coding name is outside the "
-                    "advertised set (brotli and zstd are not built here) or the build was configured with "
-                    "AURORA_ENABLE_COMPRESSION=OFF, in which case no decoder exists and the request deliberately never "
-                    "advertised Accept-Encoding. Re-request with an encoding you can decode (Request::header sets "
-                    "Accept-Encoding; an identity body always arrives undecoded); never reinterpret the compressed "
-                    "bytes as text, which would hand the caller garbage",
+                    "advertised set (brotli and zstd are not built here) or no codec is registered for one of the "
+                    "required slots (gzip / zlib / deflate). Re-request with an encoding you can decode "
+                    "(Request::header sets Accept-Encoding; an identity body always arrives undecoded); never "
+                    "reinterpret the compressed bytes as text, which would hand the caller garbage",
         },
         {
             .code = ErrorCode::HttpBodyCorrupt,

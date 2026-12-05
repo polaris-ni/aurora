@@ -103,11 +103,6 @@
         elseif (CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
             target_compile_options(${tgt} PRIVATE /fp:precise)
         endif ()
-        # 压缩能力宏在 aurora 上为 PRIVATE（消费者不可见，见 AuroraCompression.cmake）；
-        # 测试 TU 与库 TU 必须同口径，故按选项向 runner 同步注入。
-        if (AURORA_ENABLE_COMPRESSION)
-            target_compile_definitions(${tgt} PRIVATE AURORA_ENABLE_COMPRESSION)
-        endif ()
         # 测试用例 TU 优化级别（AURORA_TEST_OPT_LEVEL，定义处有完整理由）：
         # target_compile_options 追加在命令行末尾，覆盖构建类型默认 -O3——
         # 与 Debug hybrid 给库覆写 -O3 同一机制。

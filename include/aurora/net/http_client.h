@@ -32,9 +32,9 @@
 /// - **宣告与支持集同源**：core 注册表的 gzip / zlib / deflate 三槽均已注册时，`send` 替调用方补
 ///   `Accept-Encoding: gzip, deflate`；调用方
 ///   已自带该字段（任意大小写拼写）则**原样保留、不覆盖也不重复追加**——协商是调用方的表达，本件只在缺省时
-///   补一个与自己解码能力等长的宣告。三槽未全部注册（内置解码器仅在 `AURORA_ENABLE_COMPRESSION=ON`
-///   的构建编入；应用可自注册补位）时**连宣告都不发**，此时
-///   对端强行压缩落 `http-content-encoding-unsupported`，绝不把压缩字节当明文交出。
+///   补一个与自己解码能力等长的宣告。三槽未全部注册（内置解码器随库恒编入，应用可自注册补位或
+///   替换）时**连宣告都不发**，此时对端强行压缩落 `http-content-encoding-unsupported`，绝不把
+///   压缩字节当明文交出。
 /// - **解码在物化之后、值层之前**：分帧（`Content-Length` / chunked）解出的仍是编码字节，本件按
 ///   `Content-Encoding` 链反序逐层还原，随后才交给 `Response`。`Response::text()` 的 charset 解码发生在
 ///   这一层之外，两条解码各自的失败互不掩盖。无体应答（HEAD / 1xx / 204 / 304）不校验编码名。

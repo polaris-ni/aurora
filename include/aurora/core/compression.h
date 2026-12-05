@@ -21,10 +21,8 @@
 /// - **解压炸弹防护双层**：实现层收到的 `DecompressOptions` 即产出上限，实现应自行止步；框架层
 ///   再以计数装饰器兜底——越 `max_output_bytes` 即止交并落 `compression-output-too-large`，不依赖
 ///   实现是否自觉。限额的单一事实源是 `DecompressOptions`，装饰器是兜底而非第二真源。
-/// - **注入路径恒在**：`AURORA_ENABLE_COMPRESSION` 只门控内置 wuffs 编解码器的注册；抽象、注册表
-///   与自由函数恒编入——关闭宏的构建里注册自定义编解码器即可用。
-///
-/// 构建开关：`AURORA_ENABLE_COMPRESSION`（默认 ON，见 `BUILD_OPTIONS.md`）。
+/// - **内置实现恒在、可替换**：内置 wuffs 编解码器随库恒编入并注册三族格式槽，抽象、注册表与
+///   自由函数同样恒在；应用经注册表按格式 ID 覆盖或新增实现即可。
 ///
 /// @code
 /// // 一次性物化（内置 gzip）
@@ -193,17 +191,17 @@ struct RegisteredCodec {
 
 /// @brief 压缩编解码器注册表（进程单例）：按格式 ID 分派、内置 + 覆盖两张表、锁外调用实现。
 ///
-/// `instance()` 首次访问时按 `AURORA_ENABLE_COMPRESSION` 懒注册内置 wuffs 三族解码器（键为三枚
-/// 预定义常量）。`register_codec` 为**覆盖语义**：同格式 ID 后注册者替换先注册者（「替换实现」正是
+/// `instance()` 首次访问时注册内置 wuffs 三族解码器（键为三枚预定义常量）。
+/// `register_codec` 为**覆盖语义**：同格式 ID 后注册者替换先注册者（「替换实现」正是
 /// 本能力开放的核心场景）；`unregister_codec` 清除覆盖并回落内置（若有），无内置亦无覆盖时该格式
 /// 不可用——测试隔离因此确定：注销即回默认态，不会把后续用例留在自定义实现上。注销不影响已创建的
 /// 在途解压器（实例由调用方持有，与注册表槽位脱钩）。分派时锁内取 `shared_ptr` 副本、锁外调用实现
 /// ——不在持锁期间运行实现方代码，与实现内重入注册也不会互锁。
 /// @note Thread: 线程安全（互斥量护槽位；全部方法 const，内部可变状态）
-/// @note Side-effects: 首次访问时构造进程级单例并按宏注册内置实现
+/// @note Side-effects: 首次访问时构造进程级单例并注册内置实现
 class CompressionCodecRegistry {
   public:
-    /// @brief 进程唯一注册表实例；首次访问时按 `AURORA_ENABLE_COMPRESSION` 懒注册内置实现。
+    /// @brief 进程唯一注册表实例；首次访问时注册内置实现。
     /// @return 全局单例的引用。
     static auto instance() -> CompressionCodecRegistry &;
 
