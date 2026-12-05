@@ -2006,7 +2006,7 @@ PDF 写出器（`src/aurora/render/detail/pdf_writer.h`，内部头）产 PDF 1.
 | 任意后端 | `custom_sealer` | 宿主实现 `StorageSealer`，算法、密钥管理、线格式全部自负 |
 
 - **能力查询而不猜测**：`storage_crypto_capabilities()` 返回 `{cipher, keystore, cipher_backend, keystore_backend}`，后端名恒为静态字符串。缺能力时 `Storage::create` **直接失败**并报 `storage-crypto-unavailable`，绝不静默降级为明文落盘。
-- **内置算法** = AES-256-GCM（96 位 nonce / 128 位标签），经平台密码学栈实现：Windows 走 CNG（`BCRYPT_AES_ALGORITHM` + GCM 链模式，不引入任何第三方库），POSIX 走运行期 `dlopen` 的 libcrypto（**不进构建依赖**：一个可选的存储加密不该反向拖进整套密码学库，且它在 macOS 上并非系统库）。三次封存三次随机 nonce，同一明文不会产生相同密文。
+- **内置算法** = AES-256-GCM（96 位 nonce / 128 位标签），经平台密码学栈实现：Windows 走 CNG（`BCRYPT_AES_ALGORITHM` + GCM 链模式，不引入任何第三方库），非 macOS 的 unix 走运行期 `dlopen` 的 libcrypto（**不进构建依赖**：一个可选的存储加密不该反向拖进整套密码学库，且它在 macOS 上并非系统库）。macOS 暂走「如实报告缺失」：macOS 26 的 dyld 对第三方签名的 libcrypto 判「unsafe way」加载并**强制 abort 整个进程**（CI runner 实证，进程级不可捕获），dlopen 路径在 macOS 上不可用；真实现（CommonCrypto / Keychain）按 ARCHITECTURE.md §4.8 待另行落地。三次封存三次随机 nonce，同一明文不会产生相同密文。
 - **密钥库**：Windows 用 DPAPI（`CryptProtectData`，用户作用域）把主密钥封装后落盘，故密钥文件本身跨用户不可读。macOS Keychain 与 Linux Secret Service **待建**：本仓当前无法在本机编译验证那两套 API，写未验证代码只会让对应平台的 CI 替作者承担后果；缺位期间如实报告 `keystore_backend = "none"`，`HostProvided` 是可用的替代路径。
 - **认证绑位置**：AAD = 魔数 `AURS` + 格式版本 + marker（原始编码）+ 记录 id。把某条记录的密文挪到另一个 id 下直接认证失败（`storage-decrypt-failed`），而不是解出错乱数据。错主密钥、篡改密文、换封存器同样走这一条。
 - **与历史数据的相容**：编码不是 `Sealed` 的记录（启用加密之前写入的）原样透传可读，下次写入时才被封存——给已有存储打开加密不会废掉存量数据。反之用「不加密」打开一份含封存记录的存储，读该记录报 `storage-crypto-unavailable`（点名「缺封存器」），而不是含糊的编码不匹配。

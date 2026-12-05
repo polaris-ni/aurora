@@ -1,9 +1,11 @@
 // ============================================================================
 // crypto_platform.cpp — 存储加密的平台密码学原语实现
 // ----------------------------------------------------------------------------
-// 三分支：Windows（CNG + DPAPI）/ POSIX（dlopen libcrypto）/ 其余（如实报告缺失）。
-// POSIX 采用 dlopen 而非链接时依赖：libcrypto 在 Linux 发行版里几乎恒在，但把它写进构建
-// 依赖会让「一个可选的存储加密」反向拖进一整套密码学库；同时 macOS 上它并非系统库。
+// 四分支：Windows（CNG + DPAPI）/ 非 macOS unix（dlopen libcrypto）/ macOS（如实
+// 报告缺失）/ 其余（如实报告缺失）。POSIX 采用 dlopen 而非链接时依赖：libcrypto 在
+// Linux 发行版里几乎恒在，但把它写进构建依赖会让「一个可选的存储加密」反向拖进一整
+// 套密码学库；同时 macOS 上它并非系统库，且 macOS 26 的 dyld 对第三方签名的 libcrypto
+// 强制 abort（见下方 AURORA_STORAGE_LIBCRYPTO 注释），故 macOS 不走该路径。
 // EVP_* 全部以不透明句柄交互，故自声明原型不会与库内结构布局耦合。
 // ============================================================================
 
@@ -21,6 +23,15 @@
 #include "aurora/core/log.h"
 #include "aurora/core/platform.h"
 
+// libcrypto dlopen 路径只启用非 macOS 的 unix：macOS 26 的 dyld 把第三方签名的
+// libcrypto 判为「unsafe way」加载并强制 abort 整个进程（CI runner 实证，进程级
+// 不可捕获，本地无此环境），故 macOS 对 cipher 如实报告缺失；真实现（CommonCrypto
+// / Keychain）按 ARCHITECTURE.md §4.8 待另行落地。random_bytes / secure_zero /
+// keystore 的 POSIX 实现不涉及 dlopen，macOS 照常使用。
+#if defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM) && !defined(AURORA_PLATFORM_MACOS)
+#define AURORA_STORAGE_LIBCRYPTO 1
+#endif
+
 #ifdef AURORA_PLATFORM_WINDOWS
 #define WIN32_LEAN_AND_MEAN  // NOLINT(*-identifier-naming)
 #ifndef NOMINMAX
@@ -33,7 +44,7 @@
 #include <bcrypt.h>
 #include <dpapi.h>
 // clang-format on
-#elif defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM)
+#elif defined(AURORA_STORAGE_LIBCRYPTO)
 #include <dlfcn.h>
 #endif
 
@@ -110,7 +121,7 @@ void init_gcm_info(BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO &info,
     info.cbTag = tag_size;
 }
 
-#elif defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM)
+#elif defined(AURORA_STORAGE_LIBCRYPTO)
 
 // OpenSSL EVP 的 GCM 控制码（自 1.1 起未变）。
 constexpr int AURORA_EVP_CTRL_GCM_SET_IVLEN = 0x9;
@@ -261,7 +272,7 @@ class EvpCtx {
 auto cipher_backend_name() -> const char * {
 #ifdef AURORA_PLATFORM_WINDOWS
     return "bcrypt";
-#elif defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM)
+#elif defined(AURORA_STORAGE_LIBCRYPTO)
     return "libcrypto";
 #else
     return "none";
@@ -279,7 +290,7 @@ auto keystore_backend_name() -> const char * {
 auto cipher_available() -> bool {
 #ifdef AURORA_PLATFORM_WINDOWS
     return aes_gcm_algorithm() != nullptr;
-#elif defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM)
+#elif defined(AURORA_STORAGE_LIBCRYPTO)
     return lib_crypto() != nullptr;
 #else
     return false;
@@ -351,7 +362,7 @@ auto gcm_seal(std::span<const std::uint8_t, AURORA_GCM_KEY_BYTES> key,
     const NTSTATUS st = BCryptEncrypt(kh.get(), in, static_cast<ULONG>(pt.size()), &info, nullptr, 0, out,
                                       static_cast<ULONG>(ct.size()), &written, 0);
     return st >= 0 && written == static_cast<ULONG>(ct.size());
-#elif defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM)
+#elif defined(AURORA_STORAGE_LIBCRYPTO)
     const LibCrypto *lib = lib_crypto();
     if (lib == nullptr || pt.size() > static_cast<std::size_t>(INT_MAX)) {
         return false;
@@ -419,7 +430,7 @@ auto gcm_open(std::span<const std::uint8_t, AURORA_GCM_KEY_BYTES> key,
                                       static_cast<ULONG>(pt.size()), &written, 0);
     // 标签不匹配时 CNG 返回 0xC000A002，且输出缓冲内容不保证——故这里只认「成功且长度对齐」。
     return st >= 0 && written == static_cast<ULONG>(pt.size());
-#elif defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM)
+#elif defined(AURORA_STORAGE_LIBCRYPTO)
     const LibCrypto *lib = lib_crypto();
     if (lib == nullptr || ct.size() > static_cast<std::size_t>(INT_MAX)) {
         return false;
