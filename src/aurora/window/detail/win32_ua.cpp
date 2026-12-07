@@ -5,9 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cmath>
-#include <cstring>
-#include <future>
+#include <condition_variable>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -19,6 +17,7 @@
 #include <oleauto.h>
 // clang-format on
 
+#include "aurora/core/a11y_text.h"
 #include "aurora/core/diagnostics.h"
 #include "aurora/core/main_queue.h"
 #include "aurora/core/version.h"
@@ -80,7 +79,7 @@ auto variant_init_double(VARIANT &v, double x) -> void {
 auto variant_init_bstr(VARIANT &v, const std::string &utf8) -> void {
     VariantInit(&v);
     v.vt = VT_BSTR;
-    v.bstrVal = bstr_from_utf8(utf8);  // 调用方负责 VariantClear
+    v.bstrVal = bstr_from_utf8(utf8);  // 调用方负责 (void)VariantClear
 }
 
 /// @brief 对象引用型属性值（`UIA_LabeledByPropertyId` 等）：VARIANT 自己持一份 COM 引用。
@@ -106,7 +105,7 @@ auto variant_not_supported(VARIANT &v) -> void {
     if (UiaApi::instance().get_reserved_not_supported != nullptr &&
         SUCCEEDED(UiaApi::instance().get_reserved_not_supported(&reserved)) && reserved != nullptr) {
         v.vt = VT_UNKNOWN;
-        v.punkVal = reserved;  // 所有权转交 VARIANT（调用方 VariantClear）
+        v.punkVal = reserved;  // 所有权转交 VARIANT（调用方 (void)VariantClear）
         return;
     }
     v.vt = VT_EMPTY;  // 动态加载失败时的兜底
@@ -185,7 +184,7 @@ template <typename R>
         return nullptr;
     }
     for (LONG i = 0; i < 5; ++i) {
-        SafeArrayPutElement(arr, &i, &values[i]);
+        (void)SafeArrayPutElement(arr, &i, &values[i]);
     }
     return arr;
 }
@@ -223,7 +222,7 @@ template <typename R>
 }
 
 /// @brief UIA 文本单位枚举 → 共享 `a11y::TextUnit`。
-[[nodiscard]] auto to_shared_unit(enum TextUnit unit) -> a11y::TextUnit {
+[[nodiscard]] auto to_shared_unit(TextUnit unit) -> a11y::TextUnit {
     switch (unit) {
         case TextUnit_Character:
             return a11y::TextUnit::Character;
@@ -269,7 +268,7 @@ auto UiaApi::instance() -> const UiaApi & {
     static const UiaApi UIA_API = [] {
         UiaApi a;
         a.loaded = false;
-        HMODULE dll = LoadLibraryA("UIAutomationCore.dll");
+        const HMODULE dll = LoadLibraryA("UIAutomationCore.dll");
         if (dll == nullptr) {
             return a;
         }
@@ -378,7 +377,7 @@ class UiaNodeProvider : public IRawElementProviderSimple,
     }
 
     // ---- IRawElementProviderSimple ----
-    HRESULT STDMETHODCALLTYPE get_ProviderOptions(enum ProviderOptions *ret) override {
+    HRESULT STDMETHODCALLTYPE get_ProviderOptions(ProviderOptions *ret) override {
         if (ret == nullptr) {
             return E_POINTER;
         }
@@ -397,9 +396,9 @@ class UiaNodeProvider : public IRawElementProviderSimple,
     }
 
     // ---- IRawElementProviderFragment（6 个方法全实现）----
-    HRESULT STDMETHODCALLTYPE Navigate(enum NavigateDirection direction, IRawElementProviderFragment **ret) override;
+    HRESULT STDMETHODCALLTYPE Navigate(NavigateDirection direction, IRawElementProviderFragment **ret) override;
     HRESULT STDMETHODCALLTYPE GetRuntimeId(SAFEARRAY **ret) override;
-    HRESULT STDMETHODCALLTYPE get_BoundingRectangle(struct UiaRect *ret) override;
+    HRESULT STDMETHODCALLTYPE get_BoundingRectangle(UiaRect *ret) override;
     HRESULT STDMETHODCALLTYPE GetEmbeddedFragmentRoots(SAFEARRAY **ret) override {
         if (ret == nullptr) {
             return E_POINTER;
@@ -415,7 +414,7 @@ class UiaNodeProvider : public IRawElementProviderSimple,
 
     // ---- IToggleProvider ----
     HRESULT STDMETHODCALLTYPE Toggle() override;
-    HRESULT STDMETHODCALLTYPE get_ToggleState(enum ToggleState *ret) override;
+    HRESULT STDMETHODCALLTYPE get_ToggleState(ToggleState *ret) override;
 
     // ---- IValueProvider ----
     HRESULT STDMETHODCALLTYPE SetValue(LPCWSTR val) override;
@@ -434,7 +433,7 @@ class UiaNodeProvider : public IRawElementProviderSimple,
     HRESULT STDMETHODCALLTYPE get_SmallChange(double *ret) override;
 
     // ---- IScrollProvider ----
-    HRESULT STDMETHODCALLTYPE Scroll(enum ScrollAmount horizontal, enum ScrollAmount vertical) override;
+    HRESULT STDMETHODCALLTYPE Scroll(ScrollAmount horizontal, ScrollAmount vertical) override;
     HRESULT STDMETHODCALLTYPE SetScrollPercent(double horizontal_percent, double vertical_percent) override;
     HRESULT STDMETHODCALLTYPE get_HorizontalScrollPercent(double *ret) override;
     HRESULT STDMETHODCALLTYPE get_VerticalScrollPercent(double *ret) override;
@@ -568,9 +567,9 @@ class UiaTextRangeProvider : public ITextRangeProvider {
 
     HRESULT STDMETHODCALLTYPE Clone(ITextRangeProvider **ret) override;
     HRESULT STDMETHODCALLTYPE Compare(ITextRangeProvider *range, UiaBool *ret) override;
-    HRESULT STDMETHODCALLTYPE CompareEndpoints(enum TextPatternRangeEndpoint endpoint, ITextRangeProvider *target,
-                                               enum TextPatternRangeEndpoint target_endpoint, int *ret) override;
-    HRESULT STDMETHODCALLTYPE ExpandToEnclosingUnit(enum TextUnit unit) override;
+    HRESULT STDMETHODCALLTYPE CompareEndpoints(TextPatternRangeEndpoint endpoint, ITextRangeProvider *target,
+                                               TextPatternRangeEndpoint target_endpoint, int *ret) override;
+    HRESULT STDMETHODCALLTYPE ExpandToEnclosingUnit(TextUnit unit) override;
     HRESULT STDMETHODCALLTYPE FindAttribute(TEXTATTRIBUTEID /*attribute_id*/, VARIANT /*value*/,
                                             UiaBool /*not_supported*/, ITextRangeProvider ** /*ret*/) override {
         return E_NOTIMPL;  // NVDA 不依赖（设计 §7.4 允许的合法降级）
@@ -583,11 +582,11 @@ class UiaTextRangeProvider : public ITextRangeProvider {
     HRESULT STDMETHODCALLTYPE GetBoundingRectangles(SAFEARRAY **ret) override;
     HRESULT STDMETHODCALLTYPE GetEnclosingElement(IRawElementProviderSimple **ret) override;
     HRESULT STDMETHODCALLTYPE GetText(int max_length, BSTR *ret) override;
-    HRESULT STDMETHODCALLTYPE Move(enum TextUnit unit, int count, int *ret) override;
-    HRESULT STDMETHODCALLTYPE MoveEndpointByUnit(enum TextPatternRangeEndpoint endpoint, enum TextUnit unit, int count,
+    HRESULT STDMETHODCALLTYPE Move(TextUnit unit, int count, int *ret) override;
+    HRESULT STDMETHODCALLTYPE MoveEndpointByUnit(TextPatternRangeEndpoint endpoint, TextUnit unit, int count,
                                                  int *ret) override;
-    HRESULT STDMETHODCALLTYPE MoveEndpointByRange(enum TextPatternRangeEndpoint endpoint, ITextRangeProvider *target,
-                                                  enum TextPatternRangeEndpoint target_endpoint) override;
+    HRESULT STDMETHODCALLTYPE MoveEndpointByRange(TextPatternRangeEndpoint endpoint, ITextRangeProvider *target,
+                                                  TextPatternRangeEndpoint target_endpoint) override;
     HRESULT STDMETHODCALLTYPE Select() override;
     HRESULT STDMETHODCALLTYPE AddToSelection() override { return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE RemoveFromSelection() override { return E_NOTIMPL; }
@@ -865,13 +864,13 @@ auto UiaNodeProvider::GetPropertyValue(PROPERTYID property_id, VARIANT *ret) -> 
     return S_OK;
 }
 
-auto UiaNodeProvider::Navigate(enum NavigateDirection direction, IRawElementProviderFragment **ret) -> HRESULT {
+auto UiaNodeProvider::Navigate(NavigateDirection direction, IRawElementProviderFragment **ret) -> HRESULT {
     if (ret == nullptr) {
         return E_POINTER;
     }
     *ret = nullptr;
     // 方向语义一次翻成 NavigationKind（RTL 与 children_of 的解析都留在主人线程做）。
-    NavigationKind kind{};
+    NavigationKind kind;
     switch (direction) {
         case NavigateDirection_Parent:
             kind = NavigationKind::Parent;
@@ -918,7 +917,7 @@ auto UiaNodeProvider::GetRuntimeId(SAFEARRAY **ret) -> HRESULT {
     return (*ret != nullptr) ? S_OK : E_OUTOFMEMORY;
 }
 
-auto UiaNodeProvider::get_BoundingRectangle(struct UiaRect *ret) -> HRESULT {
+auto UiaNodeProvider::get_BoundingRectangle(UiaRect *ret) -> HRESULT {
     if (ret == nullptr) {
         return E_POINTER;
     }
@@ -974,7 +973,7 @@ auto UiaNodeProvider::Invoke() -> HRESULT { return hr_of(perform_on_main(Accessi
 
 auto UiaNodeProvider::Toggle() -> HRESULT { return hr_of(perform_on_main(AccessibilityAction::Toggle, 0.0, {})); }
 
-auto UiaNodeProvider::get_ToggleState(enum ToggleState *ret) -> HRESULT {
+auto UiaNodeProvider::get_ToggleState(ToggleState *ret) -> HRESULT {
     if (ret == nullptr) {
         return E_POINTER;
     }
@@ -1074,7 +1073,7 @@ auto UiaNodeProvider::get_LargeChange(double *ret) -> HRESULT {
 
 auto UiaNodeProvider::get_SmallChange(double *ret) -> HRESULT { return get_LargeChange(ret); }
 
-auto UiaNodeProvider::Scroll(enum ScrollAmount horizontal, enum ScrollAmount vertical) -> HRESULT {
+auto UiaNodeProvider::Scroll(ScrollAmount horizontal, ScrollAmount vertical) -> HRESULT {
     // 只处理垂直/水平四个方向量（`NoAmount` 忽略）；一屏即 Large*，其余按小步。
     std::vector<AccessibilityAction> actions;
     if (vertical == ScrollAmount_LargeIncrement || vertical == ScrollAmount_SmallIncrement) {
@@ -1137,7 +1136,7 @@ auto UiaNodeProvider::get_VerticalScrollPercent(double *ret) -> HRESULT {
         return E_POINTER;
     }
     return store_read(on_main<MainRead<double>>(
-                          [](Widget &w) -> MainRead<double> {
+                          [](const Widget &w) -> MainRead<double> {
                               const auto scroll = w.accessibility_scroll();
                               if (!scroll.has_value()) {
                                   return MainRead<double>::unsupported();
@@ -1163,7 +1162,7 @@ auto UiaNodeProvider::get_VerticalViewSize(double *ret) -> HRESULT {
         return E_POINTER;
     }
     return store_read(on_main<MainRead<double>>(
-                          [](Widget &w) -> MainRead<double> {
+                          [](const Widget &w) -> MainRead<double> {
                               const auto scroll = w.accessibility_scroll();
                               if (!scroll.has_value()) {
                                   return MainRead<double>::value_of(100.0);  // 无滚动语义 ⇒ 全部可见
@@ -1187,7 +1186,7 @@ auto UiaNodeProvider::get_VerticallyScrollable(UiaBool *ret) -> HRESULT {
         return E_POINTER;
     }
     return store_read(on_main<MainRead<UiaBool>>(
-                          [](Widget &w) -> MainRead<UiaBool> {
+                          [](const Widget &w) -> MainRead<UiaBool> {
                               const auto scroll = w.accessibility_scroll();
                               const bool can = scroll.has_value() && scroll->max > scroll->min;
                               return MainRead<UiaBool>::value_of(can ? TRUE : FALSE);
@@ -1272,7 +1271,7 @@ auto UiaRootProvider::GetFocus(IRawElementProviderFragment **ret) -> HRESULT {
 auto UiaTextRangeProvider::current_text() const -> std::optional<std::string> {
     return read_on_main<std::optional<std::string>>(
         bridge_, id_,
-        [](Widget &w) -> std::optional<std::string> {
+        [](const Widget &w) -> std::optional<std::string> {
             return std::string{w.accessibility_text()};  // 副本：出不了主人线程的裸 widget 不外流
         },
         AURORA_UI_READ_TIMEOUT_MS);
@@ -1302,8 +1301,8 @@ auto UiaTextRangeProvider::Compare(ITextRangeProvider *range, UiaBool *ret) -> H
     return S_OK;
 }
 
-auto UiaTextRangeProvider::CompareEndpoints(enum TextPatternRangeEndpoint endpoint, ITextRangeProvider *target,
-                                            enum TextPatternRangeEndpoint target_endpoint, int *ret) -> HRESULT {
+auto UiaTextRangeProvider::CompareEndpoints(TextPatternRangeEndpoint endpoint, ITextRangeProvider *target,
+                                            TextPatternRangeEndpoint target_endpoint, int *ret) -> HRESULT {
     if (ret == nullptr || target == nullptr) {
         return E_POINTER;
     }
@@ -1315,7 +1314,7 @@ auto UiaTextRangeProvider::CompareEndpoints(enum TextPatternRangeEndpoint endpoi
     return S_OK;
 }
 
-auto UiaTextRangeProvider::ExpandToEnclosingUnit(enum TextUnit unit) -> HRESULT {
+auto UiaTextRangeProvider::ExpandToEnclosingUnit(TextUnit unit) -> HRESULT {
     const auto text = current_text();
     if (!text.has_value()) {
         return UIA_E_ELEMENTNOTAVAILABLE;
@@ -1334,7 +1333,7 @@ auto UiaTextRangeProvider::GetAttributeValue(TEXTATTRIBUTEID attribute_id, VARIA
     // 只答只读属性（设计 §7.4 的有限集），其余返回 UIA 保留「不支持」值。
     if (attribute_id == UIA_IsReadOnlyAttributeId) {
         const auto ro = read_on_main<std::optional<bool>>(
-            bridge_, id_, [](Widget &w) -> std::optional<bool> { return w.accessibility_state().read_only; },
+            bridge_, id_, [](const Widget &w) -> std::optional<bool> { return w.accessibility_state().read_only; },
             AURORA_UI_READ_TIMEOUT_MS);
         if (!ro.has_value()) {
             return UIA_E_ELEMENTNOTAVAILABLE;  // 控件已销毁 / 超时
@@ -1364,7 +1363,7 @@ auto UiaTextRangeProvider::GetBoundingRectangles(SAFEARRAY **ret) -> HRESULT {
     // **一次**回投：跨线程只带窗口本地 DIP 盒的副本回来。
     const auto boxes = read_on_main<std::optional<std::vector<Rect>>>(
         bridge_, id_,
-        [s = start_, e = end_, text = *text](Widget &w) -> std::optional<std::vector<Rect>> {
+        [s = start_, e = end_, text = *text](const Widget &w) -> std::optional<std::vector<Rect>> {
             std::vector<Rect> out;
             for (std::size_t i = s; i < e;) {
                 const auto box = w.accessibility_char_bounds(i);
@@ -1400,7 +1399,7 @@ auto UiaTextRangeProvider::GetBoundingRectangles(SAFEARRAY **ret) -> HRESULT {
     // modernize-use-integer-sign-comparison 判为有符号/无符号混比（size_t → LONG）。
     const LONG rect_count = static_cast<LONG>(rects.size());
     for (LONG i = 0; i < rect_count; ++i) {
-        SafeArrayPutElement(arr, &i, &rects[static_cast<std::size_t>(i)]);
+        (void)SafeArrayPutElement(arr, &i, &rects[static_cast<std::size_t>(i)]);
     }
     *ret = arr;
     return S_OK;
@@ -1440,7 +1439,7 @@ auto UiaTextRangeProvider::GetText(int max_length, BSTR *ret) -> HRESULT {
     return (*ret != nullptr) ? S_OK : E_OUTOFMEMORY;
 }
 
-auto UiaTextRangeProvider::Move(enum TextUnit unit, int count, int *ret) -> HRESULT {
+auto UiaTextRangeProvider::Move(TextUnit unit, int count, int *ret) -> HRESULT {
     if (ret == nullptr) {
         return E_POINTER;
     }
@@ -1480,8 +1479,8 @@ auto UiaTextRangeProvider::Move(enum TextUnit unit, int count, int *ret) -> HRES
     return S_OK;
 }
 
-auto UiaTextRangeProvider::MoveEndpointByUnit(enum TextPatternRangeEndpoint endpoint, enum TextUnit unit, int count,
-                                              int *ret) -> HRESULT {
+auto UiaTextRangeProvider::MoveEndpointByUnit(TextPatternRangeEndpoint endpoint, TextUnit unit, int count, int *ret)
+    -> HRESULT {
     if (ret == nullptr) {
         return E_POINTER;
     }
@@ -1492,7 +1491,7 @@ auto UiaTextRangeProvider::MoveEndpointByUnit(enum TextPatternRangeEndpoint endp
     }
     const std::string &text = *text_copy;
     clamp_to_text(text);
-    a11y::UtfOffsetMap map{text};
+    const a11y::UtfOffsetMap map{text};
     int moved = 0;
     const int step = count > 0 ? 1 : -1;
     for (int i = 0; i < std::abs(count); ++i) {
@@ -1518,8 +1517,8 @@ auto UiaTextRangeProvider::MoveEndpointByUnit(enum TextPatternRangeEndpoint endp
     return S_OK;
 }
 
-auto UiaTextRangeProvider::MoveEndpointByRange(enum TextPatternRangeEndpoint endpoint, ITextRangeProvider *target,
-                                               enum TextPatternRangeEndpoint target_endpoint) -> HRESULT {
+auto UiaTextRangeProvider::MoveEndpointByRange(TextPatternRangeEndpoint endpoint, ITextRangeProvider *target,
+                                               TextPatternRangeEndpoint target_endpoint) -> HRESULT {
     if (target == nullptr) {
         return E_POINTER;
     }
@@ -1558,7 +1557,7 @@ auto UiaTextRangeProvider::ScrollIntoView(UiaBool align_to_top) -> HRESULT {
     const auto performed = read_on_main<std::optional<bool>>(
         bridge_, id_,
         [](Widget &w) -> std::optional<bool> {
-            const AccessibilityActionRequest req{.action = AccessibilityAction::ScrollIntoView};
+            constexpr AccessibilityActionRequest req{.action = AccessibilityAction::ScrollIntoView};
             return w.perform_accessibility_action(req);
         },
         AURORA_UI_ACTION_TIMEOUT_MS);
@@ -1591,7 +1590,7 @@ auto UiaTextProvider::GetSelection(SAFEARRAY **ret) -> HRESULT {
     // 选区与文本长度都只在主人线程可知：一次回投带回夹紧后的端点副本。
     const auto span = read_on_main<std::optional<std::pair<std::size_t, std::size_t>>>(
         bridge_, id_,
-        [](Widget &w) -> std::optional<std::pair<std::size_t, std::size_t>> {
+        [](const Widget &w) -> std::optional<std::pair<std::size_t, std::size_t>> {
             const std::string text{w.accessibility_text()};
             std::size_t s = 0;
             std::size_t e = 0;
@@ -1614,7 +1613,7 @@ auto UiaTextProvider::GetSelection(SAFEARRAY **ret) -> HRESULT {
     const HRESULT hr = SafeArrayPutElement(arr, &index, static_cast<void *>(range));
     if (FAILED(hr)) {
         range->Release();  // 数组没接管，这次 new 出来的引用得自己收
-        SafeArrayDestroy(arr);
+        (void)SafeArrayDestroy(arr);
         return hr;
     }
     *ret = arr;
@@ -1644,14 +1643,14 @@ auto UiaTextProvider::GetVisibleRanges(SAFEARRAY **ret) -> HRESULT {
     const HRESULT put_hr = SafeArrayPutElement(arr, &index, static_cast<void *>(range));  // 成功后数组接管该引用
     if (FAILED(put_hr)) {
         range->Release();
-        SafeArrayDestroy(arr);
+        (void)SafeArrayDestroy(arr);
         return put_hr;
     }
     *ret = arr;
     return S_OK;
 }
 
-auto UiaTextProvider::RangeFromPoint(struct UiaPoint point, ITextRangeProvider **ret) -> HRESULT {
+auto UiaTextProvider::RangeFromPoint(UiaPoint point, ITextRangeProvider **ret) -> HRESULT {
     if (ret == nullptr) {
         return E_POINTER;
     }
@@ -1661,7 +1660,7 @@ auto UiaTextProvider::RangeFromPoint(struct UiaPoint point, ITextRangeProvider *
     const Point local = (bridge_ != nullptr) ? bridge_->to_local(point.x, point.y) : Point{};
     const auto offset = read_on_main<std::optional<std::size_t>>(
         bridge_, id_,
-        [local](Widget &w) -> std::optional<std::size_t> {
+        [local](const Widget &w) -> std::optional<std::size_t> {
             const std::string text{w.accessibility_text()};
             if (text.empty()) {
                 return 0;
@@ -1702,7 +1701,7 @@ auto UiaTextProvider::get_DocumentRange(ITextRangeProvider **ret) -> HRESULT {
     }
     *ret = nullptr;
     const auto size = read_on_main<std::optional<std::size_t>>(
-        bridge_, id_, [](Widget &w) -> std::optional<std::size_t> { return w.accessibility_text().size(); },
+        bridge_, id_, [](const Widget &w) -> std::optional<std::size_t> { return w.accessibility_text().size(); },
         AURORA_UI_READ_TIMEOUT_MS);
     if (!size.has_value()) {
         return UIA_E_ELEMENTNOTAVAILABLE;
@@ -1747,21 +1746,29 @@ namespace {
 }  // namespace
 
 auto Win32UiaBridge::wait_on_main(std::function<void()> work, const std::shared_ptr<std::atomic<bool>> &abandoned,
-                                  unsigned long timeout_ms) -> bool {
+                                  unsigned long timeout_ms) const -> bool {
     // 就地路径①：调用线程就是主人线程。宿主接线（`WM_GETOBJECT`、帧循环、事件派发）与
     // `UiaDisconnectProvider` 的同步重入都落在这里 —— 若入队，主人线程会等自己排空队列，
     // 必然耗满超时，故直接跑。
     if (on_owner_thread()) {
         return run_guarded(work);
     }
-    auto done = std::make_shared<std::promise<bool>>();
-    auto ready = done->get_future();
+    // 为什么不用 `std::promise`/`std::future`：clang-cl 的 PCH 一旦收录 `<future>`（消费者
+    // 共享 PCH 经伞头间接引入），在工作线程上析构 promise/future 会死锁（工具链缺陷，实测
+    // 线程体已结束但 `join()` 永不返回）。条件变量 + 共享槽位语义等价且不触发该缺陷。
+    struct WaitSlot {
+        std::mutex mtx;
+        std::condition_variable cv;
+        bool done = false;
+        bool ran = false;
+    };
+    auto slot = std::make_shared<WaitSlot>();
     auto alive = alive_;
     const auto owner = owner_thread_;  // 按值捕获可拷贝的线程 id（`std::thread` 本体不可拷贝）
     // 边界降级（旧「就地路径②」的正名）：无值班 = 无头/单测/事件循环已打烊——RPC 线程绝不可
     // 就地碰主人线程的树，`try_post` 返回 false 即在此诚实回败，调用方统一映射为
     // `UIA_E_ELEMENTNOTAVAILABLE`。外部无障碍客户端的迟到请求不带走宿主进程（不硬失败）。
-    const bool queued = MainQueue::try_post([work = std::move(work), done, abandoned, alive, owner]() -> void {
+    const bool queued = MainQueue::try_post([work = std::move(work), slot, abandoned, alive, owner]() -> void {
         bool ran = false;
         // 队列项执行前的三道闸，任一不过即不碰树（详见头文件文档）。判主线程放在最前：
         // 它是唯一与 `this` 无关的判据（只比已按值捕获的 thread id）。
@@ -1769,22 +1776,33 @@ auto Win32UiaBridge::wait_on_main(std::function<void()> work, const std::shared_
             !abandoned->load(std::memory_order_acquire)) {
             ran = run_guarded(work);
         }
-        try {
-            done->set_value(ran);
-        } catch (const std::future_error &) {
-            // 值已设过 ⇒ 同一队列项被排了两次水（无合法路径）。不回抛：抛出会打断主人线程
-            // 的帧循环，而调用方拿到的永远是第一次那一份答案，问题得留在诊断里而非炸在帧里。
-            Diagnostics::warn("Win32UiaBridge: accessibility main-thread task signalled twice",
-                              "Win32UiaBridge::wait_on_main", "a11y-task-drained-twice");
+        bool duplicate = false;
+        {
+            std::scoped_lock const lk(slot->mtx);
+            if (slot->done) {
+                duplicate = true;
+            } else {
+                slot->ran = ran;
+                slot->done = true;
+            }
         }
+        if (duplicate) {
+            // 同一队列项被排了两次水（无合法路径）。不回抛：抛出会打断主人线程的帧循环，
+            // 而调用方拿到的永远是第一次那一份答案，问题得留在诊断里而非炸在帧里。
+            Diagnostics::warn("Win32UiaBridge: accessibility main-thread task signalled twice",
+                              "Win32UiaBridge::wait_on_main", "ally-task-drained-twice");
+            return;
+        }
+        slot->cv.notify_all();
     });
     if (!queued) {
         return false;
     }
-    if (ready.wait_for(std::chrono::milliseconds(timeout_ms)) != std::future_status::ready) {
+    std::unique_lock lk{slot->mtx};
+    if (!slot->cv.wait_for(lk, std::chrono::milliseconds(timeout_ms), [&slot]() -> bool { return slot->done; })) {
         return false;  // 主线程未在预算内排空：调用方降级，晚到的项被放弃闸拦住
     }
-    return ready.get();
+    return slot->ran;
 }
 
 auto Win32UiaBridge::widget_on_main(std::uint64_t id) -> Widget * {
@@ -1893,7 +1911,7 @@ auto Win32UiaBridge::hit_test_id(Point local_dip) -> std::uint64_t {
             if (root_ == nullptr) {
                 return 0;
             }
-            Widget *const hit = EventDispatcher::hit_test(*root_, local_dip);
+            const Widget *const hit = EventDispatcher::hit_test(*root_, local_dip);
             return (hit != nullptr) ? hit->runtime_id() : 0;
         },
         AURORA_UI_READ_TIMEOUT_MS);
@@ -2041,18 +2059,18 @@ auto Win32UiaBridge::on_announcement(const std::string &text, const Widget * /*t
     if (root == nullptr) {
         return;
     }
-    const BSTR bstr = bstr_from_utf8(text);
+    const BSTR b_str = bstr_from_utf8(text);
     if (api.raise_notification_event != nullptr) {
         // 现代播报主通道（旧系统缺失时回退 LiveRegion，见下）。
         const HRESULT hr = api.raise_notification_event(root, NotificationKind_Other,
-                                                        NotificationProcessing_ImportantMostRecent, bstr, nullptr);
+                                                        NotificationProcessing_ImportantMostRecent, b_str, nullptr);
         if (SUCCEEDED(hr)) {
-            SysFreeString(bstr);
+            SysFreeString(b_str);
             return;
         }
     }
-    SysFreeString(bstr);
-    api.raise_automation_event(root, UIA_LiveRegionChangedEventId);
+    SysFreeString(b_str);
+    (void)api.raise_automation_event(root, UIA_LiveRegionChangedEventId);
 }
 
 auto Win32UiaBridge::handle_get_object(WPARAM wp, LPARAM lp) -> std::optional<LRESULT> {
@@ -2104,19 +2122,19 @@ auto Win32UiaBridge::disconnect_all() -> void {
 auto Win32UiaBridge::release_platform_providers() -> void {
     const UiaApi &api = UiaApi::instance();
     if (api.disconnect_provider != nullptr) {
-        for (auto &entry : providers_) {
-            if (entry.second != nullptr) {
-                api.disconnect_provider(entry.second);
+        for (const auto &value : providers_ | std::views::values) {
+            if (value != nullptr) {
+                (void)api.disconnect_provider(value);
             }
         }
         if (root_provider_ != nullptr) {
-            api.disconnect_provider(root_provider_);
+            (void)api.disconnect_provider(root_provider_);
         }
     }
     // 释放桥持有的引用（UIA 侧若仍持有，对象靠自身引用计数存活）。
-    for (auto &entry : providers_) {
-        if (entry.second != nullptr) {
-            entry.second->Release();
+    for (const auto &value : providers_ | std::views::values) {
+        if (value != nullptr) {
+            value->Release();
         }
     }
     providers_.clear();
@@ -2208,7 +2226,7 @@ auto Win32UiaBridge::root_provider_on_main() -> IRawElementProviderSimple * {
     return root_provider_;
 }
 
-auto Win32UiaBridge::host_provider() -> IRawElementProviderSimple * { return host_provider_; }
+auto Win32UiaBridge::host_provider() const -> IRawElementProviderSimple * { return host_provider_; }
 
 auto Win32UiaBridge::provider_object(std::uint64_t id) -> UiaNodeProvider * {
     const auto it = providers_.find(id);
@@ -2383,7 +2401,7 @@ auto Win32UiaBridge::recycle_removed(const std::vector<std::uint64_t> &removed) 
             continue;
         }
         if (api.disconnect_provider != nullptr) {
-            api.disconnect_provider(p);
+            (void)api.disconnect_provider(p);
         }
         p->Release();  // 释放桥持有的那一份
         providers_.erase(it);
@@ -2432,8 +2450,8 @@ auto Win32UiaBridge::emit_pending() -> void {
     // 先按「同一节点同一属性只保留最后一条」去重；无监听者时整批丢弃并释放 VARIANT。
     if (!has_listeners()) {
         for (auto &e : pending_) {
-            VariantClear(&e.old_value);
-            VariantClear(&e.new_value);
+            (void)VariantClear(&e.old_value);
+            (void)VariantClear(&e.new_value);
         }
         pending_.clear();
         return;
@@ -2455,8 +2473,8 @@ auto Win32UiaBridge::emit_pending() -> void {
             return c.kind == PendingEvent::Kind::Property && c.id == it->id && c.property == it->property;
         });
         if (later != batch.end()) {
-            VariantClear(&it->old_value);
-            VariantClear(&it->new_value);
+            (void)VariantClear(&it->old_value);
+            (void)VariantClear(&it->new_value);
             it = batch.erase(it);
             continue;
         }
@@ -2465,8 +2483,8 @@ auto Win32UiaBridge::emit_pending() -> void {
     for (PendingEvent &e : batch) {
         IRawElementProviderSimple *target = (e.id != 0) ? provider_for(e.id) : root_provider();
         if (target == nullptr && e.kind != PendingEvent::Kind::Announcement) {
-            VariantClear(&e.old_value);
-            VariantClear(&e.new_value);
+            (void)VariantClear(&e.old_value);
+            (void)VariantClear(&e.new_value);
             continue;  // 节点已销毁：丢弃
         }
         switch (e.kind) {
@@ -2480,25 +2498,26 @@ auto Win32UiaBridge::emit_pending() -> void {
                         rid[2] = static_cast<int>((id >> 32U) & 0xFFFFFFFFULL);
                         rid_len = 3;
                     }
-                    api.raise_structure_changed(target,
-                                                e.child_id == 0 ? StructureChangeType_ChildrenInvalidated
-                                                                : (e.child_added ? StructureChangeType_ChildAdded
-                                                                                 : StructureChangeType_ChildRemoved),
-                                                rid, rid_len);
+                    (void)api.raise_structure_changed(
+                        target,
+                        e.child_id == 0
+                            ? StructureChangeType_ChildrenInvalidated
+                            : (e.child_added ? StructureChangeType_ChildAdded : StructureChangeType_ChildRemoved),
+                        rid, rid_len);
                 }
                 break;
             }
             case PendingEvent::Kind::Focus:
                 if (api.raise_automation_event != nullptr && target != nullptr) {
-                    api.raise_automation_event(target, UIA_AutomationFocusChangedEventId);
+                    (void)api.raise_automation_event(target, UIA_AutomationFocusChangedEventId);
                 }
                 break;
             case PendingEvent::Kind::Property:
                 if (api.raise_property_changed != nullptr && target != nullptr) {
-                    api.raise_property_changed(target, e.property, e.old_value, e.new_value);
+                    (void)api.raise_property_changed(target, e.property, e.old_value, e.new_value);
                 }
-                VariantClear(&e.old_value);
-                VariantClear(&e.new_value);
+                (void)VariantClear(&e.old_value);
+                (void)VariantClear(&e.new_value);
                 break;
             case PendingEvent::Kind::Announcement:
                 on_announcement(e.text, nullptr);
@@ -2506,8 +2525,8 @@ auto Win32UiaBridge::emit_pending() -> void {
         }
     }
     for (PendingEvent &e : batch) {
-        VariantClear(&e.old_value);
-        VariantClear(&e.new_value);
+        (void)VariantClear(&e.old_value);
+        (void)VariantClear(&e.new_value);
     }
 }
 

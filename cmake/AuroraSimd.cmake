@@ -10,7 +10,12 @@
 
 # -ffp-contract=off：禁止 a*b+c 融合为 FMA，保证 SIMD 浮点序列与标量逐位一致。
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
-    target_compile_options(aurora PRIVATE -ffp-contract=off)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        # clang-cl 前端不认裸 `-ffp-contract=off`（-Werror 下直接报错），须经 `-clang:` 透传。
+        target_compile_options(aurora PRIVATE -clang:-ffp-contract=off)
+    else()
+        target_compile_options(aurora PRIVATE -ffp-contract=off)
+    endif()
 elseif(MSVC)
     # MSVC 等价：/fp:precise 禁用浮点收缩（FMA 融合），保证逐位一致。
     target_compile_options(aurora PRIVATE /fp:precise)
