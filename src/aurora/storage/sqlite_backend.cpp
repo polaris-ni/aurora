@@ -10,7 +10,19 @@
 
 #ifdef AURORA_ENABLE_STORAGE_SQLITE
 
+// sqlite3.h 在定义了 _MSC_VER 的编译器（含 clang msvc 目标）下选 __int64 分支定义
+// sqlite_int64 / sqlite_uint64；clang + -Wpedantic 对该扩展 token 报
+// -Wlanguage-extension-token（gcc/msvc 不报；linux/macOS clang 腿不定义 _MSC_VER，
+// 走 long long 分支无此告警）。第三方头不改其源，按 src/aurora/core/image_stb.cpp
+// 同款形态就地抑制。
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
+#endif
 #include <sqlite3.h>
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 
 #include <chrono>
 #include <cstdint>
@@ -28,8 +40,6 @@
 namespace aurora::storage {
 
 namespace {
-
-constexpr int AURORA_SCHEMA_VERSION = 1;
 
 [[nodiscard]] auto mtime_to_ms(const std::chrono::system_clock::time_point &tp) -> std::int64_t {
     return std::chrono::duration_cast<std::chrono::milliseconds>(tp.time_since_epoch()).count();

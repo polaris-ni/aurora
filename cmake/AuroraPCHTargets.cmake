@@ -21,6 +21,8 @@ if (AURORA_PCH_ENABLED)
     # 否则锚点用编译器默认标准（可能因全局 CMAKE_CXX_STANDARD 切换而偏离）→ 预定义宏
     # （如 __cpp_runtime_arrays，仅 C++17/20 定义）与消费 TU 不符，触发 -Winvalid-pch 回退。
     set_target_properties(aurora_consumer_pch PROPERTIES CXX_STANDARD 20)
+    # 项目统一告警（含 -Werror）：PCH 锚点 TU 编的是同一份伞头，与消费者 TU 同口径。
+    aurora_compiler_library_warnings(aurora_consumer_pch)
     target_precompile_headers(aurora_consumer_pch PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/include/aurora/aurora.h")
 endif ()

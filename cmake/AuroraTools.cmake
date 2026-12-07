@@ -44,6 +44,9 @@ add_library(aurora_json STATIC
         src/aurora/core/utf8.cpp)
 target_include_directories(aurora_json PUBLIC ${AURORA_SOURCE_DIR}/include)
 set_target_properties(aurora_json PROPERTIES CXX_STANDARD 20)
+# 项目统一告警（含 -Werror）：本目标此前无告警旗标，补接共享函数与库目标同口径
+# （其 TU 与 aurora 库内 core/json TU 同源同质，存量已随库目标清零）。
+aurora_compiler_library_warnings(aurora_json)
 # Unity 合并（AURORA_UNITY_BUILD=ON 时生效；插桩 / lint 构建下自动退化）：
 # 6 个 JSON TU 各含 core 层重头，合并后伞头解析只付一次。
 aurora_apply_unity(aurora_json)

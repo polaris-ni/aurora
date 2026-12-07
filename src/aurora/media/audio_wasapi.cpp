@@ -31,6 +31,17 @@
 #include <thread>
 #include <utility>
 
+// WASAPI 腿全程用 MSVC 系 COM 惯用法（__uuidof 取接口 / coclass 的 IID/CLSID，MinGW 的 gcc
+// 同样以扩展形式支持它）。clang + -Wpedantic 对这些扩展 token 报 -Wlanguage-extension-token
+// （gcc / msvc 不报；CI 的 linux / macOS clang 腿不编译本 Windows-only 文件）。显式 IID 符号
+// 改写不可行：MinGW 头面把 audio 组 IID 声明为 extern 常量、不在 aurora 链接面导出的符号集
+// （本机 gcc 腿实测链接报 undefined symbol）；手写 constexpr GUID 字面量又有静默转录对错风险。
+// 按 src/aurora/core/image_stb.cpp 同款形态就地 clang 定向抑制。
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
+#endif
+
 namespace aurora {
 
 namespace {
@@ -600,6 +611,10 @@ auto WasapiCaptureBackend::stop() -> void {
 auto WasapiCaptureBackend::failed() const -> bool { return impl_->device_failed.load(std::memory_order_acquire); }
 
 }  // namespace aurora
+
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 
 #else  // !AURORA_ENABLE_AUDIO_WASAPI —— disabled 桩：start 恒 false → 静默模式
 

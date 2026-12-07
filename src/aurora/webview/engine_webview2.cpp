@@ -44,10 +44,17 @@
 // vendored WebView2.h 含一枚枚举值超出 int 表示范围（`-Wmicrosoft-enum-value`）。
 // 三方头按项目惯例不纳入告警面（见 cmake/AuroraThirdParty.cmake 的第三方屏蔽口径），
 // 头文件无法借 -isystem 单独屏蔽，故就地收口这一条，仅覆盖本 include。
+// 守卫写 __clang__ 内建宏而非 AURORA_COMPILER_CLANG：MSVC 下这枚 pragma 属未知指令报
+// C4068（该告警组在 /W3 面既有红灯），内建宏形态对 MSVC 腿整体跳过；include 本身
+// 无条件（pragma 对只裹诊断、不裹 include——裹 include 会使非 clang 腿整头丢失）。
+#ifdef __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wmicrosoft-enum-value"
+#endif
 #include "webview2/WebView2.h"
+#ifdef __clang__
 #pragma clang diagnostic pop
+#endif
 
 #include "aurora/core/image.h"
 
@@ -184,7 +191,17 @@ class ComHandler : public Iface {
         return n;
     }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        // __uuidof(Iface) 是模板界面唯一的 IID 取法（界面 uuid 由 WebView2 SDK 头以
+        // __declspec(uuid) 声明，无可替换的显式常量形态）；clang + -Wpedantic 对该扩展
+        // token 报 -Wlanguage-extension-token（gcc/msvc 不报），就地 clang 定向抑制。
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
+#endif
         if (riid == IID_IUnknown || riid == __uuidof(Iface)) {
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
             *ppv = static_cast<Iface *>(this);
             return S_OK;
         }

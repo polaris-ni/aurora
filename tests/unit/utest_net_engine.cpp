@@ -95,7 +95,8 @@ struct LoopbackPair {
 /// 下实测翻盏）。注销后该 token 再无新 pending 可建，最多一轮尾批，连续多次采样相等即静止。
 /// @param hits 回调计数（注销后只减不增的那一个）。
 /// @return 静止后的计数值；预算耗尽未静止也返回最后一次读数（此时整套等待已失去意义）。
-auto quiesce_hits(const std::atomic<int> &hits) -> int {
+/// wasm 口径下浏览器无 fd wait 语义，调用点整体跳过（与同文件 wait_until 的口径一致）。
+[[maybe_unused]] auto quiesce_hits(const std::atomic<int> &hits) -> int {
     int stable = 0;
     int previous = hits.load();
     const auto deadline = std::chrono::steady_clock::now() + AURORA_WAIT_BUDGET;

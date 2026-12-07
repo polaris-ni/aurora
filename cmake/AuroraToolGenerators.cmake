@@ -14,6 +14,8 @@ target_include_directories(gen_error_codes PRIVATE
         # toml_lines.h / api_json_merge.h 为「零 aurora 链接依赖」共享头，供本生成器复用。
         ${AURORA_SOURCE_DIR}/tools/include)
 set_target_properties(gen_error_codes PROPERTIES CXX_STANDARD 20)
+# 项目统一告警（含 -Werror）：生成器此前无告警旗标，补接共享函数与库目标同口径。
+aurora_compiler_library_warnings(gen_error_codes)
 # 静态链接 GCC runtime，与所有 aurora 工具一致（见 AuroraUtils.cmake）。
 # 仅 MinGW 生效：clang-cl / MSVC 模式无 winpthread.lib，命中即链接失败。
 if (MINGW)
@@ -244,6 +246,8 @@ target_link_libraries(gen_debug_api PRIVATE aurora_json)
 target_include_directories(gen_debug_api PRIVATE
         ${AURORA_SOURCE_DIR}/tools/include)
 set_target_properties(gen_debug_api PROPERTIES CXX_STANDARD 20)
+# 项目统一告警（含 -Werror）：与 gen_error_codes 同口径（此前无告警旗标，补接共享函数）。
+aurora_compiler_library_warnings(gen_debug_api)
 # 静态链接 GCC runtime，与所有 aurora 工具一致（见 AuroraUtils.cmake）。
 # 仅 MinGW 生效：clang-cl / MSVC 模式无 winpthread.lib，命中即链接失败。
 if (MINGW)
@@ -274,6 +278,8 @@ add_executable(gen_i18n
 target_link_libraries(gen_i18n PRIVATE aurora_json)
 target_include_directories(gen_i18n PRIVATE "${AURORA_SOURCE_DIR}/src")
 set_target_properties(gen_i18n PROPERTIES CXX_STANDARD 20)
+# 项目统一告警（含 -Werror）：与 gen_error_codes 同口径（此前无告警旗标，补接共享函数）。
+aurora_compiler_library_warnings(gen_i18n)
 # 静态链接 GCC runtime，与所有 aurora 工具一致（见 AuroraUtils.cmake）。
 # 仅 MinGW 生效：clang-cl / MSVC 模式无 winpthread.lib，命中即链接失败。
 if (MINGW)

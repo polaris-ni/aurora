@@ -49,9 +49,9 @@ if (AURORA_BUILD_VERIFY_TOOLS)
         target_include_directories(${_name} PRIVATE "${_aurora_verify_dir}")
         # E2E 驱动内核（tools/include/e2e/harness.h）：探针的建窗 / 帧推进 / 像素读回统一经内核。
         target_include_directories(${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tools/include")
-        if (NOT MSVC)
-            target_compile_options(${_name} PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
-        endif ()
+        # 项目统一告警（含 -Werror；MSVC 保持 /W3）：与 aurora 库 / 消费者目标同一函数，
+        # 告警口径不在本模块手写重复。
+        aurora_compiler_library_warnings(${_name})
         # 与 aurora_add_tool 同口径：MinGW 下静态链接 GCC runtime，使 exe 双击即跑。
         if (MINGW)
             target_link_options(${_name} PRIVATE

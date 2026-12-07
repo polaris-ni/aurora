@@ -286,6 +286,12 @@ def write_c_tu_config(base_config: str | None, build_dir: str) -> str:
 def run_one(job: tuple[str, str | None, str, bool, str | None]) -> tuple[str, str, float]:
     tu, checks, build_dir, do_fix, config = job
     cmd: list[str] = [which("clang-tidy") or "clang-tidy", "-p", build_dir, "--quiet"]
+    # 编译库按本仓默认工具链（GCC）生成，其中的 GCC 独有告警选项（如
+    # -Wno-maybe-uninitialized——clang 无同名告警）会原样进入 clang-tidy 的前端参数，
+    # 报 clang-diagnostic-unknown-warning-option；与库目标的 -Werror 叠加后直接成前端
+    # 错误，整个 TU 的分析作废（被记作 broken 而非告警）。该诊断对静态分析无意义，
+    # 在编译库参数之前关掉它；其余未知告警仍按 clang 默认口径处理。
+    cmd.append("--extra-arg-before=-Wno-unknown-warning-option")
     if checks:
         cmd.append(f"--checks={checks}")
     if config:

@@ -50,7 +50,6 @@ namespace {
 
 constexpr double AURORA_TEST_MM_PER_INCH = 25.4;
 constexpr double AURORA_TEST_DP_PER_INCH = 96.0;
-constexpr double AURORA_TEST_PT_PER_INCH = 72.0;
 
 /// @brief 25.4 mm 见方页面在 96 dpi 下的像素数（判据基准，独立于被测实现的常量）。
 constexpr std::size_t AURORA_TEST_SQUARE_PIXELS = std::size_t{96U} * 96U;

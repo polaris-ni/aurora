@@ -56,6 +56,15 @@
 #include "aurora/widget/text_input.h"
 #include "bench_result.h"
 
+// 三编译器对「lambda 捕获绑定 constexpr 全局的 const 引用 th」的判据分歧：clang 的
+// -Wunused-lambda-capture 判 [th] 冗余（引用穿透到全局常量）；MSVC 反向判 [] 形态下
+// th 不可达（C2326/C3493，编译错误——不做引用穿透分析）；gcc 两种形态皆接受。捕获保留
+// （三编译器唯一交集），clang 定向抑制该告警组：判据与代码形态均未变，差异只在分析深度。
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-lambda-capture"
+#endif
+
 using aurora::Chip;
 using aurora::Column;
 using aurora::ColumnProps;
@@ -1030,3 +1039,7 @@ auto main(int argc, char **argv) -> int {  // NOLINT(*-function-cognitive-comple
     }
     return written ? 0 : 1;
 }
+
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif

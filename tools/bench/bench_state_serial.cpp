@@ -37,7 +37,8 @@ constexpr int AURORA_BENCH_SCHEMA_ITERS = 4000;
 std::atomic<bool> g_instrumented{false};
 std::atomic<std::size_t> g_alloc_count{0};
 std::atomic<std::size_t> g_alloc_bytes{0};
-std::size_t g_sink = 0;  // 消费位：防止被测调用被整体消除
+[[maybe_unused]] std::size_t g_sink =
+    0;  // 消费位：防止被测调用被整体消除（[[maybe_unused]] 收口 clang 的 -Wunused-but-set-global）
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 auto note_alloc(std::size_t n) -> void {

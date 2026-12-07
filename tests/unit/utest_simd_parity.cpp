@@ -34,6 +34,10 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 using aurora::detail::init_gamma_tables;
 
+// x86 SIMD 判据专用的常量与助手：读者全部在下方 #ifdef AURORA_SIMD_X86 块内（非 x86 口径
+// 如 wasm 无读者——emcc 的 -Wunused-const-variable / -Wunused-function 会报，gcc 对文件作用域
+// constexpr / 静态函数不报该组），定义与读者同条件面。
+#ifdef AURORA_SIMD_X86
 /// @brief 每像素字节数（RGBA）。
 constexpr std::size_t AURORA_BYTES_PER_PIXEL = 4U;
 
@@ -85,10 +89,16 @@ auto expect_identical(std::string_view label, const Bytes &golden, const Bytes &
     AURORA_TEST_REQUIRE_MSG(!golden.empty(), std::string{label} + ": golden buffer is empty");
     AURORA_TEST_CHECK_MSG(golden == actual, difference(label, golden, actual));
 }
+#endif  // AURORA_SIMD_X86
 
+// 读者是下方各用例的 #else 退让分支（非 x86 口径），定义与读者同条件面：x86 口径下常量
+// 随读者一同不存在（clang 对「x86 下无读者」的文件作用域 constexpr 报
+// -Wunused-const-variable，gcc 不报该组——本处置同时收口两口径）。
+#ifndef AURORA_SIMD_X86
 /// @brief 没有 SIMD 档位或不是 x86 时各用例的统一退让理由（`skip_case` 收 `std::string`，故留 C 串形态）。
 constexpr auto AURORA_NO_SIMD_REASON =
     "this build has no SSE2/AVX2 kernels (non-x86 target), parity has nothing to compare";
+#endif
 
 #ifdef AURORA_SIMD_X86
 

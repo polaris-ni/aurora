@@ -29,7 +29,20 @@ AURORA_TEST_CASE(headless_options_png_path_writes_on_present) {
     AURORA_TEST_REQUIRE(static_cast<bool>(created));
 
     auto win = std::move(created.value());
+    // GCC 16 的 -Wmaybe-uninitialized 误报（定点抑制）：TextProps() 临时量析构经
+    // std::optional<ReadOnlyState<Color>> payload 销毁链，分析器跨内联帧丢失 optional
+    // 表态标志（本处 color_ 未表态，运行时根本不触 payload）；-fno-inline 复编告警即消失。
+    // 抑制形态与 src/aurora/core/image_stb.cpp 同款，仅关该告警组，其余告警照旧。
+#if defined(AURORA_COMPILER_GCC) || defined(AURORA_COMPILER_CLANG)
+#pragma GCC diagnostic push
+#endif
+#ifdef AURORA_COMPILER_GCC
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
     au::Node page = au::Text{au::TextProps().set_content(au::LocalizedString{"x"})};
+#if defined(AURORA_COMPILER_GCC) || defined(AURORA_COMPILER_CLANG)
+#pragma GCC diagnostic pop
+#endif
     const auto r = win->present_root(page);
     AURORA_TEST_CHECK(static_cast<bool>(r));
     AURORA_TEST_CHECK_EQ(win->surface().frame_count(), 1);

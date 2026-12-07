@@ -103,6 +103,17 @@
         elseif (CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
             target_compile_options(${tgt} PRIVATE /fp:precise)
         endif ()
+        # GCC 16 的 -Wmaybe-uninitialized 对 std::variant / std::optional 联合存储析构路径的
+        # 误报（实测触发形态：i18n 值类型 fixture 的 vector<MessageArg> 初始化列表构造与值
+        # 拷贝链——MessageArg / LocalizedString / TextSpan 的拷贝及临时量销毁；销毁按 variant
+        # 索引 / optional 表态标志进行，不可能销毁未构造对象；同一 TU 以 -fno-inline 复编告警
+        # 即消失，属分析器跨内联帧丢失联合成员活跃性）。告警链全部落在 libstdc++ 系统头内、
+        # 无用户代码锚点，TU 内 #pragma GCC diagnostic 的文件级 / 语句级 / 包含前后各形态实测
+        # 均无法抑制，仅命令行 -Wno- 有效；按上方「聚合后收敛到 runner 一处」的既定口径在目标
+        # 级关闭该告警组。aurora 库目标无此触发形态、保持该告警组全武装。
+        if (CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+            target_compile_options(${tgt} PRIVATE -Wno-maybe-uninitialized)
+        endif ()
         # 测试用例 TU 优化级别（AURORA_TEST_OPT_LEVEL，定义处有完整理由）：
         # target_compile_options 追加在命令行末尾，覆盖构建类型默认 -O3——
         # 与 Debug hybrid 给库覆写 -O3 同一机制。

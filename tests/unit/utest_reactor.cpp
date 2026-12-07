@@ -95,7 +95,9 @@ AURORA_TEST_CASE(reactor_derived_is_lazy_on_first_read) {
         ++evaluations;
         return src->read() * 2;
     });
-    AURORA_TEST_CHECK_THROW(view->value(), std::logic_error);
+    // value() 是 [[nodiscard]]：异常判定只关心「未求值前调用即抛」，返回值在异常路径上无从消费，
+    // (void) 显式声明弃值（与 commands.cpp 对 invoke 的弃值同口径），消 -Wunused-result。
+    AURORA_TEST_CHECK_THROW((void)view->value(), std::logic_error);
     AURORA_TEST_CHECK_EQ(evaluations, 0);
     AURORA_TEST_CHECK_EQ(view->read(), 4);
     AURORA_TEST_CHECK_EQ(evaluations, 1);

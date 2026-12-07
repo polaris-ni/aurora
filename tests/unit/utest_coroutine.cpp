@@ -287,10 +287,22 @@ AURORA_TEST_CASE(on_done_carries_the_error_of_a_frame_ended_by_exception) {
     AURORA_TEST_REQUIRE_THREADS();
     DutyPump duty;
     std::promise<Result<int>> box;
+    // MSVC 对「全路径发散（throw 收尾）协程」的控制流分析不识别 throw 的发散性，误报
+    // C4033（体末尾缺 co_return）；本用例的被测形态正是异常收尾，所有路径均发散，
+    // 运行时无跌落路径（用例判据即 on_done 收到该异常）。就地 MSVC 定向抑制
+    // （形态与 preferences.cpp 的 getenv 4996 抑制同款；gcc/clang 腿整块跳过——
+    // #pragma warning 对它们是未知 pragma，裸写会在 gcc 腿触发 -Wunknown-pragmas）。
+#ifdef AURORA_COMPILER_MSVC
+#pragma warning(push)
+#pragma warning(disable : 4033)
+#endif
     auto task = []() -> CoroTask<int> {
         (void)co_await co_async([]() -> int { return 1; });
         throw std::runtime_error{"outer boom"};
     }();
+#ifdef AURORA_COMPILER_MSVC
+#pragma warning(pop)
+#endif
     task.on_done([&box](const Result<int> &r) -> void { box.set_value(r); });
 
     auto fut = box.get_future();

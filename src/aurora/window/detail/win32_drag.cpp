@@ -1197,9 +1197,14 @@ struct DragImageBitmap {
         return nullptr;
     }
     IDragSourceHelper *helper = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&helper)))) {
+    // 显式 IID（等价于 IID_IDragSourceHelper），避免 IID_PV_ARGS 展开出的 __uuidof 扩展 token
+    // （clang + -Wpedantic 报 -Wlanguage-extension-token；d3d11_surface.cpp 同口径）。
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): COM 出参只接受 void**
+    if (FAILED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_ALL, IID_IDragSourceHelper,
+                                reinterpret_cast<void **>(&helper)))) {
         return nullptr;  // 旧系统无拖拽影像 helper：静默降级
     }
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
     const DragImageBitmap image = create_drag_image_bitmap(session->offer.icon);
     HBITMAP handed_off = nullptr;
     if (image.bitmap != nullptr) {

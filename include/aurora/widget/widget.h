@@ -649,7 +649,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     auto invalidate_subtree_caches() -> void {
         layout_cache_valid_ = false;
         dl_valid_ = false;
-        for_each_child([this](const Widget &child) -> void {
+        for_each_child([](const Widget &child) -> void {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): 见上文说明，遍历接口只给 const 视图
             const_cast<Widget &>(child).invalidate_subtree_caches();
         });

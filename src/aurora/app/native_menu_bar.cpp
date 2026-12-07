@@ -57,7 +57,9 @@ auto NativeMenuBar::route_click(const std::string &id) const -> void {
         return;
     }
     // 行为与自绘路径共用同一出口：菜单点击 = 调对应命令。
-    registry_->invoke(id);
+    // invoke 的返回值语义与 commands.cpp 的快捷键/命令面板腿一致（调用点不消费成败），
+    // (void) 转换显式声明弃值，消 -Wunused-result（nodiscard）。
+    (void)registry_->invoke(id);
 }
 
 }  // namespace aurora

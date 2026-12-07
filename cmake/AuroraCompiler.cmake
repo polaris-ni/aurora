@@ -16,10 +16,20 @@
 # Warnings（mirrors CODING_STANDARDS.md §10）——aurora 自身目标级，不污染三方库与消费者目标。
 # -Wno-missing-field-initializers：本库仍有大量采用聚合 Props 的部分初始化（仅给部分字段赋值），
 # 其余字段本就会被值初始化为零，该告警纯属噪音，故关闭。
-# MSVC 不识别 GCC 风格 -W*（D8021 硬错误），保持其默认 /W3 即可。
+# -Werror / /WX：告警即错误。存量告警随本次接入清零；GCC 16 对 std::variant / std::optional
+# 联合存储析构路径的 -Wmaybe-uninitialized 误报无法用 TU 内 pragma 抑制（告警无用户代码锚点，
+# 实测文件级 / 语句级 / 包含前后各形态均无效），测试 runner 侧按目标级 -Wno- 收敛，理由与
+# 实证写在 cmake/AuroraTestRunner.cmake；库目标保持该告警组全武装。
+# MSVC 分支维持默认 /W3 告警面（不改宽度），加 /WX 与 GCC/Clang 腿同口径；MSVC 全口径
+# （库 + runner + bench/tools + demos + verify 探针）零 C 告警已经本机 VS18 实测验证——
+# 唯一遗留是 jpeg TU 刻意 /EHa 触发的驱动层提示 D9025（/wd 只收 C 告警号、不可抑制，/WX
+# 不将其升为错误；该 TU 已关 PCH 消除 C4652），见 cmake/AuroraImageCodecs.cmake。
 function(aurora_compiler_library_warnings _tgt)
-    if (NOT MSVC)
-        target_compile_options(${_tgt} PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
+    if (MSVC)
+        target_compile_options(${_tgt} PRIVATE /WX)
+    else ()
+        target_compile_options(${_tgt} PRIVATE
+                -Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers)
     endif ()
 endfunction()
 

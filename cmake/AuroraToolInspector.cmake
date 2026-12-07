@@ -27,5 +27,7 @@ if (AURORA_BUILD_INSPECTOR_SERVER)
     # 仅 inspector server 目标可见、随链接传播给 demo / 测试。
     aurora_define_feature(AURORA_BUILD_INSPECTOR_SERVER TARGET aurora_inspector_server)
     set_target_properties(aurora_inspector_server PROPERTIES CXX_STANDARD 20)
+    # 项目统一告警（含 -Werror）：本目标此前无告警旗标（库目标过滤了该 TU），补接共享函数。
+    aurora_compiler_library_warnings(aurora_inspector_server)
     aurora_log("Inspector HTTP server enabled (aurora_inspector_server static lib)")
 endif ()

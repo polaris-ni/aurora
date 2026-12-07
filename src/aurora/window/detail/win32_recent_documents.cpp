@@ -111,11 +111,17 @@ class ComInit {
 auto resolve_link_target(const std::wstring &link_path, std::wstring &out) -> void {
     out.clear();
     IShellLinkW *link = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
+    // 显式 IID（等价于 IID_IShellLinkW / IID_IPersistFile），避免 COM IID 取值宏展开出的
+    // __uuidof 扩展 token（clang + -Wpedantic 报 -Wlanguage-extension-token；
+    // d3d11_surface.cpp 同口径）。
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): COM 出参只接受 void**
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+                                reinterpret_cast<void **>(&link)))) {
         return;
     }
     IPersistFile *persist = nullptr;
-    if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&persist)))) {
+    if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void **>(&persist)))) {
+        // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
         if (SUCCEEDED(persist->Load(link_path.c_str(), STGM_READ))) {
             wchar_t target[MAX_PATH] = {};
             if (SUCCEEDED(link->GetPath(target, MAX_PATH, nullptr, SLGP_UNCPRIORITY)) && target[0] != L'\0') {
