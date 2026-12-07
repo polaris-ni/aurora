@@ -114,6 +114,13 @@
         if (CMAKE_CXX_COMPILER_ID MATCHES "GNU")
             target_compile_options(${tgt} PRIVATE -Wno-maybe-uninitialized)
         endif ()
+        # 测试框架的用例注册对象以匿名命名空间里的 fixture 类型作 CaseBase<> 模板实参（框架
+        # 规定的文件内注册形态，注册对象本身也是文件内静态对象），GCC 16 判「基类具内部链接」
+        # 报 -Wsubobject-linkage——属形态性告警而非真实 ODR 风险：该模板特化只在单个 TU 内
+        # 使用，不会跨 TU 合并。与上一条同口径收敛到 runner 一处，库目标保持全武装。
+        if (CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+            target_compile_options(${tgt} PRIVATE -Wno-subobject-linkage)
+        endif ()
         # 测试用例 TU 优化级别（AURORA_TEST_OPT_LEVEL，定义处有完整理由）：
         # target_compile_options 追加在命令行末尾，覆盖构建类型默认 -O3——
         # 与 Debug hybrid 给库覆写 -O3 同一机制。

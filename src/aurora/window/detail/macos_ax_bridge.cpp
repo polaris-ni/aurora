@@ -641,9 +641,9 @@ auto MacOSAxBridge::set_focused(std::uint64_t id, bool on) -> void {
     return focused;
 }
 
-- (void)setAccessibilityFocused:(BOOL)focused {
+- (void)setAccessibilityFocused:(BOOL)is_focused {
     if (bridge != nullptr) {
-        bridge->set_focused(node_id, focused != NO);
+        bridge->set_focused(node_id, is_focused != NO);
     }
 }
 

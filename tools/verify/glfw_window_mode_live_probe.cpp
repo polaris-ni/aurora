@@ -74,6 +74,20 @@
 // NOLINTNEXTLINE(readability-identifier-naming)
 #define GLFW_INCLUDE_NONE
 #endif
+
+#ifdef AURORA_PLATFORM_WINDOWS
+// glfw3.h 在 APIENTRY 未定义时会抢先给出 `__stdcall`，随后 windows.h 的 minwindef.h 再定义
+// 即 C4005（/WX 口径直接失败）。先引 windows.h 让 APIENTRY 由 SDK 权威定义，glfw3.h 的
+// `#if !defined(APIENTRY)` 自然让路——与 glfw3native.h 内部的 undef 规避同因。
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+#define WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+#endif
+#include <windows.h>
+#endif
+
 #include <GLFW/glfw3.h>
 
 #ifdef AURORA_PLATFORM_LINUX
@@ -85,15 +99,6 @@
 // 读回窗口几何 / WM 状态（_NET_WM_STATE），故须显式开启。宏名与 glfw_surface.cpp 同口径，裸宏名豁免命名检查。
 #define GLFW_EXPOSE_NATIVE_X11  // NOLINT(*-identifier-naming)
 #include <GLFW/glfw3native.h>
-#endif
-#ifdef AURORA_PLATFORM_WINDOWS
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
-#define WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
-#endif
-#include <windows.h>
 #endif
 
 namespace {
