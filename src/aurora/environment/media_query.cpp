@@ -26,6 +26,7 @@ auto platform_from_surface_kind(SurfaceKind kind, PlatformKind compile_os_family
         case SurfaceKind::Wasm:
             return PlatformKind::Web;
         case SurfaceKind::Glfw:
+        case SurfaceKind::Tui:
             return compile_os_family;
         case SurfaceKind::Headless:
             return PlatformKind::Unknown;
@@ -42,6 +43,7 @@ auto device_from_surface_kind(SurfaceKind kind, DeviceKind compile_os_device) no
         case SurfaceKind::MacOS:
             return DeviceKind::Desktop;
         case SurfaceKind::Glfw:
+        case SurfaceKind::Tui:
             return compile_os_device;
         case SurfaceKind::Wasm:
         case SurfaceKind::Headless:

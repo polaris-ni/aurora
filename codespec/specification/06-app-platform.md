@@ -374,6 +374,15 @@ compute_wait_timeout(has_dirty, anim_active, next_deadline_ms, frame_budget_ms, 
 | `request_wake()` | 线程安全唤醒；Win32 = `PostMessage(WM_NULL)`，GLFW = `glfwPostEmptyEvent` |
 | `paces_frames()` | 后端自带帧节拍（如 D3D11 vsync） |
 
+**终端表面 `TuiSurface` 的生命周期与事件泵**（`AURORA_BACKEND_TUI`，默认 OFF，仅显式注入）：
+
+- **创建与所有权**：`TuiSurface::create(Options)` 在构造期完成 TTY 探测（stdin/stdout 非终端、尺寸不可读、模式切换失败均返回 `platform-unavailable`）与单实例判定；第二实例返回明确错误，不静默复用同一 stdout。`Window` / `Application` 与桌面后端完全同路径，像素缓冲不参与命令路径。
+- **尺寸与布局**：`size()` 返回 `cols × rows` 单元格折算的设备像素；`begin_frame` **忽略**窗口传入的宽高提示，以终端尺寸为唯一几何基准（头注释已申报该契约例外）。
+- **事件泵**：`wait_events` 把 stdin 与 `request_wake` 自唤醒管道并入等待集（POSIX `poll` / Win32 `WaitForMultipleObjects`），`timeout_ms < 0` 按基类口径 1000ms 分段兜底；`poll_platform_events` 读取就绪字节交输入折算层，经 `set_event_handler` 安装的处理器上抛。`request_wake` 写自唤醒管道/事件。`pumps_thread_queue()` / `waits_thread_queue()` 均 false（单终端会话仅支持单窗口）。
+- **resize**：POSIX 安装 `SIGWINCH`，Win32 轮询控制台尺寸；变化时更新 `size()`、清差分基准并调用 `present_request_`，下一帧由 `Window` 重排重绘。
+- **终端模式**：raw/非阻塞 stdin、关闭回显、alternate screen、隐藏光标、SGR 1006 鼠标；Win32 启用 `ENABLE_VIRTUAL_TERMINAL_PROCESSING` 与 UTF-8 代码页。析构按逆序恢复原模式并退出 alternate screen；每帧 ANSI 序列经 `AURORA_LOG_RAW` 输出后显式 `fflush(stdout)`。
+- **关闭语义**：`should_close()` 仅由 Ctrl+C（0x03）或程序化 `close()` 置位；`cancel_close()` 清位。`q` 键退出属 demo 行为，不下沉到框架（否则文本输入无法输入 `q`）。
+
 **`WindowOptions` 相关字段**：`int max_fps = 60`（活跃帧帧率上限，`0` = 不限）、`bool power_saving = true`（idle 阻塞等待；`false` = 忙轮询旧行为）、`RendererPreference renderer = Auto`。
 
 **`Window` 保留** `has_pending_dirty()`；`set_next_wait(double)` 与 `next_wait_ms_` 随 `Window::run` 一并删除——帧末等待由 `Application` 的 `wait_once` 按宿主 `decide_wait` 与看守期限聚合决策。

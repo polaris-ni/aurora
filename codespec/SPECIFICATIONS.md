@@ -52,7 +52,7 @@ Aurora 本质上是一个**把 UI 开发变成「结构化数据描述」问题*
 
 ### 4.1 范围
 
-**包含**：声明式组件、响应式状态、布局引擎、软件渲染、平台 Surface（Headless / Win32 / Glfw / X11 / Wayland / Wasm / macOS）、序列化、导航、动画、异步、定时任务（Scheduler / Timer）、环境注入、偏好与存储、无障碍（a11y，语义树 + 平台桥，见 `ARCHITECTURE.md` §8.5）、音频（audio，Web Audio 语义节点图 + 设备后端，见 `03-layout-render.md`）、网络（`aurora::net`：事件驱动传输 + 代理族 + TLS / HTTP / WebSocket 引擎与三态绑定，见 §5 表 `SPEC.*.NET.*` 各行）。
+**包含**：声明式组件、响应式状态、布局引擎、软件渲染、平台 Surface（Headless / Win32 / Glfw / X11 / Wayland / Wasm / macOS / Tui）、序列化、导航、动画、异步、定时任务（Scheduler / Timer）、环境注入、偏好与存储、无障碍（a11y，语义树 + 平台桥，见 `ARCHITECTURE.md` §8.5）、音频（audio，Web Audio 语义节点图 + 设备后端，见 `03-layout-render.md`）、网络（`aurora::net`：事件驱动传输 + 代理族 + TLS / HTTP / WebSocket 引擎与三态绑定，见 §5 表 `SPEC.*.NET.*` 各行）。
 
 **不包含**：3D、硬件加速渲染、原生控件嵌入、跨进程、复杂数据网格。
 

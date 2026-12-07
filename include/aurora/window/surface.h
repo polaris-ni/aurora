@@ -490,11 +490,13 @@ class Surface {
     /// NOLINTNEXTLINE(performance-unnecessary-value-param)
     virtual auto set_composition_caret_provider([[maybe_unused]] std::function<Rect()> provider) -> void {}
 
-    /// @brief GPU 帧调度挂点：后端提供 GPU 栅格（`rhi::RhiFrameSink`）时返回其指针，默认 nullptr。
-    /// `Window::present_root` 据此选择「帧级 DisplayList 录制 → GPU 回放」或软件栅格路径；
+    /// @brief 帧级命令汇挂点：后端提供整帧命令消费者（`rhi::RhiFrameSink`）时返回其指针，默认 nullptr。
+    /// `Window::present_root` 据此选择「帧级 DisplayList 录制 → 命令汇回放」或软件栅格路径；
     /// 两路径不做逐命令混合（同帧软硬混渲引入合成次序歧义）。返回非空后若首帧
-    /// `begin_frame` 失败，Window 即永久回退软件路径（该 Surface 生命周期内不再尝试 GPU）。
-    /// @return GPU 帧 sink 裸指针（所有权归后端）；默认 nullptr（走软件栅格路径）。
+    /// `begin_frame` 失败，Window 即永久回退软件路径（该 Surface 生命周期内不再尝试该命令汇）。
+    /// 名称保留 `gpu_backend` 是历史兼容：机制上是中立的命令汇，消费者可以是 GPU 后端，
+    /// 也可以是终端单元格栅格（`TuiSurface`）等非 GPU 实现。
+    /// @return 帧 sink 裸指针（所有权归后端）；默认 nullptr（走软件栅格路径）。
     [[nodiscard]] virtual auto gpu_backend() -> rhi::RhiFrameSink * { return nullptr; }
 
     /// @brief 程序化设定窗口几何态（**目标态语义**，幂等）：直达目标档，不做切换翻转。

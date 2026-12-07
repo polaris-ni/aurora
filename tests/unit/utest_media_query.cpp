@@ -52,6 +52,7 @@ auto expected_folding(aurora::SurfaceKind kind, aurora::PlatformKind os_family, 
         case aurora::SurfaceKind::Wasm:
             return {PlatformKind::Web, DeviceKind::Unknown};
         case aurora::SurfaceKind::Glfw:
+        case aurora::SurfaceKind::Tui:
             return {os_family, os_device};
         case aurora::SurfaceKind::Headless:
             return {PlatformKind::Unknown, DeviceKind::Unknown};
@@ -63,7 +64,7 @@ auto expected_folding(aurora::SurfaceKind kind, aurora::PlatformKind os_family, 
 
 AURORA_TEST_CASE(default_instance_uses_conservative_defaults) {
     // 默认实例：缩放 1.0、竖屏、平台/设备 Unknown、无安全区、不减弱动效。
-    const aurora::MediaQuery mq;
+    constexpr aurora::MediaQuery mq;
     AURORA_TEST_CHECK_NEAR(mq.scale_factor, 1.0F, 1e-6F);
     AURORA_TEST_CHECK_NEAR(mq.text_scale_factor, 1.0F, 1e-6F);
     AURORA_TEST_CHECK(mq.orientation == aurora::ScreenOrientation::Portrait);
@@ -112,7 +113,7 @@ AURORA_TEST_CASE(of_ctx_penetrates_to_ancestor_for_uncovered_type) {
 
 AURORA_TEST_CASE(of_ctx_falls_back_to_default_without_provider) {
     // 无 Provider 注入：media_query_of 返回 nullptr；of(ctx) 返回进程级默认实例（保守降级）。
-    aurora::BuildContext const ctx;  // env == nullptr
+    constexpr aurora::BuildContext ctx;  // env == nullptr
     AURORA_TEST_CHECK(aurora::media_query_of(ctx) == nullptr);
     const aurora::MediaQuery &fallback = aurora::MediaQuery::of(ctx);
     AURORA_TEST_CHECK_NEAR(fallback.scale_factor, 1.0F, 1e-6F);
@@ -126,9 +127,9 @@ AURORA_TEST_CASE(folding_covers_every_surface_kind) {
     constexpr aurora::SurfaceKind kinds[] = {
         aurora::SurfaceKind::Headless, aurora::SurfaceKind::Win32, aurora::SurfaceKind::Glfw,
         aurora::SurfaceKind::D3D11,    aurora::SurfaceKind::X11,   aurora::SurfaceKind::Wayland,
-        aurora::SurfaceKind::MacOS,    aurora::SurfaceKind::Wasm,
+        aurora::SurfaceKind::MacOS,    aurora::SurfaceKind::Wasm,  aurora::SurfaceKind::Tui,
     };
-    for (aurora::SurfaceKind kind : kinds) {
+    for (const aurora::SurfaceKind kind : kinds) {
         const auto want = expected_folding(kind, host.kind, host.device);
         AURORA_TEST_CHECK(aurora::detail::platform_from_surface_kind(kind, host.kind) == want.first);
         AURORA_TEST_CHECK(aurora::detail::device_from_surface_kind(kind, host.device) == want.second);
@@ -137,7 +138,7 @@ AURORA_TEST_CASE(folding_covers_every_surface_kind) {
 
 AURORA_TEST_CASE(from_surface_fills_folded_family_fields) {
     // HeadlessSurface 零依赖可构造：from_surface 的三栏按「构建内探测后端」折算落值。
-    aurora::HeadlessSurface surface("", aurora::Size{.width = 800.0F, .height = 600.0F});
+    const aurora::HeadlessSurface surface("", aurora::Size{.width = 800.0F, .height = 600.0F});
     const aurora::MediaQuery mq = aurora::MediaQuery::from_surface(surface);
     const aurora::Platform host = aurora::platform();
     const auto want = expected_folding(host.surface, host.kind, host.device);
@@ -150,7 +151,7 @@ AURORA_TEST_CASE(from_surface_fills_folded_family_fields) {
 AURORA_TEST_CASE(from_surface_motion_follows_process_settings) {
     // 减弱动效从进程级单例读取（Win32 与非 Win32 两支同源），可注入、可复原。
     ScopedSettings guard;
-    aurora::HeadlessSurface surface("", aurora::Size{.width = 800.0F, .height = 600.0F});
+    const aurora::HeadlessSurface surface("", aurora::Size{.width = 800.0F, .height = 600.0F});
 
     aurora::set_accessibility_settings(aurora::AccessibilitySettings{.reduce_motion = true});
     AURORA_TEST_CHECK(aurora::MediaQuery::from_surface(surface).prefer_reduced_motion);
@@ -174,7 +175,7 @@ AURORA_TEST_CASE(resolve_breakpoint_boundaries_and_custom_thresholds) {
 
 AURORA_TEST_CASE(breakpoint_builder_follows_media_query_width) {
     int builds = 0;
-    Breakpoint last = Breakpoint::Compact;
+    auto last = Breakpoint::Compact;
     BreakpointBuilder bb([&](Breakpoint bp) -> Node {
         ++builds;
         last = bp;
@@ -216,20 +217,20 @@ AURORA_TEST_CASE(breakpoint_builder_follows_media_query_width) {
 AURORA_TEST_CASE(breakpoint_builder_falls_back_to_constraint_width) {
     // 无 MediaQuery 注入：退化为父约束最大宽度（无限约束视 0 → Compact）。
     int builds = 0;
-    Breakpoint last = Breakpoint::Compact;
+    auto last = Breakpoint::Compact;
     BreakpointBuilder bb([&](Breakpoint bp) -> Node {
         ++builds;
         last = bp;
         return Node{std::make_shared<Text>("bp")};
     });
 
-    BuildContext const ctx;  // env == nullptr
+    constexpr BuildContext ctx;  // env == nullptr
     LayoutEngine::layout(bb, Constraints{}, ctx);  // max 无限 → 0 → Compact
     AURORA_TEST_CHECK(bb.current_breakpoint() == Breakpoint::Compact);
     AURORA_TEST_CHECK_EQ(builds, 1);
 
-    const Constraints bounded{.min = Size{.width = 0.0F, .height = 0.0F},
-                              .max = Size{.width = 700.0F, .height = 800.0F}};
+    constexpr Constraints bounded{.min = Size{.width = 0.0F, .height = 0.0F},
+                                  .max = Size{.width = 700.0F, .height = 800.0F}};
     LayoutEngine::layout(bb, bounded, ctx);
     AURORA_TEST_CHECK(bb.current_breakpoint() == Breakpoint::Medium);
     AURORA_TEST_CHECK_EQ(builds, 2);

@@ -255,6 +255,25 @@ if (AURORA_BACKEND_WASM)
     aurora_define_feature(AURORA_BACKEND_WASM EXPORT)
     aurora_log("WASM backend enabled (Emscripten).")
 endif ()
+
+# ---- TUI 终端后端（语义单元格渲染，默认 OFF）----
+# 终端不能作为全局默认探测结果（从终端启动的桌面应用会被意外路由到 TUI），故 TuiSurface 仅经
+# 显式注入路径使用；开关默认关，由使用方按需打开。开启后不引入任何三方依赖。
+set(_aurora_tui_reason "opt-in: the terminal surface is injected explicitly and never auto-detected")
+if (EMSCRIPTEN)
+    set(_aurora_tui_reason "platform: EMSCRIPTEN (terminal backend not applicable)")
+endif ()
+aurora_option(AURORA_BACKEND_TUI "Enable the terminal (TUI) semantic cell-grid backend"
+        OFF REASON "${_aurora_tui_reason}")
+unset(_aurora_tui_reason)
+if (AURORA_BACKEND_TUI)
+    if (EMSCRIPTEN)
+        aurora_error("AURORA_BACKEND_TUI is not available on the Emscripten toolchain."
+                " Disable it with -DAURORA_BACKEND_TUI=OFF.")
+    endif ()
+    aurora_define_feature(AURORA_BACKEND_TUI EXPORT)
+    aurora_log("TUI backend enabled (terminal cell grid via ANSI diff refresh).")
+endif ()
 # 注：浏览器真并行开关 `AURORA_ENABLE_WASM_PTHREADS` **不在本文件**——它要在全局
 # `CMAKE_CXX_FLAGS` 上追加 `-pthread`，而 `add_subdirectory(third_party/*)` 在建立子目录时
 # 对变量取快照，晚于本文件（`:313` vs `:150`）注入将漏掉 freetype/harfbuzz 的 `.o`，

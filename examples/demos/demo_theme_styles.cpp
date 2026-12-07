@@ -129,6 +129,8 @@ using ThemeGrid = std::array<std::array<au::Theme, 2>, 5>;
             return "MacOS";
         case au::SurfaceKind::Wasm:
             return "Wasm";
+        case au::SurfaceKind::Tui:
+            return "Tui";
     }
     return "?";
 }

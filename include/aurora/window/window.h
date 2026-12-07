@@ -128,6 +128,7 @@ enum class SurfaceKind : std::uint8_t {
     Wayland = 5,  ///< 原生 Wayland 窗口（Linux 桌面，需 wayland-client/xkbcommon；见 AURORA_BACKEND_WAYLAND）
     MacOS = 6,  ///< macOS/Cocoa 原生窗口（Apple 平台，需 Cocoa/AppKit；见 AURORA_BACKEND_MACOS）
     Wasm = 7,  ///< WebAssembly/Canvas 原生窗口（Emscripten 工具链；见 AURORA_BACKEND_WASM）
+    Tui = 8,  ///< 终端语义单元格界面（显式注入；见 AURORA_BACKEND_TUI）
 };
 
 /// @brief 渲染后端偏好：统一的硬件加速可选开关。

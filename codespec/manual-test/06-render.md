@@ -38,6 +38,7 @@
 | `examples/demos/demo_text_input.cpp` | `demo_text_input` | 选择高亮的局部重绘（§2.6） |
 | `examples/demos/demo_scroll.cpp` | `demo_scroll` | 滚动重锚点重绘（§2.6） |
 | `examples/demos/demo_glfw_surface.cpp`、`examples/demos/demo_gpu.cpp` | `demo_glfw_surface`、`demo_gpu` | GL 后端对比（§2.6，需 GLFW 构建） |
+| `examples/demos/demo_tui.cpp` | `demo_tui` | 终端语义单元格后端（§2.7，需 `AURORA_BACKEND_TUI=ON`，在真实终端运行） |
 | `tools/servers/aurora_cli.cpp` | `aurora_cli` | `render` / `preview` 子命令：离屏 PNG 与窗口预览（§2.1、§2.4、§2.6） |
 
 窗口类 demo 经 `examples/demos/demo_common.h` 的 `run_demo` 打开真实平台窗口（Windows 上为 Win32/GDI 软件栅格），**关闭窗口即退出**；demo 启动时自动启用 DPI 感知，高分屏上观感以实际屏幕为准。
@@ -350,6 +351,19 @@
 | 操作步骤 | 1. 运行 `./build/demo_scroll.exe` 打开窗口（纯执行，无预期结果）<br>2. 在滚动区域内用滚轮向下滚动直至底部<br>3. 再向上滚动回顶部<br>4. 快速连续大幅滚动后立即停止 |
 | 预期结果 | 2. 行内容连续上移、行序正确；滚动区域边框保持完整，区域外的标题与说明纹丝不动<br>3. 回滚后首行 line 0 完整重现，与初始画面无错位<br>4. 停止后无错位条带或半行残影，任意一行文字与其边框对齐如初 |
 
+### 2.7 终端（TUI）后端
+
+#### TC-RENDER-015 终端语义单元格呈现、resize 与终端恢复
+
+| 项目 | 内容 |
+|:---|:---|
+| 用例编号 | TC-RENDER-015 |
+| 测试目的 | 验证 `TuiSurface` 在真实终端中的可读性、可选中复制、差分刷新无整屏闪烁、resize 重排与退出后终端模式恢复 |
+| 前置条件 | 以 `-DAURORA_BACKEND_TUI=ON` 构建；`demo_tui` 已产出；在 Windows Terminal / Linux 终端等支持 ANSI 与 UTF-8 的真实 TTY 中执行（管道 stdin/stdout 下 `TuiSurface::create()` 应返回明确错误，不构成本用例） |
+| 依赖用例 | TC-RENDER-001 |
+| 操作步骤 | 1. 运行 `./build/demo_tui.exe`（Linux 为 `./build/demo_tui`），观察首帧<br>2. 用鼠标拖选窗口内文字并复制<br>3. 持续观察若干秒，确认无整屏闪烁<br>4. 拖动终端边框改变尺寸<br>5. 按 Ctrl+C 退出，随后执行 `echo ok` 验证终端输入/回显正常 |
+| 预期结果 | 1. 显示三行英文说明，文字为真实字符而非像素贴图；标题与正文颜色分层可辨<br>2. 文字可被终端原生选中并复制，得到可读文本<br>3. 无变化时无输出、无整屏重绘闪烁；局部变化只重写变化格<br>4. 下一帧内容按新行列数重排，无残行/错位<br>5. 退出码 0，光标恢复显示、alternate screen 退出，`echo ok` 正常回显 |
+
 ## 3 执行记录表
 
 | 用例编号 | 执行日期 | 执行人 | 结果 | 失败步骤号 | 实际现象 | 缺陷编号 | 备注 |
@@ -368,3 +382,4 @@
 | TC-RENDER-012 | 2026-09-26 | Qoder Agent | SKIP | | 前置条件不成立：本机基线构建的 AURORA_BACKEND_GLFW、AURORA_BACKEND_GPU_GL、AURORA_BACKEND_GPU_WGPU、AURORA_BACKEND_D3D11 全部为 OFF，无 GL 上屏窗口可开；demo_glfw_surface 与 demo_gpu 在当前构建下只做离屏渲染 PNG（退出码 0），不构成窗口观感对比，故步骤 2/3 无可判定的对照画面 | | 按用例前置约定的口径记 SKIP（非缺陷）。要执行需以 -DAURORA_BACKEND_GLFW=ON 重新配置构建；本轮为控制范围与风险未改本机构建配置 |
 | TC-RENDER-013 | 2026-09-26 | Qoder Agent | PASS | | 步骤 2：真键盘按住 Ctrl 再投 'A' 并等 2s，差异 6431px，高亮块 (39,319,215,358) 5585px、色 (186,202,242)，覆盖高 40px = 26.7dp 与字形行高贴合、无越行缺行，逻辑左/右 26.0/143.3 覆盖 Ada Lovelace 全字形；随后 RedrawWindow 与 InvalidateRect 再抓帧差异 0，证明帧已落地而非延迟；步骤 3：注入 drag 逐次位移——dx=-140 时选区缩为双块 (170,319,185,358)486px 加 (190,319,216,358)887px，dx=-100 → 单块 (200,319,215,358)506px 继续缩小，dx=-230 → (42,319,216,358)5519px 宽 116.7dp、覆盖比 0.237 扩大，dx=-300 与 -380 结果同一块且差异 0（左端夹紧、无残留高亮）；步骤 4：再点框内空白 → 残留高亮块为空、变化 6598px 仅限原高亮 bbox、框内纯白像素 0（无整框白屏），值恒 Ada Lovelace | | 通道限制：窗口消息 WM_MOUSEMOVE 不产生拖拽效果，扩缩选区只能走 §1.3 注入通道（drag = Press+Move+Release 三连）；组合键须真键盘事件，因修饰键取自 GetAsyncKeyState。2026-09-28 更正：该派发时刻采样竞态已修为宿主自跟踪（投递键现可构造组合键，见 specification/05-event-navigation.md §2.2），本记录的判由与数字仍按当时形态成立 |
 | TC-RENDER-014 | 2026-09-26 | Qoder Agent | PASS | | 步骤 2：Scroll 的 offset 自 0 逐格变 16/32/48/64/80/96（每格 16 逻辑 px），6 格累计差异 29611px、bbox (23,174,558,530) 严格落在滚动容器内，滚到底（20 格）后 offset 停在 416 即夹紧，到底帧差异 30898 同 bbox；步骤 3：上滚 5 格逐格差异 31787/32280/33752/33292/33194，回顶后 offset=0.0 且与初始基线差异 0（首行 line 0 完整重现、无错位）；步骤 4：连续大幅滚动后静止两帧差异 0 → 无错位条带或半行残影；区域外标题与说明像素不变（差异 bbox 未越出滚动框）；视口外投滚轮 3 格 offset 不变 | | 滚轮走 PostMessage WM_MOUSEWHEEL（lParam 须为屏幕坐标），每步等 2s 让只绘帧落地 |
+| TC-RENDER-015 | 2026-12-08 | Trae Agent | SKIP | | 已在 Windows Terminal 实机确认首帧显示三行示例文本（标题蓝、说明灰、退出提示白），但尚未逐项执行拖选复制、resize 重排与 Ctrl+C 后终端模式恢复 | | 单元格栅格化、UTF-8/CJK 双宽、裁剪栈与输入折算由 `utest_tui_rhi` / `utest_tui_input_translate` 覆盖；人工段需按本用例继续确认 |

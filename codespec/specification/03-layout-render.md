@@ -1001,6 +1001,8 @@ class RhiBackend {
 >
 > **`CmdKind::Composite` 的例外**：离屏合成在录制态**必须**录制为命令（见 §8.1 录制态不变量），但其像素来源是离屏缓冲快照（`Image`），故 `CmdData` 的 `image` / `matrix` 两字段专供它使用。
 
+**终端语义单元格消费者 `TuiRhi`**（内部实现 `src/aurora/render/rhi/tui_rhi.{h,cpp}`，不新增公共头）：同时实现 `RhiBackend` 与 `RhiFrameSink`，把同一 `DisplayList` 栅格化为 `cols × rows` 单元格（字符 + 前景色 + 背景色）。`begin_frame(设备宽, 设备高, scale)` 按 `设备宽 / 格宽 × 设备高 / 格高` 建网格并清零；`FillRect` 填背景色、`ClearRect` 恢复默认空格、`DrawRect` / `RoundedBorder` 落 `─│┌┐└┘`、`DrawText` 按 UTF-8 码点写真实字符（CJK / 全角占 2 格并以延续格标记；`text_cell_px > 0` 时按固定推进量折算占格数）、`PushClip` / `PushClipRounded` / `PopClip` 维护格位裁剪栈；线性 / 径向 / 边框渐变取首色标纯色近似。图像 / 阴影 / 模糊 / 折射 / 噪声 / 线 / 多边形 / 扇形 / 椭圆 / 层捕获 / 合成等未支持命令**跳过并按 kind 恰记一次 WARN**；`RhiCapabilities` 各效果位如实报 false（`gpu` 恒 false）。网格只读访问口供 `TuiSurface` 差分刷新与 `utest_tui_rhi` 逐格断言。
+
 ### 8.7 GPU GL 栅格后端（GpuGlRhi）
 
 定义于 `render/rhi/gpu_gl_rhi.h`，实现 `src/aurora/render/gpu/gpu_gl_rhi.cpp`；同时实现 `RhiBackend`（§8.6 命令消费）与 `RhiFrameSink`（帧调度，`render/rhi/rhi_frame_sink.h`）。随 `AURORA_BACKEND_GLFW` 恒编入、无独立开关（见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §3）。
