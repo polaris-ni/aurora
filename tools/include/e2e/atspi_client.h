@@ -165,9 +165,14 @@ print('DONE', flush=True)
         return Result<void>{make_error(ErrorCode::GeneralUnknown, "atspi_collect: fork failed")};
     }
     if (pid == 0) {
-        // 子进程：stdout/stderr 重定向到输出文件，exec 客户端；exec 失败即退出非 0。
-        (void)::freopen(output_path.c_str(), "w", stdout);
-        (void)::freopen(output_path.c_str(), "a", stderr);
+        // 子进程：stdout/stderr 重定向到输出文件，exec 客户端；重定向或 exec 失败即退出非 0。
+        // glibc 给 freopen 标了 warn_unused_result，`(void)` 消不掉——按真实判空处理。
+        if (::freopen(output_path.c_str(), "w", stdout) == nullptr) {
+            ::_exit(127);
+        }
+        if (::freopen(output_path.c_str(), "a", stderr) == nullptr) {
+            ::_exit(127);
+        }
         ::execlp("python3", "python3", script_path.c_str(), frame_title.c_str(), static_cast<char *>(nullptr));
         ::_exit(127);
     }

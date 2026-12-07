@@ -31,6 +31,13 @@ auto read_u32(std::span<const std::byte> b) -> std::uint32_t {
            (static_cast<std::uint32_t>(std::to_integer<unsigned>(b[3])) << 24U);
 }
 
+}  // namespace
+
+// 下面三个载体是 MessageCatalog::Impl（外部链接类）的字段类型：匿名命名空间给的是内部
+// 链接，GCC 的 -Wsubobject-linkage 会按 ODR 风险报错（-Werror 口径即失败）。改放进具名
+// 命名空间取得外部链接；定义仍只在本 TU，不进公共头。
+namespace catalog_detail {
+
 /// @brief 词表区间（`[base, end)` + 规范名表）。
 struct VocabBlock {
     std::uint32_t base = 0;
@@ -67,7 +74,11 @@ struct LocaleStore {
     std::vector<std::optional<CatalogEntry>> entries;
 };
 
-}  // namespace
+}  // namespace catalog_detail
+
+using catalog_detail::CatalogEntry;
+using catalog_detail::LocaleStore;
+using catalog_detail::VocabBlock;
 
 /// @brief 目录实现：词表 / 名字索引 / locale 存储 / 物化视图。
 struct MessageCatalog::Impl {

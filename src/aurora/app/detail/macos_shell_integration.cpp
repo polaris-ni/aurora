@@ -36,6 +36,14 @@
 #include "aurora/core/log.h"
 #include "aurora/core/result.h"
 
+// 弃用豁免：Launch Services 的 UTI 查询（`UTTypeCreatePreferredIdentifierForTag` /
+// `kUTTagClassFilenameExtension` / `LSCopyDefaultHandlerForURLScheme`）与 NSPrintInfo 的
+// `NSClipPagination` 自 macOS 10.15/11/12 起标记 deprecated，但替代 API（UTType 类、
+// `NSWorkspace URLForApplicationToOpenURL:`）的可用性门槛高于本库支持的最低版本；
+// 旧入口仍是部署面内的兼容路径。区间只覆盖本 TU，不影响包含者。
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
 // Objective-C 接口必须位于全局作用域：Clang 的 Objective-C++ 前端会拒绝位于 C++ 命名空间内的
 // `@interface`/`@implementation`。同时 `@interface` 须置于命名空间内的使用点之前，否则自定义
 // 初始化器（`initWithImages:...` / `init`）会因方法签名不可见而告警。故两个 `@interface` 在此
@@ -52,13 +60,13 @@
     CGFloat inset_right;  ///< 右边距（点）
     CGFloat inset_bottom;  ///< 下边距（点）
 }
-- (instancetype)initWithImages:(NSArray *)images
-                     pageWidth:(CGFloat)page_width
-                    pageHeight:(CGFloat)page_height
-                     insetLeft:(CGFloat)inset_left
-                      insetTop:(CGFloat)inset_top
-                    insetRight:(CGFloat)inset_right
-                   insetBottom:(CGFloat)inset_bottom;
+- (instancetype)initWithImages:(NSArray *)image_list
+                     pageWidth:(CGFloat)paper_width
+                    pageHeight:(CGFloat)paper_height
+                     insetLeft:(CGFloat)margin_left
+                      insetTop:(CGFloat)margin_top
+                    insetRight:(CGFloat)margin_right
+                   insetBottom:(CGFloat)margin_bottom;
 @end
 
 // `kAEGetURL` 处理器：把 URL 交给首实例的入队回调（ObjC 接口不是 Doxygen 文档对象）。
@@ -611,22 +619,22 @@ auto macos_shell_integration_ensure() -> bool {
 
 @implementation AuroraPrintView
 
-- (instancetype)initWithImages:(NSArray *)images
-                     pageWidth:(CGFloat)page_width
-                    pageHeight:(CGFloat)page_height
-                     insetLeft:(CGFloat)inset_left
-                      insetTop:(CGFloat)inset_top
-                    insetRight:(CGFloat)inset_right
-                   insetBottom:(CGFloat)inset_bottom {
-    self = [super initWithFrame:NSMakeRect(0, 0, page_width, page_height * (CGFloat)[images count])];
+- (instancetype)initWithImages:(NSArray *)image_list
+                     pageWidth:(CGFloat)paper_width
+                    pageHeight:(CGFloat)paper_height
+                     insetLeft:(CGFloat)margin_left
+                      insetTop:(CGFloat)margin_top
+                    insetRight:(CGFloat)margin_right
+                   insetBottom:(CGFloat)margin_bottom {
+    self = [super initWithFrame:NSMakeRect(0, 0, paper_width, paper_height * (CGFloat)[image_list count])];
     if (self != nil) {
-        self->images = [images copy];
-        self->page_width = page_width;
-        self->page_height = page_height;
-        self->inset_left = inset_left;
-        self->inset_top = inset_top;
-        self->inset_right = inset_right;
-        self->inset_bottom = inset_bottom;
+        self->images = [image_list copy];
+        self->page_width = paper_width;
+        self->page_height = paper_height;
+        self->inset_left = margin_left;
+        self->inset_top = margin_top;
+        self->inset_right = margin_right;
+        self->inset_bottom = margin_bottom;
     }
     return self;
 }
@@ -682,5 +690,7 @@ auto macos_shell_integration_ensure() -> bool {
 }
 
 @end
+
+#pragma clang diagnostic pop
 
 #endif  // AURORA_PLATFORM_MACOS && AURORA_BACKEND_MACOS
