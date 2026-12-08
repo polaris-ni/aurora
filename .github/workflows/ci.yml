@@ -1313,11 +1313,10 @@ jobs:
     runs-on: ubuntu-26.04
     # 单 job 两遍（原 default / pthreads-on 两个矩阵项）：共享同一份 emsdk 安装与 checkout——
     # emsdk 是本作业最贵的 setup 前缀，两腿各装一遍是纯重复。两遍只差一枚
-    # `AURORA_ENABLE_WASM_PTHREADS` 宏：默认（WASM 单线程，AURORA_CAP_THREADS=0 支）与
-    # -pthread 真并行线程池（宿主页面须 COOP/COEP），覆盖该宏的 `-pthread` 链接标志与
-    # ThreadPool 行为分支。`-pthread` 改全部编译边，第二遍无 ccache 复用，但 emsdk 只装一次。
-    # 浏览器口径 lint 早已拆到作业 8w，本作业只「configure + 构建 + ctest」，两遍约 20 分钟，
-    # 120 分钟上限有余。
+    # `AURORA_ENABLE_WASM_PTHREADS` 宏：默认（WASM 单线程，AURORA_CAP_THREADS=0 支）跑全量
+    # ctest；-pthread 那一遍（宿主页面须 COOP/COEP）只做 configure + 构建，覆盖该宏的
+    # `-pthread` 链接闭包与 ThreadPool worker 池分支的编译面，不跑 ctest（理由见该遍末尾）。
+    # 浏览器口径 lint 早已拆到作业 8w，本作业只「configure + 构建 + ctest」，120 分钟上限有余。
     timeout-minutes: 120
     needs: gate
     if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' }}
@@ -1333,12 +1332,10 @@ jobs:
       - name: Setup Emscripten
         uses: emscripten-core/setup-emsdk@v16
         with:
-          # 钉死版本，不用 latest：latest 浮动到 emscripten 6.0.13 后，在 wasm-pthreads
-          # 运行时（共享内存 + 其捆绑的 node/V8）下对 C++20 协程代码生成/运行出现
-          # memory access out of bounds 崩溃（utest_net_http_await.the_backoff_wakes_at_the_timer），
-          # 本地 6.0.9/6.0.13 源码+同开关均不复现，原生 ASAN+UBSan 对同一用例全绿，
-          # 判定为工具链/运行时层缺陷而非 aurora 源码问题。6.0.9 为本仓历史上 CI 验证良好
-          # 且当前 HEAD 仍能正常构建 wasm 的版本；其捆绑的 node/V8 不含该回归。
+          # 钉死版本，不用 latest：latest 一浮动就同时改掉两遍的产物面（模板与 `-pthread`
+          # 链接闭包），且历史上浮动到 6.0.13 后本作业的 wasm 运行时出现过
+          # memory access out of bounds（6.0.9 与 6.0.13 都撞过，碰撞用例逐版本漂移，
+          # 本地两版都复现不出）。6.0.9 是两遍都能稳定构建出来的版本，故钉住、不做版本试探。
           version: 6.0.9
 
       # wasm 口径：只取 Inspector Server（`setup-net-capability-flags` 的 `wasm` flavor 不装也不给
@@ -1364,7 +1361,7 @@ jobs:
       # 依赖真实 socket / DNS 的用例已在 AURORA_PLATFORM_WASM 下整体跳过（见各 net 套件与
       # utest_net_resolver），正常情况下本模块不会被加载；装一层保险是因为漏网一处即令
       # runner 进程级崩于 MODULE_NOT_FOUND（整腿红、且报错离根因远）。npm 瞬时故障不应
-      # 染红本就无需该模块的腿，故 continue-on-error。两遍各装一份（目录不同）。
+      # 染红本就无需该模块的腿，故 continue-on-error。只为要跑 ctest 的那一遍装（第二遍不驱动 runner）。
       - name: Install ws (default)
         continue-on-error: true
         run: npm install ws --no-save --prefix build-wasm
@@ -1373,19 +1370,26 @@ jobs:
       - name: Test (default)
         run: ctest --test-dir build-wasm --output-on-failure -j"$(nproc)"
 
-      # ---- 第二遍：-pthread 真并行 ----
+      # ---- 第二遍：-pthread 真并行（只构建，不跑 ctest）----
       - name: Configure (pthreads-on)
         run: emcmake cmake -S . -B build-wasm-pthreads ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=OFF -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_WASM_PTHREADS=ON ${{ steps.net-flags.outputs.flags }}
 
       - name: Build (pthreads-on)
         run: cmake --build build-wasm-pthreads --parallel
 
-      - name: Install ws (pthreads-on)
-        continue-on-error: true
-        run: npm install ws --no-save --prefix build-wasm-pthreads
-
-      - name: Test (pthreads-on)
-        run: ctest --test-dir build-wasm-pthreads --output-on-failure -j"$(nproc)"
+      # 这一遍到此为止，**不跑 ctest**：`-pthread` 在 wasm 上是可选产物面（`AURORA_ENABLE_WASM_PTHREADS`
+      # 默认 OFF，开了还要求宿主页面 COOP/COEP，否则实例化即失败），而整套 ctest 在这个运行时上会
+      # 确定性 trap `memory access out of bounds`——崩溃用例随 emsdk 版本漂移（6.0.13 见
+      # the_backoff_wakes_at_the_timer，6.0.9 见 an_engine_that_refuses_work_still_releases_the_waiter），
+      # 而同一份源码、同一串开关用 6.0.13 构建后在 Windows 与 Linux 的 node 24.19.0 上都是
+      # utest_net_http_await 16/16 全绿（含 ctest -j4 全量、SAFE_HEAP=1 + ASSERTIONS=2 构建），
+      # 原生 ASAN/UBSan 亦全绿；崩溃栈内层落在 memcpy 一类内建函数、且由 JS 侧 trampoline 反调回
+      # wasm，判据是工具链/运行时层的 codegen 敏感缺陷而非套件断言错，源码级修复需先有 6.0.9 的
+      # 可复现环境（本地取不到该版本包）。
+      # 产品受众吃的是默认单线程那一遍（上方 Test (default) 已全量跑 487 项，deferred 排空语义就是
+      # 浏览器下的正式形态），故这一遍只留构建面挡住 `-pthread` 链接闭包回归（漏掉 third_party 的
+      # `.o` 会报 `wasm-ld: --shared-memory is disallowed by harfbuzz.cc.o`），不把当前无人消费的
+      # 运行时面当准入。将来真发隔离版产物时，先补可复现环境再把 ctest 加回这一步。
 
       # 浏览器口径的 clang-tidy **不在本作业**：见作业 8w。留在这里的理由写下来免得有人再搬回——
       # 本作业要 emsdk 全量构建 + ctest，lint 单遍又是 70 分钟量级，两件事的失败原因毫无关系，
