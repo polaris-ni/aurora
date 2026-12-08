@@ -216,6 +216,10 @@ drain_posted → pump_all_once → on_frame_ → poll_close_requests → tick_al
 | 迁移到显示器 | `WindowHost::move_to_display(id)` | 转发既有 `app::move_window_to_display`（居中到目标工作区） |
 | DPI 变化 | `Surface::set_scale_change_handler()` → `WindowHost::on_scale_changed()` | Win32 `WM_DPICHANGED`（取 wParam 高位的建议 DPI）→ 更新 `scale` 并强制整帧重排重绘 |
 
+**显示器与 DPI 的查询面（`app/display.h`）**
+
+`primary_display()` 与 `list_displays()` 同源：Win32 下前者走 `MonitorFromPoint(MONITOR_DEFAULTTOPRIMARY)` + `GetMonitorInfoW` + `GetDpiForMonitor(MDT_EFFECTIVE_DPI)`，后者走 `EnumDisplayMonitors` + 同一套 `to_display()`；同一颗显示器因此 id（HMONITOR 句柄值）、name（`\\.\DISPLAYn`）、`bounds` / `work_area`（物理像素）与 `scale_factor` 逐字段一致。两条查询入口都在读取前先调幂等的 `enable_dpi_awareness()`（未感知进程的 `GetDpiForMonitor` / `GetMonitorInfoW` 被系统按 96 DPI 虚拟化，读到的 scale 恒 1.0，「建窗前的逻辑尺寸换算」会整体偏一个 scale 倍）。`scale_factor` = 有效 DPI / 96（96 = 1.0，144 = 1.5）；`bounds` / `work_area` 是物理像素，跨 DPI 稳定。仅当枚举不到显示器（无头/构造期）时 `primary_display()` 退回合成默认屏（`id < 0`、1920×1080、scale 1.0），调用方据 `id` 区分。`WindowOptions::size` 是**逻辑 dp**，各后端建窗时按落位显示器的 scale 换算成物理像素（Win32/D3D11 由 `Win32Host` 的 `to_physical`，GLFW 由 `glfw_px_from_dp`）。
+
 **已知后端限制（多窗口）**
 
 - **Wasm**：**已落地（多窗口事件路由）**——键盘/resize 走「document/window 级单一分发器」：键盘按当前焦点 Surface 路由（鼠标按下/`focus_window()`/新建窗口均接管路由，焦点窗口销毁回落到存活实例），resize 广播全部实例各自刷新 CSS 尺寸（经 `Window::size()` 帧环检测触发重排）。可打印字符键在 KeyDown 的 `KeyEvent` 之外**另发** `TextInputEvent`（`key` 名折算，与 X11 路同口径；`keyCode` 数字码与库 `KeyCode` 枚举错位，不得直填）。

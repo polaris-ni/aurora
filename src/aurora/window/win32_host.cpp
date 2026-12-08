@@ -377,15 +377,22 @@ Win32Host::Impl::Impl(int w, int h, const std::string &title, const WindowStyleO
     // 按「落位显示器」求得，建窗后再按窗口真实值刷新一次——两处都走同一个 `refresh_scale()`。
     enable_dpi_awareness();
 
-    // 适配工作区，保证窗口在屏幕内可见（逻辑 dp）。
+    // 建窗期：**句柄尚未创建**，故不能按窗口取 DPI（此时 `GetDpiForWindow(nullptr)` 恒回 0，
+    // 旧代码把它当成有效读数 ⇒ scale 恒 1.0 ⇒ 请求 dp 被原样当物理像素消费）。改按「窗口即将
+    // 落位的显示器」取：落位信息此刻只有主显示器工作区 `wa`（`CreateWindowEx` 传 `CW_USEDEFAULT`，
+    // 系统就在该工作区内层叠放置）。建窗成功后还会再取一次按窗口的真实值并按需纠正尺寸。
     RECT wa{};
-    bool have_work_area = false;
-    if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0) != 0) {
-        const int max_w = wa.right - wa.left;
-        const int max_h = wa.bottom - wa.top;
+    const bool have_work_area = SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0) != 0;
+    const float creation_scale = refresh_scale(have_work_area ? &wa : nullptr);
+
+    // 适配工作区，保证窗口在屏幕内可见。`w/h` 是逻辑 dp、`SPI_GETWORKAREA` 给的是**物理像素**：
+    // 必须先按同一 `creation_scale` 折回逻辑再比，否则 150% 下「逻辑 1000 dp 对物理 1280 px」
+    // 会误判为放得下（实占 1500 px），100% 下又会把本来就放得下的请求砍掉。
+    if (have_work_area && (creation_scale > 0.0F)) {
+        const int max_w = static_cast<int>(std::floor(static_cast<float>(wa.right - wa.left) / creation_scale));
+        const int max_h = static_cast<int>(std::floor(static_cast<float>(wa.bottom - wa.top) / creation_scale));
         w = std::min(w, max_w);
         h = std::min(h, max_h);
-        have_work_area = true;
     }
     if (w <= 0) {
         w = 320;
@@ -425,11 +432,7 @@ Win32Host::Impl::Impl(int w, int h, const std::string &title, const WindowStyleO
     }
     const DWORD ex_style = (style.always_on_top ? WS_EX_TOPMOST : 0U) | (style.transparent ? WS_EX_LAYERED : 0U);
 
-    // 建窗期：**句柄尚未创建**，故不能按窗口取 DPI（此时 `GetDpiForWindow(nullptr)` 恒回 0，
-    // 旧代码把它当成有效读数 ⇒ scale 恒 1.0 ⇒ 请求 dp 被原样当物理像素消费）。改按「窗口即将
-    // 落位的显示器」取：落位信息此刻只有主显示器工作区 `wa`（`CreateWindowEx` 传 `CW_USEDEFAULT`，
-    // 系统就在该工作区内层叠放置）。建窗成功后还会再取一次按窗口的真实值并按需纠正尺寸。
-    const float creation_scale = refresh_scale(have_work_area ? &wa : nullptr);
+    // 建窗期取到的基准已在上面用于工作区裁剪（`creation_scale`）。
 
     // DPI 感知下窗口坐标即物理像素：物理窗口尺寸 = 逻辑 dp × scale。
     // 吞框档（CSD）窗口矩形即客户区，不做非客户区补偿（`win_rect_size_for_client` 内裁决）。

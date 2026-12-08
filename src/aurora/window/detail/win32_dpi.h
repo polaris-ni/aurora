@@ -74,7 +74,13 @@ struct DpiReading {
         api.for_system = reinterpret_cast<DpiApi::GetDpiForSystemFn>(
             reinterpret_cast<void *>(GetProcAddress(user32, "GetDpiForSystem")));
     }
-    const HMODULE shcore = GetModuleHandleA("shcore.dll");
+    // shcore 必须**按需装载**：进程启动时它通常还没被 user32 拉起来，`GetModuleHandleA` 会给
+    // 空句柄 ⇒ 按显示器那一级（建窗期的主路径）结构上不可用 ⇒ 混合缩放多屏机器上按系统 DPI
+    // 建窗，落位到另一块屏时首帧尺寸是错的。`LoadLibraryA` 幂等，句柄常驻不卸载。
+    const HMODULE shcore = []() -> HMODULE {
+        const HMODULE loaded = GetModuleHandleA("shcore.dll");
+        return loaded != nullptr ? loaded : LoadLibraryA("shcore.dll");
+    }();
     if (shcore != nullptr) {
         api.for_monitor = reinterpret_cast<DpiApi::GetDpiForMonitorFn>(
             reinterpret_cast<void *>(GetProcAddress(shcore, "GetDpiForMonitor")));
