@@ -114,16 +114,18 @@ max_cross = max(max_cross, size_i.cross)
 free    = max(0, P_main - used_main - total_gap)
 alloc_i = free × flex_i / Σ_flex
 
-cc.main.min  = 0
-cc.main.max  = max(0, alloc_i)
+cc.main.min  = alloc_i
+cc.main.max  = alloc_i
 cc.cross.min = P_min_cross
 cc.cross.max = P_cross
 size_i = measure(cc)
-used_main += size_i.main
+used_main += alloc_i
 max_cross = max(max_cross, size_i.cross)
 ```
 
-`alloc_i` 是 flex 子项的 **`max` 约束**，子项可返回 `≤ alloc_i` 的值；若子项内容大于 `alloc_i`，则被 clamp 到 `alloc_i`。
+`alloc_i` 是 flex 子项的**既定槽位**：主轴 `min == max == alloc_i`（与 Flutter `RenderFlex` 对 flex 子项施加的 tight 主轴约束同构），子项在该轴上就是占满槽位，不允许缩回内容尺寸。只钉 `max` 会让「按内容测量、不读 `min` 的叶子」（比如 `Text`）返回更小的值，而定位 pass 用的是返回尺寸——槽位空出的宽度不会被后继兄弟占用，兄弟 `rect` 全部前移：`Row{定宽侧栏, expand 条目区, 定宽详情}` 里条目区只占内容宽、详情被挤到侧栏右边并与之重叠（运行表现是「详情面板整块不出现」）；纵向同构的表现是 `expand` 内容区不撑满、底部栏停在内容末尾。
+
+这条 tight 约束的落地需要两侧配合：`FlexLayouter` 下发 `min == max == alloc_i`；`Widget::layout` 对**未声明显式尺寸的轴**（`LengthKind::WrapContent`）把自己 `on_layout` 的返回尺寸抬到修饰链内侧约束的 `min` 地板（回压 `max` 不做——内容大于约束是既有的溢出语义，`OverflowStrategy::Scroll` / `Clip` 依赖它拿到真实内容尺寸）。显式盒（`Modifier::size` / `Length::fixed` 等）已经在修饰链内侧写好 `min == max`，显式值仍优先。
 
 `Spacer` 即按本阶段分配：它把 `expand` 语义落成自身修饰链上的 `Modifier::expand(1.0)` 权重（权重不进 props 序列化，故由构造与 `deserialize_props` 同步维护），因此分配量是**扣除全部兄弟（含其后的）基准尺寸**后的剩余空间——`Top / Spacer / Bottom` 三段不会把末位子项挤出容器。父级主轴无限（如 `Scroll` 的内容轴）时本阶段不执行，`Spacer` 取 0。
 

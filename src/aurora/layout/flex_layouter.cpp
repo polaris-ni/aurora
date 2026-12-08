@@ -212,11 +212,16 @@ struct FlexLayoutContext {
                 // 基准测量热路径：.at()
                 // 的边界检查开销会影响计时
                 // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-                const float alloc = free * items[i].flex / total_flex;
+                const float alloc = std::max(0.0F, free * items[i].flex / total_flex);
                 Constraints cc;
-                set_main(cc.min, 0.0F);
+                // 加权子项的主轴是**既定槽位**：min 与 max 同时钉为分配量（Flutter RenderFlex
+                // 对 flex 子项施加的 tight 主轴约束）。只钉 max 时子项可返回更小的内容尺寸，
+                // 而定位 pass 用的是返回尺寸 ⇒ 槽位空出的宽度不会被后继兄弟占用，兄弟 rect 全部
+                // 前移：`Row{定宽侧栏, expand 条目区, 定宽详情}` 里详情面板会挤到侧栏右边并与
+                // 条目区重叠，纵向则是 `expand` 内容区不撑满、底部栏停在内容末尾。
+                set_main(cc.min, alloc);
                 set_cross(cc.min, parent_min_cross);
-                set_main(cc.max, std::max(0.0F, alloc));
+                set_main(cc.max, alloc);
                 set_cross(cc.max, parent_max_cross);
                 // flex 子项的主轴上限是按权重分配到的**既定槽位**，故主轴不标 loose（`.align()` 可在该轴展开）。
                 apply_supply(cc, false, horizontal);

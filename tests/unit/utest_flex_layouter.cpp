@@ -621,4 +621,39 @@ AURORA_TEST_CASE(nested_layout_inside_measure_does_not_corrupt_outer_scratch) {
     AURORA_TEST_CHECK_EQ(nested.size.height, reference.size.height);
 }
 
+AURORA_TEST_CASE(flex_slot_is_tight_so_fixed_siblings_keep_their_place) {
+    // Row 300：固定 60 + flex(1) 但内容只有 10 + 固定 80。
+    // 槽位是**既定宽度**（160）而非「最多 160」：若只钉 max，子项返回内容宽 10，右邻会被前移到
+    // x=70 与左侧固定块重叠，而条目的实际占位又把详情面板挤到容器外（详情面板「整块消失」的成因）。
+    FixedCtx left;
+    FixedCtx mid;
+    FixedCtx right;
+    Flex cfg;
+    const auto res = FlexLayouter::layout(
+        cfg, parent_constraints(300.0F, 100.0F),
+        {fixed_item2(60.0F, 100.0F, left), flex_item(1.0F, 10.0F, 100.0F, mid), fixed_item2(80.0F, 100.0F, right)});
+    AURORA_TEST_REQUIRE_EQ(res.children.size(), 3U);
+    AURORA_TEST_CHECK_EQ(res.children[1].size.width, 160.0F);  // 300 - 60 - 80
+    AURORA_TEST_CHECK_EQ(res.children[2].origin.x, 220.0F);
+    AURORA_TEST_CHECK_EQ(res.children[2].size.width, 80.0F);
+    AURORA_TEST_CHECK_EQ(res.size.width, 300.0F);
+}
+
+AURORA_TEST_CASE(column_flex_slot_fills_so_tail_sits_at_bottom) {
+    // Column 100：固定 20 + flex(1) 内容仅 10 + 固定 10。槽位取 70 后尾项才落在 y=90；
+    // 只钉 max 时中间项只有 10 高，底栏会停在内容末尾（窗口下方留白、状态栏落在中部）。
+    FixedCtx head;
+    FixedCtx body;
+    FixedCtx tail;
+    Flex cfg;
+    cfg.direction = FlexDirection::Column;
+    const auto res = FlexLayouter::layout(
+        cfg, parent_constraints(300.0F, 100.0F),
+        {fixed_item2(300.0F, 20.0F, head), flex_item(1.0F, 300.0F, 10.0F, body), fixed_item2(300.0F, 10.0F, tail)});
+    AURORA_TEST_REQUIRE_EQ(res.children.size(), 3U);
+    AURORA_TEST_CHECK_EQ(res.children[1].size.height, 70.0F);  // 100 - 20 - 10
+    AURORA_TEST_CHECK_EQ(res.children[2].origin.y, 90.0F);
+    AURORA_TEST_CHECK_EQ(res.size.height, 100.0F);
+}
+
 }  // namespace aurora::test_cases::utest_flex_layouter

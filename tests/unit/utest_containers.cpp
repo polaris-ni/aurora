@@ -883,4 +883,48 @@ AURORA_TEST_CASE(column_row_mounted_writers_mark_layout_tier_and_reverse_is_cont
     AURORA_TEST_CHECK_EQ(row_dirty.paints, 0);
 }
 
+AURORA_TEST_CASE(row_expanding_child_keeps_its_slot_between_fixed_siblings) {
+    // 三段式：侧栏 224 固定 + 条目区 expand（内容只有 40 宽）+ 详情 288 固定。
+    // expand 子项拿到的是**槽位**（1180 - 224 - 288 = 668），不会缩回内容宽：只钉 max 时条目区
+    // 只占 40 宽，详情被前移到 x=264 与条目区重叠，运行表现是「详情面板整块不出现」。
+    auto side = std::make_shared<Text>(".");
+    side->width(Length::fixed(224.0F));
+    side->height(Length::fixed(600.0F));
+    auto body = std::make_shared<Text>(".");
+    body->set_modifier(Modifier{}.expand());
+    auto detail = std::make_shared<Text>(".");
+    detail->width(Length::fixed(288.0F));
+    detail->height(Length::fixed(600.0F));
+
+    Row row{{Node{side}, Node{body}, Node{detail}}};
+    row.set_main_axis_size(MainAxisSize::Max);
+    LayoutEngine::layout(row, bounded(1180.0F, 600.0F));
+
+    AURORA_TEST_CHECK_EQ(row.size().width, 1180.0F);
+    AURORA_TEST_CHECK_EQ(row.child_nodes()[1].bounds().size.width, 668.0F);
+    AURORA_TEST_CHECK_EQ(row.child_nodes()[2].bounds().origin.x, 892.0F);
+    AURORA_TEST_CHECK_EQ(row.child_nodes()[2].bounds().size.width, 288.0F);
+}
+
+AURORA_TEST_CASE(column_expanding_body_pushes_bottom_bars_to_the_bottom) {
+    // 根 Column Max：工具栏 48 + 内容区 expand（内容仅 20 高）+ 状态栏 26。
+    // 内容区槽位取剩下全部高度，状态栏才落在视口底（否则底栏紧跟内容末尾、窗口下方空一片）。
+    auto toolbar = std::make_shared<Text>(".");
+    toolbar->width(Length::fixed(1000.0F));
+    toolbar->height(Length::fixed(48.0F));
+    auto body = std::make_shared<Text>(".");
+    body->set_modifier(Modifier{}.expand());
+    auto status = std::make_shared<Text>(".");
+    status->width(Length::fixed(1000.0F));
+    status->height(Length::fixed(26.0F));
+
+    Column col{{Node{toolbar}, Node{body}, Node{status}}};
+    col.set_main_axis_size(MainAxisSize::Max);
+    LayoutEngine::layout(col, bounded(1000.0F, 700.0F));
+
+    AURORA_TEST_CHECK_EQ(col.size().height, 700.0F);
+    AURORA_TEST_CHECK_EQ(col.child_nodes()[1].bounds().size.height, 626.0F);
+    AURORA_TEST_CHECK_EQ(col.child_nodes()[2].bounds().origin.y, 674.0F);
+}
+
 }  // namespace aurora::test_cases::utest_containers

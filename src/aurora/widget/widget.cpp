@@ -351,7 +351,22 @@ auto Widget::layout(const Constraints &c, const BuildContext &ctx) -> Size {
     const std::vector<std::shared_ptr<ModifierNode>> &nodes = modifier().nodes();
     auto measure_at = [&](auto &&self, std::size_t index, const Constraints &inner) -> Size {
         if (index >= nodes.size()) {
-            return on_layout(inner, ctx);
+            Size s = on_layout(inner, ctx);
+            // 内容轴的**下限收口**（specification/03-layout-render.md §2「约束传递不变量」：子节点
+            // 返回的尺寸必须落在 [min, max] 内）。缺了这一步，紧约束（flex 槽位 min == max == 分配量）
+            // 对「不读 min、只按内容测量」的叶子（Text 等）不生效：槽位 668 的条目区仍返回内容宽 40，
+            // 父级按 40 记账，后继固定宽兄弟被前移并与之重叠（侧栏/详情面板消失的直接成因）。
+            // 只抬 `min` 地板、不压 `max` 上限：内容大于约束是既有的溢出语义（OverflowStrategy::Scroll
+            // / Clip 依赖它拿到真实内容尺寸），回压会把滚动范围算成 0。
+            // 判定点放在修饰链**内侧**（`inner`）：`Modifier::size` 等显式盒已经把自己的
+            // min/max 写进 `inner`，显式值仍优先；只有未声明显式尺寸的轴才吃这条地板。
+            if (width_.kind == LengthKind::WrapContent) {
+                s.width = std::max(s.width, inner.min.width);
+            }
+            if (height_.kind == LengthKind::WrapContent) {
+                s.height = std::max(s.height, inner.min.height);
+            }
+            return s;
         }
         return nodes[index]->layout(
             inner, [&self, index](const Constraints &child_c) -> Size { return self(self, index + 1, child_c); });
