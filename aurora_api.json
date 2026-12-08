@@ -3694,16 +3694,49 @@
         {
           "name": "bar_height",
           "type": "float",
-          "default": 24.0,
+          "default": 34.0,
           "note": "Status bar height (dp)",
           "minimum": "0"
         },
         {
           "name": "gap",
           "type": "float",
-          "default": 12.0,
+          "default": 16.0,
           "note": "Region spacing (dp)",
           "minimum": "0"
+        },
+        {
+          "name": "padding",
+          "type": "EdgeInsets",
+          "default": {
+            "left": 16.0,
+            "top": 2.0,
+            "right": 16.0,
+            "bottom": 10.0
+          },
+          "note": "Padding (dp; design: 2px 16px 10px)"
+        },
+        {
+          "name": "background_color",
+          "type": "Color",
+          "note": "Bar background (follows theme surface when unset)",
+          "default_expr": "\"theme.surface\""
+        },
+        {
+          "name": "divider_thickness",
+          "type": "float",
+          "default": 0.0,
+          "note": "Top edge divider thickness (dp, 0 = none)",
+          "minimum": "0"
+        },
+        {
+          "name": "divider_color",
+          "type": "Color",
+          "note": "Edge divider color (follows theme outline_variant when unset)",
+          "requires_props": [
+            "divider_thickness"
+          ],
+          "default_expr": "\"theme.outline_variant\""
         },
         {
           "name": "width",
@@ -4614,23 +4647,49 @@
         {
           "name": "bar_height",
           "type": "float",
-          "default": 40.0,
+          "default": 48.0,
           "note": "Toolbar height (dp)",
           "minimum": "0"
         },
         {
           "name": "gap",
           "type": "float",
-          "default": 4.0,
+          "default": 8.0,
           "note": "Child spacing (dp)",
           "minimum": "0"
         },
         {
           "name": "padding",
+          "type": "EdgeInsets",
+          "default": {
+            "left": 12.0,
+            "top": 0.0,
+            "right": 12.0,
+            "bottom": 0.0
+          },
+          "note": "Padding (dp; design: 0 12px)"
+        },
+        {
+          "name": "background_color",
+          "type": "Color",
+          "note": "Bar background (follows theme surface when unset)",
+          "default_expr": "\"theme.surface\""
+        },
+        {
+          "name": "divider_thickness",
           "type": "float",
-          "default": 6.0,
-          "note": "Horizontal padding (dp)",
+          "default": 0.0,
+          "note": "Bottom edge divider thickness (dp, 0 = none)",
           "minimum": "0"
+        },
+        {
+          "name": "divider_color",
+          "type": "Color",
+          "note": "Edge divider color (follows theme outline_variant when unset)",
+          "requires_props": [
+            "divider_thickness"
+          ],
+          "default_expr": "\"theme.outline_variant\""
         },
         {
           "name": "width",
@@ -4656,7 +4715,7 @@
       "events": [],
       "children_policy": "multiple",
       "examples": [
-        "au::ToolBar{ btn1, btn2, au::Divider{} }"
+        "au::ToolBar{ btn1, btn2 }"
       ]
     },
     {
