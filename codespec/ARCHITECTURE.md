@@ -89,7 +89,7 @@ Aurora 是一个 C++20 跨平台 GUI 库，以**声明式 + 响应式**为核心
 | 基础层 | `core/` | `types.h` `result.h`（`Result<T>` / `Error`） `log.h` `diagnostics.h` `color.h` `dimension.h` `image.h` `font.h` `strict_mode.h` `event_stream.h` `accessibility.h` `a11y_types.h` `a11y_provider.h` `a11y_text.h` `json.h`（JSON 值容器，见 `specification/01-core.md` §9） `headers.h`（大小写不敏感 HTTP 头集合，见 `specification/01-core.md` §10） `url.h`（URL 值类型与查询参数，见 `specification/01-core.md` §11） `compression.h`（压缩解压编解码器与注册表：字符串格式 ID + 可替换实现，见 `specification/01-core.md` §12） |
 | 响应式核心 | `state/` | `state.h` `read_only_state.h`（`State<T>` / `ReadOnlyState<T>` / `StateSink`） `computed.h` `effect.h` `subscription.h` `async.h` `coroutine.h` `state_graph.h` `undo_stack.h` `resource.h`（三态异步绑定与公开快照 `Resource<T>` / `StreamResource<T>` / `ResourceSnapshot<T>` / `StreamSnapshot<T>`，见 `specification/02-state.md` §5.4）；内核节点与传播引擎在 `state/detail/` |
 
-**观察者登记**：来源的观察者表由登记侧保证唯一——固定来源订阅先挂接以避免首跑排队窗口丢通知，首跑读依赖时跳过重复项；取消与「首跑未读到预登记来源」都会摘除已挂接项。内核登记入口只做一次追加，不做防御性线性扫描，唯一性由 Debug 断言复核。契约见 [`specification/02-state.md`](specification/02-state.md) §3.4 与附录 A.3。
+**观察者登记**：来源的观察者表由登记侧保证唯一——固定来源订阅先挂接以避免首跑排队窗口丢通知，首跑读依赖时跳过重复项；取消与「首跑未读到预登记来源」都会摘除已挂接项。内核登记入口只做一次追加，不做防御性线性扫描，唯一性由 Debug 断言复核。观察者数越过 64 条的宽扇入来源，追加时同步维护一张「观察者身份 → 槽位」索引，退订改为查槽位、与末位交换、弹出三步（被挪动者就地改写槽位），回落到 32 条以下释放索引；窄扇入来源保持线性摘除。索引只服务登记与退订，标脏仍按下标遍历观察者表，边集合与交付顺序（同轮按 `seq` 全序）不因索引存在而变化。契约见 [`specification/02-state.md`](specification/02-state.md) §3.4 与附录 A.3。
 
 ### 4.2 布局与渲染
 

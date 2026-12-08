@@ -198,6 +198,13 @@ class SourceNode : public std::enable_shared_from_this<SourceNode> {
     [[nodiscard]] auto observers() noexcept -> std::vector<Observer *> & { return observers_; }
 
     std::vector<Observer *> observers_;
+    /// @brief 宽扇入源的「观察者身份 → 槽位」索引；为空表示未建表，退订回落到线性摘除。
+    ///
+    /// 只在观察者数越过建表阈值后存在：窄扇入源（绝大多数状态只有个位数观察者）零额外内存，
+    /// 宽扇入源（同一来源被大量 effect / 派生订阅）的退订则从「逐条线性扫描 + 尾部整体前移」
+    /// 降为摊还 O(1) 的查表 + 末位交换。索引只服务登记与退订，标脏热路径仍按数组下标遍历，
+    /// 不把哈希塞进每条边的访问。
+    std::unique_ptr<std::unordered_map<const Observer *, std::size_t>> slot_index_;
     std::uint64_t id_ = 0;
     std::uint64_t version_ = 0;
 

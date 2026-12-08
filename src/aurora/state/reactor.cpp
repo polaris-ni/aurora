@@ -40,6 +40,17 @@ namespace {
     return value;
 }
 
+/// @brief 观察者表长度越过该值时建立「身份 → 槽位」索引（此后退订不再逐条线性扫描）。
+///
+/// 阈值取 64：窄扇入源（多数状态被个位数 effect 订阅）留在线性摘除一侧，常数更小且零额外
+/// 内存；越过阈值后线性扫描的代价才开始压过一次哈希查表。
+constexpr std::size_t AURORA_SLOT_INDEX_BUILD_THRESHOLD = 64U;
+
+/// @brief 观察者表长度回落到该值以下时释放索引。
+///
+/// 与建表阈值留出迟滞区间：单条边在阈值附近反复挂接 / 摘除时不会每次都重建整张索引。
+constexpr std::size_t AURORA_SLOT_INDEX_DROP_THRESHOLD = 32U;
+
 }  // namespace
 
 auto current_collector() -> DepsCollector * { return collector_slot(); }
@@ -132,14 +143,57 @@ auto SourceNode::add_observer(Observer &observer) -> void {
     // 唯一性由登记侧保证：固定来源订阅在首跑前手动挂接一次，依赖替换对同一来源不再重复登记
     // （见 `RunRecord::replace_deps`）；派生节点的依赖替换两侧也按身份去重。故 Release 下这里
     // 只做一次 push_back，不做逐条扫描；断言只在 Debug 下复核契约，发现违约即中止。
-    AURORA_ASSERT(std::find(observers_.begin(), observers_.end(), &observer) == observers_.end(),
-                  "observer registered twice on the same source");
+#ifndef NDEBUG
+    // 已建索引的宽扇入源用 O(1) 查表复核；否则逐条扫描——后者在越过建表阈值前规模有限。
+    const bool duplicated = slot_index_ != nullptr
+                                ? slot_index_->contains(&observer)
+                                : std::find(observers_.begin(), observers_.end(), &observer) != observers_.end();
+    AURORA_ASSERT(!duplicated, "observer registered twice on the same source");
+#endif
+    const std::size_t slot = observers_.size();
     observers_.push_back(&observer);
+    if (slot_index_ != nullptr) {
+        slot_index_->insert_or_assign(&observer, slot);
+        return;
+    }
+    if (observers_.size() <= AURORA_SLOT_INDEX_BUILD_THRESHOLD) {
+        return;
+    }
+    // 越过阈值：一次遍历建表，把此后每条边的退订从 O(n) 降到摊还 O(1)。
+    slot_index_ = std::make_unique<std::unordered_map<const Observer *, std::size_t>>();
+    slot_index_->reserve(observers_.size());
+    for (std::size_t index = 0; index < observers_.size(); ++index) {
+        slot_index_->insert_or_assign(observers_[index], index);
+    }
 }
 
 auto SourceNode::remove_observer(Observer &observer) noexcept -> void {
-    const auto removed = std::remove(observers_.begin(), observers_.end(), &observer);
-    observers_.erase(removed, observers_.end());
+    if (slot_index_ == nullptr) {
+        // 窄扇入源：表只有个位数条目，线性摘除的常数小于一次查表。
+        const auto removed = std::remove(observers_.begin(), observers_.end(), &observer);
+        observers_.erase(removed, observers_.end());
+        return;
+    }
+    // 宽扇入源：查到槽位后与末位交换再弹出——尾部整体前移与逐条扫描一并消失。
+    // 被挪动的观察者改记新槽位即可：它的依赖边仍指向本源，槽位只存在于本源索引。
+    const auto found = slot_index_->find(&observer);
+    if (found == slot_index_->end()) {
+        return;
+    }
+    const auto slot = found->second;
+    const auto last = observers_.size() - 1U;
+    if (slot != last) {
+        Observer *moved = observers_[last];
+        observers_[slot] = moved;
+        if (const auto moved_entry = slot_index_->find(moved); moved_entry != slot_index_->end()) {
+            moved_entry->second = slot;
+        }
+    }
+    observers_.pop_back();
+    slot_index_->erase(found);
+    if (observers_.size() < AURORA_SLOT_INDEX_DROP_THRESHOLD) {
+        slot_index_.reset();  // 只释放不分配：`noexcept` 路径上安全
+    }
 }
 
 RunRecord::RunRecord(std::function<void()> fn) : fn_(std::move(fn)) {}

@@ -315,6 +315,9 @@ AURORA_TEST_CASE(epoch_arrays_shrink_to_live_high_water) {
     const auto kept_src = static_cast<std::size_t>(sources.front()->id());
     const auto kept_obs = static_cast<std::size_t>(records.front()->seq());
     records.erase(records.begin() + 1, records.end());  // 高 seq 订阅者析构，释放对 sink 的依赖引用
+    // 宽扇入源的退订按「身份 → 槽位」索引完成（越 64 条即在，回落到 32 条以下释放）：
+    // 全部订阅者析构后观察者表必须清空，索引不得留下指向已亡观察者的槽位。
+    AURORA_TEST_CHECK_EQ(sink_ptr->observer_count(), std::size_t{0});
     sources.erase(sources.begin() + 1, sources.end());  // 高 id 来源析构（含 sink 的 vector 引用）
     sink.reset();  // 释放本用例对 sink 的额外所有权，sink 真正析构
 
