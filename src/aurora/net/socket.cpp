@@ -1757,14 +1757,20 @@ auto detail::try_receive_datagram(std::intptr_t handle, std::span<char> buffer) 
         ::recvfrom(from_handle(handle), buffer.data(), len, 0, reinterpret_cast<sockaddr *>(&source), &source_len));
     // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
     if (n >= 0) {
-        auto resolved = endpoint_from_address(source);
         DatagramAttempt attempt;
-        if (!resolved) {
-            attempt.failure = resolved.error();  // 认不出的来源族不交出一条没有来源的数据报
+        attempt.bytes = static_cast<std::size_t>(n);  // 0 = 一条零长数据报（UDP 合法消息，不是 EOF）
+        auto resolved = endpoint_from_address(source);
+        if (resolved) {
+            attempt.source = resolved.value();
             return attempt;
         }
-        attempt.bytes = static_cast<std::size_t>(n);  // 0 = 一条零长数据报（UDP 合法消息，不是 EOF）
-        attempt.source = resolved.value();
+        // Win32 收到零长数据报时 `recvfrom` 返回 0 却**不回填来源地址**（实测 `addrlen` 保持调用前给的值、
+        // `ss_family` 仍为 0），POSIX 两条腿则照常回填。空载荷本身是合法消息，不能因为拿不到来源就把它
+        // 判成接收失败；来源如实留空，由上层按「未知来源」交付（`Datagram::source` 取默认端点）。
+        // 有载荷时来源缺失仍按失败处理——那种数据报没有可信的发送方。
+        if (n > 0) {
+            attempt.failure = resolved.error();
+        }
         return attempt;
     }
     const int os_error = native_last_error();
