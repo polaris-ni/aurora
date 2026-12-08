@@ -248,6 +248,30 @@ template <typename R>
     return SUCCEEDED(hr) ? frag : nullptr;
 }
 
+/// @brief 把 UIA 的导航方向翻成内核的 `NavigationKind`。
+///
+/// 未知方向返回空（`NavigateDirection_*` 的取值面归 COM 定义，客户端可以问任意方向）：
+/// 调用方按「该方向没有目标，不是失败」收尾。映射写成返回值而非出参，避免局部量在
+/// 「先声明、switch 里逐支赋值」的形态下被判为可能未初始化。
+/// @param direction UIA `NavigateDirection_*` 取值。
+/// @return 已知方向对应的语义；未知方向为空。
+[[nodiscard]] auto navigation_kind_from(NavigateDirection direction) -> std::optional<NavigationKind> {
+    switch (direction) {
+        case NavigateDirection_Parent:
+            return NavigationKind::Parent;
+        case NavigateDirection_FirstChild:
+            return NavigationKind::FirstChild;
+        case NavigateDirection_LastChild:
+            return NavigationKind::LastChild;
+        case NavigateDirection_NextSibling:
+            return NavigationKind::NextSibling;
+        case NavigateDirection_PreviousSibling:
+            return NavigationKind::PreviousSibling;
+        default:
+            return std::nullopt;
+    }
+}
+
 /// @brief 当前线程是否已初始化 COM 公寓：未初始化时 UIA 回调线程不确定。
 [[nodiscard]] auto ensure_sta_apartment() -> bool {
     HRESULT const hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -870,30 +894,14 @@ auto UiaNodeProvider::Navigate(NavigateDirection direction, IRawElementProviderF
     }
     *ret = nullptr;
     // 方向语义一次翻成 NavigationKind（RTL 与 children_of 的解析都留在主人线程做）。
-    NavigationKind kind;
-    switch (direction) {
-        case NavigateDirection_Parent:
-            kind = NavigationKind::Parent;
-            break;
-        case NavigateDirection_FirstChild:
-            kind = NavigationKind::FirstChild;
-            break;
-        case NavigateDirection_LastChild:
-            kind = NavigationKind::LastChild;
-            break;
-        case NavigateDirection_NextSibling:
-            kind = NavigationKind::NextSibling;
-            break;
-        case NavigateDirection_PreviousSibling:
-            kind = NavigationKind::PreviousSibling;
-            break;
-        default:
-            return S_OK;  // 未知方向：无目标，非失败
+    const auto kind = navigation_kind_from(direction);
+    if (!kind.has_value()) {
+        return S_OK;  // 未知方向：无目标，非失败
     }
     if (bridge_ == nullptr) {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    const auto target = bridge_->navigate_target(id_, kind);
+    const auto target = bridge_->navigate_target(id_, *kind);
     if (!target.has_value()) {
         return UIA_E_ELEMENTNOTAVAILABLE;  // 本节点已被摘出快照（与旧实现同判）
     }
