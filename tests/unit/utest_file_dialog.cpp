@@ -186,7 +186,11 @@ class MockSource final : public aurora::file_dialog::detail::DirectorySource {
     std::string root_;
 };
 
+#ifdef AURORA_UTEST_FILE_DIALOG_SELFDRAWN
+
 /// @brief 选中状态机里第一个文件行（OpenFile 确认只收文件行）。
+/// 读者全在自绘会话用例内（macOS + AppKit 走原生面板，本文件不编译这些用例），
+/// 定义与读者同条件面，避免 clang `-Wunused-function`。
 auto select_first_file_row(file_dialog::detail::FilePickerModel &model) -> bool {
     const auto &entries = model.entries();
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -209,8 +213,6 @@ auto select_first_dir_row(file_dialog::detail::FilePickerModel &model) -> bool {
     }
     return false;
 }
-
-#ifdef AURORA_UTEST_FILE_DIALOG_SELFDRAWN
 
 /// @brief 无头驱动一轮自绘会话的观测结果。
 struct SelfdrawnRun {

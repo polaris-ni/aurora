@@ -52,7 +52,7 @@ namespace {
 /// @param elsewhere 期望（其余平台恒等腿）。
 /// @return 当前构建应满足的那一档。
 template <typename T>
-[[nodiscard]] constexpr auto platform_expected([[maybe_unused]] T macos, T elsewhere) -> T {
+[[nodiscard]] constexpr auto platform_expected([[maybe_unused]] T macos, [[maybe_unused]] T elsewhere) -> T {
 #ifdef AURORA_PLATFORM_MACOS
     return macos;
 #else
