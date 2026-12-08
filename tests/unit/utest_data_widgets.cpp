@@ -5,8 +5,10 @@
 /// 列宽按父约束收口与绘制不越出自身盒
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -243,20 +245,26 @@ AURORA_TEST_CASE(data_table_paint_stays_inside_its_bounds) {
     DataTable dt{std::move(cols), std::move(rows)};
     LayoutEngine::layout(dt, bounded(640.0F, 300.0F));
 
+    constexpr std::size_t k_canvas_w = 800U;
+    constexpr std::size_t k_canvas_h = 200U;
     Painter p;
-    p.begin(800, 200);
+    p.begin(static_cast<int>(k_canvas_w), static_cast<int>(k_canvas_h));
     p.fill_rect(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 800.0F, .height = 200.0F}},
                 Color{255, 255, 255, 255});
     const BuildContext ctx;
     dt.paint(p, Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 640.0F, .height = 60.0F}}, ctx);
 
-    const std::uint8_t *outside = p.data() + ((0 * 800 + 700) * 4);
-    AURORA_TEST_CHECK_EQ(static_cast<int>(outside[0]), 255);
-    AURORA_TEST_CHECK_EQ(static_cast<int>(outside[1]), 255);
-    AURORA_TEST_CHECK_EQ(static_cast<int>(outside[2]), 255);
-    const std::uint8_t *inside = p.data() + ((0 * 800 + 600) * 4);
-    AURORA_TEST_CHECK_TRUE(
-        std::min({static_cast<int>(inside[0]), static_cast<int>(inside[1]), static_cast<int>(inside[2])}) < 255);
+    // 以 span 索引取像素，避免裸指针算术；通道值统一还原为 int 比较。
+    AURORA_TEST_REQUIRE_NOT_NULL(p.data());
+    constexpr std::size_t k_pixel_stride = 4U;
+    const std::span<const std::uint8_t> px{p.data(), k_canvas_w * k_canvas_h * k_pixel_stride};
+    const auto channel = [&px](std::size_t x, std::size_t y, std::size_t c) -> int {
+        return static_cast<int>(px[(((y * k_canvas_w) + x) * k_pixel_stride) + c]);
+    };
+    AURORA_TEST_CHECK_EQ(channel(700U, 0U, 0U), 255);
+    AURORA_TEST_CHECK_EQ(channel(700U, 0U, 1U), 255);
+    AURORA_TEST_CHECK_EQ(channel(700U, 0U, 2U), 255);
+    AURORA_TEST_CHECK_TRUE(std::min({channel(600U, 0U, 0U), channel(600U, 0U, 1U), channel(600U, 0U, 2U)}) < 255);
 }
 
 AURORA_TEST_CASE(data_table_signal_view_write_through) {
