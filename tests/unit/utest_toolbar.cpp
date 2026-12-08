@@ -102,11 +102,11 @@ AURORA_TEST_CASE(toolbar_type_contract) {
     AURORA_TEST_CHECK_EQ(std::string{sd.properties[4].name}, "divider_thickness");
     AURORA_TEST_CHECK_EQ(std::string{sd.properties[5].name}, "divider_color");
 
-    // 内边距行是四边对象（不是单个横向标量）；两枚色行落活令牌档。
+    // 内边距行是四边对象（不是单个横向标量）；两枚色行落活令牌档，期望值由登记表反查得出。
     AURORA_TEST_CHECK_EQ(std::string{td.properties[2].type}, "EdgeInsets");
     AURORA_TEST_CHECK_EQ(std::string{td.properties[2].json_type}, "object");
-    AURORA_TEST_CHECK_EQ(std::string{td.properties[3].default_value}, "\"theme.surface\"");
-    AURORA_TEST_CHECK_EQ(std::string{td.properties[5].default_value}, "\"theme.outline_variant\"");
+    AURORA_TEST_CHECK_EQ(std::string{td.properties[3].default_value}, theme_token_expr<&ColorRoles::surface>());
+    AURORA_TEST_CHECK_EQ(std::string{td.properties[5].default_value}, theme_token_expr<&ColorRoles::outline_variant>());
 }
 
 AURORA_TEST_CASE(toolbar_defaults_and_chained_setters) {
