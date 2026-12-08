@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -7,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -892,14 +894,25 @@ class Window {
     /// @return 追踪器可变引用（观测/手动标脏入口）。
     [[nodiscard]] auto dirty_tracker() -> DirtyRegionTracker & { return dirty_; }
 
-    /// @brief 下一帧是否有待处理的脏（绘制脏/布局脏/首帧未绘），供帧调度决策取值
+    /// @brief 下一帧是否有待处理的脏（绘制脏/布局脏/待重排边界/首帧未绘），供帧调度决策取值
     /// 脏追踪关闭时视为永远有脏（每帧全绘，仅受帧预算节流）
     /// @return 存在待处理脏（或关闭脏追踪）时 true。
     [[nodiscard]] auto has_pending_dirty() const -> bool {
         if (!dirty_tracking_) {
             return true;
         }
-        return first_frame_ || layout_dirty_ || !dirty_.is_empty();
+        return first_frame_ || layout_dirty_ || !dirty_.is_empty() || has_live_dirty_boundary();
+    }
+
+    /// @brief 是否存在尚未重排的边界（`dirty_boundaries_` 里至少一枚控件仍存活）。
+    ///
+    /// 单独于 `dirty_` 记账：边界重排请求走 `register_dirty_boundary`，其脏矩形另经 `dirty_.mark`
+    /// 进入绘制脏。两者可分离——零尺寸 / 已被裁到盒外的控件 `dirty_bounds()` 为空，`mark` 直接忽略，
+    /// 于是「有布局脏、无绘制脏」成为合法状态，帧调度与跳帧判据都必须认这一格（否则这次重排会被
+    /// 当成空闲帧丢弃，列表等内容要等到下一次无关的交互才刷新）。
+    /// @return 至少一枚登记的边界控件仍存活时为 true（全数已析构时 false，避免弱指针残留把帧循环钉忙）。
+    [[nodiscard]] auto has_live_dirty_boundary() const -> bool {
+        return std::ranges::any_of(dirty_boundaries_, [](const std::weak_ptr<Widget> &wp) { return !wp.expired(); });
     }
 
     /// @brief 绑定本窗口的帧统计实例（多窗口：每窗口独立统计，`FrameStats::instance()`
@@ -1125,8 +1138,10 @@ class Window {
             dirty_.mark_all();
             layout_dirty_ = true;
         }
-        // 无绘制脏、无布局脏、尺寸未变、根未变 → 整帧跳过（上帧画面仍有效）
-        if (!first_frame_ && dirty_.is_empty() && !layout_dirty_ && !size_changed) {
+        // 无绘制脏、无布局脏、无待重排边界、尺寸未变、根未变 → 整帧跳过（上帧画面仍有效）
+        // 待重排边界必须计入：边界请求的布局脏其脏矩形可能为空（零尺寸 / 被裁到视口外），
+        // `dirty_.mark` 忽略空盒后只剩 `dirty_boundaries_` 一处记账，漏判即把这次重排静默丢弃。
+        if (!first_frame_ && dirty_.is_empty() && !layout_dirty_ && !size_changed && !has_live_dirty_boundary()) {
             // 软件路径下帧缓冲保留上一帧像素（本帧不重跑 `begin_frame`），故「只刷 HUD」可行：
             // 把到期的叠加层重新合成到既有画面再全量上屏即可，不重排、不重绘整树。
             // GPU 路径的软件缓冲只有底色（控件像素在 GPU 侧），裸 present 会计上屏一屏空白，

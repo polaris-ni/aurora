@@ -333,17 +333,19 @@ drain_posted → pump_all_once → on_frame → 逐宿主 tick → 共享 anim/s
 
 ### 3.2 脏区追踪（默认开启）
 
-`Window::present_root` 按「绘制脏 `DirtyRegionTracker` / 布局脏 `layout_dirty_` / 尺寸变化 / 根变化」四要素决策本帧：
+`Window::present_root` 按「绘制脏 `DirtyRegionTracker` / 布局脏 `layout_dirty_` / 待重排边界 `dirty_boundaries_` / 尺寸变化 / 根变化」五要素决策本帧：
 
 | 情况 | 行为 |
 |:---|:---|
-| 四者全否且 HUD 叠加层未到期 | **整帧跳过**（idle 零开销，上帧画面仍有效，返回 `true` 不重绘） |
-| 四者全否但 HUD 叠加层到期（软件路径） | **HUD-only 帧**：不重排不重绘树，只把新 HUD 合成到保留的主缓冲再全量上屏；仍记 idle（见下） |
+| 五者全否且 HUD 叠加层未到期 | **整帧跳过**（idle 零开销，上帧画面仍有效，返回 `true` 不重绘） |
+| 五者全否但 HUD 叠加层到期（软件路径） | **HUD-only 帧**：不重排不重绘树，只把新 HUD 合成到保留的主缓冲再全量上屏；仍记 idle（见下） |
 | 仅绘制脏（文本选区高亮、主题切换、局部 `State` 文本变更） | **跳过整树 `layout`**，复用已缓存 `Node` 几何直接 `paint` |
+| 仅待重排边界（边界子树内的数据变更） | **只重排脏 boundary 子树**（`relayout_boundary_widget`，约束取 `cached_constraints()`；未脏后代靠布局缓存短路），随后整帧重绘 |
 | 布局脏或尺寸变化 | `layout + paint` |
 | 根变化（`Navigator` 切换页面、`run_demo` 换树） | 强制整体重绘，避免停留旧页面 |
 
-- `mark_needs_layout()` 置「布局脏 + 绘制脏」，`mark_needs_paint()` 仅置「绘制脏」。
+- `mark_needs_layout()` 置「布局脏 + 绘制脏」，`mark_needs_paint()` 仅置「绘制脏」。根控件上安装的脏汇聚点按 `is_relayout_boundary()` 分流：**边界**登记到 `dirty_boundaries_`（只作局部重排，不置根脏），**非边界**置 `layout_dirty_`（整树重排）。
+- **待重排边界必须与绘制脏分开记账**：边界重排请求的脏矩形来自 `Widget::dirty_bounds()`，而 `DirtyRegionTracker::mark()` 会忽略空盒（零尺寸、被裁到视口外的控件）。于是「有布局脏、无绘制脏」是合法状态，`has_pending_dirty()` 与 §3.3 的 idle 判定都必须把 `dirty_boundaries_` 计入——漏判即把这次重排当成空闲帧丢弃，控件内容要等下一次无关交互才刷新（表现为「状态栏计数已变、列表还是旧行」）。
 - **HUD-only 帧是「整帧跳过」的唯一例外**：叠加层可见且到期时，帧循环唤醒一帧只刷 HUD，否则脏决策会在 HUD 合成段之前直接 `return`，屏幕上的读数永久停在最后一次活跃帧上（详见 [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §10.2）。该帧**仍记 idle**（未渲染树 ⇒ 不进 FPS / 帧时间统计，避免 HUD 用自己的刷新抬高它自己显示的帧率），并由 `WindowHost::decide_wait` 把 `Window::hud_refresh_due_ms()` 并入唤醒截止时间，使其固定在约 2Hz 而非退化成忙轮询。GPU 帧路径的软件缓冲只有底色（控件像素在 GPU 侧），裸 `present()` 会上屏一屏空白，故该路径标全脏、退回完整重渲染。
 - `Widget::on_dirty` 是控件**自身**挂载的 `std::function<void(bool)>` 回调（`true` = 含布局脏），用于直接持有某控件、单独观察其标脏的场景；它**不参与树级脏传播**。`install_dirty_sink` 仅在控件树**根节点**安装**单一** `on_subtree_dirty`（`void(Widget &, bool)`）汇聚点，而非逐节点整树接线。
 - `enable_dirty_tracking(bool)` 可关闭，回到每帧全量重绘的历史行为；`force_full_redraw()` 供动画 / 视频 / 定时器持续重绘或外部环境突变时强制下一帧全绘。
