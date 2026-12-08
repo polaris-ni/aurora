@@ -744,7 +744,7 @@ AURORA_TEST_CASE(content_changed_requires_a_listener_mechanism) {
 AURORA_TEST_CASE(macos_backend_declares_content_changed_capability) {
 #if defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
     namespace cb_detail = aurora::clipboard::detail;
-    clipboard_memory::remove();  // 卸下测试后端：本例钉的是平台桥自身的能力申报
+    (void)clipboard_memory::remove();  // 卸下测试后端：本例钉的是平台桥自身的能力申报
 
     static_cast<void>(Clipboard::available_formats());  // 门面首次问后端即自举登记
     AURORA_TEST_CHECK_FALSE(cb_detail::has_content_changed_listeners());
