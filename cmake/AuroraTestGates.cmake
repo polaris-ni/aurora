@@ -73,6 +73,13 @@
         add_test(NAME check_code_doc_sync
                 COMMAND ${PYTHON3_EXE} "${_check_dir}/check_code_doc_sync.py"
                 WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
+        # Clang-Tidy runner 的记账判据自检：把「干净 / 有诊断 / 前端报错 / 崩溃 / 超时 / 起不来」
+        # 六种形态的 (输出, 退出码) 注入 classify_run，断言只有「拿到结论」才计为干净且才可入缓存。
+        # 这条自检守的是覆盖面本身：被杀 / OOM 的子进程一行诊断都不产出，若被归成干净，整遍门禁
+        # 就是假绿（并行跑法下尤其容易命中——小 TU 先跑完报了告警，大 TU 被系统回收）。
+        add_test(NAME check_lint_runner_accounting
+                COMMAND ${PYTHON3_EXE} "${_check_dir}/run_clang_tidy.py" --self-test
+                WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
         # 根入口 AGENTS.md 的注入预算门禁：该文件是每次协作会话原样注入的单一入口，超出注入
         # 上限会被**静默从中部截断**，被丢掉的必然是文档导航与硬规则两节——恰是它唯一的职责。
         # 本仓实测 23847 字节时注入止于 11705 字节（49%），§4/§5/§6 整节从未进入上下文。

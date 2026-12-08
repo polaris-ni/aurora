@@ -523,6 +523,7 @@ cmake --build build --target lint-fix    # 就地应用 fix-it，随后必须人
 python tools/check/run_clang_tidy.py --build-dir build --json-out findings.json  # 结构化清单
 python tools/check/run_clang_tidy.py --build-dir build --include 'src/'          # 只 lint 库代码
 python tools/check/run_clang_tidy.py --build-dir build --shard 0/6 --print-tus   # 看第 0 片跑哪些 TU（不跑 tidy）
+python tools/check/run_clang_tidy.py --self-test                                 # 记账判据自检（不跑 tidy、不需构建目录）
 cmake -S . -B build-shard0 -DAURORA_LINT_SHARD=0/6 ...                           # 本目录的 lint 目标只跑第 0 片
 python tools/check/select_lint_tus.py --build-dir build --git-diff HEAD~1        # 按改动挑 TU（见下节）
 python tools/check/run_clang_tidy.py --build-dir build --tu-list build/lint-selection/tus_0.txt \
@@ -532,7 +533,13 @@ python tools/check/run_clang_tidy.py --build-dir build --tu-list build/lint-sele
 **墙钟与分片（`--shard=i/n`）**：门禁的墙钟 = TU 数 × 单 TU 分析成本 ÷ 并行度，而 CI runner 只有 4 vCPU，并行度已经开满核数——native 一遍约 500+ TU 实测 `elapsed 5172s`（86 分钟，run 35844126045 的 86.9 分钟连 DEBUG=ON 那遍都没跑到），多道 pass 串在一个作业里就是数小时量级。剩下的唯一变量是**把 TU 摊到多个作业**：`-DAURORA_LINT_SHARD=i/n` 让本目录的 `lint` 目标只跑第 i 片，主遍因此按 shard(6) = 6 个作业并跑，每片约 83 TU ≈ 15 分钟（按 4 片时代实测折算），而**主遍总核时分毫未变**。三份编译库不再是三份全量：主遍只留把 DEBUG 钉 ON 的那一份（`AURORA_ENABLE_SIMD` / `AURORA_ENABLE_TEST_HOOKS` 两枚开关已退役，不再有对应极性），另一份极性由 `lint-polarity` 按宏 token 定向选集补扫（见下「反极性覆盖」），native 全量分片作业由 12 个降到 6 个，另加两个辅助定向单 job（8p 一遍 + 8w 一遍）。
 三点约束：① 切分只在 `load_tus()` 的 `sorted()` 结果上做 `tus[i::n]`，清单顺序唯一确定「谁归哪片」，同一份编译库重复取片稳定，且相邻同目录（往往同样重）的 TU 被摊到不同片上；② 分片**不减覆盖面也不改判据**——任一片红即整门红，缺片等于缺覆盖面，故格式非法 / 索引越界在 configure 期 `FATAL_ERROR`，片内选中 0 个 TU 在 runner 期以退出码 2 拒跑，两层都不许「跑到了但没活儿」被读成「跑过且干净」；③ 每片 JSON 自带 `shard` 与 `tu_total`（切分前的全量条数）自述「本片是全量的哪一份」，`--print-tus` 则只打印本片清单便退出，用来离线核验互斥性与并集完整性（本机实测：Windows LLVM 编译库 817 TU → 6 片分别 137 / 136×5，两两不相交、并集恰等于全量）。
 
-**进度可观测**：runner 启动时先印本片覆盖面分解（总数 / 待分析 / 缓存复放），此后每完成一个 TU 印一行 `[lint] <已处理>/<总数> processed, <未处理> pending | <耗时>s | <文件>`，按真实完成顺序输出，故能从日志直接看出还剩几个、哪个 TU 拖慢了整片。分母含缓存复放的 TU，否则「已处理 + 未处理」会随命中数漂移。`lint` / `lint-fix` 目标用 `USES_TERMINAL` 把命令放进 Ninja 的 console pool、Python 另加 `-u`，绕开「自定义命令 stdout 缓冲到结束才吐」——lint 动辄几十分钟，作业一旦被超时取消，缓冲里的进度会整段丢失，日志只剩一行目标描述；现在即使被取消也能看到停在哪个 TU。
+**进度可观测**：runner 启动时先印本片覆盖面分解（总数 / 待分析 / 缓存复放），此后每完成一个 TU 印一行 `[lint] <已处理>/<总数> processed, <未处理> pending | <耗时>s | exit <码> | <文件>`，按真实完成顺序输出，故能从日志直接看出还剩几个、哪个 TU 拖慢了整片。分母含缓存复放的 TU，否则「已处理 + 未处理」会随命中数漂移。`lint` / `lint-fix` 目标用 `USES_TERMINAL` 把命令放进 Ninja 的 console pool、Python 另加 `-u`，绕开「自定义命令 stdout 缓冲到结束才吐」——lint 动辄几十分钟，作业一旦被超时取消，缓冲里的进度会整段丢失，日志只剩一行目标描述；现在即使被取消也能看到停在哪个 TU。
+
+**每个 TU 的结论按退出码对账（`crashed` 与 `broken` 分开记账）**：干净 TU 在 `--quiet` 下输出为空、退出码 0，故「输出非空」不能当作「分析跑过」的凭据；进程被 OOM killer 杀掉、`abort`、栈溢出时同样一行诊断都不产出，唯一可用的判据是**子进程退出码**。runner 因此把退出码原样带回、归一成五格（`ok` / `broken` / `crashed` / `timeout` / `error`）：`.clang-tidy` 的 `WarningsAsErrors` 为空，有告警不改变退出码，故「退出码 ≠ 0 且没有前端诊断」只可能是「这次分析没给出结论」——记为 `crashed`（附带十六进制退出码 / 信号编号 / `LLVM ERROR:` 原文），与编译失败（`broken`）分开列在汇总里，两者都让整遍红灯并写成 `crashed_tus` / `broken_tus` 两栏。收尾再打一行 `[lint] completeness: <总数> selected | <分析> + <复放> | ok … | broken … | crashed … | timed out … | spawn-failed … | unaccounted 0`：五格相加必须等于总数，缺一格即「没跑到」，与「跑过且干净」在日志里长得不一样。
+
+这条对账直接决定并行跑法能不能信：`--jobs` 越高，内存峰值越容易被系统回收——小 TU 先跑完报了告警，大 TU 被杀，整遍就只剩前者的诊断（本机曾实测同一份 5 TU 清单三次分别得 3 / 3 / 12 条、且 3.3 s 就收工）。判据的注入式自检是 `python tools/check/run_clang_tidy.py --self-test`（六种形态的 `(输出, 退出码)` 直喂归一函数，CTest 用例名 `check_lint_runner_accounting`），它不跑 tidy、不需要构建目录。
+
+**缓存只收「有结论」的结果**：条目携带 `verdict` 字段且只有 `ok` 才被复放，`CACHE_SCHEMA` 参与指纹（格式一变老条目自然落空）。这条是上一条的影子：一次被杀留下的空结果若进了缓存，就会在同一份指纹下被永久复放——本机实测过三阶段复现（`stored 1` → `replayed 1` → 真会报诊断的同指纹 TU 仍 `replayed 1`、根本没分析）。CI 的 `.tidy-cache` 走 `actions/cache` 跨 run 恢复，缓存一旦被污染，假绿会跟着缓存走。
 
 **按改动选集（`tools/check/select_lint_tus.py`）**：分片解决的是「一遍太慢」， 选集解决的是「这一遍里的大多数 TU 与本次改动无关」。输入一份改动清单（`--changed <文件>` 或直接 `--git-diff <ref>`），输出 `selection.json` / `deps.json` / `tus_<i>.txt`，再交给 runner 的 `--tu-list` 消费。判据不变（仍是 0 finding 才过），变的只是「这一轮把判据施加在哪些 TU 上」—— 可行性来自一条事实：clang-tidy 的诊断只可能来自 TU 自身与它读到的头文件，没被挑中的 TU 本轮 不可能因本次改动而产生新告警。
 

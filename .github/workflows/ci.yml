@@ -1513,8 +1513,10 @@ jobs:
     # 240 → 60：6 片后每片约 83 TU（按 4 片实测折算 ≈ 15 分钟 tidy），加 apt 安装 / configure /
     # lint-prereq ≈ 4 分钟；60 分钟留足余量。余量必须留：本轮 TU 编译失败即整片红，慢起来
     # 没有上限——曾有两片各跑满 40 分 17 秒被 40 分钟上限取消，故片数与上限一并放宽。
-    # 每完成一个 TU 的进度（文件 / 已处理 / 未处理 / 耗时）由 run_clang_tidy.py 实时输出，
-    # lint 目标另用 USES_TERMINAL 绕开 Ninja 的 stdout 缓冲，超时也能从日志定位卡在哪个 TU。
+    # 每完成一个 TU 的进度（文件 / 已处理 / 未处理 / 耗时 / 子进程退出码）由 run_clang_tidy.py
+    # 实时输出，lint 目标另用 USES_TERMINAL 绕开 Ninja 的 stdout 缓冲，超时也能从日志定位卡在哪个 TU。
+    # 退出码进进度行是为了事后对账：被杀 / OOM 的子进程一行诊断都不产出，判据只能是退出码
+    # （干净 TU 在 --quiet 下输出本来就为空），收尾的 `completeness` 行会把五格相加与总数比一次。
     # 主遍只跑 PR / master(+main) / 每周定时 / 手动触发；分支推送改由下方 lint-incremental
     # 单 job 增量覆盖（见作业 8i）。
     needs: gate
@@ -1662,7 +1664,7 @@ jobs:
           if [ ! -s "$list" ]; then
             # 空片只在增量模式下合法（子集不够摊满 6 片，脚本已按 --min-tu-per-shard 少分片）。
             # 必须留痕：「没活儿」与「跑过且干净」在日志里长得一模一样。
-            printf '{"idle":true,"mode":"incremental","shard":[%s,%s],"tu_count":0,"tu_total":0,"unique_findings":0,"broken_tus":[],"by_check":[],"by_file":[],"findings":[]}\n' \
+            printf '{"idle":true,"mode":"incremental","shard":[%s,%s],"tu_count":0,"tu_total":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"by_check":[],"by_file":[],"findings":[]}\n' \
               "${{ matrix.shard }}" "${{ matrix.total }}" > build-lint/lint-findings.json
             echo "incremental: no TU assigned to shard ${{ matrix.shard }} (subset smaller than the shard count)"
             exit 0
@@ -1987,7 +1989,7 @@ jobs:
           python3 tools/check/select_lint_tus.py --build-dir build-lint-off --changed changed.txt --changed-only --out-dir build-lint-off/sel --shards 1
           list=build-lint-off/sel/tus_0.txt
           if [ ! -s "$list" ]; then
-            printf '{"idle":true,"mode":"incremental","pass":"DEBUG=OFF","tu_count":0,"unique_findings":0,"broken_tus":[],"findings":[]}\n' > build-lint-off/findings.json
+            printf '{"idle":true,"mode":"incremental","pass":"DEBUG=OFF","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-lint-off/findings.json
           else
             python3 tools/check/run_clang_tidy.py --build-dir build-lint-off --tu-list "$list" --deps build-lint-off/sel/deps.json --cache-dir .tidy-cache-off --json-out build-lint-off/findings.json --jobs 4
           fi
@@ -2008,7 +2010,7 @@ jobs:
           python3 tools/check/select_lint_tus.py --build-dir build-lint-on --changed changed.txt --changed-only --out-dir build-lint-on/sel --shards 1
           list=build-lint-on/sel/tus_0.txt
           if [ ! -s "$list" ]; then
-            printf '{"idle":true,"mode":"incremental","pass":"DEBUG=ON","tu_count":0,"unique_findings":0,"broken_tus":[],"findings":[]}\n' > build-lint-on/findings.json
+            printf '{"idle":true,"mode":"incremental","pass":"DEBUG=ON","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-lint-on/findings.json
           else
             python3 tools/check/run_clang_tidy.py --build-dir build-lint-on --tu-list "$list" --deps build-lint-on/sel/deps.json --cache-dir .tidy-cache-on --json-out build-lint-on/findings.json --jobs 4
           fi
@@ -2038,7 +2040,7 @@ jobs:
           python3 tools/check/select_lint_tus.py --build-dir build-wasm-lint --changed changed.txt --changed-only --out-dir build-wasm-lint/sel --shards 1
           list=build-wasm-lint/sel/tus_0.txt
           if [ ! -s "$list" ]; then
-            printf '{"idle":true,"mode":"incremental","pass":"wasm","tu_count":0,"unique_findings":0,"broken_tus":[],"findings":[]}\n' > build-wasm-lint/findings.json
+            printf '{"idle":true,"mode":"incremental","pass":"wasm","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-wasm-lint/findings.json
           else
             python3 tools/check/run_clang_tidy.py --build-dir build-wasm-lint --emscripten --tu-list "$list" --deps build-wasm-lint/sel/deps.json --cache-dir .tidy-cache-wasm --json-out build-wasm-lint/findings.json --jobs 4
           fi

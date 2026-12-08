@@ -13,6 +13,7 @@ Why this exists instead of LLVM's `run-clang-tidy`:
 Usage:
     run_clang_tidy.py --build-dir build-lint [--jobs N] [--fix] [--checks ...]
     run_clang_tidy.py --build-dir build-wasm --emscripten   # 浏览器编译库（见下）
+    run_clang_tidy.py --self-test                           # 记账判据自检（不跑 tidy）
 
 Why `--emscripten`:
   门禁的覆盖面 = 该编译库里的 TU 与被这些 TU 编译到的代码路径。Emscripten 专属 TU
@@ -25,11 +26,22 @@ Why `--emscripten`:
   写进 <build-dir>/tidy_emscripten/ 再走原有并行/去重/汇总流程。
 
 Exit codes:
-    0  no findings, and every selected TU compiled (or --fix mode completed)
-    1  findings present with the configured severity, or some TU failed to compile / timed out
+    0  no findings, and every selected TU compiled and **reported back** (or --fix mode completed)
+    1  findings present with the configured severity, or some TU failed to compile / timed out /
+       **died without a verdict** (see below)
        (a TU that fails to compile emits **no** `[check]` diagnostics, so "0 findings" would be
        a coverage collapse rather than a clean bill — hence it is a hard failure, not a pass)
     2  usage / environment error (no compile database, clang-tidy missing, broken rewrite)
+
+Why the exit status of each child is tallied (`crashed`, not just `broken`):
+  安静的 TU 在 `--quiet` 下**本来就一行输出都没有**（实测 `clang-tidy -p build --quiet
+  --extra-arg-before=-Wno-unknown-warning-option x.cpp` 干净时 `exit=0` 且输出长度为 0），
+  所以「输出非空」不能当作「分析跑过」的凭据。进程被 OOM killer 杀掉、`abort`、栈溢出
+  崩溃时同样一行诊断都不产出，判据只剩**退出码**：clang-tidy 只有编译失败（已由前端诊断
+  记为 `broken`）才会非零退出，`.clang-tidy` 的 WarningsAsErrors 为空故「有告警」不改变退出码。
+  于是「退出码 ≠ 0 且本 TU 没有被记为 broken」即「这次分析没有给出结论」，记为 `crashed`
+  并按覆盖面塌陷处理（红灯、不写缓存）。这种形态在并行跑法下最容易被误读成干净：小 TU 先
+  跑完报了告警，大 TU 的内存峰值被系统回收，整遍只剩前者的诊断——`--jobs` 越高越容易命中。
 
 Why `--shard=i/n` (分片跑法，CI 门禁用它):
   单遍 clang-tidy 在 4 核 CI runner 上实测 498 TU / 5172s（86 分钟），而 native 门禁要跑
@@ -85,6 +97,15 @@ DIAG = re.compile(r"^(.*?):(\d+):(\d+):\s+(warning|error):\s+(.*?)\s+\[(.+)\]\s*
 # 编译器前端诊断（不含带 [check] 的 tidy 诊断）：带路径与不带路径（如
 # "fatal error: too many errors emitted"、"unable to handle compilation"）两类都要抓。
 FRONT_ERROR = re.compile(r"^(?:(.*?):(\d+):\d+:\s+)?(?:fatal\s+)?error:\s+(.*)$")
+
+# 崩溃形态的原文：LLVM 的 OOM 报文、崩溃提示语、信号处理器的栈转储头。这些行不是编译器
+# 诊断，但足以证明「这个 TU 没跑出结论」；大写 `LLVM ERROR:` 与崩溃提示语都不含小写
+# `error:`，故 FRONT_ERROR 抓不到它们。
+CRASH_HINT = re.compile(r"^(?:LLVM ERROR:|PLEASE submit a bug report|Stack dump:|#\d+\s+0x)")
+
+# 缓存条目格式版本：参与指纹。语义一变就升，老条目自然落为 miss——否则修复前写下的
+# 「死进程 = 干净」会被一直复放（条目里没有 verdict 字段，无法就地判真伪）。
+CACHE_SCHEMA = "lint-cache-2"
 
 # ---- Emscripten 编译库改写（--emscripten）------------------------------------
 # 三元组与驱动注入项：em++ 会在真实 argv 里补 `__EMSCRIPTEN__` 与垫片头目录
@@ -283,7 +304,106 @@ def write_c_tu_config(base_config: str | None, build_dir: str) -> str:
     return dst
 
 
-def run_one(job: tuple[str, str | None, str, bool, str | None]) -> tuple[str, str, float]:
+# 一个 TU 的**结论形态**。判据刻意只看「是否给出了结论」，不看输出长短（干净 TU 在
+# `--quiet` 下输出为空，见模块头的说明）。
+VERDICTS = ("ok", "broken", "crashed", "timeout", "error")
+
+
+def classify_run(out: str, rc: int | None) -> tuple[str, str]:
+    """把一个 TU 的原始输出 + 退出码归一成 `(verdict, detail)`。
+
+    `rc` 为 None 表示「没有退出码可读」——超时与进程起不来这两种脚本自造的哨兵占用了它，
+    缓存复放的条目同样是 None（那时只有一个「上次结论为 ok」的凭据，见 `ResultCache.load`）。
+
+    verdict 的五个取值与 main() 的记账一一对应：
+      ok      给出了结论（干净或有诊断），可入缓存
+      broken  编译器前端报错：有 `error:` 诊断，退出码非零属正常
+      crashed 退出码非零或命中崩溃原文，但没有前端诊断 ⇒ 没有结论
+      timeout 超过单 TU 时限，脚本自造 `__TIMEOUT__`
+      error   进程根本没起来（OSError），脚本自造 `__ERROR__`
+    """
+    if out.startswith("__TIMEOUT__"):
+        return "timeout", out.strip()
+    if out.startswith("__ERROR__"):
+        return "error", out.strip()
+    for line in out.splitlines():
+        s = line.strip()
+        if not s or DIAG.match(s):
+            continue
+        if FRONT_ERROR.match(s):
+            return "broken", s
+        if CRASH_HINT.match(s):
+            return "crashed", s
+    if rc is not None and rc != 0:
+        # Windows 的访问冲突 / 快速失败是 0xC0000000 段的大正数；POSIX 被信号杀掉是负值。
+        if rc < 0:
+            return "crashed", f"killed by signal {-rc} with no compiler diagnostics"
+        return "crashed", f"exit code {rc} (0x{rc & 0xFFFFFFFF:08X}) with no compiler diagnostics"
+    return "ok", ""
+
+
+def store_allowed(verdict: str) -> bool:
+    """只有拿到结论（`ok`）的结果才可入缓存。
+
+    编译失败 / 崩溃 / 超时的输出都是「没有结论」，写进缓存就是把一次覆盖塌陷固化成永久
+    绿灯——同一份指纹下后续每一遍都会复放它，直到 TU 或它的依赖内容变化（见 ResultCache）。
+    """
+    return verdict == "ok"
+
+
+def run_selftest() -> int:
+    """记账判据的自检（注入式变异，不跑真实 clang-tidy）。
+
+    判据是「退出码非零且没有前端诊断 ⇒ 没有结论」，它唯一的证据来源就是进程退出码，故这里
+    把每种形态的 (输出, 退出码) 直接喂给 classify_run 与 store_allowed：改动一旦把崩溃形态
+    重新归成干净（本仓实测过：被杀的子进程只留下空输出），这条自检立刻红。
+    """
+    cases = [
+        # (名字, 输出, 退出码, 期望 verdict)
+        ("clean-empty-output", "", 0, "ok"),
+        ("clean-whitespace-only", "\n\n", 0, "ok"),
+        ("findings", "src/a.cpp:3:5: warning: x [readability-x]\n", 0, "ok"),
+        ("front-error-with-path", "src/a.cpp:3:1: error: 'x.h' file not found\n", 1, "broken"),
+        ("front-error-without-path", "error: unable to handle compilation\n", 1, "broken"),
+        ("silent-kill", "", 3, "crashed"),
+        ("windows-fastfail", "", 3221225477, "crashed"),
+        ("windows-abort", "", 3221225472, "crashed"),
+        ("llvm-oom", "LLVM ERROR: Out of memory\n", 134, "crashed"),
+        ("clang-crash-prompt", "PLEASE submit a bug report to https://github.com/llvm\n", 139, "crashed"),
+        ("stack-dump", "Stack dump:\n#0 0x00007ff in tidy\n", 0, "crashed"),
+        ("killed-by-signal", "", -11, "crashed"),
+        ("killed-mid-stream", "src/a.cpp:3:5: warning: x [readability-x]\n", -9, "crashed"),
+        ("timeout-sentinel", "__TIMEOUT__ src/a.cpp\n", None, "timeout"),
+        ("spawn-failure-sentinel", "__ERROR__ src/a.cpp: WinError 8\n", None, "error"),
+    ]
+    failures: list[str] = []
+    for name, out, rc, want in cases:
+        got, detail = classify_run(out, rc)
+        if got != want:
+            failures.append(f"classify_run({name}) = {got}, want {want} (rc={rc})")
+        if not detail and want != "ok":
+            failures.append(f"classify_run({name}) returned an empty detail")
+    # 缓存侧的硬边界：只有 ok 可入缓存，其余四种都必须是「没有结论」。
+    for verdict in VERDICTS:
+        want = verdict == "ok"
+        if store_allowed(verdict) != want:
+            failures.append(f"store_allowed({verdict}) != {want}")
+    # 细节必须能指认成因：退出码要带十六进制，信号要带编号，否则日志里只剩「crashed」。
+    _, win_detail = classify_run("", 3221225477)
+    if "0xC0000005" not in win_detail:
+        failures.append(f"windows exit code not spelled out: {win_detail!r}")
+    _, sig_detail = classify_run("", -11)
+    if "signal 11" not in sig_detail:
+        failures.append(f"posix signal not spelled out: {sig_detail!r}")
+    if failures:
+        for f in failures:
+            print(f"[FAIL] {f}")
+        return 1
+    print(f"[OK] lint runner accounting selftest: {len(cases) + len(VERDICTS) + 2} checks")
+    return 0
+
+
+def run_one(job: tuple[str, str | None, str, bool, str | None]) -> tuple[str, str, float, int | None]:
     tu, checks, build_dir, do_fix, config = job
     cmd: list[str] = [which("clang-tidy") or "clang-tidy", "-p", build_dir, "--quiet"]
     # 编译库按本仓默认工具链（GCC）生成，其中的 GCC 独有告警选项（如
@@ -303,11 +423,13 @@ def run_one(job: tuple[str, str | None, str, bool, str | None]) -> tuple[str, st
     try:
         r = subprocess.run(cmd, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=1800)
-        return tu, (r.stdout or "") + (r.stderr or ""), time.time() - t0
+        # 退出码必须原样带回：干净 TU 在 `--quiet` 下输出为空，只有退出码能区分「分析过、
+        # 没有告警」与「进程没跑出结论就没了」（判据见 classify_run 与模块头）。
+        return tu, (r.stdout or "") + (r.stderr or ""), time.time() - t0, r.returncode
     except subprocess.TimeoutExpired:
-        return tu, f"__TIMEOUT__ {tu}\n", time.time() - t0
+        return tu, f"__TIMEOUT__ {tu}\n", time.time() - t0, None
     except OSError as exc:
-        return tu, f"__ERROR__ {tu}: {exc}\n", time.time() - t0
+        return tu, f"__ERROR__ {tu}: {exc}\n", time.time() - t0, None
 
 
 def _sha256_file(path: str) -> str:
@@ -326,15 +448,15 @@ def _sha256_file(path: str) -> str:
 class ResultCache:
     """Per-TU clang-tidy result cache: key = content fingerprint, value = raw output.
 
-    指纹覆盖六项：clang-tidy 版本、编译器版本、`.clang-tidy` 内容、该 TU 的编译 argv、
+    指纹覆盖七项：缓存格式版本、clang-tidy 版本、编译器版本、`.clang-tidy` 内容、该 TU 的编译 argv、
     TU 自身内容、以及该 TU 的依赖（由 `--deps` 给出，选集脚本产出）逐文件内容。
     缺任何一项都不缓存——指纹一旦退化成「只看 TU 自身」，改了它包含的头文件却命中
     上一次结果，就是本缓存唯一能造出来的假绿。
 
-    ⚠️ 第二条硬边界：**编译失败与超时的 TU 绝不入缓存**。这类 TU 一条带 `[check]` 的
-    诊断都不产出，「0 告警」于是既可能是真干净、也可能是覆盖面塌了；把这种结果写进
-    缓存，等于把一次偶发塌方固化成永久绿灯。故存储动作排在完成解析、确认该 TU 既未
-    broken 也未超时之后（见 `main()`）。
+    ⚠️ 第二条硬边界：**没有结论的结果（编译失败 / 崩溃 / 超时）绝不入缓存**。这类 TU 一条带
+    `[check]` 的诊断都不产出，「0 告警」于是既可能是真干净、也可能是覆盖面塌了；把这种结果写进
+    缓存，等于把一次偶发塌方固化成永久绿灯。故存储动作排在完成解析、`classify_run` 判为 `ok`
+    之后（见 `main()`），条目里同时落 `verdict`，读取时再校验一遍。
     """
 
     def __init__(self, root: str, deps: dict[str, list[str]], db_argv: dict[str, list[str]],
@@ -366,7 +488,7 @@ class ResultCache:
             return None
         argv = self.db_argv.get(tu, [])
         h = hashlib.sha256()
-        for part in (self.tidy_version, self.config_text, "\x00".join(argv)):
+        for part in (CACHE_SCHEMA, self.tidy_version, self.config_text, "\x00".join(argv)):
             h.update(part.encode("utf-8", "replace"))
             h.update(b"\x00")
         h.update(self._compiler_version(argv[0] if argv else "").encode("utf-8", "replace"))
@@ -391,6 +513,10 @@ class ResultCache:
             return None
         if payload.get("tu") != tu:
             return None
+        # 老条目（无 verdict）与被拒存形态都不复放：`CACHE_SCHEMA` 已经让它们在指纹上落空，
+        # 这一行是第二道闸，防的是「格式对但结论不是 ok」的手写 / 迁移条目。
+        if payload.get("verdict") != "ok":
+            return None
         self.hits += 1
         return payload.get("out", "")
 
@@ -403,7 +529,7 @@ class ResultCache:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"tu": tu, "key": key, "out": out}, fh)
+                json.dump({"tu": tu, "key": key, "verdict": "ok", "out": out}, fh)
             os.replace(tmp, path)  # 原子落盘：并发分片不会读到写了一半的条目
             self.stored += 1
         except OSError as exc:
@@ -412,8 +538,9 @@ class ResultCache:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Parallel clang-tidy runner for Aurora.")
-    ap.add_argument("--build-dir", required=True,
-                    help="CMake build directory containing compile_commands.json")
+    ap.add_argument("--build-dir", default=None,
+                    help="CMake build directory containing compile_commands.json "
+                         "(not needed with --self-test)")
     ap.add_argument("--emscripten", action="store_true",
                     help="the build-dir is an Emscripten build directory: first rewrite its compile "
                          "database into a form native clang-tidy can consume (wasm triple + sysroot, drop PCH), "
@@ -455,7 +582,16 @@ def main() -> int:
     ap.add_argument("--json-out", default=None, help="write findings to this JSON file")
     ap.add_argument("--show", type=int, default=20,
                     help="how many top files to print")
+    ap.add_argument("--self-test", action="store_true",
+                    help="injected-mutation self validation of the accounting rules "
+                         "(classify_run / store_allowed); needs no build dir and runs no tidy")
     a = ap.parse_args()
+
+    if a.self_test:
+        return run_selftest()
+    if not a.build_dir:
+        print("error: --build-dir is required (unless --self-test).", file=sys.stderr)
+        return 2
 
     compile_db = os.path.join(a.build_dir, "compile_commands.json")
     if not os.path.isfile(compile_db):
@@ -607,6 +743,11 @@ def main() -> int:
     # 编译失败（前端 error，无 [check] 标签）单独记账：这类 TU 一条告警都不会产出，
     # 「0 findings」于是既可能是真干净、也可能是覆盖面塌了。两者必须可区分。
     broken: dict[str, str] = {}
+    # 退出码非零 / 命中崩溃原文、却又没有前端诊断的 TU：分析过程没有给出结论（被杀、abort、
+    # OOM）。与 broken 分开记账——两者的处置相同（红灯、不入缓存），但成因不同，日志里必须
+    # 能一眼区分「编译不过」与「根本没跑完」。判据见 classify_run。
+    crashed: dict[str, str] = {}
+    exit_codes: dict[str, int | None] = {}
     t0 = time.time()
     outputs: dict[str, str] = dict(cached_out)
     c_config = ""
@@ -623,20 +764,27 @@ def main() -> int:
             # 才能一直看到「刚跑完的是谁、还剩几个」，也才能从日志里定位拖慢整片的那个 TU。
             futures = [ex.submit(run_one, args) for args in jobs_args]
             for fut in as_completed(futures):
-                tu, out, dt = fut.result()
+                tu, out, dt, rc = fut.result()
                 outputs[tu] = out
+                exit_codes[tu] = rc
                 processed += 1
+                # 完成行带上退出码：某个 TU 被杀时，这一行是唯一能事后对账的凭据（输出为空、
+                # 0.4s 就「完成」的大 TU 在这里一目了然）。
                 print(f"[lint] {processed}/{total_tus} processed, {total_tus - processed} pending | "
-                      f"{dt:.1f}s | {tu}", flush=True)
+                      f"{dt:.1f}s | exit {rc if rc is not None else '?'} | {tu}", flush=True)
     else:
         print(f"[lint] {total_tus}/{total_tus} processed, 0 pending "
               f"(every TU replayed from cache; no analysis this run)", flush=True)
     # 解析一律按 sorted 的 TU 清单顺序进行：缓存复放与真跑的产物在此合流，故去重后记下的
     # 「首发 TU」与全量跑法同一口径（`found_by` 的跨轮次可比性依赖这一点）。
+    # 每个 TU 在这里恰好拿到一个 verdict（五选一），收尾的完整性对账就是数这五格。
+    verdicts: dict[str, str] = {}
     for tu in tus:
         out = outputs.get(tu, "")
-        if out.startswith("__TIMEOUT__") or out.startswith("__ERROR__"):
-            timeouts.append(out.strip())
+        verdict, detail = classify_run(out, exit_codes.get(tu))
+        verdicts[tu] = verdict
+        if verdict in ("timeout", "error"):
+            timeouts.append(detail)
         for line in out.splitlines():
             m = DIAG.match(line.strip())
             if not m:
@@ -663,11 +811,16 @@ def main() -> int:
                 # 诊断路径在另一盘符（如系统头在 C:，仓库在 D:），无法求相对路径
                 rel = np_
             by_area[rel.split("/")[0] if "/" in rel else rel] += 1
+        # 崩溃判定只在「一条前端诊断都没有」时成立：有 `error:` 的已按 broken 记账（成因不同、
+        # 处置相同：红灯且不入缓存）。见 classify_run 的判据说明。
+        if verdict == "crashed":
+            crashed[tu] = detail
     if cache is not None:
         for tu in to_run:
             out = outputs.get(tu, "")
-            if tu in broken or out.startswith("__TIMEOUT__") or out.startswith("__ERROR__"):
-                continue  # 编译失败 / 超时的 TU 绝不入缓存：见 ResultCache 的类注释
+            verdict, _detail = classify_run(out, exit_codes.get(tu))
+            if tu in broken or tu in crashed or not store_allowed(verdict):
+                continue  # 编译失败 / 崩溃 / 超时的 TU 绝不入缓存：见 ResultCache 的类注释
             cache.store(tu, out)
         print(f"[lint] cache: stored {cache.stored}; "
               f"replayed {cache.hits} of {len(tus)} (elapsed {time.time() - t0:.0f}s)", flush=True)
@@ -691,6 +844,22 @@ def main() -> int:
         print(f"[lint] problems: {len(timeouts)}")
         for t in timeouts[:10]:
             print("   ", t)
+    if crashed:
+        print(f"\n[lint] FATAL: {len(crashed)}/{len(tus)} translation units died without a verdict "
+              f"(killed / crashed / out of memory) - their warnings are not tallied; this run's "
+              f"coverage is incomplete (do not treat as 'already clean')")
+        for tu_, msg in list(crashed.items())[:10]:
+            print(f"    {norm(tu_)}: {msg}")
+        if len(crashed) > 10:
+            print(f"    ... {len(crashed) - 10} more TUs")
+    # 逐项对账：选定的每一个 TU 恰好落进五格之一，五格相加必须等于 total。`unaccounted` 非零
+    # 只可能来自「清单里的 TU 没进 verdicts」（脚本自身出错），故它是一条自检而非统计。
+    verdict_counts = Counter(verdicts.values())
+    accounted = sum(verdict_counts.values())
+    print(f"[lint] completeness: {total_tus} selected | {len(to_run)} analysed + "
+          f"{len(cached_out)} replayed | ok {verdict_counts['ok']} | broken {verdict_counts['broken']} | "
+          f"crashed {verdict_counts['crashed']} | timed out {verdict_counts['timeout']} | "
+          f"spawn-failed {verdict_counts['error']} | unaccounted {total_tus - accounted}")
 
     print("\n=== by area ===")
     for k, v in by_area.most_common():
@@ -718,6 +887,9 @@ def main() -> int:
             # 点名豁免的 TU 条数：与 generated_skipped 同口径的自述项（见 lint_db.LINT_EXEMPT_SOURCES）。
             "exempt_skipped": len(exempt_skipped),
             "broken_tus": sorted([[f, m] for f, m in broken.items()]),
+            # 与 broken_tus 并列：退出码非零 / 崩溃原文、但没有任何前端诊断的 TU。两栏都非空
+            # 也合法（同一遍里既有编译失败又有被杀），聚合脚本必须两栏都读。
+            "crashed_tus": sorted([[f, m] for f, m in crashed.items()]),
             "by_check": by_check.most_common(),
             "by_file": by_file.most_common(),
             # 每条 = [文件, 行, check, severity, 消息, 首发 TU]
@@ -730,8 +902,9 @@ def main() -> int:
     if a.fix:
         print("\n[lint] --fix applied; not failing the build (review the diff).")
         return 0
-    # 编译失败的 TU 即便本轮 0 告警也必须红灯：绿灯的含义是「这些 TU 干净」，不是「没跑到」。
-    if broken or timeouts:
+    # 没有结论的 TU 即便本轮 0 告警也必须红灯：绿灯的含义是「这些 TU 干净」，不是「没跑到」。
+    # crashed 与 broken / timeout 同格——被杀 / OOM 同样让这一遍的覆盖面不完整。
+    if broken or timeouts or crashed:
         return 1
     return 1 if blocking else 0
 
