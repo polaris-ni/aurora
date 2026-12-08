@@ -1,8 +1,11 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/widget/data_widgets.h
 /// 测试说明: 覆盖 DataTable/TreeView/ListView
-/// 的构造与单元格访问、选中与排序回调、越界防御、指针命中、布局尺寸、序列化与自描述，含离屏绘制冒烟
+/// 的构造与单元格访问、选中与排序回调、越界防御、指针命中、布局尺寸、序列化与自描述，含离屏绘制冒烟、
+/// 列宽按父约束收口与绘制不越出自身盒
 
+#include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -213,6 +216,47 @@ AURORA_TEST_CASE(data_table_layout_size_matches_content) {
     DataTable empty;
     LayoutEngine::layout(empty, bounded(400.0F, 600.0F));
     AURORA_TEST_CHECK_NEAR(empty.size().height, 32.0F, 1e-3F);  // 仅表头
+}
+
+AURORA_TEST_CASE(data_table_columns_shrink_to_parent_width) {
+    // 声明列宽合计 990 > 父级可用 640：盒子按约束收口，列宽也必须同口径收口，
+    // 否则绘制仍按 990 铺开、覆盖右侧相邻兄弟（详情面板被表格压住的成因）。
+    std::vector<DataColumn> cols{{.label = "A", .width = 300.0F},
+                                 {.label = "B", .width = 220.0F},
+                                 {.label = "C", .width = 200.0F},
+                                 {.label = "D", .width = 230.0F},
+                                 {.label = "E", .width = 40.0F}};
+    std::vector<std::vector<std::string>> rows{{"1", "2", "3", "4", "5"}};
+    DataTable dt{std::move(cols), std::move(rows)};
+    LayoutEngine::layout(dt, bounded(640.0F, 300.0F));
+    AURORA_TEST_CHECK_EQ(dt.size().width, 640.0F);
+}
+
+AURORA_TEST_CASE(data_table_paint_stays_inside_its_bounds) {
+    // 列宽收口后，右侧超出盒宽的像素必须保持画布底色：表格不得画到盒外。
+    std::vector<DataColumn> cols{{.label = "A", .width = 300.0F},
+                                 {.label = "B", .width = 220.0F},
+                                 {.label = "C", .width = 200.0F},
+                                 {.label = "D", .width = 230.0F},
+                                 {.label = "E", .width = 40.0F}};
+    std::vector<std::vector<std::string>> rows{{"1", "2", "3", "4", "5"}};
+    DataTable dt{std::move(cols), std::move(rows)};
+    LayoutEngine::layout(dt, bounded(640.0F, 300.0F));
+
+    Painter p;
+    p.begin(800, 200);
+    p.fill_rect(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 800.0F, .height = 200.0F}},
+                Color{255, 255, 255, 255});
+    const BuildContext ctx;
+    dt.paint(p, Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 640.0F, .height = 60.0F}}, ctx);
+
+    const std::uint8_t *outside = p.data() + ((0 * 800 + 700) * 4);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(outside[0]), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(outside[1]), 255);
+    AURORA_TEST_CHECK_EQ(static_cast<int>(outside[2]), 255);
+    const std::uint8_t *inside = p.data() + ((0 * 800 + 600) * 4);
+    AURORA_TEST_CHECK_TRUE(
+        std::min({static_cast<int>(inside[0]), static_cast<int>(inside[1]), static_cast<int>(inside[2])}) < 255);
 }
 
 AURORA_TEST_CASE(data_table_signal_view_write_through) {

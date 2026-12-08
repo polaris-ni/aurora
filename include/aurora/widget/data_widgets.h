@@ -176,7 +176,16 @@ class DataTable : public Widget {
     static constexpr float AURORA_HEADER_HEIGHT = 32.0F;
     static constexpr float AURORA_ROW_HEIGHT = 28.0F;
 
+    /// @brief 第 `col` 列的本帧生效宽度（绘制与表头命中同一口径）。
+    /// 未布局过（生效列宽表为空）时退回声明列宽，故 paint-before-layout 的调试路径仍有确定取值。
+    /// @param col 列号（调用方已保证 `< columns_.size()`）。
+    /// @return 该列宽（dp，非负）。
+    [[nodiscard]] auto column_extent(std::size_t col) const -> float;
+
     std::vector<DataColumn> columns_;
+    /// @brief 本帧生效列宽：声明列宽之和超过父级可用宽度时按比例收口，否则与声明列宽全同。
+    /// 绘制与表头命中都取这一份，避免「盒子已按约束收口、内容仍按声明列宽画出去」。
+    std::vector<float> effective_widths_;
     std::vector<std::vector<std::string>> rows_;
     State<int> selected_row_{-1};
     int sort_column_ = -1;

@@ -55,15 +55,12 @@ auto DataTable::on_pointer_event(MouseEvent &e) -> void {
     if (e.local_position.y < AURORA_HEADER_HEIGHT) {
         float x = 0.0F;
         for (std::size_t i = 0; i < columns_.size(); ++i) {
-            // 容器类型无法本地确证为顺序容器，operator[] 与 .at() 语义不同（map/json 的 [] 会插入键）
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-            if (e.local_position.x >= x && e.local_position.x < x + columns_[i].width) {
+            const float w = column_extent(i);
+            if (e.local_position.x >= x && e.local_position.x < x + w) {
                 sort_by(static_cast<int>(i));
                 break;
             }
-            // 容器类型无法本地确证为顺序容器，operator[] 与 .at() 语义不同（map/json 的 [] 会插入键）
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-            x += columns_[i].width;
+            x += w;
         }
         e.is_handled = true;
         return;
@@ -107,33 +104,63 @@ auto DataTable::serialize_props(Json &props) const -> void {
 }
 
 auto DataTable::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size {
-    float w = 0.0F;
+    // 声明列宽之和：负值按 0 处理（与绘制侧同口径，避免出现「布局按负宽算、绘制按 0 画」的错位）。
+    float declared = 0.0F;
     for (const auto &col : columns_) {
-        w += col.width;
+        declared += std::max(0.0F, col.width);
+    }
+    // 口径：盒子先按父约束收口，再由同一份约束收口列宽——绘制/命中都不再越过 bounds。
+    // 可用宽度无限（如置于 Scroll 的纵向内容轴）时 declared <= avail 恒成立，列宽原样保留。
+    const float avail = c.max.width;
+    effective_widths_.assign(columns_.size(), 0.0F);
+    if ((declared <= avail) || (declared <= 0.0F)) {
+        for (std::size_t i = 0; i < columns_.size(); ++i) {
+            // 容器类型无法本地确证为顺序容器，operator[] 与 .at() 语义不同（map/json 的 [] 会插入键）
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+            effective_widths_[i] = std::max(0.0F, columns_[i].width);
+        }
+    } else {
+        const float shrink = avail / declared;  // 0 <= shrink < 1
+        for (std::size_t i = 0; i < columns_.size(); ++i) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+            effective_widths_[i] = std::max(0.0F, columns_[i].width) * shrink;
+        }
     }
     const float h = AURORA_HEADER_HEIGHT + (static_cast<float>(rows_.size()) * AURORA_ROW_HEIGHT);
-    return c.constrain(Size{.width = w, .height = h});
+    return c.constrain(Size{.width = std::min(declared, avail), .height = h});
+}
+
+auto DataTable::column_extent(std::size_t col) const -> float {
+    if (effective_widths_.size() == columns_.size()) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+        return effective_widths_[col];
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+    return std::max(0.0F, columns_[col].width);
 }
 
 auto DataTable::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
     const auto &roles = inherit_theme(ctx).roles;
     Font f;
     f.size_pt = 12.0F;
+    // 行数多于可达高度、或列宽之和大于盒宽时，行背景/单元格会画到盒外：一律裁到自身 bounds
+    // （与上一级容器的裁剪口径一致，避免覆盖相邻兄弟）。
+    p.push_clip(bounds);
     // 表头
     const Rect head{.origin = bounds.origin, .size = Size{.width = bounds.size.width, .height = AURORA_HEADER_HEIGHT}};
     p.fill_rect(head, roles.surface_container_low);
     float x = bounds.origin.x;
-    for (const auto &col : columns_) {
+    for (std::size_t i = 0; i < columns_.size(); ++i) {
+        const auto &col = columns_[i];
         std::string label = col.label;
-        // 容器类型无法本地确证为顺序容器，operator[] 与 .at() 语义不同（map/json 的 [] 会插入键）
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-        if (sort_column_ >= 0 && &col == &columns_[static_cast<std::size_t>(sort_column_)]) {
+        if (sort_column_ >= 0 && std::cmp_equal(sort_column_, i)) {
             label += sort_order_ == SortOrder::Ascending ? " ^" : " v";
         }
+        const float w = column_extent(i);
         p.draw_text(Rect{.origin = Point{.x = x + 8.0F, .y = head.origin.y + 8.0F},
-                         .size = Size{.width = col.width - 12.0F, .height = AURORA_HEADER_HEIGHT - 12.0F}},
+                         .size = Size{.width = std::max(0.0F, w - 12.0F), .height = AURORA_HEADER_HEIGHT - 12.0F}},
                     label, f, roles.on_surface_variant);
-        x += col.width;
+        x += w;
     }
     // 行
     const int sel = selected_row_.get();
@@ -150,16 +177,14 @@ auto DataTable::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx
         }
         float cx = bounds.origin.x;
         for (std::size_t ci = 0; ci < columns_.size(); ++ci) {
+            const float w = column_extent(ci);
             p.draw_text(Rect{.origin = Point{.x = cx + 8.0F, .y = ry + 6.0F},
-                             // 容器类型无法本地确证为顺序容器，operator[] 与 .at() 语义不同（map/json 的 [] 会插入键）
-                             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-                             .size = Size{.width = columns_[ci].width - 12.0F, .height = AURORA_ROW_HEIGHT - 10.0F}},
+                             .size = Size{.width = std::max(0.0F, w - 12.0F), .height = AURORA_ROW_HEIGHT - 10.0F}},
                         cell(r, ci), f, roles.on_surface);
-            // 容器类型无法本地确证为顺序容器，operator[] 与 .at() 语义不同（map/json 的 [] 会插入键）
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-            cx += columns_[ci].width;
+            cx += w;
         }
     }
+    p.pop_clip();
 }
 
 auto TreeView::describe_static() -> WidgetDescriptor {
