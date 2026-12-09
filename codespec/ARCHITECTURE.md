@@ -517,7 +517,7 @@ Aurora 内置轻量级运行时性能检测体系，提供帧级指标采集、�
 7. **单线程 UI**：widget 树 / 状态订阅 / 重绘调度只在主线程；`State::set` 仅限主线程。
 8. **头文件尾置返回类型**：所有函数声明 / 定义用 `auto f(...) -> Ret`。
 9. **强类型几何**：尺寸 / 颜色 / 长度使用 `Length` / `Color` / `px()` 等强类型，禁止裸整数隐式转换。
-10. **`RelayoutBoundary` 语义**：`set_relayout_boundary(true)` 的控件成为显式重排边界——布局脏标记冒泡在边界处截断，且 `on_dirty(true)` 走局部重排而非整树重排。**`Scroll` 不得无条件置此标志**：骨架 → 真实内容的切换逻辑位于 `Scroll` 之上的祖先（由下方 `mark_needs_layout` 驱动），若 `Scroll` 成为边界会截断该脏冒泡，使内容切换永不触发（离屏缓冲恒为骨架）。仅在确有「子树自包含、且切换由本控件自身驱动」的语义时才置位。
+10. **`RelayoutBoundary` 语义**：`set_relayout_boundary(true)` 的控件成为显式重排边界——布局脏标记（`needs_layout_`）冒泡在边界处截断，且 `on_dirty(true)` 走局部重排而非整树重排；**布局缓存的向上失效却一路到根**（`Widget::invalidate_layout_ancestors`），因为整树重排分支只调根侧 `layout`、下探靠「缓存有效 ⇒ 子树无脏」短路，若边界标脏时把祖先缓存留旧，同一帧的整树 pass 就在中间边界处被截断，本帧重排请求随后被收尾清空（见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §5.1）。**`Scroll` 不得无条件置此标志**：骨架 → 真实内容的切换逻辑位于 `Scroll` 之上的祖先（由下方 `mark_needs_layout` 驱动），若 `Scroll` 成为边界会截断该脏冒泡，使内容切换永不触发（离屏缓冲恒为骨架）。仅在确有「子树自包含、且切换由本控件自身驱动」的语义时才置位。
 11. **几何权威在 `Node`**：`Widget` 不持有任何几何缓存。
 12. **原生子视图不被合成**：`NativeViewHost` 管理的原生子视图（系统 WebView 等）由窗口系统直接叠加显示，**不参与** `Painter` / `RhiBackend` 的帧录制与回放；aurora 侧只下发几何 / 可见性并按需读取快照像素。命中 / 裁剪 / 重叠一律以宿主窗口系统的实际叠加为准，库内不得假设其被合成进 aurora 帧缓冲。
 13. **平台 socket 头唯一落点不放宽**：`net/socket.cpp` 是 Winsock2 / BSD socket 头的仓内唯一适配 TU——其他 TU（含链路态采集腿这类新增的 OS 查询）不得包含平台 socket 头，也不得为一条查询新增线程。链路态的 Windows 腿（`GetIfTable2` / `GetIpForwardTable2`）因此住在 `socket.cpp`，Linux 腿只读伪文件与 `sysfs`；「多一条 OS 事实要读」不是放宽这条边界的理由。

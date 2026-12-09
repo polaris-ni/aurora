@@ -1718,16 +1718,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
         // 只走一遍祖先链：旧写法先 `mark_needs_layout()` 再从父侧二次传播，父链被重扫两遍、
         // `invalidate_display_list_up` 与 `request_frame` 也各发两次。
         Widget *origin = layout_parent_;
-        for (Widget *p = origin; p != nullptr; p = p->layout_parent_) {
-            p->needs_layout_ = true;
-            p->layout_cache_valid_ = false;
-#ifdef AURORA_ENABLE_DEBUG
-            debug::detail::record_dirty(debug::DirtyKind::Layout, p->type_name(), debug::current_debug_frame(), true);
-#endif
-            if (p->is_relayout_boundary()) {
-                break;
-            }
-        }
+        invalidate_layout_ancestors(/*propagate_needs=*/true);
         // 失效自本控件覆盖到根（一次即可）；发帧以父侧为 origin——子树脏汇聚点看到的是
         // 「父的重排」，与尺寸意图改变的是父分给本控件的盒这一事实一致。
         invalidate_display_list_up();
@@ -1740,6 +1731,31 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
             request_frame(true);
         }
     }
+    /// @brief 沿布局父链失效祖先的布局缓存（**一路到根**），并按需置 `needs_layout_`。
+    ///
+    /// 缓存失效必须到根：整树重排入口（`Window::run_layout` 的整树分支）靠「布局缓存有效 ⇒
+    /// 该子树无脏」短路下探，任何一级祖先留着旧缓存，这次重排就在那里被截断，本控件的
+    /// `on_layout` 整帧不执行；同一帧里已登记的 `dirty_boundaries_` 随后被 `clear()`，
+    /// 请求彻底丢失（表现：数据已变、界面要等下一次无关交互才刷新）。
+    /// 置 `needs_layout_` 仍只到第一个重排边界为止——局部重排分支只按该位定位脏子树，
+    /// 边界以上是否重排由整树入口的缓存决定，不必重复置位。
+    /// @param propagate_needs 是否把 `needs_layout_` 向上置到第一个边界；边界自身标脏时为 false。
+    auto invalidate_layout_ancestors(bool propagate_needs) -> void {
+        bool stop_needs = !propagate_needs;
+        for (Widget *p = layout_parent_; p != nullptr; p = p->layout_parent_) {
+            p->layout_cache_valid_ = false;
+            if (!stop_needs) {
+                p->needs_layout_ = true;
+#ifdef AURORA_ENABLE_DEBUG
+                debug::detail::record_dirty(debug::DirtyKind::Layout, p->type_name(), debug::current_debug_frame(),
+                                            true);
+#endif
+                if (p->is_relayout_boundary()) {
+                    stop_needs = true;
+                }
+            }
+        }
+    }
     /// @brief 布局脏标记的实现体：公开入口 `mark_needs_layout` 委托至此。
     ///        置位后沿布局父链上溯失效祖先布局缓存，并请求一次重排帧。
     /// @param propagated 传播点显式传 true，使 `why_trace` 能区分「业务/状态直接触发的根因」
@@ -1747,17 +1763,11 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     auto mark_needs_layout_impl([[maybe_unused]] bool propagated) -> void {
         needs_layout_ = true;
         layout_cache_valid_ = false;
-        // 沿布局父链**一次**上溯：祖先逐个置位（遇重排边界即止）。旧写法是逐层递归，
-        // 每层回程再各自 `request_frame` 走到根 —— 深度 d 的树上单次标脏即 O(d²) 次
-        // 虚调用与脏回调；动画/状态每帧多次标脏时是主要胶水开销。
-        for (Widget *p = (is_relayout_boundary() ? nullptr : layout_parent_); p != nullptr;
-             p = (p->is_relayout_boundary() ? nullptr : p->layout_parent_)) {
-            p->needs_layout_ = true;
-            p->layout_cache_valid_ = false;
-#ifdef AURORA_ENABLE_DEBUG
-            debug::detail::record_dirty(debug::DirtyKind::Layout, p->type_name(), debug::current_debug_frame(), true);
-#endif
-        }
+        // 沿布局父链**一次**上溯：`needs_layout_` 置到第一个重排边界为止（局部重排据此定位脏子树），
+        // 布局缓存失效则一路到根（见 `invalidate_layout_ancestors`）。
+        // 旧写法是逐层递归，每层回程再各自 `request_frame` 走到根 —— 深度 d 的树上单次标脏即
+        // O(d²) 次虚调用与脏回调；动画/状态每帧多次标脏时是主要胶水开销。
+        invalidate_layout_ancestors(/*propagate_needs=*/!is_relayout_boundary());
         // 缓存失效与发帧请求各只需一次：两者本就沿父链自本控件走到根（见各自实现），
         // 逐层重复调用是同一批祖先上的幂等重扫。
         invalidate_display_list_up();

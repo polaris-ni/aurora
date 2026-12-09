@@ -270,6 +270,7 @@ for col in 0..cols:
 - **缓存键**：`Constraints` 逐字段相等（`min.w, min.h, max.w, max.h`，含供给标记 `loose_width, loose_height`）。
 - **不变量**：若约束未变（`Constraints::operator==` 为真），布局结果不重算。
 - **意义**：避免无效 re-layout，保证帧循环复杂度与脏节点数成正比。
+- **失效范围是两条口径，不是一个**：`needs_layout_`（脏子树定位）只置到第一个重排边界为止；**布局缓存失效必须一路到根**（`Widget::invalidate_layout_ancestors`）。原因在整树重排分支：它只调根侧 `layout`、下探完全依赖「缓存有效 ⇒ 该子树无脏」的短路，若边界自身标脏时把祖先缓存留在旧值，这次重排就在中间某个 boundary 处被截断——本控件 `on_layout` 整帧不执行，同一帧已登记的 `dirty_boundaries_` 又被 `Window::run_layout` 收尾清空，请求彻底丢失（症状：数据已变、界面等下一次无关交互才刷新）。广度只到祖先链、不触后代：祖先重跑自己的 `on_layout`，兄弟分支仍靠缓存短路。
 
 > 布局父链必须闭合：凡在 `on_layout` 中把子节点登记为布局父（`set_layout_parent`）的容器，必须完整登记全部子节点，否则脏标记无法上溯，缓存永不失效。
 

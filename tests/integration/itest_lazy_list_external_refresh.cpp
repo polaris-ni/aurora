@@ -87,6 +87,35 @@ AURORA_TEST_CASE(lazy_list_external_set_count_zero_clears_rows_next_frame) {
     AURORA_TEST_CHECK_EQ(list->live_item_count(), 0U);
 }
 
+AURORA_TEST_CASE(sibling_layout_dirty_does_not_swallow_registered_boundary) {
+    // 同一帧两处脏：列表换数据（重排边界，登记进 dirty_boundaries_）+ 状态栏文本布局脏
+    // （非边界 → 走整树重排分支）。整树入口在「缓存有效的中间边界」处短路下探，
+    // 列表这一支就整帧不被访问，随后 dirty_boundaries_ 被清空 —— 请求彻底丢失。
+    auto list = std::make_shared<au::LazyList>(3, row_builder(), 40.0F);
+    list->set_modifier(au::Modifier{}.expand());
+    auto row = std::make_shared<au::Row>(std::vector<au::Node>{au::Node{list}});
+    row->set_modifier(au::Modifier{}.expand());  // 中间边界：缓存命中时下探在此截断
+    // 状态栏文本两轴都留 WrapContent：`is_relayout_boundary()` 见非 WrapContent 尺寸意图即判边界，
+    // 一旦给它固定高度就会自己登记进 `dirty_boundaries_`、走局部分支，覆不到本例的整树路径。
+    auto status = std::make_shared<au::Text>("3");
+    auto col = std::make_shared<au::Column>(std::vector<au::Node>{au::Node{row}, au::Node{status}});
+    col->set_main_axis_size(au::MainAxisSize::Max);
+    au::Node root{col};
+
+    au::Window win = make_window(600, 400);
+    AURORA_TEST_CHECK(win.present_root(root).ok());
+    AURORA_TEST_CHECK_EQ(list->live_item_count(), 3U);
+
+    list->set_count(100);
+    list->set_item_builder(row_builder());
+    list->invalidate_items();
+    status->set_content("100");
+    status->mark_needs_layout();  // 非边界 origin ⇒ 整树重排分支
+
+    AURORA_TEST_CHECK(win.present_root(root).ok());
+    AURORA_TEST_CHECK(list->live_item_count() >= 10U);
+}
+
 AURORA_TEST_CASE(pending_boundary_relayout_survives_zero_dirty_rect) {
     // 边界重排请求的「绘制脏」可能为空（零尺寸控件 `dirty_bounds()` 是空盒，`dirty_.mark` 直接忽略），
     // 此时只剩 `dirty_boundaries_` 一处记账。帧调度若按「无绘制脏」判空闲，这次重排就被静默丢弃，
