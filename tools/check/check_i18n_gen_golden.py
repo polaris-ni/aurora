@@ -36,7 +36,9 @@ Usage:
 """
 
 import argparse
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -480,6 +482,48 @@ def main():
                 fail("warn-only shape '%s' produced no warning containing %r" % (name, needle))
         note("warn-only shapes: %d legal-but-suspicious templates produced with a warning"
              % len(WARN_CASES))
+
+        # ---- Leg 7: XLIFF 1.2 roundtrip (export every locale, re-import one by one, JSON parity) ----
+        xliff_dir = os.path.join(tmp, "xliff")
+        os.makedirs(xliff_dir)
+        xliff_all = os.path.join(xliff_dir, "fixture.xlf")
+        exported = subprocess.run([exe, "--export-xliff", xliff_all, FIXTURE_BASE, *FIXTURE_LOCALES],
+                                  cwd=repo, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+        if exported.returncode != 0 or not os.path.isfile(xliff_all):
+            fail("--export-xliff failed (exit=%s):\n%s" % (exported.returncode, exported.stderr))
+        else:
+            document = read_bytes(xliff_all).decode("utf-8")
+            starts = [m.start() for m in re.finditer(r"<file ", document)]
+            ends = [m.end() for m in re.finditer(r"</file>", document)]
+            if len(starts) != len(FIXTURE_LOCALES) or len(ends) != len(starts):
+                fail("XLIFF export produced %d <file> for %d locales" % (len(starts), len(FIXTURE_LOCALES)))
+            else:
+                roundtrip_ok = True
+                for index, locale_path in enumerate(FIXTURE_LOCALES):
+                    single = os.path.join(xliff_dir, "single%d.xlf" % index)
+                    write_text(single, "<xliff version=\"1.2\">" + document[starts[index]:ends[index]]
+                               + "</xliff>\n")
+                    out_json = os.path.join(xliff_dir, "single%d.json" % index)
+                    imported = subprocess.run([exe, "--import-xliff", single, out_json], cwd=repo,
+                                              capture_output=True, text=True,
+                                              encoding="utf-8", errors="replace")
+                    if imported.returncode != 0 or not os.path.isfile(out_json):
+                        fail("--import-xliff failed on %s:\n%s" % (rel(locale_path), imported.stderr))
+                        roundtrip_ok = False
+                        break
+                    original = json.loads(read_bytes(locale_path).decode("utf-8"))["messages"]
+                    restored = json.loads(read_bytes(out_json).decode("utf-8"))["messages"]
+                    if restored != original:
+                        missing = sorted(set(original) - set(restored))
+                        extra = sorted(set(restored) - set(original))
+                        fail("XLIFF roundtrip drifted on %s (missing=%s extra=%s)"
+                             % (rel(locale_path), missing, extra))
+                        roundtrip_ok = False
+                        break
+                if roundtrip_ok:
+                    note("xliff roundtrip: %d locale file(s) exported and re-imported without loss"
+                         % len(FIXTURE_LOCALES))
 
     if failures:
         print("[FAIL] i18n golden pipeline check failed:")

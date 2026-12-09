@@ -18,6 +18,7 @@
 #include "aurora/theming/theme_scope.h"  // 派生档回落点：inherit_theme(ctx).type_scale
 #include "aurora/theming/type_scale.h"  // 非正字号兜底取字阶声明默认值，不另立常量
 #include "aurora/widget/props.h"
+#include "aurora/widget/provider.h"  // catalog_of：按环境取词表作用域
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -638,7 +639,7 @@ class Text : public LeafWidget, public TextProps {
     /// @return 解析后的 UTF-8 文本；内容带 key 时查默认字符串表，否则为原文。
     [[nodiscard]] auto resolved_text(const BuildContext &ctx) const -> std::string {
         const auto *lp = ctx.environment<Locale>();
-        return content().resolve(&default_catalog(), (lp != nullptr) ? *lp : Locale{});
+        return content().resolve(&catalog_of(ctx), (lp != nullptr) ? *lp : Locale{});
     }
 
     /// @brief 解析生效文字色：未显式设色时经 ctx 取主题 `on_surface`（ThemeScope 换肤即生效），

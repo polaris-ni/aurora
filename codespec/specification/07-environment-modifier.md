@@ -331,6 +331,8 @@ margin 在 Maximized / FullScreen / tiled 态塌缩为 0（贴边无可拖缝隙
 | `LocalizedString` | 值对象：`text` / `id` / `args` / `localize`。`tr(MessageId, {MessageArg...})` 造本地化值，字面量经隐式构造即非本地化值；`resolve(const MessageCatalog*, const Locale&)` 得最终文本，查表失败回退 `text` |
 | `MessageArg` | 具名参数（名字 + `variant<std::string, std::int64_t, double, CivilDate>`）。占位按名匹配，译文自由调序不会错位（v2 起不再有位置占位与嵌套参数） |
 | `MessageCatalog` | 消息目录：`register_vocabulary` / `load_binary` / `add` / `set_default_locale` / `resolve` / `canonical_name` / `find_by_name` / `missing_translations`。`default_catalog()` 给出进程级实例，内置词表在其中预登记 |
+| `Locale::from_tag` / `parse_preferred_locales` / `match_locale` / `match_locales` | 语言标签解析与可用集合协商（§6.6） |
+| `MessageCatalogProvider` / `catalog_of` / `Window::set_catalog` | 词表作用域注入（§6.7） |
 | `PluralCategory` / `plural_category` / `PluralOperands` | CLDR 表驱动的复数与序数判定（见 §6.1） |
 | `CivilDate` / `DateStyle` / `format_number` / `format_currency` / `format_date` | 本地化格式化（见 §6.1） |
 
@@ -529,6 +531,54 @@ locale 沿 `Environment` 向下传播，两个注入点：
 
 代价是 O(子树) 且只在换帧发生一次，与首帧同量级；稳态帧不经过这条路径，缓存收益不受影响。
 环境值依赖自身布局的控件另有第二条口径：覆写 `can_cache_layout()` 返回 false（见 `04-widget.md`）。
+
+---
+
+### 6.6 locale 解析与协商
+
+宿主拿到的语言信息有三种常见形态：系统设置给的单串（`zh-Hans-CN`）、POSIX 的
+`zh_CN.UTF-8`、浏览器的 `Accept-Language: zh-CN,zh;q=0.9`。共同入口是 `Locale::from_tag` 与
+`parse_preferred_locales`，落到可用集合的匹配由 `match_locale` / `match_locales` 完成：
+
+```cpp
+const au::Locale loc = au::Locale::from_tag("zh_CN.UTF-8");  // zh-CN
+const auto preferred = au::parse_preferred_locales("zh-CN,zh;q=0.9,en;q=0.8");
+const std::array<au::Locale, 2> available{au::Locale{.language = "en"},
+                                          au::Locale{.language = "zh", .region = "CN"}};
+const auto hit = au::match_locales(preferred, available);  // zh-CN；无匹配时为空
+```
+
+口径四条：
+
+- **解析宽松**：`-` 与 `_` 同义，`.` 后编码后缀与 `@` 后修饰符截断，大小写归一（language 小写、
+  script 首字母大写、region 大写）；变体、`x-` 私有段与 `-u-` 扩展丢弃；空串 / `und` / 非法
+  语言段回落 `Locale{}`（`en`），不抛异常。
+- **协商四档**：完整 tag → language-script → language-region → language；四档全落空才退到语言级
+  兜底（script 相同 > region 相同 > 同语言任意变体），同语言多候选保持 `available` 的先后顺序。
+- **无匹配返回空**：不静默取 `available.front()`——把不认识的偏好错配成列表首项，比明确无匹配更
+  难排查；宿主要「总得有个语言」时显式 `.value_or(...)`。
+- **与词表 tag 的口径分工**：`gen_i18n` 对词表里的 locale tag 走**严格校验**（拒扩展与变体、语言
+  限 2–3 字母），因为词表 tag 是构建期契约；`Locale::from_tag` 服务宿主运行期输入，故宽松。两条
+  口径各自有独立判据，不共用实现。
+
+---
+
+### 6.7 词表作用域
+
+控件的文本解析统一走 `catalog_of(ctx)`：环境链上有 `MessageCatalogProvider`
+（`Provider<MessageCatalog *>`）注入且指针非空时用它，否则回落进程级 `default_catalog()`。
+`Window::set_catalog` 提供整窗默认，与 `set_locale` 同构：setter 只存值，`prepare_context` 自下一帧
+起每帧注入，换值那一帧整子树缓存失效；`nullptr` 是有效入参（注入空指针即回落缺省目录，据此撤销
+此前设定的作用域——环境没有撤销接口，靠每帧覆盖实现）。
+
+优先级与 `Locale` 一致：子树 `MessageCatalogProvider`（最近祖先）> 窗口级 `set_catalog` >
+`default_catalog()`。两条注入互不覆盖：换词表不动 locale，换 locale 不动词表。传入的目录须在注入
+作用域生命周期内保持有效，框架只持指针、不做所有权转移。
+
+**边界**：无环境上下文的路径仍走 `default_catalog()`，不随作用域切换——`ReorderableListView` 的读屏
+播报、各控件 `accessibility_label()` 的无 ctx 分支、`descriptor` 的 `$msg` 序列化（规范名 ↔ Id 反查）。
+`RichText` 的布局路径**已纳入**：`layout_rich_text` / `measure_rich_text` 增可选 `catalog` 参数（缺省
+空指针回落缺省目录），控件的 `on_layout` / `on_paint` 传 `&catalog_of(ctx)`。
 
 ---
 

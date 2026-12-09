@@ -462,6 +462,67 @@ auto locale_from_tag(std::string_view tag) -> std::optional<aurora::Locale> {
     return loc;
 }
 
+/// @brief 伪本地化转换：保留模板结构，只改写可翻译字面量。
+///
+/// 占位 `{...}`（含嵌套与引号转义）、`#` 数字占位、`'` 转义对一律原样复制；ASCII 字母每
+/// 第三个追加一次同形（长度约 +33%），整串以 `[!! ... !!]` 包裹（ICU 伪本地化惯例）。
+/// 因此伪语言下参数替换、分支选择与基准语言逐位一致，只放大版面占用，供溢出与截断走查。
+///
+/// @param text 基准模板原文。
+/// @return 等结构、加长后的伪模板。
+auto pseudo_text(std::string_view text) -> std::string {
+    std::string out;
+    out.reserve(((text.size() * 3U) / 2U) + 8U);
+    out += "[!! ";
+    std::size_t letters = 0;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const char c = text[i];
+        // 引号转义：`'` 与紧随其后的结构字符是一个原子，原样保留。
+        if (c == '\'' && i + 1 < text.size()) {
+            out.push_back(c);
+            out.push_back(text[i + 1]);
+            i += 2;
+            continue;
+        }
+        // 占位 / 选择器分支：从 `{` 复制到配对 `}`（计嵌套，转义对不参与计数）。
+        if (c == '{') {
+            std::size_t depth = 0;
+            while (i < text.size()) {
+                const char d = text[i];
+                if (d == '\'' && i + 1 < text.size()) {
+                    out.push_back(d);
+                    out.push_back(text[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                if (d == '{') {
+                    ++depth;
+                }
+                out.push_back(d);
+                ++i;
+                if (d == '}' && --depth == 0) {
+                    break;
+                }
+            }
+            continue;
+        }
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+            out.push_back(c);
+            ++letters;
+            if (letters % 3U == 0U) {
+                out.push_back(c);
+            }
+            ++i;
+            continue;
+        }
+        out.push_back(c);
+        ++i;
+    }
+    out += " !!]";
+    return out;
+}
+
 // ---- 模板结构分析 ----
 
 /// @brief 占位使用记录。
@@ -1407,6 +1468,8 @@ auto run_app(const std::vector<std::string> &args, Diags &diags) -> int {
     const std::string &cpp_namespace = args[2];
     std::uint32_t id_base = AURORA_BUILTIN_RESERVED_SIZE;  // 紧跟内置保留区之后
     bool id_base_from_cli = false;
+    std::string pseudo_tag;
+    bool coverage_strict = false;
     std::vector<std::string> inputs;
     for (std::size_t k = 3; k < args.size(); ++k) {
         if (args[k] == "--id-base") {
@@ -1419,6 +1482,16 @@ auto run_app(const std::vector<std::string> &args, Diags &diags) -> int {
         } else if (args[k].starts_with("--id-base=")) {
             id_base = static_cast<std::uint32_t>(std::strtoul(args[k].substr(10).c_str(), nullptr, 10));
             id_base_from_cli = true;
+        } else if (args[k] == "--pseudo") {
+            if (k + 1 >= args.size()) {
+                err("--pseudo needs a locale tag");
+                return 2;
+            }
+            pseudo_tag = args[++k];
+        } else if (args[k].starts_with("--pseudo=")) {
+            pseudo_tag = args[k].substr(9);
+        } else if (args[k] == "--check-coverage") {
+            coverage_strict = true;
         } else {
             inputs.push_back(args[k]);
         }
@@ -1466,6 +1539,19 @@ auto run_app(const std::vector<std::string> &args, Diags &diags) -> int {
             base_texts.second[e.key] = e.text;
         }
         locales.push_back(std::move(base_texts));
+    }
+    // 伪本地化：以基准语言派生一条同结构、加长过的伪语言词表（布局溢出走查用）。
+    if (!pseudo_tag.empty()) {
+        if (!locale_from_tag(pseudo_tag)) {
+            diags.error(inputs[0], "pseudo locale tag shape is invalid: " + pseudo_tag);
+        } else {
+            LocaleTexts pseudo;
+            pseudo.first = pseudo_tag;
+            for (const Entry &e : base->entries) {
+                pseudo.second[e.key] = pseudo_text(e.text);
+            }
+            locales.push_back(std::move(pseudo));
+        }
     }
     {
         std::set<std::string> seen;
@@ -1579,8 +1665,15 @@ auto run_app(const std::vector<std::string> &args, Diags &diags) -> int {
         }
         if (locale.first != base_loc.tag()) {
             for (const Entry &e : base->entries) {
-                if (!locale.second.contains(e.key)) {
-                    diags.warn(inputs[0], "locale '" + locale.first + "' has no translation for entry '" + e.key + "'");
+                const auto found = locale.second.find(e.key);
+                if (found == locale.second.end() || found->second.empty()) {
+                    if (coverage_strict) {
+                        diags.error(inputs[0],
+                                    "locale '" + locale.first + "' is missing translation for entry '" + e.key + "'");
+                    } else {
+                        diags.warn(inputs[0],
+                                   "locale '" + locale.first + "' has no translation for entry '" + e.key + "'");
+                    }
                 }
             }
         }
@@ -1633,6 +1726,431 @@ auto run_app(const std::vector<std::string> &args, Diags &diags) -> int {
     return 0;
 }
 
+// ---- XLIFF 1.2 交换（翻译工具链通路）----
+
+/// @brief XML 文本转义（五个保留实体）。
+/// @param text 原始文本（模板原文）。
+/// @return 可直接嵌入 `<source>` / `<target>` / 属性的转义串。
+auto xml_escape(std::string_view text) -> std::string {
+    std::string out;
+    out.reserve(text.size() + 8U);
+    for (const char c : text) {
+        switch (c) {
+            case '&':
+                out += "&amp;";
+                break;
+            case '<':
+                out += "&lt;";
+                break;
+            case '>':
+                out += "&gt;";
+                break;
+            case '"':
+                out += "&quot;";
+                break;
+            case '\'':
+                out += "&apos;";
+                break;
+            default:
+                out.push_back(c);
+        }
+    }
+    return out;
+}
+
+/// @brief 把一个码点按 UTF-8 追加到串（数值实体解码用）。
+/// @param out 目标串。
+/// @param cp  码点（调用方已保证 ≤ 0x10FFFF）。
+auto push_codepoint(std::string &out, unsigned cp) -> void {
+    if (cp < 0x80U) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800U) {
+        out.push_back(static_cast<char>(0xC0U | (cp >> 6U)));
+        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+    } else if (cp < 0x10000U) {
+        out.push_back(static_cast<char>(0xE0U | (cp >> 12U)));
+        out.push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+    } else {
+        out.push_back(static_cast<char>(0xF0U | (cp >> 18U)));
+        out.push_back(static_cast<char>(0x80U | ((cp >> 12U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU)));
+        out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+    }
+}
+
+/// @brief XML 实体解码（五实体 + `&#N;` / `&#xH;` 数值引用）；未知实体原样保留。
+/// @param text 含实体的文本。
+/// @return 解码后的文本。
+auto xml_unescape(std::string_view text) -> std::string {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (text[i] != '&') {
+            out.push_back(text[i]);
+            ++i;
+            continue;
+        }
+        const std::size_t semi = text.find(';', i);
+        if (semi == std::string_view::npos) {
+            out.push_back(text[i]);
+            ++i;
+            continue;
+        }
+        const std::string_view ent = text.substr(i + 1, semi - i - 1);
+        bool known = true;
+        if (ent == "lt") {
+            out.push_back('<');
+        } else if (ent == "gt") {
+            out.push_back('>');
+        } else if (ent == "amp") {
+            out.push_back('&');
+        } else if (ent == "quot") {
+            out.push_back('"');
+        } else if (ent == "apos") {
+            out.push_back('\'');
+        } else if (ent.size() > 1U && ent[0] == '#') {
+            const bool hex = ent[1] == 'x' || ent[1] == 'X';
+            const std::string_view digits = ent.substr(hex ? 2U : 1U);
+            const unsigned long cp = std::strtoul(std::string(digits).c_str(), nullptr, hex ? 16 : 10);
+            if (cp <= 0x10FFFFUL) {
+                push_codepoint(out, static_cast<unsigned>(cp));
+            } else {
+                known = false;
+            }
+        } else {
+            known = false;
+        }
+        if (!known) {  // 不认识的实体：保留原文，不猜语义
+            out.push_back(text[i]);
+            ++i;
+            continue;
+        }
+        i = semi + 1;
+    }
+    return out;
+}
+
+/// @brief 从标签文本里取属性值（引号成对，名字前后须是边界，避免命中 `target-language` 的子串）。
+/// @param tag  形如 `<file … target-language="zh-CN">` 的标签文本。
+/// @param name 属性名。
+/// @return 解码后的属性值；缺失或引号未闭合为空。
+auto attr_value(std::string_view tag, std::string_view name) -> std::optional<std::string> {
+    std::size_t pos = 0;
+    while ((pos = tag.find(name, pos)) != std::string_view::npos) {
+        const std::size_t after = pos + name.size();
+        const bool boundary = (pos == 0U) || (std::isalnum(static_cast<unsigned char>(tag[pos - 1U])) == 0);
+        if (!boundary || after >= tag.size() || tag[after] != '=') {
+            pos = after;
+            continue;
+        }
+        const std::size_t q = after + 1U;
+        if (q >= tag.size() || (tag[q] != '"' && tag[q] != '\'')) {
+            return std::nullopt;
+        }
+        const char quote = tag[q];
+        const std::size_t end = tag.find(quote, q + 1U);
+        if (end == std::string_view::npos) {
+            return std::nullopt;
+        }
+        return xml_unescape(tag.substr(q + 1U, end - q - 1U));
+    }
+    return std::nullopt;
+}
+
+/// @brief 去掉内联标记只留文本：跳过 `<…>` 标签（`<ph>` 包裹的占位文本照常拼接），`<![CDATA[…]]>` 取原文。
+/// @param markup 含标签的片段。
+/// @return 纯文本（实体未解码）。
+auto strip_markup(std::string_view markup) -> std::string {
+    std::string out;
+    out.reserve(markup.size());
+    std::size_t i = 0;
+    while (i < markup.size()) {
+        if (markup[i] != '<') {
+            out.push_back(markup[i]);
+            ++i;
+            continue;
+        }
+        constexpr std::string_view k_cdata_open = "<![CDATA[";
+        constexpr std::string_view k_cdata_close = "]]>";
+        if (markup.substr(i, k_cdata_open.size()) == k_cdata_open) {
+            const std::size_t start = i + k_cdata_open.size();
+            const std::size_t end = markup.find(k_cdata_close, start);
+            if (end == std::string_view::npos) {
+                out.append(markup.substr(start));
+                break;
+            }
+            out.append(markup.substr(start, end - start));  // CDATA 内容不做实体解码，含义已由作者锁定
+            i = end + k_cdata_close.size();
+            continue;
+        }
+        const std::size_t end = markup.find('>', i);
+        if (end == std::string_view::npos) {
+            break;
+        }
+        i = end + 1U;
+    }
+    return out;
+}
+
+/// @brief 一条 `<trans-unit>`：规范名 + target 文本；`state="needs-translation"` 的空 target 记为缺译。
+struct XliffUnit {
+    std::string id;  ///< `id` / `resname` 属性
+    std::string target;  ///< `<target>` 内的纯文本
+    bool has_target = false;  ///< 是否有 `<target>` 元素（自闭合也算有，但文本为空）
+};
+
+/// @brief 逐 `<trans-unit>` 解析 target 文本（只认本工具导出的直系形状 + 常见 1.2 内联标记）。
+/// @param body  `<body>` 区域文本。
+/// @param path  源路径（诊断用）。
+/// @param diags 诊断累积器。
+/// @return 单元序列；结构性错误已记 error。
+auto parse_xliff_units(std::string_view body, const std::string &path, Diags &diags) -> std::vector<XliffUnit> {
+    std::vector<XliffUnit> units;
+    std::size_t pos = 0;
+    while ((pos = body.find("<trans-unit", pos)) != std::string_view::npos) {
+        const std::size_t tag_end = body.find('>', pos);
+        if (tag_end == std::string_view::npos) {
+            diags.error(path, "unterminated <trans-unit>");
+            break;
+        }
+        const std::string_view tag = body.substr(pos, tag_end - pos + 1U);
+        const auto id = attr_value(tag, "id");
+        const auto resname = attr_value(tag, "resname");
+        pos = tag_end + 1U;
+        if (!id && !resname) {
+            diags.error(path, "<trans-unit> without id/resname");
+            continue;
+        }
+        // 单元体的右界：先到 `</trans-unit>`，若下一个 `<trans-unit>` 更早则以它为准
+        const std::size_t close = body.find("</trans-unit>", pos);
+        const std::size_t next = body.find("<trans-unit", pos);
+        std::size_t end = body.size();
+        if (close != std::string_view::npos) {
+            end = close;
+        }
+        if (next != std::string_view::npos && next < end) {
+            end = next;
+        }
+        const std::string_view inner = body.substr(pos, end - pos);
+
+        XliffUnit unit;
+        unit.id = id ? *id : *resname;
+        const std::size_t target_pos = inner.find("<target");
+        if (target_pos != std::string_view::npos) {
+            const std::size_t ttag_end = inner.find('>', target_pos);
+            if (ttag_end != std::string_view::npos) {
+                const std::string_view ttag = inner.substr(target_pos, ttag_end - target_pos + 1U);
+                unit.has_target = true;
+                const bool self_closing = ttag.size() >= 2U && ttag[ttag.size() - 2U] == '/';
+                if (!self_closing) {
+                    const std::size_t tclose = inner.find("</target>", ttag_end + 1U);
+                    if (tclose == std::string_view::npos) {
+                        diags.error(path, "unterminated <target> in <trans-unit id='" + unit.id + "'>");
+                    } else {
+                        unit.target = xml_unescape(strip_markup(inner.substr(ttag_end + 1U, tclose - ttag_end - 1U)));
+                    }
+                }
+            }
+        }
+        units.push_back(std::move(unit));
+        pos = end;
+    }
+    return units;
+}
+
+/// @brief JSON 字符串字面量转义（引号 / 反斜杠 / 控制字符；UTF-8 原样保留）。
+/// @param text 原始文本。
+/// @return 不带外层引号的转义串。
+auto json_escape(std::string_view text) -> std::string {
+    std::string out;
+    out.reserve(text.size() + 2U);
+    for (const char c : text) {
+        switch (c) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20U) {
+                    char buf[8] = {};
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+                    out += buf;
+                } else {
+                    out.push_back(c);
+                }
+        }
+    }
+    return out;
+}
+
+/// @brief `--export-xliff <out.xlf> <base.json> [locale.json…]`：每语言一个 `<file>`，占位以 ICU 原文保留。
+/// @param args  含开关在内的完整 argv 切片。
+/// @param diags 诊断累积器。
+/// @return 进程退出码。
+auto run_export_xliff(const std::vector<std::string> &args, Diags &diags) -> int {
+    if (args.size() < 3U) {
+        err("usage: gen_i18n --export-xliff <out.xlf> <base.json> [locale.json...]");
+        return 2;
+    }
+    const std::string &out_path = args[1];
+    auto base = load_base(args[2], diags);
+    if (!base) {
+        (void)diags.report();
+        return 1;
+    }
+    std::vector<LocaleTexts> locales;
+    for (std::size_t k = 3; k < args.size(); ++k) {
+        auto loaded = load_locale_file(args[k], diags);
+        if (!loaded) {
+            (void)diags.report();
+            return 1;
+        }
+        locales.push_back(std::move(*loaded));
+    }
+    if (!diags.report()) {
+        return 1;
+    }
+
+    std::string xml;
+    xml += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+    xml += "<xliff version=\"1.2\">\n";
+    // 内置词条的英文骨架由库的单一来源持有、不在 base.json 里；导出时一并补上，
+    // 否则译文里的内置覆盖项（保留区）会在往返中丢失。
+    std::map<std::string, std::string> sources;
+    for (const Entry &entry : base->entries) {
+        sources[entry.key] = entry.text;
+    }
+    for (std::size_t k = 0; k < aurora::detail::AURORA_BUILTIN_MESSAGE_NAMES.size(); ++k) {
+        sources[std::string(aurora::detail::AURORA_BUILTIN_MESSAGE_NAMES.at(k))] =
+            std::string(aurora::detail::AURORA_BUILTIN_MESSAGE_TEMPLATES.at(k));
+    }
+    std::map<std::string, std::string> descriptions;
+    for (const Entry &entry : base->entries) {
+        if (!entry.description.empty()) {
+            descriptions[entry.key] = entry.description;
+        }
+    }
+    for (const LocaleTexts &locale : locales) {
+        xml += "  <file original=\"" + xml_escape(args[2]) + "\" source-language=\"" + xml_escape(base->locale) +
+               "\" target-language=\"" + xml_escape(locale.first) + "\" datatype=\"plaintext\">\n";
+        xml += "    <body>\n";
+        for (const auto &[key, source] : sources) {
+            const auto found = locale.second.find(key);
+            xml += "      <trans-unit id=\"" + xml_escape(key) + "\" resname=\"" + xml_escape(key) + "\">\n";
+            xml += "        <source>" + xml_escape(source) + "</source>\n";
+            if (const auto desc = descriptions.find(key); desc != descriptions.end()) {
+                xml += "        <note>" + xml_escape(desc->second) + "</note>\n";
+            }
+            if (found != locale.second.end()) {
+                xml += "        <target>" + xml_escape(found->second) + "</target>\n";
+            } else {
+                xml += "        <target state=\"needs-translation\"/>\n";
+            }
+            xml += "      </trans-unit>\n";
+        }
+        xml += "    </body>\n";
+        xml += "  </file>\n";
+    }
+    xml += "</xliff>\n";
+    write_file(out_path, xml, diags);
+    if (diags.errors.empty()) {
+        err("exported: " + std::to_string(locales.size()) + " locale(s), " + std::to_string(base->entries.size()) +
+            " units each -> " + out_path);
+    }
+    return diags.errors.empty() ? 0 : 1;
+}
+
+/// @brief `--import-xliff <in.xlf> <out.json>`：单 `<file>` 的 target 回灌为译文 JSON（空 target 不回灌）。
+/// @param args  含开关在内的完整 argv 切片。
+/// @param diags 诊断累积器。
+/// @return 进程退出码。
+auto run_import_xliff(const std::vector<std::string> &args, Diags &diags) -> int {
+    if (args.size() != 3U) {
+        err("usage: gen_i18n --import-xliff <in.xlf> <out.json>");
+        return 2;
+    }
+    const std::string &in_path = args[1];
+    const std::string &out_path = args[2];
+    const auto raw = read_bytes(in_path, diags);
+    if (!raw) {
+        return 1;
+    }
+    const std::size_t file_pos = raw->find("<file");
+    if (file_pos == std::string::npos) {
+        diags.error(in_path, "no <file> element");
+        return 1;
+    }
+    const std::size_t file_tag_end = raw->find('>', file_pos);
+    if (file_tag_end == std::string::npos) {
+        diags.error(in_path, "unterminated <file>");
+        return 1;
+    }
+    const std::string_view file_tag = std::string_view(*raw).substr(file_pos, file_tag_end - file_pos + 1U);
+    const auto target_lang = attr_value(file_tag, "target-language");
+    if (!target_lang) {
+        diags.error(in_path, "<file> has no target-language");
+        return 1;
+    }
+    if (!locale_from_tag(*target_lang)) {
+        diags.error(in_path, "target-language tag shape is invalid: " + *target_lang);
+        return 1;
+    }
+    if (raw->find("<file", file_tag_end) != std::string::npos) {
+        diags.error(in_path, "multiple <file> elements: split the document by language and import one at a time");
+        return 1;
+    }
+    const std::size_t file_close = raw->find("</file>", file_tag_end);
+    const std::string_view body = std::string_view(*raw).substr(
+        file_tag_end + 1U, (file_close == std::string::npos) ? std::string_view::npos : file_close - file_tag_end - 1U);
+    const std::vector<XliffUnit> units = parse_xliff_units(body, in_path, diags);
+    if (!diags.report()) {
+        return 1;
+    }
+    std::map<std::string, std::string> texts;
+    for (const XliffUnit &unit : units) {
+        if (!unit.has_target || unit.target.empty()) {
+            continue;  // 缺译（自闭合或空 target）不回灌，交给缺译校验去点名
+        }
+        if (!texts.emplace(unit.id, unit.target).second) {
+            diags.error(in_path, "duplicate <trans-unit> id: " + unit.id);
+        }
+    }
+    if (!diags.report()) {
+        return 1;
+    }
+    std::string json;
+    json += "{\n";
+    json += R"(  "locale": ")" + json_escape(*target_lang) + "\",\n";
+    json += "  \"messages\": {\n";
+    bool first = true;
+    for (const auto &[key, text] : texts) {
+        if (!first) {
+            json += ",\n";
+        }
+        first = false;
+        json += "    \"" + json_escape(key) + "\": \"" + json_escape(text) + "\"";
+    }
+    json += "\n  }\n}\n";
+    write_file(out_path, json, diags);
+    if (diags.errors.empty()) {
+        err("imported: " + std::to_string(texts.size()) + " translation(s) for '" + *target_lang + "' -> " + out_path);
+    }
+    return diags.errors.empty() ? 0 : 1;
+}
+
 }  // namespace
 
 // 工具刻意使用异常（string 分配 / ofstream），故不强求 main noexcept（口径同 gen_error_codes）。
@@ -1642,8 +2160,11 @@ auto main(int argc, char **argv) -> int {  // NOLINT(bugprone-exception-escape)
     // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     Diags diags;
     if (args.empty()) {
-        err("usage: gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] <base.json> [locale.json...]");
+        err("usage: gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] [--pseudo TAG] [--check-coverage] "
+            "<base.json> [locale.json...]");
         err("       gen_i18n --emit-builtin <out.hpp> <builtin.json>");
+        err("       gen_i18n --export-xliff <out.xlf> <base.json> [locale.json...]");
+        err("       gen_i18n --import-xliff <in.xlf> <out.json>");
         return 2;
     }
     if (args[0] == "--emit-builtin") {
@@ -1653,8 +2174,15 @@ auto main(int argc, char **argv) -> int {  // NOLINT(bugprone-exception-escape)
         }
         return run_emit_builtin(args[1], args[2], diags);
     }
+    if (args[0] == "--export-xliff") {
+        return run_export_xliff(args, diags);
+    }
+    if (args[0] == "--import-xliff") {
+        return run_import_xliff(args, diags);
+    }
     if (args.size() < 4) {
-        err("usage: gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] <base.json> [locale.json...]");
+        err("usage: gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] [--pseudo TAG] [--check-coverage] "
+            "<base.json> [locale.json...]");
         return 2;
     }
     return run_app(args, diags);

@@ -26,6 +26,7 @@
 #include "aurora/environment/build_context.h"
 #include "aurora/environment/media_query.h"
 #include "aurora/i18n/locale.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/perf/profiler.h"
 #include "aurora/render/detail/paint_timing.h"
 #include "aurora/render/dirty_region.h"
@@ -668,6 +669,27 @@ class Window {
     /// @return 最近一次 `set_locale` 的值；从未显式设定时为 `std::nullopt`。
     [[nodiscard]] auto locale() const -> const std::optional<Locale> & { return locale_; }
 
+    /// @brief 显式设定本窗的词表作用域（帧级根注入，与 `set_locale` 同构）。
+    ///
+    /// 子树内所有经 `catalog_of(ctx)` 解析文本的控件改用本目录；未设定的子树仍回落
+    /// `default_catalog()`。`nullptr` 是有效入参：注入空指针后 `catalog_of` 回落缺省目录，
+    /// 据此可撤销此前设定的作用域（环境没有撤销接口，靠每帧覆盖实现）。
+    ///
+    /// 换表自带一次整子树缓存失效：文本在布局期按环境解析，后代不失效即停在旧词表
+    /// （低频调用，代价可接受）。
+    ///
+    /// @param catalog 生效的消息目录；须在窗口生命周期内保持有效（本窗只存指针，不做所有权转移）。
+    auto set_catalog(MessageCatalog *catalog) -> void {
+        if (catalog_.has_value() && *catalog_ == catalog) {
+            return;  // 同档重推：解算结果不变，不置挂起位
+        }
+        catalog_ = catalog;
+        catalog_pending_ = true;
+    }
+    /// @brief 当前显式设定的窗口级词表（未设定为空）。
+    /// @return 最近一次 `set_catalog` 的指针；从未显式设定时为 `nullptr`。
+    [[nodiscard]] auto catalog() const -> MessageCatalog * { return catalog_.value_or(nullptr); }
+
     /// @brief pump 平台事件（→ 经 Surface::set_event_handler 上抛给 Application
     /// 集中派发，specification/06-app-platform.md §3.1）。
     auto pump_events() const -> void { surface_->poll_platform_events(); }
@@ -977,6 +999,10 @@ class Window {
     /// @brief 换档挂起标志：`set_locale` 置位，`prepare_context` 注入该档的那一帧消费并清零
     ///        （消费时顺带做一次整子树缓存失效，见 `Widget::invalidate_subtree_caches`）。
     bool locale_pending_ = false;
+    /// @brief 应用显式设定的窗口级词表；空表示不注入（控件回落进程级 `default_catalog()`）。
+    std::optional<MessageCatalog *> catalog_;
+    /// @brief 词表换档挂起标志：`set_catalog` 置位，注入那一帧消费并清零（同 `locale_pending_` 口径）。
+    bool catalog_pending_ = false;
     /// @brief 上一帧注入的书写方向（nullopt = 未注入）。用于检出方向换档：
     ///        与 locale / theme 不同，方向没有 setter 置挂起位（它由 locale 或进程级方向派生），
     ///        故判据取「与上一帧注入值不同」——同在 `prepare_context` 里做整子树缓存失效。
@@ -1333,6 +1359,12 @@ class Window {
         if (locale_.has_value()) {
             root_env_.set<Locale>(*locale_);
         }
+        // 注入窗口级词表作用域（`set_catalog` 一旦设定即自下一帧起每帧生效）：子树无
+        // `MessageCatalogProvider` 时控件经 `catalog_of(ctx)` 读到此值；`nullptr` 是有效入参，
+        // 表示回落进程级 `default_catalog()`（环境没有撤销接口，据此覆盖实现「撤销」）。
+        if (catalog_.has_value()) {
+            root_env_.set<MessageCatalog *>(*catalog_);
+        }
         // 书写方向随 locale 走（`set_locale` 一设定即每帧参与）：RTL 语言（ar/he/fa/ur…）开箱即
         // RTL，不必宿主再手工接线 `set_directionality`。三处细节：
         //  - **宿主显式方向优先**：`set_directionality` 置了 `host_set` 就写宿主的档，locale 只
@@ -1362,6 +1394,11 @@ class Window {
         // 显式调用（低频），多清一次只等于一次重排，不影响稳态帧。
         if (locale_pending_) {
             locale_pending_ = false;
+            root.widget().invalidate_subtree_caches();
+        }
+        // 词表换档同理：后代在布局期按环境目录解析文本，不向下失效就停在旧词表那帧的解析结果。
+        if (catalog_pending_) {
+            catalog_pending_ = false;
             root.widget().invalidate_subtree_caches();
         }
         // 主题换档同理：上面 `root_env_.set<Theme>` 已注入新档，但后代的布局 / Display List 缓存

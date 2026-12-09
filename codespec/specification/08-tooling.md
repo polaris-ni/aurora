@@ -658,13 +658,19 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 **CLI 契约**：
 
 ```text
-gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] <base.json> [locale.json...]
+gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] [--pseudo TAG] [--check-coverage] <base.json> [locale.json...]
 gen_i18n --emit-builtin <out.hpp> <builtin.json>
+gen_i18n --export-xliff <out.xlf> <base.json> [locale.json...]
+gen_i18n --import-xliff <in.xlf> <out.json>
 ```
 
 - `base.json` 是**基准语言**档（`locale` 必填，可带 `version` / `id_base`），译文档只含 `locale` + 词条，元数据只在基准侧。
 - 词条可直接置于顶层，也可包在 `messages` 里；`@<key>` 同级对象承载该词条元数据（`placeholders` 与 `description`）。
 - `--id-base` 缺省紧跟内置保留区，且**只能上调**：落进 `[0, 1024)` 直接拒绝（保留区归库内置词条，允许下调等于给未来的内置词条埋撞号风险）。
+- `--pseudo TAG` 以基准语言派生一条伪语言词表并入 bin：占位、选择器分支、`#` 与引用转义原样保留，只对 ASCII 字面量每第三个字母加长一次并以 `[!! … !!]` 包裹（长度约 +33%）。伪模板与基准走同一套结构树比对，故「伪语言能载入、参数仍正确替换」由既有校验一并钉住；用途是布局溢出与文案截断走查。
+- `--check-coverage` 把缺译从 warn 升为 **error**：逐条点名「locale X is missing translation for entry Y」，非零退出且两件产物都不落盘。
+- `--export-xliff` 把基准与各译文导出为 XLIFF 1.2：每语言一个 `<file>`，`<source>` 收基准模板、`<target>` 收译文（缺译写 `state="needs-translation"` 的自闭合元素）；内置保留区的英文骨架与已登记覆盖项一并导出，否则内置译文会在往返中丢失。占位与复数分支以 ICU 原文整体保留在文本里、不拆 `<ph>`，译员改动花括号内会在回灌后的结构比对中被拦下。
+- `--import-xliff` 读单 `<file>` 的 `<target>` 回灌为译文 JSON（`{"locale", "messages"}`，可直接当 `locale.json` 喂给生成模式）；空 target 与自闭合元素不回灌（交给缺译校验点名），多 `<file>`、缺 `target-language`、重复 `id` 一律拒绝且不写产物。
 - 退出码：有 error → 1 且**两件产物都不落盘**（不留半份词表）；只有 warn → 0 并照常产出、逐条打印。
 
 **校验清单（error，全部拦产出）**——模板走的是**运行期同一个解析器**（`src/aurora/i18n/detail/message_engine.h` 直接编入本工具），故「构建期过了」等价于「运行期不会退化成裸模板串」：
@@ -681,9 +687,9 @@ gen_i18n --emit-builtin <out.hpp> <builtin.json>
 
 **确定性**：同一命令重复执行逐字节同输出；译文档在命令行上的**顺序无关**（产物按 locale tag 归档，不按 argv 次序）。这是 golden 可比的前提。
 
-**下游接入**：`cmake/AuroraI18n.cmake` 的 `aurora_i18n_generate(TARGET … NAMESPACE … BASE … LOCALES … OUT_DIR … [ID_BASE n])` 把上面那条命令行包成构建步骤——生成头进 target 源列表，bin `copy_if_different` 到 `$<TARGET_FILE_DIR>`，并给 target 注入 `AURORA_I18N_BIN_PATH` 编译定义（in-tree 唯一消费 leg 是 `demo_i18n`）。
+**下游接入**：`cmake/AuroraI18n.cmake` 的 `aurora_i18n_generate(TARGET … NAMESPACE … BASE … LOCALES … OUT_DIR … [ID_BASE n] [PSEUDO tag] [COVERAGE_STRICT])` 把上面那条命令行包成构建步骤——生成头进 target 源列表，bin `copy_if_different` 到 `$<TARGET_FILE_DIR>`，并给 target 注入 `AURORA_I18N_BIN_PATH` 编译定义（in-tree 唯一消费 leg 是 `demo_i18n`）。`PSEUDO` 与 `COVERAGE_STRICT` 透传为上表两枚开关：前者默认关，后者一经开启即让缺译变成构建失败（宿主可按交付阶段逐项目启用）。
 
-**门禁 `check_i18n_gen_golden`**（`tools/check/check_i18n_gen_golden.py`，需先 `cmake --build build --target gen_i18n`）跑**真实构建产物**而非脚本复刻，共七条腿：① 确定性（两次同字节）② argv 顺序无关 ③ golden 一致（生成后再过 clang-format，与 `generate_error_codes` 同口径；无可用 clang-format 时**只跳头相关腿**，bin 腿与 ①② 不跳）④ 内置词表同源锁（`codespec/i18n_builtin.json` 经 `--emit-builtin` 重出必须等于入库的 `builtin_messages.gen.h`，防手改）⑤ 错误类（每类畸形输入非零退出、诊断点名规则、两件产物均未写）⑥ warn-only 形态（可疑但合法的模板须**零退出 + 有告警**，防 error/warn 口径一边倒）⑦ 非空转（golden / 错误类 / Id 常量条数下限，防 fixture 被清空后全绿）。改词表后刷新 golden：`python tools/check/check_i18n_gen_golden.py build --update`。
+**门禁 `check_i18n_gen_golden`**（`tools/check/check_i18n_gen_golden.py`，需先 `cmake --build build --target gen_i18n`）跑**真实构建产物**而非脚本复刻，共八条腿：① 确定性（两次同字节）② argv 顺序无关 ③ golden 一致（生成后再过 clang-format，与 `generate_error_codes` 同口径；无可用 clang-format 时**只跳头相关腿**，bin 腿与 ①② 不跳）④ 内置词表同源锁（`codespec/i18n_builtin.json` 经 `--emit-builtin` 重出必须等于入库的 `builtin_messages.gen.h`，防手改）⑤ 错误类（每类畸形输入非零退出、诊断点名规则、两件产物均未写）⑥ warn-only 形态（可疑但合法的模板须**零退出 + 有告警**，防 error/warn 口径一边倒）⑦ 非空转（golden / 错误类 / Id 常量条数下限，防 fixture 被清空后全绿）⑧ XLIFF 往返（导出全部语言再逐语言回灌，`messages` 必须与原 JSON 逐键相等——含内置覆盖项）。改词表后刷新 golden：`python tools/check/check_i18n_gen_golden.py build --update`。
 
 > 与 C++ 侧的分工：`tests/integration/itest_i18n_pipeline.cpp` 验「生成件能被 `MessageCatalog` 正确载入并解析」，本门禁验「生成件本身没漂移」。两条都要跑，缺一条就是半边失控。
 

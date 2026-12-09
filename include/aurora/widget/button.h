@@ -19,6 +19,7 @@
 #include "aurora/theming/theme_scope.h"  // inherit_theme
 #include "aurora/theming/type_scale.h"  // 非正字号兜底取字阶声明默认值，不另立常量
 #include "aurora/widget/props.h"
+#include "aurora/widget/provider.h"  // catalog_of：按环境取词表作用域
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -688,7 +689,7 @@ class Button : public LeafWidget, public ButtonProps {
     /// @note Side-effects: reads i18n table
     [[nodiscard]] auto resolved_label(const BuildContext &ctx) const -> std::string {
         const auto *lp = ctx.environment<Locale>();
-        return label().resolve(&default_catalog(), (lp != nullptr) ? *lp : Locale{});
+        return label().resolve(&catalog_of(ctx), (lp != nullptr) ? *lp : Locale{});
     }
 
     /// @brief 绘制居中文字。

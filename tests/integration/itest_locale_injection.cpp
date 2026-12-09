@@ -73,6 +73,29 @@ class LocaleObserver final : public Widget {
     auto on_paint(Painter & /*p*/, const Rect & /*bounds*/, const BuildContext & /*ctx*/) -> void override {}
 };
 
+/// 逐帧记录「按环境词表解析出的显示串」的叶子探针（未登记 / 未命中时读回空串）。
+class CatalogObserver final : public Widget {
+  public:
+    explicit CatalogObserver(MessageId id) : id_(id) {}
+
+    std::vector<std::string> seen;  ///< 每帧一条：布局阶段解析出的显示串。
+
+    [[nodiscard]] auto type_name() const -> const char * override { return "CatalogObserver"; }
+
+  protected:
+    auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        const auto *lp = ctx.environment<Locale>();
+        LocalizedString s = LocalizedString::tr(id_);
+        seen.push_back(s.resolve(&catalog_of(ctx), (lp != nullptr) ? *lp : Locale{}));
+        return c.max;
+    }
+
+    auto on_paint(Painter & /*p*/, const Rect & /*bounds*/, const BuildContext & /*ctx*/) -> void override {}
+
+  private:
+    MessageId id_;  ///< 待解析词条 Id。
+};
+
 /// 按树形取本控件的直接子控件（const 遍历，取首个；无子则 nullptr）。
 [[nodiscard]] auto first_child(const Widget &w) -> const Widget * {
     const Widget *found = nullptr;
@@ -230,6 +253,81 @@ AURORA_TEST_CASE(explicit_host_direction_wins_over_locale) {
         AURORA_TEST_REQUIRE_MSG(probe->seen[1].has_value(), "host switch takes effect on the next frame");
         AURORA_TEST_CHECK_EQ(testing::require_value(probe->seen[1]), TextDirection::LTR);
     }
+}
+
+AURORA_TEST_CASE(window_catalog_reaches_the_tree_from_the_next_frame) {
+    auto win = make_window("catalog_inject");
+    MessageCatalog custom;
+    AURORA_TEST_REQUIRE(custom.register_vocabulary(6144U, std::vector<std::string>{"itest.scoped"}).ok());
+    AURORA_TEST_REQUIRE(custom.add(Locale{.language = "en"}, "itest.scoped", "Scoped text").ok());
+    const MessageId id{6144U};
+
+    auto probe = std::make_shared<CatalogObserver>(id);
+    Node node{probe};
+
+    // 未设定：回落 default_catalog()，该 Id 未登记 → 查表 miss，读回 text（空串）。
+    (void)win->present_root(node);
+    AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 1U);
+    AURORA_TEST_CHECK_EQ(probe->seen[0], std::string(""));
+
+    // setter 只存值；注入自下一次 prepare_context（即下一帧）生效。
+    win->set_catalog(&custom);
+    (void)win->present_root(node);
+    AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 2U);
+    AURORA_TEST_CHECK_EQ(probe->seen[1], std::string("Scoped text"));
+
+    // nullptr 是有效入参：覆盖成空指针后回落缺省目录（等于撤销此前设定的作用域）。
+    win->set_catalog(nullptr);
+    (void)win->present_root(node);
+    AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 3U);
+    AURORA_TEST_CHECK_EQ(probe->seen[2], std::string(""));
+}
+
+AURORA_TEST_CASE(catalog_provider_subtree_still_overrides_window_catalog) {
+    auto win = make_window("catalog_override");
+    // 同一 Id / 同一规范名在两个目录里各登记一条不同模板：命中哪条即证明选中的是哪个目录。
+    MessageCatalog window_catalog;
+    AURORA_TEST_REQUIRE(window_catalog.register_vocabulary(7168U, std::vector<std::string>{"itest.scope2"}).ok());
+    AURORA_TEST_REQUIRE(window_catalog.add(Locale{.language = "en"}, "itest.scope2", "Window text").ok());
+    MessageCatalog subtree_catalog;
+    AURORA_TEST_REQUIRE(subtree_catalog.register_vocabulary(7168U, std::vector<std::string>{"itest.scope2"}).ok());
+    AURORA_TEST_REQUIRE(subtree_catalog.add(Locale{.language = "en"}, "itest.scope2", "Subtree text").ok());
+    const MessageId id{7168U};
+
+    win->set_catalog(&window_catalog);
+    auto probe = std::make_shared<CatalogObserver>(id);
+    Node node{MessageCatalogProvider{&subtree_catalog, Node{probe}}};
+    (void)win->present_root(node);
+
+    AURORA_TEST_REQUIRE_EQ(probe->seen.size(), 1U);
+    AURORA_TEST_CHECK_EQ(probe->seen[0], std::string("Subtree text"));
+}
+
+AURORA_TEST_CASE(window_catalog_drives_rich_text_layout) {
+    // RichText 在布局期按环境词表解析（`&catalog_of(ctx)`）：换窗口级目录后，同一片段源
+    // 落出不同译文，宽度随之改变——证明布局路径确实走了作用域而非缺省目录。
+    auto win = make_window("catalog_rich_text");
+    MessageCatalog short_catalog;
+    AURORA_TEST_REQUIRE(short_catalog.register_vocabulary(10240U, std::vector<std::string>{"itest.rt"}).ok());
+    AURORA_TEST_REQUIRE(short_catalog.add(Locale{.language = "en"}, "itest.rt", "ok").ok());
+    MessageCatalog long_catalog;
+    AURORA_TEST_REQUIRE(long_catalog.register_vocabulary(10240U, std::vector<std::string>{"itest.rt"}).ok());
+    AURORA_TEST_REQUIRE(long_catalog.add(Locale{.language = "en"}, "itest.rt", "a much longer scoped sentence").ok());
+    const MessageId id{10240U};
+
+    const std::vector<TextSpan> spans{TextSpan{.text = LocalizedString::tr(id), .font = Font{.size_pt = 18.0F}}};
+    Node node{RichText{spans}};
+
+    win->set_catalog(&short_catalog);
+    (void)win->present_root(node);
+    const float short_width = node.widget().size().width;
+
+    win->set_catalog(&long_catalog);
+    (void)win->present_root(node);
+    const float long_width = node.widget().size().width;
+
+    AURORA_TEST_CHECK_TRUE(short_width > 0.0F);
+    AURORA_TEST_CHECK_TRUE(long_width > short_width);
 }
 
 }  // namespace aurora::test_cases::itest_locale_injection

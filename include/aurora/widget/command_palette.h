@@ -26,6 +26,7 @@
 #include "aurora/theming/theme_scope.h"
 #include "aurora/widget/descriptor.h"
 #include "aurora/widget/props_io.h"
+#include "aurora/widget/provider.h"  // catalog_of：按环境取词表作用域
 #include "aurora/widget/text_input.h"
 #include "aurora/widget/widget.h"
 
@@ -727,7 +728,9 @@ class CommandPalette : public Container {
     [[nodiscard]] static auto lookup_text(MessageId id, const std::string &fallback, const BuildContext &ctx)
         -> std::string {
         const auto *lp = ctx.environment<Locale>();
-        return lookup_text(id, fallback, (lp != nullptr) ? *lp : Locale{});
+        LocalizedString s = LocalizedString::tr(id);
+        s.text = fallback;  // 查表失败即用 text 兜底
+        return s.resolve(&catalog_of(ctx), (lp != nullptr) ? *lp : Locale{});
     }
 
     /// @brief 按当前 key / 覆盖值重算两处上屏文案，并把占位符同步进内置搜索框。

@@ -701,7 +701,7 @@ CI 配置位于 `.github/workflows/`：
 | Win32 宿主的 DPI / dp↔物理换算 | `check_dpi_single_source`（换算只许在 `to_physical` / `to_logical`，DPI 只许在 `refresh_scale()` 读）；建窗尺寸那一项另跑真机探针 `aurora_verify_win32_dpi` | `specification/08-tooling.md` §8.2 |
 | GLFW / Wayland 的缩放变化上报 | 真机探针 `aurora_verify_glfw_dpi`（自动段注入 `WM_DPICHANGED`，人工段未做记 PENDING MANUAL） | `specification/08-tooling.md` §8.2「缩放变化上报的跨后端现状」 |
 | 字符串字面量 | `check_no_cjk_literals` | `CODING_STANDARDS.md` §14 |
-| i18n 词表数据（`codespec/i18n_builtin.json`、`gen_i18n` 及其 fixture、`AUM1` 布局） | `check_i18n_gen_golden`（先 `--target gen_i18n`；确定性 / 参数序无关 / golden 逐字节 / 内置同源锁 / 错误类不落盘 / warn-only / 非空转七条腿）+ `itest_i18n_pipeline` | `specification/08-tooling.md`（CLI 与校验）、`specification/07-environment-modifier.md` §6（值模型与 bin 布局） |
+| i18n 词表数据（`codespec/i18n_builtin.json`、`gen_i18n` 及其 fixture、`AUM1` 布局） | `check_i18n_gen_golden`（先 `--target gen_i18n`；确定性 / 参数序无关 / golden 逐字节 / 内置同源锁 / 错误类不落盘 / warn-only / 非空转 / XLIFF 往返八条腿）+ `itest_i18n_pipeline` | `specification/08-tooling.md`（CLI 与校验）、`specification/07-environment-modifier.md` §6（值模型与 bin 布局） |
 | NOLINT 豁免排版 | `check_nolint_layout` | `CODING_STANDARDS.md` §5.2 |
 | `third_party/` vendored 依赖升级 / `codespec/third_party_versions.json` | `check_third_party_versions`（清单为版本唯一真值源：逐条以声明正则从源码解析版本并比对；清单为空、缺字段、名字重复、源文件缺失、正则 0 命中或多命中、版本漂移、覆盖不全、libjpeg-turbo CMake 镜像不一致均硬失败；输出全 ASCII） | `specification/08-tooling.md`、`THIRD_PARTY_LICENSES.md`、本文件 §14.6 |
 | `.github/workflows/` 的 `env:` 折叠标量 | `check_workflow_yaml`（只查 `env:` 下折叠标量的 `#` 行与含 `#` 的值——字面块 `run: \|` 内的 `#` 是合法 shell 注释不受影响；另做不依赖第三方解析库的结构自检：顶层键 / tab 缩进 / 重复键 / 零命中守卫，PyYAML 可用时追加 `safe_load`） | `specification/08-tooling.md`、`CODING_STANDARDS.md` §10.5 |

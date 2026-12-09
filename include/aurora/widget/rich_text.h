@@ -15,6 +15,7 @@
 #include "aurora/state/read_only_state.h"
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：未显式设色时取主题角色
+#include "aurora/widget/provider.h"  // catalog_of：按环境取词表作用域
 #include "aurora/widget/text_span.h"
 #include "aurora/widget/widget.h"
 
@@ -68,10 +69,12 @@ inline auto split_words(const std::string &s) -> std::vector<std::string> {
 /// 两阶段布局）。
 /// @param spans     文本片段序列；每片自带文本/字体/颜色
 /// @param max_width 换行约束宽度（dp），行宽（含空格间隙）超出即另起一行
-/// @param loc       i18n locale，片段文本经 `default_catalog()` 解析时用
+/// @param loc       i18n locale，片段文本解析时用
+/// @param catalog   解析用的词表；空指针回落进程级 `default_catalog()`
 /// @return 布局完成的行集合：每行含单词序列（带实测宽度）与 y/height；空输入至少返回一行
-inline auto layout_rich_text(const std::vector<TextSpan> &spans, float max_width, const Locale &loc)
-    -> std::vector<detail::RichLine> {
+inline auto layout_rich_text(const std::vector<TextSpan> &spans, float max_width, const Locale &loc,
+                             const MessageCatalog *catalog = nullptr) -> std::vector<detail::RichLine> {
+    const MessageCatalog &source = (catalog != nullptr) ? *catalog : default_catalog();
     std::vector<detail::RichLine> lines;  // 已封行的结果集
     detail::RichLine cur;  // 正在填充的当前行
     float cur_w = 0.0F;  // 当前行已占用宽度（含空格间隙）
@@ -81,7 +84,7 @@ inline auto layout_rich_text(const std::vector<TextSpan> &spans, float max_width
     };  // 该字号下空格宽度
 
     for (const auto &span : spans) {
-        const std::string s = span.text.resolve(&default_catalog(), loc);
+        const std::string s = span.text.resolve(&source, loc);
         const std::vector<std::string> words = detail::split_words(s);
         for (const auto &word : words) {
             const float w = render::FontEngine::measure_width(word, span.font);
@@ -121,10 +124,11 @@ inline auto layout_rich_text(const std::vector<TextSpan> &spans, float max_width
 /// @param spans     文本片段序列（同 `layout_rich_text`）
 /// @param max_width 换行约束宽度（dp）
 /// @param loc       i18n locale，缺省 `Locale{}`
+/// @param catalog   解析用的词表；空指针回落进程级 `default_catalog()`
 /// @return 宽度=最宽行（含空格间隙），高度=各行高之和
-inline auto measure_rich_text(const std::vector<TextSpan> &spans, float max_width, const Locale &loc = Locale{})
-    -> Size {
-    const std::vector<detail::RichLine> lines = layout_rich_text(spans, max_width, loc);
+inline auto measure_rich_text(const std::vector<TextSpan> &spans, float max_width, const Locale &loc = Locale{},
+                              const MessageCatalog *catalog = nullptr) -> Size {
+    const std::vector<detail::RichLine> lines = layout_rich_text(spans, max_width, loc, catalog);
     float w = 0.0F;  // 最宽行的实测宽度
     float h = 0.0F;  // 行高累加的总高度
     for (const auto &line : lines) {
@@ -297,7 +301,7 @@ class RichText : public LeafWidget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         const Locale loc = (ctx.environment<Locale>() != nullptr) ? *ctx.environment<Locale>() : Locale{};
-        lines_ = layout_rich_text(spans_.get(), c.max.width, loc);
+        lines_ = layout_rich_text(spans_.get(), c.max.width, loc, &catalog_of(ctx));
         float w = 0.0F;
         float h = 0.0F;
         for (const auto &line : lines_) {
@@ -317,7 +321,7 @@ class RichText : public LeafWidget {
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         if (lines_.empty()) {
             const Locale loc = (ctx.environment<Locale>() != nullptr) ? *ctx.environment<Locale>() : Locale{};
-            lines_ = layout_rich_text(spans_.get(), bounds.size.width, loc);
+            lines_ = layout_rich_text(spans_.get(), bounds.size.width, loc, &catalog_of(ctx));
         }
         const Color fg = resolve_text_color(ctx);  // 未显式设色的片段回落此值（再回落主题 on_surface）
         float y = bounds.origin.y;

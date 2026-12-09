@@ -4,6 +4,7 @@
 #include "aurora/environment/environment.h"
 #include "aurora/environment/media_query.h"
 #include "aurora/i18n/locale.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/state/state.h"
 #include "aurora/theming/theme.h"
 #include "aurora/widget/widget.h"
@@ -36,6 +37,12 @@ template <>
 inline auto provider_type_name<MediaQuery>() -> const char * {
     return "MediaQueryProvider";
 }
+/// @brief `MessageCatalog *` 特化：返回词表作用域 Provider 的类型名。
+/// @return "MessageCatalogProvider"。
+template <>
+inline auto provider_type_name<MessageCatalog *>() -> const char * {
+    return "MessageCatalogProvider";
+}
 
 /// @brief 注入值的类型名（描述符的载荷格）：默认无载荷，未特化的 `T` 发空串。
 ///
@@ -65,6 +72,12 @@ inline auto provider_payload_type<Locale>() -> const char * {
 template <>
 inline auto provider_payload_type<MediaQuery>() -> const char * {
     return "MediaQuery";
+}
+/// @brief `MessageCatalog *` 特化：词表作用域 Provider 的载荷类型名。
+/// @return "MessageCatalog"。
+template <>
+inline auto provider_payload_type<MessageCatalog *>() -> const char * {
+    return "MessageCatalog";
 }
 
 /// @brief 载荷的传入通道显示串：三枚已登记 Provider 同形（注入值只占构造式第一个位置参数）。
@@ -210,5 +223,28 @@ using ThemeProvider = Provider<Theme>;
 using LocaleProvider = Provider<Locale>;
 /// @brief 便捷别名：注入设备度量（specification/07-environment-modifier.md §3.1 / 安卓 MediaQuery）。
 using MediaQueryProvider = Provider<MediaQuery>;
+/// @brief 便捷别名：注入词表作用域（specification/07-environment-modifier.md §6）。
+///
+/// 传入的目录须在子树生命周期内保持有效（`Provider` 只持有指针，不做所有权转移）；
+/// 未注入的子树回落进程级 `default_catalog()`。
+using MessageCatalogProvider = Provider<MessageCatalog *>;
+
+/// @brief 从构建上下文取当前消息目录。
+///
+/// 环境链上有 `MessageCatalogProvider` 注入（且指针非空）时用它，否则回落 `default_catalog()`。
+/// 控件在布局 / 绘制期解析文本一律走本函数，宿主因此可以按子树、按窗口切换词表，
+/// 而不必替换进程级单例。
+///
+/// @param ctx 构建上下文。
+/// @return 生效的消息目录引用（生命周期由注入方或进程级单例持有）。
+/// @note Thread: main-thread only
+/// @note Side-effects: none
+/// @note Rebuildable: no
+[[nodiscard]] inline auto catalog_of(const BuildContext &ctx) -> MessageCatalog & {
+    if (MessageCatalog *const *slot = ctx.environment<MessageCatalog *>(); slot != nullptr && *slot != nullptr) {
+        return **slot;
+    }
+    return default_catalog();
+}
 
 }  // namespace aurora
