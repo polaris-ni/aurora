@@ -48,13 +48,15 @@ AURORA_TEST_CASE(resolve_with_invalid_id_falls_back_to_text) {
     AURORA_TEST_CHECK_EQ(ls.resolve(&catalog, aurora::Locale{}), std::string("orphan"));
 }
 
-AURORA_TEST_CASE(equality_compares_text_and_id_only) {
-    // == 口径：text 与 id 逐项相等；args/localize 不参与（与旧版 text+key 口径对位）。
+AURORA_TEST_CASE(equality_compares_text_id_args_and_localize) {
+    // == 口径：text / id / args / localize 四字段逐项相等；只换实参必须判为不等。
     const auto a = aurora::LocalizedString::tr(aurora::MessageId{1});
     const auto b = aurora::LocalizedString::tr(aurora::MessageId{1});
     AURORA_TEST_CHECK(a == b);
     const auto with_args = aurora::LocalizedString::tr(aurora::MessageId{1}, {{"n", std::int64_t{1}}});
-    AURORA_TEST_CHECK(a == with_args);  // args 不参与比较
+    AURORA_TEST_CHECK(a != with_args);  // args 参与比较
+    const auto with_args2 = aurora::LocalizedString::tr(aurora::MessageId{1}, {{"n", std::int64_t{2}}});
+    AURORA_TEST_CHECK(with_args != with_args2);  // 同词条、只换实参 ⇒ 不等
     const auto other = aurora::LocalizedString::tr(aurora::MessageId{2});
     AURORA_TEST_CHECK(a != other);
     const aurora::LocalizedString literal{"same"};

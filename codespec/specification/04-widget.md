@@ -320,6 +320,18 @@ au::Text("Welcome").font_size(24).bold();
 字面档（`set_label("Save")`）不受影响：非本地化的 `LocalizedString` 经 `resolve()` 原样返回 `text`，与查表路径
 输出等价。宽度缓存按「上次测量所用的显示串」比对失效：显示串变化即重测，不复用另一 locale 下的旧宽。
 
+**词条入参的统一口径（属性面收 `LocalizedString` 的边界）**：`Text` / `Button` 的正文与标签以 `LocalizedString`
+入行、由控件在布局 / 绘制期按当前 locale 解析；其余属性面此前只收 `std::string`，调用点只能自行 `resolve()`。
+现已补齐同形重载：`TextInputProps::set_placeholder`、`Icon` / `IconButton::set_semantic_label`、
+`FormField` 的 `LocalizedValidator`（`std::function<LocalizedString(const std::string &)>`）、
+`SegmentedControl` / `RadioGroup` 的选项列表、`ExpansionPanel` 的标题，均可直接交词条。
+
+这些入口在**设置 / 构造 / 验证当时**按 `default_catalog()` 与 `Locale{}` 解析成字面文本，不保留词条句柄——
+因此语言热切换需重建控件或重新 `validate()`，与「启动期钉区域」的既有用法一致；需要随 locale 自动重解析的
+控件仍只有 `Text` / `Button`。为避免花括号初始化在 `std::vector<std::string>` 与 `std::vector<LocalizedString>`
+两个构造间产生歧义，同批补了 `const char *` 精确匹配重载（`SegmentedControl` / `RadioGroup` 用
+`std::initializer_list<const char *>`，`ExpansionPanel` / `set_placeholder` / `set_semantic_label` 用 `const char *`）。
+
 ### 3.3 布局容器
 
 | 控件 | 关键属性 |
@@ -418,9 +430,9 @@ au::Text("Welcome").font_size(24).bold();
 | `BottomNavBar` | 导航项 `items`（每项含 icon 绘制器与 label）与回调 `on_select` 是控件本体的槽位（不可序列化）；属性表七行——`selected_index` / `bar_height`（常量档，无参读件）与 `background_color` / `divider_color` / `selected_color` / `unselected_color` / `pill_color`（活令牌档，带上下文读件）；按项等分宽度布局（已表态的行才进序列化，`items` 含绘制器故不入 JSON） |
 | `TitleBar` | 自绘标题栏 / CSD |
 | `WindowResizeGrip` | 无边框窗口的拖边缩放（`widget/window_resize_grip.h`）：单子容器，把「在窗口边缘按下」翻译成 `WindowChrome::begin_resize(edge)`；唯一属性 `band`（边缘带厚度 dp，默认 6，非正值关闭手势）。八档边档（四边 + 四角，角落取两倍带宽、优先于边缘）配四档光标，带内按下即发起系统级缩放并消费该事件、带外一律透传给子件；`WindowMode` 非 `Normal`（最大化 / 全屏 / 最小化）时整条不命中。自身零绘制 |
-| `ToolBar` / `MenuBar` / `TabBar` | 工具栏 / 菜单条 / 标签页。`ToolBar` 已迁到属性单一声明形态（§2.5）：六行 `bar_height`（默认 48dp）/ `gap`（8dp）/ `padding`（`EdgeInsets`，默认 `0/12/0/12`）/ `background_color`（活令牌档，回落 `roles.surface`）/ `divider_thickness`（0 = 不画，默认 0）/ `divider_color`（回落 `roles.outline_variant`，`requires_prop("divider_thickness")`）。底色与底边分隔线各由这两行决定，默认外观即设计稿口径（`surface` + 零描边 + `padding: 0 12px`），旧观感用 `.set_divider_thickness(1.0F)` 表态 |
+| `ToolBar` / `MenuBar` / `TabBar` | 工具栏 / 菜单条 / 标签页。`ToolBar` 已迁到属性单一声明形态（§2.5）：六行 `bar_height`（默认 48dp）/ `gap`（8dp）/ `padding`（`EdgeInsets`，默认 `0/12/0/12`）/ `background_color`（活令牌档，回落 `roles.surface`）/ `divider_thickness`（0 = 不画，默认 0）/ `divider_color`（回落 `roles.outline_variant`，`requires_prop("divider_thickness")`）。底色与底边分隔线各由这两行决定，默认外观即设计稿口径（`surface` + 零描边 + `padding: 0 12px`），旧观感用 `.set_divider_thickness(1.0F)` 表态。子项按父宽有界测量，`flex_weight > 0` 的子项（`Spacer` / `.expand()`）瓜分剩余宽度，右端分组不会被推出可视区 |
 | `TabBody` | 标签内容体（`widget/recipes.h`，`detail` 命名空间）：按 `selected` 索引显示对应页，随状态刷新；与 `TabBar` 配套使用 |
-| `StatusBar` | 底部状态栏（`widget/toolbar.h`）；已迁到属性单一声明形态，六行与 `ToolBar` 同形：`bar_height`（默认 34dp）、`gap`（16dp）、`padding`（`EdgeInsets`，默认 `2/16/10/16`）、`background_color`（回落 `roles.surface`）、`divider_thickness`（默认 0）、`divider_color`（回落 `roles.outline_variant`）；顶边分隔线只在厚度为正时上屏；子项在「栏高减上下内边距」的内容带内垂直居中（设计稿的不对称内边距因此可表达），尾项右对齐 |
+| `StatusBar` | 底部状态栏（`widget/toolbar.h`）；已迁到属性单一声明形态，六行与 `ToolBar` 同形：`bar_height`（默认 34dp）、`gap`（16dp）、`padding`（`EdgeInsets`，默认 `2/16/10/16`）、`background_color`（回落 `roles.surface`）、`divider_thickness`（默认 0）、`divider_color`（回落 `roles.outline_variant`）；顶边分隔线只在厚度为正时上屏；子项在「栏高减上下内边距」的内容带内垂直居中（设计稿的不对称内边距因此可表达），按父宽有界测量并支持 flex（`Spacer` 把其后分组推到右端）；无弹性子项时尾项保留右对齐 |
 | `Dialog` / `Popup` / `ToastHost` | 对话框 / 弹出层 / 轻提示宿主（`ToastHost::show(text, duration_ms)` 投放）。**Dialog 的几何与命中契约**：打开态 `on_layout` 把居中后的内容盒写入 `children_[0]`（几何权威唯一在 `Node::bounds_`），`on_paint` 直接读该盒落笔、遮罩按自身 bounds 铺满——两处各算一遍居中必然分叉。命中分两区：内容盒内下降到内容子树（按钮等可交互控件正常命中）；内容盒外（遮罩区）**本控件自身入链吸收该次点击、不下落穿透**到对话框下方的视口，且**不触发** `on_close_`（遮罩吸收 ≠ 取消）。关闭态命中链恒为空，即便上帧 `bounds` 仍有效。`show()` / `close()` / `set_content()` 均须标布局脏（`on_layout` 以 `open_` 为分支且布局缓存只看约束相等，不标脏则开/关切换与换内容都会被缓存跳过），并**同时标绘制脏**：可见态由 `open_` 直接决定（不是响应式属性），只标布局脏时「不重排的局部重绘」路径会重放关闭态的旧显示列表，遮罩不出现或关不掉。焦点作用域：`show` / `close` 经 `resolve_focus_manager(*this)` push/pop（不是直读 `current_focus_manager()`——开关常在派发栈外发生，解析契约见 [`05-event-navigation.md`](05-event-navigation.md) §4.1），只弹**自己压过**的那一帧（未入树时 `show()` 跳过压栈，`close()` 也不得削掉宿主的既有作用域） |
 | `ProgressDialog` | 模态进度对话框（`widget/drawer.h`）；`message`、`progress`（0..1，-1 = 不确定态）、`open`、`cancellable`；回调 `on_cancel` |
 | `OverlayHost` | 浮层宿主（`widget/popup.h`）；`add_overlay(Node)` 追加浮层并返回**可移除序号**（`std::optional<std::size_t>`，宿主尚无基础内容时为 `std::nullopt`——此时新节点落在序号 0，而 0 恒被解释为**基础内容**、`remove_overlay` 拒收，返回它等于给调用方一个永远删不掉的下标），`remove_overlay(index)` 拒收 0 与越界序号；允许多子 |

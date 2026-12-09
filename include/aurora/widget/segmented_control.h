@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <utility>
@@ -9,6 +10,8 @@
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
 #include "aurora/core/types.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme.h"
@@ -39,6 +42,19 @@ class SegmentedControl : public LeafWidget {
     /// @param selected 初始选中序号（0 起，默认 0）。
     explicit SegmentedControl(std::vector<std::string> segments, int selected = 0)
         : segments_(std::move(segments)), selected_(selected) {}
+
+    /// @brief 以字面分段列表构造（`const char *` 精确匹配，避免花括号初始化歧义）。
+    /// @param segments 各分段字面文本。
+    /// @param selected 初始选中序号（0 起，默认 0）。
+    SegmentedControl(std::initializer_list<const char *> segments, int selected = 0)
+        : SegmentedControl(std::vector<std::string>(segments.begin(), segments.end()), selected) {}
+
+    /// @brief 以词条分段列表构造（构造时刻即解析为当前区域文本）。
+    /// @param segments 各分段词条。
+    /// @param selected 初始选中序号（0 起，默认 0）。
+    /// @note 文本在构造时固定，不随语言热切换；切换语言需重建控件。
+    explicit SegmentedControl(std::vector<LocalizedString> segments, int selected = 0)
+        : SegmentedControl(resolve_segments(std::move(segments)), selected) {}
 
     /// @brief 类型标识。
     /// @return 类型名字符串 "SegmentedControl"。
@@ -324,6 +340,19 @@ class SegmentedControl : public LeafWidget {
         if (props.contains("enabled")) {
             enabled_ = props.at("enabled")->as_or<bool>(false);
         }
+    }
+
+  private:
+    /// @brief 把词条列表解析为当前区域文本列表。
+    /// @param segments 词条分段列表。
+    /// @return 等长字面文本列表。
+    static auto resolve_segments(std::vector<LocalizedString> segments) -> std::vector<std::string> {
+        std::vector<std::string> out;
+        out.reserve(segments.size());
+        for (const auto &s : segments) {
+            out.push_back(s.resolve(&default_catalog(), Locale{}));
+        }
+        return out;
     }
 
   protected:

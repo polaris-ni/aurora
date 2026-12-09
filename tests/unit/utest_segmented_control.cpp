@@ -267,4 +267,11 @@ AURORA_TEST_CASE(font_size_follows_type_scale_when_unset) {
     AURORA_TEST_CHECK_FALSE(cleared.contains("font_size"));  // 对照：非法值确实清了表态
 }
 
+AURORA_TEST_CASE(segmented_control_accepts_localized_segments) {
+    // 回归 AI-018：分段列表可交词条，构造时刻解析为当前区域文本。
+    SegmentedControl sc(std::vector<LocalizedString>{LocalizedString{"Low"}, LocalizedString{"High"}});
+    AURORA_TEST_CHECK_EQ(sc.segments().size(), static_cast<std::size_t>(2));
+    AURORA_TEST_CHECK_EQ(sc.segments()[1], std::string{"High"});
+}
+
 }  // namespace aurora::test_cases::utest_segmented_control

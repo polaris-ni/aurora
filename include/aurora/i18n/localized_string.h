@@ -42,6 +42,10 @@ struct MessageArg {
     /// @param arg_name 参数名。
     /// @param v 日期值。
     MessageArg(std::string arg_name, CivilDate v) : name(std::move(arg_name)), value(v) {}
+
+    /// @brief 相等性比较：名字与值逐项比较（默认实现）。
+    /// @return 名字与值都相等时为 true。
+    friend auto operator==(const MessageArg &, const MessageArg &) -> bool = default;
 };
 
 /// @brief 可本地化字符串（i18n 运行时，specification/07-environment-modifier.md §6 国际化）。
@@ -88,10 +92,15 @@ struct LocalizedString {
     /// @return text.c_str()；注意不是 resolve 之后的显示文本。
     [[nodiscard]] auto c_str() const -> const char * { return text.c_str(); }
 
-    /// @brief 相等性比较：比较 text 与 id 两字段（不含 args 与 localize，与旧版口径一致）。
+    /// @brief 相等性比较：text / id / args / localize 四字段逐项比较。
+    ///
+    /// 具名参数参与比较是有意为之：`computed` 的默认等价策略就取本相等性，同一条词条只换实参
+    /// （如 `{count} items` 的计数）必须判为变化，否则响应式文案会停在首帧的值。
     /// @param o 待比较的另一实例。
-    /// @return text 与 id 均相等时为 true。
-    auto operator==(const LocalizedString &o) const -> bool { return text == o.text && id == o.id; }
+    /// @return 四字段均相等时为 true。
+    auto operator==(const LocalizedString &o) const -> bool {
+        return text == o.text && id == o.id && args == o.args && localize == o.localize;
+    }
 
     /// @brief 解析为最终显示字符串：localize 且目录命中 → 引擎格式化；否则回退 `text`。
     ///

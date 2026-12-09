@@ -17,6 +17,7 @@
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"
 #include "aurora/widget/button.h"
+#include "aurora/widget/spacer.h"
 #include "aurora/widget/text.h"
 #include "aurora/widget/toolbar.h"
 #include "framework/aurora_test.h"
@@ -178,6 +179,43 @@ AURORA_TEST_CASE(toolbar_layout_orders_and_centers_children) {
     // 默认上下内边距为 0 ⇒ 在整条 48 栏内垂直居中。
     AURORA_TEST_CHECK_NEAR(b0.origin.y, (48.0F - b0.size.height) * 0.5F, 1e-3F);
     AURORA_TEST_CHECK_TRUE(b0.origin.y > 0.0F);
+}
+
+AURORA_TEST_CASE(toolbar_spacer_keeps_tail_group_visible) {
+    // 回归：旧实现按无界宽测量子项，`Spacer` 取到无穷宽，右端分组被整段推出可视区。
+    std::vector<Node> kids;
+    kids.emplace_back(Button{"L"});
+    kids.emplace_back(Spacer{});
+    kids.emplace_back(Button{"R"});
+    ToolBar tb{std::move(kids)};
+
+    laid_out(tb, 640.0F, 480.0F);
+    const auto &nodes = tb.child_nodes();
+    AURORA_TEST_REQUIRE_EQ(nodes.size(), 3U);
+    const Rect left = nodes[0].bounds();
+    const Rect right = nodes[2].bounds();
+    AURORA_TEST_CHECK_NEAR(left.origin.x, 12.0F, 1e-3F);
+    // 右项贴住右内边距（padding.right 默认 12），且确实落在栏内。
+    AURORA_TEST_CHECK_NEAR(right.origin.x + right.size.width, 640.0F - 12.0F, 1e-3F);
+    AURORA_TEST_CHECK_TRUE(right.origin.x > left.origin.x + left.size.width);
+    AURORA_TEST_CHECK_TRUE(nodes[1].bounds().size.width > 0.0F);  // Spacer 分到了剩余宽度
+}
+
+AURORA_TEST_CASE(statusbar_spacer_pushes_tail_to_right_edge) {
+    std::vector<Node> kids;
+    kids.emplace_back(Text{"status"});
+    kids.emplace_back(Spacer{});
+    kids.emplace_back(Text{"summary"});
+    kids.emplace_back(Text{"UTF-8"});
+    StatusBar sb{std::move(kids)};
+
+    laid_out(sb, 800.0F, 480.0F);
+    const auto &nodes = sb.child_nodes();
+    AURORA_TEST_REQUIRE_EQ(nodes.size(), 4U);
+    const Rect tail = nodes.back().bounds();
+    // 右项贴住右内边距（StatusBar 默认 padding.right = 16），且确实落在栏内。
+    AURORA_TEST_CHECK_NEAR(tail.origin.x + tail.size.width, 800.0F - 16.0F, 1e-3F);
+    AURORA_TEST_CHECK_TRUE(nodes[1].bounds().size.width > 0.0F);
 }
 
 AURORA_TEST_CASE(toolbar_padding_writer_moves_first_child) {

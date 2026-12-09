@@ -376,4 +376,11 @@ AURORA_TEST_CASE(font_size_follows_type_scale_when_unset) {
     AURORA_TEST_CHECK_NEAR(restored.effective_font_size(BuildContext{}), 14.0F, 1e-4F);
 }
 
+AURORA_TEST_CASE(radio_group_accepts_localized_options) {
+    // 回归 AI-018：选项列表可交词条，构造时刻解析为当前区域文本。
+    RadioGroup rg(std::vector<LocalizedString>{LocalizedString{"Keep"}, LocalizedString{"Replace"}});
+    AURORA_TEST_CHECK_EQ(rg.option_count(), static_cast<std::size_t>(2));
+    AURORA_TEST_CHECK_EQ(rg.selected().get(), 0);
+}
+
 }  // namespace aurora::test_cases::utest_radio_spin

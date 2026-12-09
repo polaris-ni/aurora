@@ -6,6 +6,8 @@
 #include <string>
 
 #include "aurora/core/color.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/icon/icon.h"
 #include "aurora/theming/theme.h"
 #include "aurora/widget/props_io.h"
@@ -43,25 +45,35 @@ class Icon : public LeafWidget {
     /// @brief 设置语义名（链式）；与 `IconData` 字面互斥，后者优先。
     /// @param name 语义名（ASCII snake_case）。
     /// @return 自身引用。
-    auto set_icon(std::string name) -> Icon & {
+    auto set_icon(std::string name) & -> Icon & {
         icon_name_ = std::move(name);
         icon_data_.reset();
         return *this;
     }
 
+    /// @brief 右值链式：设置语义名后按值交出自身。
+    /// @param name 语义名。
+    /// @return 移出的新实例。
+    auto set_icon(std::string name) && -> Icon { return std::move(set_icon(std::move(name))); }
+
     /// @brief 设置 `IconData` 字面（链式）；覆盖语义名。
     /// @param data 图标数据（字形或 SVG）。
     /// @return 自身引用。
-    auto set_icon(icon::IconData data) -> Icon & {
+    auto set_icon(icon::IconData data) & -> Icon & {
         icon_data_ = std::move(data);
         icon_name_.clear();
         return *this;
     }
 
+    /// @brief 右值链式：设置 `IconData` 后按值交出自身。
+    /// @param data 图标数据。
+    /// @return 移出的新实例。
+    auto set_icon(icon::IconData data) && -> Icon { return std::move(set_icon(std::move(data))); }
+
     /// @brief 设置盒尺寸（dp，正方形）；变更经 `mark_size_intent_changed` 触发父侧重排。
     /// @param dp 目标边长（dp）；跨两档以上跨度时绘制引入光学中心垂直补偿。
     /// @return 自身引用。
-    auto set_size(float dp) -> Icon & {
+    auto set_size(float dp) & -> Icon & {
         if (size_pt_ == dp) {
             return *this;
         }
@@ -73,24 +85,57 @@ class Icon : public LeafWidget {
     /// @brief 设置盒尺寸（按基准档，链式）。
     /// @param s 基准档（`IconSize`：16/20/24/32 dp）。
     /// @return 自身引用。
-    auto set_size(IconSize s) -> Icon & { return set_size(static_cast<float>(s)); }
+    auto set_size(IconSize s) & -> Icon & { return set_size(static_cast<float>(s)); }
+
+    /// @brief 右值链式：设置盒尺寸后按值交出自身，可直接一步构造进 `Node`。
+    /// @param dp 目标边长（dp）。
+    /// @return 移出的新实例（`au::Node{au::Icon(name).set_size(16)}` 因此成立）。
+    auto set_size(float dp) && -> Icon { return std::move(set_size(dp)); }
+
+    /// @brief 右值链式：按基准档设尺寸后按值交出自身。
+    /// @param s 基准档（`IconSize`）。
+    /// @return 移出的新实例。
+    auto set_size(IconSize s) && -> Icon { return std::move(set_size(s)); }
 
     /// @brief 设置着色（链式）；空 = 跟随主题 `on_surface_variant`。
     /// @param c 显式着色；`std::nullopt` 回落主题角色。
     /// @return 自身引用。
-    auto set_color(std::optional<Color> c) -> Icon & {
+    auto set_color(std::optional<Color> c) & -> Icon & {
         color_ = c;
         mark_needs_paint();
         return *this;
     }
 
+    /// @brief 右值链式：设置着色后按值交出自身。
+    /// @param c 显式着色。
+    /// @return 移出的新实例。
+    auto set_color(std::optional<Color> c) && -> Icon { return std::move(set_color(std::move(c))); }
+
     /// @brief 设置无障碍语义标注（链式）；非空时才进语义树。
     /// @param label 语义标签（UTF-8）；空 = 纯装饰。
     /// @return 自身引用。
-    auto set_semantic_label(std::string label) -> Icon & {
+    auto set_semantic_label(std::string label) & -> Icon & {
         semantic_label_ = std::move(label);
         return *this;
     }
+
+    /// @brief 设置字面语义标注（`const char *` 精确匹配，避免与词条重载歧义）。
+    /// @param label 语义标签（UTF-8）。
+    /// @return 自身引用。
+    auto set_semantic_label(const char *label) & -> Icon & { return set_semantic_label(std::string{label}); }
+
+    /// @brief 设置词条化语义标注（设置时刻即解析为当前区域文本）。
+    /// @param label 语义词条；空串回落为纯装饰。
+    /// @return 自身引用。
+    /// @note 解析发生在设置时刻，不随语言热切换。
+    auto set_semantic_label(const LocalizedString &label) & -> Icon & {
+        return set_semantic_label(label.resolve(&default_catalog(), Locale{}));
+    }
+
+    /// @brief 右值链式：设置语义标注后按值交出自身。
+    /// @param label 语义标签。
+    /// @return 移出的新实例。
+    auto set_semantic_label(std::string label) && -> Icon { return std::move(set_semantic_label(std::move(label))); }
 
     /// @brief 类型名。
     /// @return C 字符串 "Icon"。
@@ -223,26 +268,37 @@ class IconButton : public LeafWidget {
     /// @brief 设置图标语义名（链式）；与 `IconData` 字面互斥，后者优先。
     /// @param name 语义名（ASCII snake_case，须已注册到 `IconRegistry`）。
     /// @return 自身引用。
-    auto set_icon(std::string name) -> IconButton & {
+    auto set_icon(std::string name) & -> IconButton & {
         icon_name_ = std::move(name);
         icon_data_.reset();
         mark_needs_paint();
         return *this;
     }
+
+    /// @brief 右值链式：设置语义名后按值交出自身。
+    /// @param name 语义名。
+    /// @return 移出的新实例。
+    auto set_icon(std::string name) && -> IconButton { return std::move(set_icon(std::move(name))); }
+
     /// @brief 设置 `IconData` 字面（链式）；覆盖语义名。
     /// @param data 图标数据（字形或 SVG）。
     /// @return 自身引用。
-    auto set_icon(icon::IconData data) -> IconButton & {
+    auto set_icon(icon::IconData data) & -> IconButton & {
         icon_data_ = std::move(data);
         icon_name_.clear();
         mark_needs_paint();
         return *this;
     }
 
+    /// @brief 右值链式：设置 `IconData` 后按值交出自身。
+    /// @param data 图标数据。
+    /// @return 移出的新实例。
+    auto set_icon(icon::IconData data) && -> IconButton { return std::move(set_icon(std::move(data))); }
+
     /// @brief 设置图标盒尺寸（dp，链式）；变更经 `mark_size_intent_changed` 触发父侧重排。
     /// @param dp 目标边长（dp）。
     /// @return 自身引用。
-    auto set_size(float dp) -> IconButton & {
+    auto set_size(float dp) & -> IconButton & {
         if (size_pt_ == dp) {
             return *this;
         }
@@ -254,42 +310,87 @@ class IconButton : public LeafWidget {
     /// @brief 设置图标盒尺寸（按基准档，链式）。
     /// @param s 基准档（`IconSize`：16/20/24/32 dp）。
     /// @return 自身引用。
-    auto set_size(IconSize s) -> IconButton & { return set_size(static_cast<float>(s)); }
+    auto set_size(IconSize s) & -> IconButton & { return set_size(static_cast<float>(s)); }
+
+    /// @brief 右值链式：设置图标盒尺寸后按值交出自身（一步构造进 `Node`）。
+    /// @param dp 目标边长（dp）。
+    /// @return 移出的新实例。
+    auto set_size(float dp) && -> IconButton { return std::move(set_size(dp)); }
+
+    /// @brief 右值链式：按基准档设尺寸后按值交出自身。
+    /// @param s 基准档（`IconSize`）。
+    /// @return 移出的新实例。
+    auto set_size(IconSize s) && -> IconButton { return std::move(set_size(s)); }
 
     /// @brief 设置内边距（dp，链式）；点击区 = 图标盒 + 两侧内边距。
     /// @param dp 内边距（dp，非负）。
     /// @return 自身引用。
-    auto set_padding(float dp) -> IconButton & {
+    auto set_padding(float dp) & -> IconButton & {
         padding_ = dp;
         mark_size_intent_changed();
         return *this;
     }
 
+    /// @brief 右值链式：设置内边距后按值交出自身。
+    /// @param dp 内边距（dp）。
+    /// @return 移出的新实例。
+    auto set_padding(float dp) && -> IconButton { return std::move(set_padding(dp)); }
+
     /// @brief 设置显式着色（链式）；空 = 跟随主题角色按启用/悬停/按下/禁用四态取色。
     /// @param c 显式着色；`std::nullopt` 回落四态主题角色。
     /// @return 自身引用。
-    auto set_color(std::optional<Color> c) -> IconButton & {
+    auto set_color(std::optional<Color> c) & -> IconButton & {
         color_ = c;
         mark_needs_paint();
         return *this;
     }
 
+    /// @brief 右值链式：设置着色后按值交出自身。
+    /// @param c 显式着色。
+    /// @return 移出的新实例。
+    auto set_color(std::optional<Color> c) && -> IconButton { return std::move(set_color(std::move(c))); }
+
     /// @brief 设置无障碍语义标注（链式）。
     /// @param label 语义标签（UTF-8）；经 `accessibility_label()` 进语义树。
     /// @return 自身引用。
-    auto set_semantic_label(std::string label) -> IconButton & {
+    auto set_semantic_label(std::string label) & -> IconButton & {
         semantic_label_ = std::move(label);
         return *this;
+    }
+
+    /// @brief 设置字面语义标注（`const char *` 精确匹配，避免与词条重载歧义）。
+    /// @param label 语义标签（UTF-8）。
+    /// @return 自身引用。
+    auto set_semantic_label(const char *label) & -> IconButton & { return set_semantic_label(std::string{label}); }
+
+    /// @brief 设置词条化语义标注（设置时刻即解析为当前区域文本）。
+    /// @param label 语义词条；空串回落为无标注。
+    /// @return 自身引用。
+    /// @note 解析发生在设置时刻，不随语言热切换。
+    auto set_semantic_label(const LocalizedString &label) & -> IconButton & {
+        return set_semantic_label(label.resolve(&default_catalog(), Locale{}));
+    }
+
+    /// @brief 右值链式：设置语义标注后按值交出自身。
+    /// @param label 语义标签。
+    /// @return 移出的新实例。
+    auto set_semantic_label(std::string label) && -> IconButton {
+        return std::move(set_semantic_label(std::move(label)));
     }
 
     /// @brief 设置是否启用（链式）；禁用态降级绘制、吞掉点击且不作为点击目标。
     /// @param v 启用为 true。
     /// @return 自身引用。
-    auto set_enabled(bool v) -> IconButton & {
+    auto set_enabled(bool v) & -> IconButton & {
         enabled_ = v;
         mark_needs_paint();
         return *this;
     }
+
+    /// @brief 右值链式：设置启用位后按值交出自身。
+    /// @param v 启用为 true。
+    /// @return 移出的新实例。
+    auto set_enabled(bool v) && -> IconButton { return std::move(set_enabled(v)); }
 
     /// @brief 点击回调（同步派发）。
     std::function<void()> on_click;  ///< 点击回调。 NOLINT
@@ -297,10 +398,15 @@ class IconButton : public LeafWidget {
     /// @brief 设置点击回调（链式）；经 `activate()` 在 Release 且未拖拽/未长按时同步派发。
     /// @param fn 回调（`std::function` 空即可撤销）。
     /// @return 自身引用。
-    auto set_on_click(std::function<void()> fn) -> IconButton & {
+    auto set_on_click(std::function<void()> fn) & -> IconButton & {
         on_click = std::move(fn);
         return *this;
     }
+
+    /// @brief 右值链式：设置点击回调后按值交出自身。
+    /// @param fn 回调。
+    /// @return 移出的新实例。
+    auto set_on_click(std::function<void()> fn) && -> IconButton { return std::move(set_on_click(std::move(fn))); }
 
     /// @brief 类型名。
     /// @return C 字符串 "IconButton"。

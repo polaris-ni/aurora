@@ -153,19 +153,29 @@ auto settle_provide_requests(bool answer_with_provide) -> void {
     }
     for (auto &request : all) {
         std::function<Result<std::vector<std::uint8_t>>(const std::string &)> provide;
+        std::function<Result<std::vector<std::uint8_t>>()> contents;
         if (answer_with_provide) {
             auto &session = drag_session();
             const std::scoped_lock lock{session.mutex};
-            if (session.active && session.offer.provide) {
+            if (session.active && request.file_index >= 0) {
+                const std::size_t index = static_cast<std::size_t>(request.file_index);
+                if (session.offer.files.size() > index) {
+                    contents = session.offer.files[index].contents;  // 锁外调用：同 `provide`
+                }
+            } else if (session.active && session.offer.provide) {
                 provide = session.offer.provide;  // 锁外调用：应用代码可能再入本命名空间
             }
         }
-        Result<std::vector<std::uint8_t>> answer =
-            (provide != nullptr)
-                ? provide(request.mime)
-                : make_error(ErrorCode::SystemDragReadFailed,
-                             ErrorParams{{"mime", request.mime},
-                                         {"detail", "drag session ended before the payload was provided"}});
+        Result<std::vector<std::uint8_t>> answer = make_error(
+            ErrorCode::SystemDragReadFailed,
+            ErrorParams{{"mime", request.mime}, {"detail", "drag session ended before the payload was provided"}});
+        if (request.file_index >= 0) {
+            if (contents != nullptr) {
+                answer = contents();
+            }
+        } else if (provide != nullptr) {
+            answer = provide(request.mime);
+        }
         request.fulfill(std::move(answer));
     }
 }
@@ -511,7 +521,12 @@ auto detail::system_drag_out_backend() -> const SystemDragOutBackend * {
 auto system_drag::begin(const DragOffer &offer, std::function<void(SystemDragOutcome, DragAction)> on_end)
     -> Result<void> {
     // 要约不合法是调用方参数问题，与「平台没有机制」是两类失败，分开报。
-    if (offer.formats.empty() || !offer.provide) {
+    // 两种合法形态：① 声明 MIME 清单 + provide；② 仅虚拟文件清单（延迟渲染）。
+    const bool has_mime_offer = !offer.formats.empty() && offer.provide;
+    const bool has_virtual_files = !offer.files.empty() && std::ranges::all_of(offer.files, [](const DragOfferFile &f) {
+        return static_cast<bool>(f.contents);
+    });
+    if (!has_mime_offer && !has_virtual_files) {
         return make_error(ErrorCode::GeneralInvalidArgument,
                           "system_drag::begin: empty formats or no provide callback");
     }

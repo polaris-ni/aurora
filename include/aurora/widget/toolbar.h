@@ -15,6 +15,72 @@
 
 namespace aurora {
 
+namespace detail {
+
+/// @brief 单行栏位布局：按父宽有界测量子项，权重 > 0 的子项瓜分剩余宽度。
+///
+/// 与旧实现的差别：子项不再按无界宽测量——`Spacer`（expand 权重）在无界约束下会取到无穷宽，
+/// 其后的子项被整段推出可视区。此处先按可用宽测量非弹性子项，再把剩余宽度按 flex 权重分给
+/// 弹性子项，语义与 `Row` 的两阶段分配一致（specification/03-layout-render.md §2.3）。
+/// @param children 栏位子节点（布局结果写入各自 bounds）。
+/// @param width 栏宽（已按父约束解算）。
+/// @param bar_height 栏高。
+/// @param pad 四边内边距（left/right 定水平起点与右界，top/bottom 定垂直居中带）。
+/// @param gap 子项间距。
+/// @param ctx 构建上下文（子项测量需要）。
+/// @param right_align_last 无弹性子项时是否把尾项右对齐（状态栏旧观感）。
+inline auto layout_bar_row(std::vector<Node> &children, float width, float bar_height, const EdgeInsets &pad, float gap,
+                           const BuildContext &ctx, bool right_align_last) -> void {
+    const float avail = std::max(0.0F, width - (pad.left + pad.right));
+    const float band = std::max(0.0F, bar_height - (pad.top + pad.bottom));
+    const float total_gap = children.size() > 1 ? gap * static_cast<float>(children.size() - 1U) : 0.0F;
+    std::vector<Size> sizes(children.size());
+    float fixed_sum = 0.0F;
+    float total_weight = 0.0F;
+    for (std::size_t i = 0; i < children.size(); ++i) {
+        const float weight = children[i].widget().modifier().flex_weight();
+        if (weight > 0.0F) {
+            total_weight += weight;
+            continue;  // 弹性子项留到第二趟：此时才知道剩余宽度
+        }
+        Constraints inner;
+        inner.min = Size{.width = 0.0F, .height = 0.0F};
+        inner.max = Size{.width = avail, .height = band};
+        sizes[i] = children[i].widget().layout(inner, ctx);
+        fixed_sum += sizes[i].width;
+    }
+    const float remaining = std::max(0.0F, avail - total_gap - fixed_sum);
+    if (total_weight > 0.0F) {
+        for (std::size_t i = 0; i < children.size(); ++i) {
+            const float weight = children[i].widget().modifier().flex_weight();
+            if (weight <= 0.0F) {
+                continue;
+            }
+            const float share = total_weight > 0.0F ? remaining * weight / total_weight : 0.0F;
+            Constraints inner;
+            inner.min = Size{.width = share, .height = 0.0F};
+            inner.max = Size{.width = share, .height = band};
+            sizes[i] = children[i].widget().layout(inner, ctx);
+        }
+    }
+    float x = pad.left;
+    float last_x = x;
+    for (std::size_t i = 0; i < children.size(); ++i) {
+        const float y = pad.top + ((band - sizes[i].height) * 0.5F);
+        last_x = x;
+        children[i].set_bounds(Rect{.origin = Point{.x = x, .y = y}, .size = sizes[i]});
+        x += sizes[i].width + gap;
+    }
+    if (right_align_last && total_weight <= 0.0F && !children.empty() && children.size() > 1) {
+        // 无弹性子项时保留状态栏的尾项右对齐（有 `Spacer` 时它已被推到右端，不重复处理）。
+        const float right_x = std::max(last_x, width - pad.right - sizes.back().width);
+        children.back().set_bounds(
+            Rect{.origin = Point{.x = right_x, .y = children.back().bounds().origin.y}, .size = sizes.back()});
+    }
+}
+
+}  // namespace detail
+
 /// @brief 工具栏属性（权威表）：一行一字段，键名、私有字段、脏档位与回落点只在行里声明一次。
 ///
 /// 六行里四行落常量档（栏高、子项间距、内边距、分隔线厚度），两行落活令牌档
@@ -252,22 +318,9 @@ class ToolBar : public Container, public ToolBarProps {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         const float w = c.max.is_finite() ? c.max.width : 640.0F;
-        const EdgeInsets pad = padding();
         const float bar_h = bar_height();
-        // 内容带 = 栏高去掉上下内边距；子项在其中垂直居中（与设计稿的左右留白同一处来源）。
-        const float band_top = pad.top;
-        const float band = std::max(0.0F, bar_h - (pad.top + pad.bottom));
-        float x = pad.left;
-        for (Node &child : children_) {
-            Constraints inner;
-            inner.min = Size{.width = 0.0F, .height = 0.0F};
-            // 子项按内容宽度测量（无界宽避免 Text 等控件填满整栏）
-            inner.max = Size{.width = std::numeric_limits<float>::infinity(), .height = band};
-            const Size s = child.widget().layout(inner, ctx);
-            const float y = band_top + ((band - s.height) * 0.5F);  // 内容带内垂直居中
-            child.set_bounds(Rect{.origin = Point{.x = x, .y = y}, .size = s});
-            x += s.width + gap();
-        }
+        // 有界测宽 + flex 分配：`Spacer` / expand 子项吃掉剩余宽度，右端分组不会被推出可视区。
+        detail::layout_bar_row(children_, w, bar_h, padding(), gap(), ctx, false);
         return c.constrain(Size{.width = w, .height = bar_h});
     }
 
@@ -523,29 +576,9 @@ class StatusBar : public Container, public StatusBarProps {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         const float w = c.max.is_finite() ? c.max.width : 640.0F;
-        const EdgeInsets pad = padding();
         const float bar_h = bar_height();
-        const float band_top = pad.top;
-        const float band = std::max(0.0F, bar_h - (pad.top + pad.bottom));
-
-        Constraints inner;
-        inner.min = Size{.width = 0.0F, .height = 0.0F};
-        // 子项按内容宽度测量（无界宽避免 Text 等控件填满整栏）
-        inner.max = Size{.width = std::numeric_limits<float>::infinity(), .height = band};
-
-        float x = pad.left;
-        for (std::size_t i = 0; i < children_.size(); ++i) {
-            Node &child = children_[i];
-            const Size s = child.widget().layout(inner, ctx);
-            const float y = band_top + ((band - s.height) * 0.5F);
-            if (i + 1 == children_.size() && children_.size() > 1) {
-                // 尾项右对齐
-                child.set_bounds(Rect{.origin = Point{.x = std::max(x, w - (pad.right + s.width)), .y = y}, .size = s});
-            } else {
-                child.set_bounds(Rect{.origin = Point{.x = x, .y = y}, .size = s});
-                x += s.width + gap();
-            }
-        }
+        // 与工具栏同一条有界测宽 + flex 通道；无弹性子项时保留尾项右对齐。
+        detail::layout_bar_row(children_, w, bar_h, padding(), gap(), ctx, true);
         return c.constrain(Size{.width = w, .height = bar_h});
     }
 

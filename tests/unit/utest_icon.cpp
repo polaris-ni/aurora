@@ -21,6 +21,7 @@
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"
 #include "aurora/widget/icon_widget.h"
+#include "aurora/widget/node.h"
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
 
@@ -184,6 +185,20 @@ AURORA_TEST_CASE(icon_default_state_and_layout) {
     LayoutEngine::layout(sized, bounded(100.0F, 100.0F));
     AURORA_TEST_CHECK_NEAR(sized.size().width, 32.0F, 1e-4F);
     AURORA_TEST_CHECK_NEAR(sized.size().height, 32.0F, 1e-4F);
+}
+
+AURORA_TEST_CASE(icon_rvalue_chain_builds_node_in_one_expression) {
+    // 回归：链式 setter 返回左值引用时，`Node{Icon{...}.set_size(...)}` 会推导 `W=Icon&`
+    // 并命中已删除的拷贝构造；右值重载让一句话构造成立。
+    Node icon{Icon{"settings"}.set_size(16.0F).set_semantic_label("Open settings")};
+    LayoutEngine::layout(icon.widget(), bounded(100.0F, 100.0F));
+    const Size icon_size = icon.widget().size();
+    AURORA_TEST_CHECK_NEAR(icon_size.width, 16.0F, 1e-4F);
+
+    Node button{IconButton{"settings"}.set_size(IconSize::S24).set_enabled(false).set_padding(4.0F)};
+    LayoutEngine::layout(button.widget(), bounded(100.0F, 100.0F));
+    const Size button_size = button.widget().size();
+    AURORA_TEST_CHECK_NEAR(button_size.width, 32.0F, 1e-4F);  // 24 图标 + 2*4 内边距
 }
 
 AURORA_TEST_CASE(icon_serialize_roundtrip) {
@@ -352,6 +367,13 @@ AURORA_TEST_CASE(icon_button_state_colors) {
                           "disabled icon dimmed vs normal (alpha applied)");
 
     icon::IconRegistry::clear();
+}
+
+AURORA_TEST_CASE(icon_semantic_label_accepts_localized_string) {
+    // 回归 AI-017：语义标注可交词条，设置时刻解析为当前区域文本。
+    Icon icon;
+    icon.set_semantic_label(LocalizedString{"Open settings"});
+    AURORA_TEST_CHECK_EQ(icon.accessibility_label(), std::string{"Open settings"});
 }
 
 }  // namespace aurora::test_cases::utest_icon

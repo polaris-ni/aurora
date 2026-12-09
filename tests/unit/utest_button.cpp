@@ -377,6 +377,19 @@ AURORA_TEST_CASE(button_tr_label_draws_catalog_text) {
     AURORA_TEST_CHECK_GT(count_ink_outside_background(inked, ink_box, ctx, Color::blue()), 0);
 }
 
+AURORA_TEST_CASE(button_localized_constructor_parity) {
+    // 回归：`Button(LocalizedString)` 曾因缺构造器而编译失败，迫使下游统一绕 `text_button()`。
+    ensure_button_vocab();
+    const auto key = AURORA_UTEST_TR_LABEL;
+    const Button from_ctor{LocalizedString::tr(key)};
+    Button via_setter;
+    via_setter.set_label(LocalizedString::tr(key));
+    AURORA_TEST_CHECK_TRUE(from_ctor.label() == via_setter.label());
+    // 字面档仍走 `const char*` 精确匹配，不被词条重载抢走。
+    const Button literal{"OK"};
+    AURORA_TEST_CHECK_EQ(literal.label().text, std::string{"OK"});
+}
+
 AURORA_TEST_CASE(button_accessibility_label_equals_drawn_text) {
     ensure_button_vocab();
     auto &table = aurora::default_catalog();

@@ -1,11 +1,13 @@
 // 内置 SVG 子集光栅化（集成到 Image::load / ImageView）。
 //
 // 支持子集（图标级 SVG）：
-// - 形状：<rect>(含 rx 圆角近似)、<circle>、<ellipse>、<line>、<polygon>、<polyline>
+// - 形状：<rect>(含 rx 圆角近似)、<circle>、<ellipse>、<line>、<polygon>、<polyline>、<path>
+// - path 命令：M/L/H/V/C/S/Q/T/A/Z（A 按直线到终点降级；曲线按固定段数展平）
+// - 分组：<g> 上的 fill / stroke / stroke-width 向子元素继承，`transform` 复合到子元素
 // - 颜色：#rgb / #rrggbb / 常用命名色 / none；fill 与 stroke(+stroke-width) 分层绘制（描边盖填充）
 // - 描边：line/polygon/polyline 逐边距离精确；rect/circle 居中带精确；ellipse 沿射线近似
 // - 画布：viewBox 或 width/height 推导固有尺寸（缺省 64x64）；目标尺寸缩放光栅化
-// - 不支持：<path>、渐变、变换、分组样式继承（遇到未知元素跳过，降级不失败）
+// - 不支持：渐变、滤镜（遇到未知元素跳过，降级不失败）
 //
 // 设计：逐像素点内测试（图标尺寸下开销可忽略），零三方依赖，与 stb_image 同风格。
 #include <algorithm>
@@ -16,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "aurora/core/image.h"
@@ -355,8 +358,545 @@ struct Shape {
     return out;
 }
 
-/// @brief 解析单个标签为形状；不支持的标签返回 std::nullopt（跳过降级）。
-[[nodiscard]] auto parse_one_tag(const std::string &tag) -> std::optional<Shape> {
+/// @brief 仿射矩阵（SVG 用户坐标 → 画布坐标）：x' = a*x + c*y + e，y' = b*x + d*y + f。
+struct Matrix {
+    float a = 1.0F;
+    float b = 0.0F;
+    float c = 0.0F;
+    float d = 1.0F;
+    float e = 0.0F;
+    float f = 0.0F;
+};
+
+/// @brief 矩阵乘法：先 `n` 后 `m`（对应 SVG 变换表从左到右逐项复合）。
+/// @param m 左矩阵。
+/// @param n 右矩阵。
+/// @return m * n。
+[[nodiscard]] auto matrix_mul(const Matrix &m, const Matrix &n) -> Matrix {
+    return Matrix{.a = (m.a * n.a) + (m.c * n.b),
+                  .b = (m.b * n.a) + (m.d * n.b),
+                  .c = (m.a * n.c) + (m.c * n.d),
+                  .d = (m.b * n.c) + (m.d * n.d),
+                  .e = (m.a * n.e) + (m.c * n.f) + m.e,
+                  .f = (m.b * n.e) + (m.d * n.f) + m.f};
+}
+
+/// @brief 矩阵是否为单位阵（单位阵走原形状路径，保留 rect 圆角等精确几何）。
+[[nodiscard]] auto matrix_identity(const Matrix &m) -> bool {
+    return m.a == 1.0F && m.b == 0.0F && m.c == 0.0F && m.d == 1.0F && m.e == 0.0F && m.f == 0.0F;
+}
+
+/// @brief 变换一个点。
+/// @param m 矩阵。
+/// @param x 输入 x。
+/// @param y 输入 y。
+/// @return 变换后的点（x 在 first，y 在 second）。
+[[nodiscard]] auto matrix_point(const Matrix &m, float x, float y) -> std::pair<float, float> {
+    return {(m.a * x) + (m.c * y) + m.e, (m.b * x) + (m.d * y) + m.f};
+}
+
+/// @brief 分组继承的呈现属性（`<g>` 上的 fill / stroke / stroke-width）。
+struct Style {
+    std::optional<SvgColor> fill;  ///< 已表态的填充色（含显式 none）
+    std::optional<SvgColor> stroke;  ///< 已表态的描边色（含显式 none）
+    std::optional<float> stroke_width;  ///< 已表态的描边宽度
+};
+
+/// @brief 从标签读取呈现属性并覆盖到继承样式。
+/// @param tag 标签文本。
+/// @param inherited 继承样式（父分组链的合并结果）。
+/// @return 合并后的样式。
+[[nodiscard]] auto style_of(const std::string &tag, const Style &inherited) -> Style {
+    Style s = inherited;
+    const std::string fill = attr_of(tag, "fill");
+    if (!fill.empty()) {
+        s.fill = parse_color(fill);
+    }
+    const std::string stroke = attr_of(tag, "stroke");
+    if (!stroke.empty()) {
+        s.stroke = parse_color(stroke);
+    }
+    const std::string width = attr_of(tag, "stroke-width");
+    if (!width.empty()) {
+        s.stroke_width = attr_f(tag, "stroke-width", 1.0F);
+    }
+    return s;
+}
+
+/// @brief 把生效样式落到形状：缺省 fill=black（line 除外）、line 缺省描边黑、描边宽度缺省 1。
+auto apply_style(const Style &style, Shape &s) -> void {
+    if (style.fill.has_value()) {
+        s.fill = *style.fill;
+    } else {
+        s.fill = s.kind == Shape::Kind::Line ? SvgColor{} : parse_color("black");
+    }
+    s.stroke = style.stroke.value_or(SvgColor{});
+    if (s.kind == Shape::Kind::Line && s.stroke.none) {
+        s.stroke = parse_color("black");
+    }
+    s.sw = style.stroke_width.value_or(1.0F);
+}
+
+/// @brief 读一个数字（支持指数）；失败返回 false 且不推进游标。
+[[nodiscard]] auto read_number(const std::string &s, std::size_t &i, float &out) -> bool {
+    std::size_t begin = i;
+    // 前导分隔符（空白与逗号）：path 的坐标对之间允许任意分隔，'10-5' 的负号本身也充当分隔。
+    while (i < s.size()) {
+        const char ch = s.at(i);
+        if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == ',') {
+            ++i;
+            continue;
+        }
+        break;
+    }
+    begin = i;
+    bool seen_digit = false;
+    if (i < s.size() && (s.at(i) == '-' || s.at(i) == '+')) {
+        ++i;
+    }
+    while (i < s.size()) {
+        const char ch = s.at(i);
+        if (ch >= '0' && ch <= '9') {
+            seen_digit = true;
+            ++i;
+            continue;
+        }
+        if (ch == '.') {
+            ++i;
+            continue;
+        }
+        if ((ch == 'e' || ch == 'E') && seen_digit && i + 1 < s.size()) {
+            ++i;
+            if (s.at(i) == '+' || s.at(i) == '-') {
+                ++i;
+            }
+            continue;
+        }
+        break;
+    }
+    if (!seen_digit) {
+        i = begin;
+        return false;
+    }
+    const auto v = try_parse_float(s.substr(begin, i - begin));
+    if (!v.has_value()) {
+        return false;
+    }
+    out = *v;
+    return true;
+}
+
+/// @brief 跳过分隔符（空白与逗号）。
+auto skip_separators(const std::string &s, std::size_t &i) -> void {
+    while (i < s.size() &&
+           (s.at(i) == ' ' || s.at(i) == '\t' || s.at(i) == '\n' || s.at(i) == '\r' || s.at(i) == ',')) {
+        ++i;
+    }
+}
+
+/// @brief 解析 `transform` 列表（translate/scale/rotate/matrix/skewX/skewY），无法解析项忽略。
+/// @param text 属性值。
+/// @return 复合矩阵（左到右逐项相乘，与 SVG 语义一致）。
+[[nodiscard]] auto parse_transform(const std::string &text) -> Matrix {
+    Matrix m;
+    std::size_t i = 0;
+    while (true) {
+        skip_separators(text, i);
+        if (i >= text.size()) {
+            break;
+        }
+        std::size_t name_end = i;
+        while (name_end < text.size() && ((text.at(name_end) >= 'a' && text.at(name_end) <= 'z') ||
+                                          (text.at(name_end) >= 'A' && text.at(name_end) <= 'Z'))) {
+            ++name_end;
+        }
+        const std::string name = text.substr(i, name_end - i);
+        i = name_end;
+        skip_separators(text, i);
+        if (i >= text.size() || text.at(i) != '(') {
+            break;  // 形态不合法：放弃剩余项（降级不失败）
+        }
+        ++i;
+        std::vector<float> args;
+        while (true) {
+            skip_separators(text, i);
+            if (i >= text.size() || text.at(i) == ')') {
+                ++i;
+                break;
+            }
+            float v = 0.0F;
+            if (!read_number(text, i, v)) {
+                ++i;  // 跳过无法识别的字符，避免死循环
+                continue;
+            }
+            args.push_back(v);
+        }
+        Matrix op;
+        if (name == "translate" && !args.empty()) {
+            op = Matrix{.e = args.at(0), .f = args.size() > 1 ? args.at(1) : 0.0F};
+        } else if (name == "scale" && !args.empty()) {
+            const float sy = args.size() > 1 ? args.at(1) : args.at(0);
+            op = Matrix{.a = args.at(0), .d = sy};
+        } else if (name == "rotate" && !args.empty()) {
+            const float rad = args.at(0) * 3.14159265358979F / 180.0F;
+            const float cs = std::cos(rad);
+            const float sn = std::sin(rad);
+            Matrix rot{.a = cs, .b = sn, .c = -sn, .d = cs};
+            if (args.size() >= 3) {  // 绕指定点旋转：T(cx,cy) * R * T(-cx,-cy)
+                const Matrix to{.e = args.at(1), .f = args.at(2)};
+                const Matrix back{.e = -args.at(1), .f = -args.at(2)};
+                op = matrix_mul(matrix_mul(to, rot), back);
+            } else {
+                op = rot;
+            }
+        } else if (name == "matrix" && args.size() >= 6) {
+            op = Matrix{
+                .a = args.at(0), .b = args.at(1), .c = args.at(2), .d = args.at(3), .e = args.at(4), .f = args.at(5)};
+        } else if (name == "skewX" && !args.empty()) {
+            op = Matrix{.c = std::tan(args.at(0) * 3.14159265358979F / 180.0F)};
+        } else if (name == "skewY" && !args.empty()) {
+            op = Matrix{.b = std::tan(args.at(0) * 3.14159265358979F / 180.0F)};
+        }
+        m = matrix_mul(m, op);
+    }
+    return m;
+}
+
+/// @brief 一条子路径：展平后的点列与闭合标记。
+struct SubPath {
+    std::vector<float> pts;  ///< x,y 交替
+    bool closed = false;  ///< Z 收口
+};
+
+/// @brief 把三次贝塞尔展平为折线（固定段数；图标尺寸下足够）。
+auto flatten_cubic(SubPath &sub, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3)
+    -> void {
+    constexpr int kSegments = 12;
+    for (int k = 1; k <= kSegments; ++k) {
+        const float t = static_cast<float>(k) / static_cast<float>(kSegments);
+        const float u = 1.0F - t;
+        const float b0 = u * u * u;
+        const float b1 = 3.0F * u * u * t;
+        const float b2 = 3.0F * u * t * t;
+        const float b3 = t * t * t;
+        sub.pts.push_back((b0 * x0) + (b1 * x1) + (b2 * x2) + (b3 * x3));
+        sub.pts.push_back((b0 * y0) + (b1 * y1) + (b2 * y2) + (b3 * y3));
+    }
+}
+
+/// @brief 把二次贝塞尔展平为折线。
+auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2, float y2) -> void {
+    constexpr int kSegments = 8;
+    for (int k = 1; k <= kSegments; ++k) {
+        const float t = static_cast<float>(k) / static_cast<float>(kSegments);
+        const float u = 1.0F - t;
+        sub.pts.push_back((u * u * x0) + (2.0F * u * t * x1) + (t * t * x2));
+        sub.pts.push_back((u * u * y0) + (2.0F * u * t * y1) + (t * t * y2));
+    }
+}
+
+/// @brief 解析 `d` 属性为若干子路径（M/L/H/V/C/S/Q/T/A/Z；A 按直线到终点降级）。
+/// @param d path 数据。
+/// @return 展平后的子路径表。
+[[nodiscard]] auto flatten_path(const std::string &d) -> std::vector<SubPath> {
+    std::vector<SubPath> subs;
+    SubPath cur;
+    float cx = 0.0F;
+    float cy = 0.0F;
+    float startx = 0.0F;
+    float starty = 0.0F;
+    float last_ctrl_x = 0.0F;  // 上一段曲线的末控制点（S/T 反射用）
+    float last_ctrl_y = 0.0F;
+    char prev_cmd = 0;
+    char cmd = 0;
+    std::size_t i = 0;
+    const auto push = [&](float x, float y) {
+        cur.pts.push_back(x);
+        cur.pts.push_back(y);
+        cx = x;
+        cy = y;
+    };
+    while (true) {
+        skip_separators(d, i);
+        if (i >= d.size()) {
+            break;
+        }
+        const char ch = d.at(i);
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+            cmd = ch;
+            ++i;
+            if (cmd == 'Z' || cmd == 'z') {
+                if (!cur.pts.empty()) {
+                    cur.closed = true;
+                    if (cur.pts.size() >= 4) {
+                        cur.pts.push_back(startx);
+                        cur.pts.push_back(starty);
+                    }
+                    subs.push_back(std::move(cur));
+                    cur = SubPath{};
+                }
+                cx = startx;
+                cy = starty;
+                prev_cmd = cmd;
+                continue;
+            }
+            if (cmd == 'M' || cmd == 'm') {
+                // 新的子路径起点
+                if (!cur.pts.empty()) {
+                    subs.push_back(std::move(cur));
+                    cur = SubPath{};
+                }
+                float x = 0.0F;
+                float y = 0.0F;
+                if (!read_number(d, i, x) || !read_number(d, i, y)) {
+                    break;
+                }
+                if (cmd == 'm') {
+                    x += cx;
+                    y += cy;
+                }
+                startx = x;
+                starty = y;
+                push(x, y);
+                cmd = (cmd == 'm') ? 'l' : 'L';  // 后续坐标对按 lineto 解释
+                prev_cmd = 'M';
+                continue;
+            }
+            continue;
+        }
+        // 隐式重复上一个命令（SVG 允许省略连续同型命令的字母）
+        float x1 = 0.0F;
+        float y1 = 0.0F;
+        float x2 = 0.0F;
+        float y2 = 0.0F;
+        switch (cmd) {
+            case 'L':
+            case 'l': {
+                if (!read_number(d, i, x1) || !read_number(d, i, y1)) {
+                    return subs;
+                }
+                push(cmd == 'l' ? cx + x1 : x1, cmd == 'l' ? cy + y1 : y1);
+                break;
+            }
+            case 'H':
+            case 'h': {
+                if (!read_number(d, i, x1)) {
+                    return subs;
+                }
+                push(cmd == 'h' ? cx + x1 : x1, cy);
+                break;
+            }
+            case 'V':
+            case 'v': {
+                if (!read_number(d, i, y1)) {
+                    return subs;
+                }
+                push(cx, cmd == 'v' ? cy + y1 : y1);
+                break;
+            }
+            case 'C':
+            case 'c': {
+                float c1x = 0.0F;
+                float c1y = 0.0F;
+                if (!read_number(d, i, c1x) || !read_number(d, i, c1y) || !read_number(d, i, x1) ||
+                    !read_number(d, i, y1) || !read_number(d, i, x2) || !read_number(d, i, y2)) {
+                    return subs;
+                }
+                if (cmd == 'c') {
+                    c1x += cx;
+                    c1y += cy;
+                    x1 += cx;
+                    y1 += cy;
+                    x2 += cx;
+                    y2 += cy;
+                }
+                flatten_cubic(cur, cx, cy, c1x, c1y, x1, y1, x2, y2);
+                last_ctrl_x = x1;
+                last_ctrl_y = y1;
+                cx = x2;
+                cy = y2;
+                break;
+            }
+            case 'S':
+            case 's': {
+                if (!read_number(d, i, x1) || !read_number(d, i, y1) || !read_number(d, i, x2) ||
+                    !read_number(d, i, y2)) {
+                    return subs;
+                }
+                float c1x = cx;
+                float c1y = cy;
+                if (prev_cmd == 'C' || prev_cmd == 'c' || prev_cmd == 'S' || prev_cmd == 's') {
+                    c1x = (2.0F * cx) - last_ctrl_x;
+                    c1y = (2.0F * cy) - last_ctrl_y;
+                }
+                if (cmd == 's') {
+                    x1 += cx;
+                    y1 += cy;
+                    x2 += cx;
+                    y2 += cy;
+                }
+                flatten_cubic(cur, cx, cy, c1x, c1y, x1, y1, x2, y2);
+                last_ctrl_x = x1;
+                last_ctrl_y = y1;
+                cx = x2;
+                cy = y2;
+                break;
+            }
+            case 'Q':
+            case 'q': {
+                if (!read_number(d, i, x1) || !read_number(d, i, y1) || !read_number(d, i, x2) ||
+                    !read_number(d, i, y2)) {
+                    return subs;
+                }
+                if (cmd == 'q') {
+                    x1 += cx;
+                    y1 += cy;
+                    x2 += cx;
+                    y2 += cy;
+                }
+                flatten_quad(cur, cx, cy, x1, y1, x2, y2);
+                last_ctrl_x = x1;
+                last_ctrl_y = y1;
+                cx = x2;
+                cy = y2;
+                break;
+            }
+            case 'T':
+            case 't': {
+                if (!read_number(d, i, x1) || !read_number(d, i, y1)) {
+                    return subs;
+                }
+                float qx = cx;
+                float qy = cy;
+                if (prev_cmd == 'Q' || prev_cmd == 'q' || prev_cmd == 'T' || prev_cmd == 't') {
+                    qx = (2.0F * cx) - last_ctrl_x;
+                    qy = (2.0F * cy) - last_ctrl_y;
+                }
+                if (cmd == 't') {
+                    x1 += cx;
+                    y1 += cy;
+                }
+                flatten_quad(cur, cx, cy, qx, qy, x1, y1);
+                last_ctrl_x = qx;
+                last_ctrl_y = qy;
+                cx = x1;
+                cy = y1;
+                break;
+            }
+            case 'A':
+            case 'a': {
+                // 椭圆弧按「直线到终点」降级（不做弧长细分；图标素材以折线/曲线为主）。
+                float rx = 0.0F;
+                float ry = 0.0F;
+                float rot = 0.0F;
+                float large = 0.0F;
+                float sweep = 0.0F;
+                if (!read_number(d, i, rx) || !read_number(d, i, ry) || !read_number(d, i, rot) ||
+                    !read_number(d, i, large) || !read_number(d, i, sweep) || !read_number(d, i, x1) ||
+                    !read_number(d, i, y1)) {
+                    return subs;
+                }
+                push(cmd == 'a' ? cx + x1 : x1, cmd == 'a' ? cy + y1 : y1);
+                break;
+            }
+            default:
+                // 未知命令：跳过该数字，避免原地打转
+                if (!read_number(d, i, x1)) {
+                    ++i;
+                }
+                break;
+        }
+        prev_cmd = cmd;
+    }
+    if (!cur.pts.empty()) {
+        subs.push_back(std::move(cur));
+    }
+    return subs;
+}
+
+/// @brief 把一个形状按矩阵变换后写入输出表（非单位阵时统一折成折线，避免丢几何）。
+/// @param s 源形状（单位阵时原样保留）。
+/// @param style 生效样式。
+/// @param m 变换矩阵。
+/// @param out 输出形状表。
+auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape> &out) -> void {
+    apply_style(style, s);
+    if (matrix_identity(m)) {
+        out.push_back(std::move(s));
+        return;
+    }
+    auto polygon_from = [&](std::vector<float> pts) {
+        Shape p;
+        p.kind = Shape::Kind::Polygon;
+        p.pts = std::move(pts);
+        p.fill = s.fill;
+        p.stroke = s.stroke;
+        p.sw = s.sw;
+        for (std::size_t k = 0; k + 1 < p.pts.size(); k += 2) {
+            const auto pt = matrix_point(m, p.pts.at(k), p.pts.at(k + 1));
+            p.pts.at(k) = pt.first;
+            p.pts.at(k + 1) = pt.second;
+        }
+        out.push_back(std::move(p));
+    };
+    switch (s.kind) {
+        case Shape::Kind::Rect: {
+            std::vector<float> pts = {s.x, s.y, s.x + s.w, s.y, s.x + s.w, s.y + s.h, s.x, s.y + s.h};
+            polygon_from(std::move(pts));
+            break;
+        }
+        case Shape::Kind::Circle:
+        case Shape::Kind::Ellipse: {
+            const float rx = s.kind == Shape::Kind::Circle ? s.r : s.r;
+            const float ry = s.kind == Shape::Kind::Circle ? s.r : s.ry;
+            constexpr int kSegments = 32;
+            std::vector<float> pts;
+            pts.reserve(static_cast<std::size_t>(kSegments) * 2U);
+            for (int k = 0; k < kSegments; ++k) {
+                const float ang = (2.0F * 3.14159265358979F * static_cast<float>(k)) / static_cast<float>(kSegments);
+                pts.push_back(s.cx + (rx * std::cos(ang)));
+                pts.push_back(s.cy + (ry * std::sin(ang)));
+            }
+            polygon_from(std::move(pts));
+            break;
+        }
+        case Shape::Kind::Line: {
+            const auto p1 = matrix_point(m, s.x1, s.y1);
+            const auto p2 = matrix_point(m, s.x2, s.y2);
+            s.x1 = p1.first;
+            s.y1 = p1.second;
+            s.x2 = p2.first;
+            s.y2 = p2.second;
+            out.push_back(std::move(s));
+            break;
+        }
+        case Shape::Kind::Polygon:
+        case Shape::Kind::Polyline: {
+            for (std::size_t k = 0; k + 1 < s.pts.size(); k += 2) {
+                const auto pt = matrix_point(m, s.pts.at(k), s.pts.at(k + 1));
+                s.pts.at(k) = pt.first;
+                s.pts.at(k + 1) = pt.second;
+            }
+            out.push_back(std::move(s));
+            break;
+        }
+    }
+}
+
+/// @brief 解析单个标签为形状（含 `<path>` 展平）；不支持的标签返回空表（跳过降级）。
+/// @param tag 标签文本。
+/// @param style 继承样式（分组链合并结果）。
+/// @param parent 分组链复合矩阵（叶子自身 `transform` 在本函数内再复合）。
+/// @return 本标签产出的形状表（path 可产出多条子路径）。
+[[nodiscard]] auto parse_one_tag(const std::string &tag, const Style &style, const Matrix &parent)
+    -> std::vector<Shape> {
+    std::vector<Shape> out;
+    const Style eff = style_of(tag, style);
+    // 叶子自身的 `transform` 先复合到分组矩阵上，再参与形状变换。
+    const Matrix m = [&] {
+        const std::string tr = attr_of(tag, "transform");
+        return tr.empty() ? parent : matrix_mul(parent, parse_transform(tr));
+    }();
     Shape s;
     if (tag.starts_with("<rect")) {
         s.kind = Shape::Kind::Rect;
@@ -365,44 +905,46 @@ struct Shape {
         s.w = attr_f(tag, "width");
         s.h = attr_f(tag, "height");
         s.rx = attr_f(tag, "rx");
+        emit_shape(std::move(s), eff, m, out);
     } else if (tag.starts_with("<circle")) {
         s.kind = Shape::Kind::Circle;
         s.cx = attr_f(tag, "cx");
         s.cy = attr_f(tag, "cy");
         s.r = attr_f(tag, "r");
+        emit_shape(std::move(s), eff, m, out);
     } else if (tag.starts_with("<ellipse")) {
         s.kind = Shape::Kind::Ellipse;
         s.cx = attr_f(tag, "cx");
         s.cy = attr_f(tag, "cy");
         s.r = attr_f(tag, "rx");
         s.ry = attr_f(tag, "ry");
+        emit_shape(std::move(s), eff, m, out);
     } else if (tag.starts_with("<line")) {
         s.kind = Shape::Kind::Line;
         s.x1 = attr_f(tag, "x1");
         s.y1 = attr_f(tag, "y1");
         s.x2 = attr_f(tag, "x2");
         s.y2 = attr_f(tag, "y2");
+        emit_shape(std::move(s), eff, m, out);
     } else if (tag.starts_with("<polyline")) {
         s.kind = Shape::Kind::Polyline;
         s.pts = parse_points(attr_of(tag, "points"));
+        emit_shape(std::move(s), eff, m, out);
     } else if (tag.starts_with("<polygon")) {
         s.kind = Shape::Kind::Polygon;
         s.pts = parse_points(attr_of(tag, "points"));
+        emit_shape(std::move(s), eff, m, out);
+    } else if (tag.starts_with("<path")) {
+        for (SubPath &sub : flatten_path(attr_of(tag, "d"))) {
+            Shape p;
+            p.kind = (sub.closed && sub.pts.size() >= 6) ? Shape::Kind::Polygon : Shape::Kind::Polyline;
+            p.pts = std::move(sub.pts);
+            emit_shape(std::move(p), eff, m, out);
+        }
     } else {
-        return std::nullopt;  // 未知/不支持标签（含 <path>）：跳过降级
+        return out;  // 未知/不支持标签（含渐变、defs）：跳过降级
     }
-    s.sw = attr_f(tag, "stroke-width", 1.0F);
-    s.fill = parse_color(attr_of(tag, "fill"));
-    // SVG 缺省 fill=black（除 line 外）
-    if (attr_of(tag, "fill").empty() && s.kind != Shape::Kind::Line) {
-        s.fill = parse_color("black");
-    }
-    s.stroke = parse_color(attr_of(tag, "stroke"));
-    // line 无 fill 语义：用 stroke 上色（缺省黑）
-    if (s.kind == Shape::Kind::Line && s.stroke.none) {
-        s.stroke = parse_color("black");
-    }
-    return s;
+    return out;
 }
 
 /// @brief 光栅化：逐像素映射回 SVG 用户坐标，后画的形状覆盖先画的。
@@ -485,8 +1027,12 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
         return make_error(ErrorCode::LayoutSizeOutOfConstraints, "load_image_svg: output size out of range");
     }
 
-    // 解析全部支持的形状标签（文档序 = 绘制序）
+    // 解析全部支持的形状标签（文档序 = 绘制序）；`<g>` 维护样式与变换的继承栈
     std::vector<Shape> shapes;
+    Style style;  // 当前分组合并样式
+    Matrix matrix;  // 当前分组复合矩阵
+    std::vector<Style> style_stack;
+    std::vector<Matrix> matrix_stack;
     std::size_t cursor = svg_end == std::string::npos ? svg_pos : svg_end;
     while (true) {
         const auto lt = doc.find('<', cursor);
@@ -500,13 +1046,39 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
         const std::string tag = doc.substr(lt, gt - lt + 1);
         cursor = gt + 1;
 
-        const auto shape = parse_one_tag(tag);
-        if (!shape) {
+        if (tag.starts_with("</g")) {
+            if (!style_stack.empty()) {
+                style = style_stack.back();
+                style_stack.pop_back();
+            }
+            if (!matrix_stack.empty()) {
+                matrix = matrix_stack.back();
+                matrix_stack.pop_back();
+            }
             continue;
         }
-        shapes.push_back(*shape);
-        if (shapes.size() > AURORA_MAX_SVG_SHAPES) {
-            return make_error(ErrorCode::IOParseFailed, "load_image_svg: too many shapes (limit 4096)");
+        const bool is_group = tag.size() > 2 && tag.at(0) == '<' && tag.at(1) == 'g' &&
+                              (tag.at(2) == ' ' || tag.at(2) == '>' || tag.at(2) == '/');
+        if (is_group) {
+            const bool self_closing = tag.size() >= 2 && tag.at(tag.size() - 2) == '/';
+            if (!self_closing) {  // 自闭合 <g/> 不影响兄弟项
+                style_stack.push_back(style);
+                matrix_stack.push_back(matrix);
+                style = style_of(tag, style);
+                const std::string tr = attr_of(tag, "transform");
+                if (!tr.empty()) {
+                    matrix = matrix_mul(matrix, parse_transform(tr));
+                }
+            }
+            continue;
+        }
+
+        std::vector<Shape> produced = parse_one_tag(tag, style, matrix);
+        for (Shape &shape : produced) {
+            shapes.push_back(std::move(shape));
+            if (shapes.size() > AURORA_MAX_SVG_SHAPES) {
+                return make_error(ErrorCode::IOParseFailed, "load_image_svg: too many shapes (limit 4096)");
+            }
         }
     }
 

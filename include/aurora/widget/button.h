@@ -486,6 +486,13 @@ class Button : public LeafWidget, public ButtonProps {
     /// @param text 按钮文字（装入 `label` 行）
     explicit Button(const char *text) : Button() { set_label(text); }
 
+    /// @brief 以本地化词条构造按钮，其余属性取回落点。
+    ///
+    /// 与 `ButtonProps::set_label(const LocalizedString&)` 同一落点：词条在布局 / 绘制期按当前
+    /// locale 查目录解析。字面量构造仍走上面两个重载（`const char*` 为精确匹配，不产生歧义）。
+    /// @param label 按钮文案词条
+    explicit Button(const LocalizedString &label) : Button() { set_label(label); }
+
     /// @brief 点击回调槽位：装配链/用户可替换，`activate()` 触发时同步调用。
     ///        非属性行——它是回调而非可序列化状态，故留在控件本体。
     /// NOLINTNEXTLINE(*-non-private-member-variables-in-classes)

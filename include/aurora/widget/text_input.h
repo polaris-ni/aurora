@@ -18,6 +18,8 @@
 #include "aurora/environment/build_context.h"  // 带上下文的读件需完整类型以解主题作用域
 #include "aurora/event/event.h"
 #include "aurora/event/keycode.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
@@ -380,6 +382,19 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @param value 空值时显示的文本（也充当无障碍名称）。
     /// @return 引用本属性对象，便于链式续写。
     auto set_placeholder(const std::string &value) -> TextInputProps & { return assign(placeholder_row(), value); }
+
+    /// @brief 装入占位提示（`const char *` 精确匹配，避免与词条重载歧义）。
+    /// @param value 空值时显示的文本。
+    /// @return 引用本属性对象，便于链式续写。
+    auto set_placeholder(const char *value) -> TextInputProps & { return set_placeholder(std::string{value}); }
+
+    /// @brief 装入词条占位提示（设置时刻即解析为当前区域文本）。
+    /// @param value 占位词条；解析失败时回落到词条自带文本。
+    /// @return 引用本属性对象，便于链式续写。
+    /// @note 解析发生在设置时刻，不随语言热切换；需热切换请在重建属性时重新调用。
+    auto set_placeholder(const LocalizedString &value) -> TextInputProps & {
+        return set_placeholder(value.resolve(&default_catalog(), Locale{}));
+    }
 
     /// @brief 装入字号（pt）。
     /// @param value 新字号；<= 0 时绘制/度量按字阶正文档兜底（见 `TextInput::effective_font_size`）。

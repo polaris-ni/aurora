@@ -433,6 +433,20 @@ class DragPayload : public std::enable_shared_from_this<DragPayload> {
     std::unique_ptr<Impl> impl_;  ///< 实现体（唯一所有权）
 };
 
+/// @brief 拖出虚拟文件：目标侧落放时按需取内容，源侧无需先把整份载荷物化到磁盘。
+///
+/// 与 `formats` 的关系：虚拟文件不是一种 MIME，而是 Win32 的延迟渲染面
+/// （`CFSTR_FILEDESCRIPTORW` + `CFSTR_FILECONTENTS`）。目前仅 Win32 拖出后端兑现；
+/// 其余后端忽略本字段、不改变会话语义（与 `icon` 的装饰性缺失同口径）。
+///
+/// @note Thread: `contents` 在 UI 线程调用（与 `DragOffer::provide` 同一纪律）。
+struct DragOfferFile {
+    std::string name;  ///< 目标文件名（不含目录；仅取 basename）
+    std::int64_t size = 0;  ///< 预计字节数（0 = 未知；写进文件描述符供目标侧预分配）
+    /// @brief 取本文件内容；返回 `Error` 视为该次提供失败（会话按失败结束）。
+    std::function<Result<std::vector<std::uint8_t>>()> contents;
+};
+
 /// @brief 拖出要约：控件声明「我能提供哪些格式、按 MIME 怎么取字节」。
 ///
 /// 与拖入侧的 `DragPayload` 对称：那边是**读**（会话推送后按需取），这边是**提供**（会话期内由源
@@ -445,6 +459,12 @@ struct DragOffer {
     std::vector<std::string> formats;  ///< 可提供的 MIME 清单（顺序即优先级）
     /// @brief 按 MIME 提供字节的回调；返回 `Error` 视为该次提供失败（会话按失败结束）。
     std::function<Result<std::vector<std::uint8_t>>(const std::string &mime)> provide;
+    /// @brief 虚拟文件清单（延迟渲染）：非空时 Win32 数据对象额外广告
+    ///        `CFSTR_FILEDESCRIPTORW` / `CFSTR_FILECONTENTS`，资源管理器落放时逐个索取内容。
+    ///
+    /// 与 `formats` / `provide` 可并存：前者仍交出整份 uri-list（需已存在的路径），本字段
+    /// 让目标**直接写目标目录**、无需源侧先落临时文件。空表 = 不启用虚拟文件。
+    std::vector<DragOfferFile> files;
     /// @brief 可选拖拽影像（RGBA8；空图像 = 交给 OS 用默认影像）。
     ///
     /// 跨进程拖拽时跟随光标的影像由**源应用提供给 OS**、OS 合成显示，本库不绘制跟随层：该字段

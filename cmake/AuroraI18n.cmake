@@ -51,10 +51,16 @@ function(aurora_i18n_generate)
                 "(call the helper after add_executable / add_library)")
     endif ()
     if (NOT DEFINED AURORA_GEN_I18N_EXE)
-        aurora_error(
-                "aurora_i18n_generate: the gen_i18n tool is not available in this configuration "
-                "(AuroraTools.cmake defines AURORA_GEN_I18N_EXE; downstream find_package users call "
-                "the built gen_i18n executable directly)")
+        if (TARGET gen_i18n)
+            # add_subdirectory 消费：生成器目标全局可见，而 AURORA_GEN_I18N_EXE 是 aurora 自身
+            # 目录作用域的变量（不向父级上浮），故在调用方作用域就地解析目标文件。
+            set(AURORA_GEN_I18N_EXE $<TARGET_FILE:gen_i18n>)
+        else ()
+            aurora_error(
+                    "aurora_i18n_generate: the gen_i18n tool is not available in this configuration "
+                    "(aurora was added without tools; downstream find_package users call the built "
+                    "gen_i18n executable directly)")
+        endif ()
     endif ()
 
     # 入参路径按调用方的源码目录解析，产出统一落 OUT_DIR（相对写法在 add_subdirectory 与

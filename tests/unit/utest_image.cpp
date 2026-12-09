@@ -3,6 +3,7 @@
 /// 测试说明: 覆盖 Image 默认不变量、缺文件错误路径、内置 24 位 BMP
 /// 解码往返（BGR→RGBA8、自底向上、行对齐）与畸形输入拒绝、SVG 错误路径
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -202,6 +203,66 @@ AURORA_TEST_CASE(load_svg_error_paths) {
     AURORA_TEST_CHECK(!parsed.ok());
 
     std::filesystem::remove_all(dir);
+}
+
+AURORA_TEST_CASE(load_svg_group_inherits_fill_none_and_stroke) {
+    // 分组样式继承：`<g fill="none" stroke="#fff">` 下的 <rect> 不得回落成黑色实心块。
+    const std::string src = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">)svg"
+                            R"svg(<g fill="none" stroke="#ffffff" stroke-width="1">)svg"
+                            R"svg(<rect x="1" y="1" width="6" height="6"/></g></svg>)svg";
+    const std::vector<std::uint8_t> bytes{src.begin(), src.end()};
+    const auto file = write_temp_file("aurora_utest_image_svg", "group.svg", bytes);
+    const auto result = aurora::Image::load_svg(file.string());
+    AURORA_TEST_REQUIRE(result.ok());
+    const auto &image = result.value();
+    const auto pixel = [&image](int x, int y) {
+        const std::size_t idx =
+            ((static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width)) + static_cast<std::size_t>(x)) * 4U;
+        return std::array<std::uint8_t, 4>{image.pixels[idx], image.pixels[idx + 1], image.pixels[idx + 2],
+                                           image.pixels[idx + 3]};
+    };
+    // 中心：fill="none" ⇒ 透明（若分组未继承，这里会是黑色）。
+    AURORA_TEST_CHECK_EQ(pixel(4, 4)[3], 0U);
+    // 左边框：描边为白且不透明。
+    const auto edge = pixel(1, 4);
+    AURORA_TEST_CHECK_EQ(edge[0], 255U);
+    AURORA_TEST_CHECK_EQ(edge[3], 255U);
+    std::filesystem::remove_all(file.parent_path());
+}
+
+AURORA_TEST_CASE(load_svg_path_and_transform) {
+    // <path> 折线闭合填充 + transform 平移：左半空白、右半蓝。
+    const std::string src =
+        R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">)svg"
+        R"svg(<path d="M0 0 L4 0 L4 8 L0 8 Z" fill="#0000ff" transform="translate(4,0)"/></svg>)svg";
+    const std::vector<std::uint8_t> bytes{src.begin(), src.end()};
+    const auto file = write_temp_file("aurora_utest_image_svg", "path.svg", bytes);
+    const auto result = aurora::Image::load_svg(file.string());
+    AURORA_TEST_REQUIRE(result.ok());
+    const auto &image = result.value();
+    const auto alpha = [&image](int x, int y) {
+        const std::size_t idx =
+            ((static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width)) + static_cast<std::size_t>(x)) * 4U;
+        return image.pixels[idx + 3];
+    };
+    AURORA_TEST_CHECK_EQ(alpha(1, 4), 0U);  // 平移后左侧不再有形状
+    AURORA_TEST_CHECK_EQ(alpha(5, 4), 255U);
+    std::filesystem::remove_all(file.parent_path());
+}
+
+AURORA_TEST_CASE(load_svg_path_curve_flattens) {
+    // 二次曲线 path：包围盒中心必须被填充（证明 C/Q 命令被展平而不是整条丢弃）。
+    const std::string src = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">)svg"
+                            R"svg(<path d="M0 0 Q4 0 8 0 L8 8 L0 8 Z" fill="#00ff00"/></svg>)svg";
+    const std::vector<std::uint8_t> bytes{src.begin(), src.end()};
+    const auto file = write_temp_file("aurora_utest_image_svg", "curve.svg", bytes);
+    const auto result = aurora::Image::load_svg(file.string());
+    AURORA_TEST_REQUIRE(result.ok());
+    const auto &image = result.value();
+    const std::size_t center = ((static_cast<std::size_t>(4) * static_cast<std::size_t>(image.width)) + 4U) * 4U;
+    AURORA_TEST_CHECK_EQ(image.pixels[center + 1], 255U);  // G
+    AURORA_TEST_CHECK_EQ(image.pixels[center + 3], 255U);
+    std::filesystem::remove_all(file.parent_path());
 }
 
 AURORA_TEST_CASE(image_content_hash_lazy_and_invalidation) {

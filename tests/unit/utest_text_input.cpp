@@ -1451,4 +1451,11 @@ AURORA_TEST_CASE(undo_redo_do_not_record_new_undo_steps) {
     AURORA_TEST_CHECK_EQ(ti.value(), std::string{"ab"});
 }
 
+AURORA_TEST_CASE(text_input_placeholder_accepts_localized_string) {
+    // 回归 AI-017：占位符属性面收词条，设置时刻解析为当前区域文本。
+    TextInputProps props;
+    props.set_placeholder(LocalizedString{"Search files"});
+    AURORA_TEST_CHECK_EQ(props.placeholder(), std::string{"Search files"});
+}
+
 }  // namespace aurora::test_cases::utest_text_input

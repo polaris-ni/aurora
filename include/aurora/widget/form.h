@@ -9,6 +9,8 @@
 
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：错误态取主题 error 角色
@@ -18,6 +20,10 @@
 namespace aurora {
 
 using Validator = std::function<std::string(const std::string &)>;  ///< 字段验证器：输入字符串 -> 错误消息（空 = 通过）
+
+/// @brief 词条化字段验证器：输入字符串 -> 错误词条（解析后空串 = 通过）。
+/// @note 解析发生在 `validate()` 当时，按默认目录与当前 `Locale{}` 求值；语言热切换后需再次 `validate()`。
+using LocalizedValidator = std::function<LocalizedString(const std::string &)>;
 
 // 内置验证器工厂所在命名空间，对标 Flutter `FormFieldValidator`、Qt `QValidator`、WPF `ValidationRule`。
 namespace validators {
@@ -158,6 +164,14 @@ class FormField : public SingleChild {
     FormField(Node child, std::function<std::string()> value_provider, Validator validator)
         : SingleChild(std::move(child)), value_provider_(std::move(value_provider)), validator_(std::move(validator)) {}
 
+    /// @brief 组装字段（词条化验证器）：验证器返回 `LocalizedString`，验证时按当前区域解析。
+    /// @param child          实际输入控件子节点
+    /// @param value_provider 当前值提供者，验证时读取被验证文本
+    /// @param validator      词条化验证器，作用于 `value_provider()` 的结果
+    FormField(Node child, std::function<std::string()> value_provider, LocalizedValidator validator)
+        : SingleChild(std::move(child)), value_provider_(std::move(value_provider)),
+          validator_(wrap_localized_validator(std::move(validator))) {}
+
     /// @brief 类型名：供注册表/日志/序列化按名分派。
     /// @return 静态字符串 `"FormField"`
     [[nodiscard]] auto type_name() const -> const char * override { return "FormField"; }
@@ -220,6 +234,9 @@ class FormField : public SingleChild {
     /// @brief 设置验证器。
     /// @param v 新验证器，移动存入 `validator_`，下次 `validate()` 起生效
     auto set_validator(Validator v) -> void { validator_ = std::move(v); }
+    /// @brief 设置词条化验证器（适配为字面验证器）。
+    /// @param v 新验证器，返回词条；下次 `validate()` 起生效
+    auto set_validator(LocalizedValidator v) -> void { validator_ = wrap_localized_validator(std::move(v)); }
     /// @brief 设置值提供者。
     /// @param fn 新提供者，移动存入 `value_provider_`，`validate()` 经它读取被验证文本
     auto set_value_provider(std::function<std::string()> fn) -> void { value_provider_ = std::move(fn); }
@@ -264,6 +281,15 @@ class FormField : public SingleChild {
 
   private:
     static constexpr float AURORA_ERROR_TEXT_HEIGHT = 18.0F;  ///< 错误文本预留高度（dp）
+
+    /// @brief 把词条化验证器包成字面验证器：调用时按默认目录与 `Locale{}` 解析。
+    /// @param v 词条化验证器
+    /// @return 等价字面验证器；词条解析为空串时语义为「通过」
+    static auto wrap_localized_validator(LocalizedValidator v) -> Validator {
+        return [fn = std::move(v)](const std::string &value) -> std::string {
+            return fn(value).resolve(&default_catalog(), Locale{});
+        };
+    }
 
     std::function<std::string()> value_provider_;  ///< 当前值提供者（供验证）
     Validator validator_;  ///< 验证器

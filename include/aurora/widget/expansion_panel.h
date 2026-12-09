@@ -6,6 +6,8 @@
 #include <utility>
 
 #include "aurora/core/font.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：折叠头配色取主题角色
@@ -41,6 +43,21 @@ class ExpansionPanel : public SingleChild {
         : SingleChild(std::move(content)), header_(std::move(header)) {
         expanded_.set(initially_expanded);  // 初始展开态写入响应式状态，订阅方随后即可读到。
     }
+
+    /// @brief 构造（字面标题，`const char *` 精确匹配以避免与词条重载歧义）。
+    /// @param header 标题字面文本。
+    /// @param content 折叠区内承载的内容节点，移动接管。
+    /// @param initially_expanded 构造完成时的展开状态，默认收起。
+    ExpansionPanel(const char *header, Node content, bool initially_expanded = false)
+        : ExpansionPanel(std::string{header}, std::move(content), initially_expanded) {}
+
+    /// @brief 构造（词条标题）：标题在构造时刻解析为当前区域文本。
+    /// @param header 标题词条。
+    /// @param content 折叠区内承载的内容节点，移动接管。
+    /// @param initially_expanded 构造完成时的展开状态，默认收起。
+    /// @note 标题文本在构造时固定，不随语言热切换。
+    ExpansionPanel(const LocalizedString &header, Node content, bool initially_expanded = false)
+        : ExpansionPanel(header.resolve(&default_catalog(), Locale{}), std::move(content), initially_expanded) {}
 
     /// @brief 类型名，供序列化与运行时自描述使用。
     /// @return C 字符串 "ExpansionPanel"。
