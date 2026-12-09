@@ -19,6 +19,7 @@
 #include <cstring>
 #include <cwchar>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -578,22 +579,23 @@ struct DragOutSession {
 /// @brief 虚拟文件延迟渲染的三枚格式 id（首次调用注册；同一进程内稳定）。
 /// @return `CFSTR_FILEDESCRIPTORW` 的剪贴板格式号。
 [[nodiscard]] auto file_group_descriptor_format() -> CLIPFORMAT {
-    static const CLIPFORMAT id = static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_FILEDESCRIPTORW));
-    return id;
+    static const auto FILE_DESCRIPTOR_FORMAT = static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_FILEDESCRIPTORW));
+    return FILE_DESCRIPTOR_FORMAT;
 }
 
 /// @brief `CFSTR_FILECONTENTS` 的剪贴板格式号（按 `lindex` 逐文件索取）。
 /// @return 格式号。
 [[nodiscard]] auto file_contents_format() -> CLIPFORMAT {
-    static const CLIPFORMAT id = static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_FILECONTENTS));
-    return id;
+    static const auto FILE_CONTENTS_FORMAT = static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_FILECONTENTS));
+    return FILE_CONTENTS_FORMAT;
 }
 
 /// @brief `CFSTR_PREFERREDDROPEFFECT` 的剪贴板格式号。
 /// @return 格式号。
 [[nodiscard]] auto preferred_drop_effect_format() -> CLIPFORMAT {
-    static const CLIPFORMAT id = static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_PREFERREDDROPEFFECT));
-    return id;
+    static const auto PREFERRED_DROP_EFFECT_FORMAT =
+        static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_PREFERREDDROPEFFECT));
+    return PREFERRED_DROP_EFFECT_FORMAT;
 }
 
 /// @brief 构造 `FILEGROUPDESCRIPTORW` 全局内存（虚拟文件清单）。
@@ -615,7 +617,8 @@ struct DragOutSession {
     }
     group->cItems = static_cast<UINT>(files.size());
     for (std::size_t i = 0; i < files.size(); ++i) {
-        FILEDESCRIPTORW &fd = group->fgd[i];
+        // fgd 是 SDK 定长数组（cItems 由 files.size() 写入），索引已受循环约束。
+        FILEDESCRIPTORW &fd = group->fgd[i];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
         fd.dwFlags = FD_FILESIZE | FD_ATTRIBUTES;
         fd.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
         const std::int64_t size = std::max<std::int64_t>(0, files[i].size);
@@ -625,7 +628,7 @@ struct DragOutSession {
         std::wcsncpy(fd.cFileName, wide.c_str(),
                      std::size(fd.cFileName) - 1U);  // NOLINT(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
         // 截断后补 NUL：wcsncpy 在源超长时不会写终止符。
-        fd.cFileName[std::size(fd.cFileName) - 1U] = L'\0';
+        *std::prev(std::end(fd.cFileName)) = L'\0';
     }
     GlobalUnlock(handle);
     return handle;
@@ -672,8 +675,8 @@ struct DragOutSession {
 /// @brief 空虚拟文件表（无会话时给 `GetData` 一个稳定引用）。
 /// @return 静态空表。
 [[nodiscard]] auto empty_files() -> const std::vector<DragOfferFile> & {
-    static const std::vector<DragOfferFile> kEmpty;
-    return kEmpty;
+    static const std::vector<DragOfferFile> EMPTY_FILES;
+    return EMPTY_FILES;
 }
 
 /// @brief 复制全局内存块（`SetData` 非接管形态与 `GetData` 交出副本共用）。

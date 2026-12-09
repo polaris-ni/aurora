@@ -70,14 +70,14 @@ class RadioGroup : public Widget {
     /// @param initial 初始选中序号（越界自动钳制）。
     /// @param horizontal true 水平排列，false 垂直排列。
     /// @note 文本在构造时固定，不随语言热切换；切换语言需重建控件。
-    explicit RadioGroup(std::vector<LocalizedString> options, int initial = 0, bool horizontal = false)
-        : RadioGroup(resolve_localized_options(std::move(options)), initial, horizontal) {}
+    explicit RadioGroup(const std::vector<LocalizedString> &options, int initial = 0, bool horizontal = false)
+        : RadioGroup(resolve_localized_options(options), initial, horizontal) {}
 
   private:
     /// @brief 把词条列表解析为当前区域文本列表。
     /// @param options 词条选项列表。
     /// @return 等长字面文本列表。
-    static auto resolve_localized_options(std::vector<LocalizedString> options) -> std::vector<std::string> {
+    static auto resolve_localized_options(const std::vector<LocalizedString> &options) -> std::vector<std::string> {
         std::vector<std::string> out;
         out.reserve(options.size());
         for (const auto &o : options) {

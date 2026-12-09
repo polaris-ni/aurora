@@ -158,7 +158,7 @@ auto settle_provide_requests(bool answer_with_provide) -> void {
             auto &session = drag_session();
             const std::scoped_lock lock{session.mutex};
             if (session.active && request.file_index >= 0) {
-                const std::size_t index = static_cast<std::size_t>(request.file_index);
+                const auto index = static_cast<std::size_t>(request.file_index);
                 if (session.offer.files.size() > index) {
                     contents = session.offer.files[index].contents;  // 锁外调用：同 `provide`
                 }

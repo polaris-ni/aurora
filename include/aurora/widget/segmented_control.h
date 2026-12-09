@@ -53,8 +53,8 @@ class SegmentedControl : public LeafWidget {
     /// @param segments 各分段词条。
     /// @param selected 初始选中序号（0 起，默认 0）。
     /// @note 文本在构造时固定，不随语言热切换；切换语言需重建控件。
-    explicit SegmentedControl(std::vector<LocalizedString> segments, int selected = 0)
-        : SegmentedControl(resolve_segments(std::move(segments)), selected) {}
+    explicit SegmentedControl(const std::vector<LocalizedString> &segments, int selected = 0)
+        : SegmentedControl(resolve_segments(segments), selected) {}
 
     /// @brief 类型标识。
     /// @return 类型名字符串 "SegmentedControl"。
@@ -346,7 +346,7 @@ class SegmentedControl : public LeafWidget {
     /// @brief 把词条列表解析为当前区域文本列表。
     /// @param segments 词条分段列表。
     /// @return 等长字面文本列表。
-    static auto resolve_segments(std::vector<LocalizedString> segments) -> std::vector<std::string> {
+    static auto resolve_segments(const std::vector<LocalizedString> &segments) -> std::vector<std::string> {
         std::vector<std::string> out;
         out.reserve(segments.size());
         for (const auto &s : segments) {

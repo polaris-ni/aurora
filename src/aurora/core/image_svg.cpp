@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,6 +28,11 @@
 namespace aurora::detail {
 
 namespace {
+
+/// @brief 角度 → 弧度换算常数；`std::numbers` 的单一来源。
+constexpr float AURORA_SVG_DEG_TO_RAD = std::numbers::pi_v<float> / 180.0F;
+/// @brief 一整圈弧度（椭圆采样用）。
+constexpr float AURORA_SVG_TAU = 2.0F * std::numbers::pi_v<float>;
 
 struct SvgColor {
     std::uint8_t r = 0, g = 0, b = 0, a = 255;
@@ -439,7 +445,6 @@ auto apply_style(const Style &style, Shape &s) -> void {
 
 /// @brief 读一个数字（支持指数）；失败返回 false 且不推进游标。
 [[nodiscard]] auto read_number(const std::string &s, std::size_t &i, float &out) -> bool {
-    std::size_t begin = i;
     // 前导分隔符（空白与逗号）：path 的坐标对之间允许任意分隔，'10-5' 的负号本身也充当分隔。
     while (i < s.size()) {
         const char ch = s.at(i);
@@ -449,7 +454,7 @@ auto apply_style(const Style &style, Shape &s) -> void {
         }
         break;
     }
-    begin = i;
+    std::size_t begin = i;
     bool seen_digit = false;
     if (i < s.size() && (s.at(i) == '-' || s.at(i) == '+')) {
         ++i;
@@ -538,7 +543,7 @@ auto skip_separators(const std::string &s, std::size_t &i) -> void {
             const float sy = args.size() > 1 ? args.at(1) : args.at(0);
             op = Matrix{.a = args.at(0), .d = sy};
         } else if (name == "rotate" && !args.empty()) {
-            const float rad = args.at(0) * 3.14159265358979F / 180.0F;
+            const float rad = args.at(0) * AURORA_SVG_DEG_TO_RAD;
             const float cs = std::cos(rad);
             const float sn = std::sin(rad);
             Matrix rot{.a = cs, .b = sn, .c = -sn, .d = cs};
@@ -553,9 +558,9 @@ auto skip_separators(const std::string &s, std::size_t &i) -> void {
             op = Matrix{
                 .a = args.at(0), .b = args.at(1), .c = args.at(2), .d = args.at(3), .e = args.at(4), .f = args.at(5)};
         } else if (name == "skewX" && !args.empty()) {
-            op = Matrix{.c = std::tan(args.at(0) * 3.14159265358979F / 180.0F)};
+            op = Matrix{.c = std::tan(args.at(0) * AURORA_SVG_DEG_TO_RAD)};
         } else if (name == "skewY" && !args.empty()) {
-            op = Matrix{.b = std::tan(args.at(0) * 3.14159265358979F / 180.0F)};
+            op = Matrix{.b = std::tan(args.at(0) * AURORA_SVG_DEG_TO_RAD)};
         }
         m = matrix_mul(m, op);
     }
@@ -571,9 +576,9 @@ struct SubPath {
 /// @brief 把三次贝塞尔展平为折线（固定段数；图标尺寸下足够）。
 auto flatten_cubic(SubPath &sub, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3)
     -> void {
-    constexpr int kSegments = 12;
-    for (int k = 1; k <= kSegments; ++k) {
-        const float t = static_cast<float>(k) / static_cast<float>(kSegments);
+    constexpr int cubic_segments = 12;
+    for (int k = 1; k <= cubic_segments; ++k) {
+        const float t = static_cast<float>(k) / static_cast<float>(cubic_segments);
         const float u = 1.0F - t;
         const float b0 = u * u * u;
         const float b1 = 3.0F * u * u * t;
@@ -586,9 +591,9 @@ auto flatten_cubic(SubPath &sub, float x0, float y0, float x1, float y1, float x
 
 /// @brief 把二次贝塞尔展平为折线。
 auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2, float y2) -> void {
-    constexpr int kSegments = 8;
-    for (int k = 1; k <= kSegments; ++k) {
-        const float t = static_cast<float>(k) / static_cast<float>(kSegments);
+    constexpr int quad_segments = 8;
+    for (int k = 1; k <= quad_segments; ++k) {
+        const float t = static_cast<float>(k) / static_cast<float>(quad_segments);
         const float u = 1.0F - t;
         sub.pts.push_back((u * u * x0) + (2.0F * u * t * x1) + (t * t * x2));
         sub.pts.push_back((u * u * y0) + (2.0F * u * t * y1) + (t * t * y2));
@@ -847,13 +852,13 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
         }
         case Shape::Kind::Circle:
         case Shape::Kind::Ellipse: {
-            const float rx = s.kind == Shape::Kind::Circle ? s.r : s.r;
+            const float rx = s.r;
             const float ry = s.kind == Shape::Kind::Circle ? s.r : s.ry;
-            constexpr int kSegments = 32;
+            constexpr int ellipse_segments = 32;
             std::vector<float> pts;
-            pts.reserve(static_cast<std::size_t>(kSegments) * 2U);
-            for (int k = 0; k < kSegments; ++k) {
-                const float ang = (2.0F * 3.14159265358979F * static_cast<float>(k)) / static_cast<float>(kSegments);
+            pts.reserve(static_cast<std::size_t>(ellipse_segments) * 2U);
+            for (int k = 0; k < ellipse_segments; ++k) {
+                const float ang = (AURORA_SVG_TAU * static_cast<float>(k)) / static_cast<float>(ellipse_segments);
                 pts.push_back(s.cx + (rx * std::cos(ang)));
                 pts.push_back(s.cy + (ry * std::sin(ang)));
             }

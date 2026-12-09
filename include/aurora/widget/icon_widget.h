@@ -109,7 +109,7 @@ class Icon : public LeafWidget {
     /// @brief 右值链式：设置着色后按值交出自身。
     /// @param c 显式着色。
     /// @return 移出的新实例。
-    auto set_color(std::optional<Color> c) && -> Icon { return std::move(set_color(std::move(c))); }
+    auto set_color(std::optional<Color> c) && -> Icon { return std::move(set_color(c)); }
 
     /// @brief 设置无障碍语义标注（链式）；非空时才进语义树。
     /// @param label 语义标签（UTF-8）；空 = 纯装饰。
@@ -348,7 +348,7 @@ class IconButton : public LeafWidget {
     /// @brief 右值链式：设置着色后按值交出自身。
     /// @param c 显式着色。
     /// @return 移出的新实例。
-    auto set_color(std::optional<Color> c) && -> IconButton { return std::move(set_color(std::move(c))); }
+    auto set_color(std::optional<Color> c) && -> IconButton { return std::move(set_color(c)); }
 
     /// @brief 设置无障碍语义标注（链式）。
     /// @param label 语义标签（UTF-8）；经 `accessibility_label()` 进语义树。
