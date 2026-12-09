@@ -74,28 +74,52 @@ class Dialog : public Container {
     auto collect_signals(StateSink & /*out*/) -> void override {}
 
     /// @brief 显示对话框：压入焦点作用域——Tab 焦点关在本层内、焦点自动移入首个可聚焦控件。
-    /// 派发回调（点击处理器等）内调用时可取到当前 FocusManager；无焦点管理器时降级为仅置位。
-    /// @note Side-effects: pushes focus scope, marks layout dirty. 必须标布局脏：
+    /// 焦点管理器取「派发期实例优先、否则解析权威实例」：派发回调内用线程局部的当前实例；
+    /// **派发栈外**（主队列回调、异步结果回投）经 `resolve_focus_manager` 取到宿主登记的那一份，
+    /// 两者是同一个作用域栈。尚未挂载（无布局父）时**栈外**不压栈：控件不在树内既收不到焦点也
+    /// 不参与命中，压到按根兜底实例上只会留下一段无人弹的栈帧（派发期的实例不适用此限，调用方
+    /// 显式给的实例即权威）。
+    /// @note Side-effects: pushes focus scope, marks layout+paint dirty. 必须标布局脏：
     ///       `on_layout` 以 `open_` 为分支（关闭态返回零尺寸），而布局缓存的命中条件只看
     ///       约束相等——不标脏则开/关切换会复用上帧缓存，`on_layout` 不重跑、内容盒不更新。
+    ///       必须同时标绘制脏：可见态由 `open_` 直控而非响应式属性，漏标时只在"不重排的
+    ///       局部重绘"路径上会重放关闭态的旧显示列表（遮罩不出现 / 关不掉）。
     auto show() -> void {
-        if (!open_ && current_focus_manager() != nullptr) {
-            current_focus_manager()->push_scope(this);
+        if (!open_) {
+            FocusManager *fm = current_focus_manager();
+            if (fm == nullptr && layout_parent() != nullptr) {
+                fm = resolve_focus_manager(*this);
+            }
+            if (fm != nullptr) {
+                fm->push_scope(this);
+                scope_pushed_ = true;
+            }
+            open_ = true;
         }
-        open_ = true;
         mark_needs_layout();
+        mark_needs_paint();
     }
 
-    /// @brief 关闭对话框：弹出焦点作用域并恢复打开前焦点。
-    /// @note Side-effects: pops focus scope, marks layout dirty, may invoke on_close.
+    /// @brief 关闭对话框：弹出打开时压入的焦点作用域并恢复打开前焦点。
+    /// @note Side-effects: pops focus scope, marks layout+paint dirty, may invoke on_close.
     ///       标布局脏的理由同 `show()`：关闭态 `on_layout` 返回零尺寸，缓存命中会让零尺寸
-    ///       布局与「已打开」的绘制状态并存。
+    ///       布局与「已打开」的绘制状态并存。只弹**自己压过**的栈（未挂载时 `show()` 跳过压栈，
+    ///       此处无条件弹会削掉宿主的既有作用域）；管理器解析同 `show()`，打开与关闭因此总能
+    ///       命中同一份栈。
     auto close() -> void {
-        if (open_ && current_focus_manager() != nullptr) {
-            current_focus_manager()->pop_scope();
+        if (scope_pushed_) {
+            FocusManager *fm = current_focus_manager();
+            if (fm == nullptr) {
+                fm = resolve_focus_manager(*this);
+            }
+            if (fm != nullptr) {
+                fm->pop_scope();
+            }
+            scope_pushed_ = false;
         }
         open_ = false;
         mark_needs_layout();
+        mark_needs_paint();
         if (on_close_) {
             on_close_();
         }
@@ -112,13 +136,15 @@ class Dialog : public Container {
 
     /// @brief 设置内容（替换而非追加：先清空既有子节点）。
     /// @param content 置于遮罩中央的内容根节点。
-    /// @note Side-effects: marks layout dirty. 必须标布局脏：新子节点的 `bounds_` 是默认
+    /// @note Side-effects: marks layout+paint dirty. 必须标布局脏：新子节点的 `bounds_` 是默认
     ///       零盒（几何权威只在 `Node::bounds_`），不重排则内容既不落笔也不可命中。
-    ///       宿主典型的「打开状态下复用同一实例换文案」序列依赖这一条。
+    ///       宿主典型的「打开状态下复用同一实例换文案」序列依赖这一条；同时标绘制脏，
+    ///       让不重排路径上的显示列表失效（旧内容的缓存层几何已不成立）。
     auto set_content(Node content) -> void {
         children_.clear();
         children_.push_back(std::move(content));
         mark_needs_layout();
+        mark_needs_paint();
     }
 
     // Widget 接口
@@ -201,6 +227,8 @@ class Dialog : public Container {
     }
 
     bool open_ = false;
+    /// @brief `show()` 是否已在本层压过焦点作用域（`close()` 只弹自己压过的那一帧）。
+    bool scope_pushed_ = false;
     std::function<void()> on_close_;
 };
 

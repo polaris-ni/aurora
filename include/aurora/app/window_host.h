@@ -56,10 +56,12 @@ class WindowHost {
     auto operator=(const WindowHost &) -> WindowHost & = delete;
     WindowHost(WindowHost &&) = delete;
     auto operator=(WindowHost &&) -> WindowHost & = delete;
-    /// @brief 析构：显式 default 补齐五法则声明（四个拷贝/移动件已 delete，析构本为隐式）。
+    /// @brief 析构：注销构造期登记的权威焦点绑定（其余解绑仍须显式 `teardown()`）。
+    /// 绑定表按裸指针记 `FocusManager*`，宿主不走 `teardown()` 直接析构（如宿主列表整体回收）时
+    /// 不注销会让同一棵仍存活的根树解析到已析构实例；本析构只做这一件便宜且必需的事。
     /// 成员均为自洽 RAII，释放顺序仍由声明序保证（见 `window_`/`scene_` 注释）；
     /// 后端回调解绑不在此做——仍须先显式 `teardown()`（见其注释）。
-    ~WindowHost() = default;
+    ~WindowHost();
 
     // ---- 身份 ----
 

@@ -414,6 +414,8 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 
 **焦点管理器「随派发可得」**：`EventDispatcher::dispatch(Widget&, MouseEvent&, FocusManager*)` 在派发期经线程局部暴露「当前焦点管理器」（`current_focus_manager()`），`request_focus()` 读之，无需在每控件上递归注入。无焦点管理器（`nullptr`）时 `request_focus` 静默 no-op。
 
+**派发栈外的焦点管理器解析**：线程局部槽位只在派发栈内有效，而模态层的开关常发生在栈外（主队列回投、异步结果回投、定时器）。这类调用点一律经 `resolve_focus_manager(Widget&)`（`event/focus.h`）而不是直读 `current_focus_manager()`，解析序为：① 派发期实例；② **按根登记的宿主权威实例**；③ 沿 `layout_parent()` 上溯到控件根后取/建按根缓存的兜底实例。第②项由 `WindowHost` 在构造期以 `detail::bind_root_focus_manager(scene.root(), &focus_)` 登记、`teardown()` 用 `detail::unbind_root_focus_manager` 注销；匹配判据是「控件布局父链上含该根」而非链顶相等（宿主登记的 `Scene` 根与实际链顶的安全区下沉壳差一层）。这条登记不能省：兜底实例虽按根缓存却**不与宿主共享**作用域栈，`push_scope` 压到它上面后派发器遍历的仍是宿主那份栈 ⇒ 模态层打开而 Tab 照常跑进遮罩后的控件（键盘门禁看着「压过栈」，实际一帧都没生效）。
+
 `move_focus` 按 `tab_index` 稳定排序后循环取前 / 后一个；Tab / Shift+Tab 由 `dispatch(Widget&, KeyEvent&, FocusManager&)` 识别并转 `move_focus`。
 
 **三个「控件优先、宿主兜底」钩子**：激活键、方向键、Tab 三类键各自有一个 opt-in 虚钩子，共用同一约定——**默认 false，宿主语义逐字节不变；覆写为 true 后派发器先投递 `on_key_event`，其消费（`is_handled`）即止；未消费才回落宿主的全局语义**。因此控件只需处理自己认识的按键，其余按键行为保持不变，无需为不关心的组合键写空实现。三个钩子都只在**焦点控件**上探测，不经冒泡（键盘路由本就不冒泡），且都只在 `KeyAction::Down` 阶段生效。

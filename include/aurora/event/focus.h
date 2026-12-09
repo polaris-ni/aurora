@@ -137,12 +137,38 @@ auto set_current_focus_manager(FocusManager *fm) noexcept -> void;
 ///
 /// 解析顺序：
 /// 1. 派发期上下文（`current_focus_manager()`）非空 → 直接复用（与真实焦点状态不脱节）；
-/// 2. 否则沿 `layout_parent()` 上溯到控件根，取/建**按根缓存**的进程级兜底实例。
+/// 2. **按根登记的宿主权威实例**（见 `detail::bind_root_focus_manager`）：`w` 的布局父链上
+///    含有某个已登记的根时，返回该宿主自己的 `FocusManager`——派发栈外的动作（主队列回调、
+///    异步结果回投）据此仍能压/弹**同一个**作用域栈，而不是另起一份；
+/// 3. 否则沿 `layout_parent()` 上溯到控件根，取/建**按根缓存**的进程级兜底实例。
 ///
 /// @param w 目标控件（沿其布局父链上溯定位根）
 /// @return 可用焦点管理器；仅在控件根无法解析时返回 nullptr（实践上不会发生）
 /// @note Thread: main-thread only
 /// @note Side-effects: may lazily create a fallback FocusManager (cached per root)
 [[nodiscard]] auto resolve_focus_manager(Widget &w) -> FocusManager *;
+
+namespace detail {
+
+/// @brief 把宿主自己的 `FocusManager` 登记为某控件根的**权威实例**（供派发栈外动作通道解析）。
+///
+/// 与 `resolve_focus_manager` 的兜底实例区别：兜底实例按根缓存但**不与宿主共享**作用域栈与
+/// 焦点状态；压栈压到兜底实例上，派发器遍历的还是宿主那份 ⇒ 模态层打开后 Tab 仍能跑到遮罩后的
+/// 控件（真实症状：主队列回调里 `Dialog::show()` 后键盘输入落到工具栏）。宿主在建立根树时登记，
+/// 拆树时注销，`resolve_focus_manager` 即在栈外返回宿主实例。
+///
+/// @param root 宿主根控件（其布局子树的任意控件在解析时都能匹配到本绑定）
+/// @param fm 宿主持有的 `FocusManager`（非拥有；nullptr 等价于注销）
+/// @note Thread: main-thread only
+/// @note Side-effects: 写进程级按根绑定表（同根后登记者覆盖前值）
+auto bind_root_focus_manager(Widget &root, FocusManager *fm) -> void;
+
+/// @brief 注销某控件根上的权威焦点管理器绑定（空绑定为 no-op）。
+/// @param root 登记时传入的同一控件根
+/// @note Thread: main-thread only
+/// @note Side-effects: 从进程级按根绑定表移除该根条目
+auto unbind_root_focus_manager(Widget &root) -> void;
+
+}  // namespace detail
 
 }  // namespace aurora

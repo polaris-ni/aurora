@@ -55,6 +55,38 @@ struct FallbackRegistry {
     static FallbackRegistry registry;  // NOLINT
     return registry;
 }
+
+/// @brief 宿主权威焦点管理器的按根绑定表（见 `resolve_focus_manager`）。
+///
+/// 与兜底注册表分家：兜底实例按根缓存但**不与宿主共用**作用域栈（压栈压到它，派发器遍历的仍是
+/// 宿主那份 ⇒ 模态层打开后 Tab 仍逃逸）；本表登记的是宿主持有的那一份，只做「根 → 实例」的弱引用
+/// 映射，不拥有实例。宿主（`WindowHost`）建树时登记、拆树时注销。
+struct RootFocusBinding {
+    std::weak_ptr<Widget> owner;  ///< `shared_ptr` 持有的根：随根回收自动失效（`owned == true` 时作判据）
+    Widget *raw = nullptr;  ///< 根控件裸指针：`owned == false`（栈/成员根）时的比对键
+    FocusManager *fm = nullptr;  ///< 宿主权威实例（非拥有）
+    bool owned = false;  ///< 根是否由 `shared_ptr` 持有（决定清理判据走 `owner.expired()` 还是 `raw` 比对）
+};
+
+[[nodiscard]] auto root_focus_bindings() -> std::vector<RootFocusBinding> & {
+    static std::vector<RootFocusBinding> bindings;  // NOLINT
+    return bindings;
+}
+
+/// @brief 某控件根的布局父链上是否含有 `key`（含自身）。
+/// @param w 起点控件。
+/// @param key 待匹配的根控件。
+/// @return `key` 在 `w` 自身的布局父链上为 true。
+/// @note 判据是「链上含该根」而非「链顶等于该根」：宿主登记的根（`Scene` 应用根）与实际链顶
+///       （`Window` 的安全区下沉壳）可以差一层，按链顶精确比对会漏匹配。
+auto on_layout_chain(const Widget &w, const Widget *key) -> bool {
+    for (const Widget *p = &w; p != nullptr; p = p->layout_parent()) {
+        if (p == key) {
+            return true;
+        }
+    }
+    return false;
+}
 }  // namespace
 
 auto current_focus_manager() noexcept -> FocusManager * { return focus_manager_slot(); }
@@ -65,12 +97,49 @@ auto resolve_focus_manager(Widget &w) -> FocusManager * {
     if (FocusManager *active = current_focus_manager(); active != nullptr) {
         return active;
     }
+    // 宿主权威实例优先于兜底实例：栈外动作必须压/弹宿主那一份作用域栈，否则焦点陷阱对被派发器
+    // 无效（症状见 `detail::bind_root_focus_manager` 的注释）。先清理已回收的根再匹配。
+    auto &bindings = root_focus_bindings();
+    std::erase_if(bindings, [](const RootFocusBinding &b) -> bool { return b.owned && b.owner.expired(); });
+    for (const RootFocusBinding &binding : bindings) {
+        if (binding.fm != nullptr && on_layout_chain(w, binding.raw)) {
+            return binding.fm;
+        }
+    }
     Widget *root = &w;
     for (Widget *p = root->layout_parent(); p != nullptr; p = root->layout_parent()) {
         root = p;
     }
     return fallback_registry().resolve(*root);
 }
+
+namespace detail {
+
+auto bind_root_focus_manager(Widget &root, FocusManager *fm) -> void {
+    if (fm == nullptr) {
+        unbind_root_focus_manager(root);
+        return;
+    }
+    auto &bindings = root_focus_bindings();
+    std::erase_if(bindings, [](const RootFocusBinding &b) -> bool { return b.owned && b.owner.expired(); });
+    for (RootFocusBinding &binding : bindings) {
+        if (binding.raw == &root) {
+            binding.fm = fm;  // 同根重登：后写者生效（换宿主重挂同一根树的形态）
+            return;
+        }
+    }
+    const std::shared_ptr<Widget> guard = root.weak_from_this().lock();
+    bindings.push_back(RootFocusBinding{.owner = guard, .raw = &root, .fm = fm, .owned = guard != nullptr});
+}
+
+auto unbind_root_focus_manager(Widget &root) -> void {
+    auto &bindings = root_focus_bindings();
+    std::erase_if(bindings, [&root](const RootFocusBinding &b) -> bool {
+        return b.raw == &root || (b.owned && b.owner.expired());
+    });
+}
+
+}  // namespace detail
 
 auto FocusManager::set_root(Widget *root) -> void { root_ = root; }
 

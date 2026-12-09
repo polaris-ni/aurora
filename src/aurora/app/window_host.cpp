@@ -25,6 +25,20 @@ WindowHost::WindowHost(WindowId id, Scene scene, std::unique_ptr<Window> window,
     // `on_subtree_dirty` 前的 `root_node()` 判定同一口径（无断言构建下旧行为本就是静默
     // 解出空指针再交给 `set_root(nullptr)`，本改动对非加固构建逐位无行为差异）。
     focus_.set_root(scene_.root_node() ? &scene_.root() : nullptr);
+    // 把宿主这一份 `FocusManager` 登记为场景根的权威实例：派发栈外的动作通道（主队列回调、
+    // 异步结果回投）经 `resolve_focus_manager` 解析到的必须是**本宿主**的实例，否则模态层
+    // `push_scope` 压到兜底实例上、派发器遍历的仍是本实例的栈 ⇒ 焦点陷阱对键盘无效。
+    if (scene_.root_node()) {
+        detail::bind_root_focus_manager(scene_.root(), &focus_);
+    }
+}
+
+WindowHost::~WindowHost() {
+    // 权威焦点绑定登记的是 `&focus_`（非拥有裸指针）：宿主不经 `teardown()` 直接析构时若不注销，
+    // 仍存活的根树会解析到已析构的实例。`teardown()` 已注销过的情形本调用为 no-op（幂等）。
+    if (scene_.root_node()) {
+        detail::unbind_root_focus_manager(scene_.root());
+    }
 }
 
 auto WindowHost::teardown() -> void {
@@ -72,6 +86,10 @@ auto WindowHost::teardown() -> void {
     // 焦点控件持有的 shared_ptr 不释放前，本宿主已关但树仍未销毁，此时 Tab/键入仍可命中旧树。
     focus_.clear();
     focus_.set_root(nullptr);
+    // 注销权威绑定：对称于构造期登记，防栈外解析命中已拆宿主（多窗口下会串到别的根的实例）。
+    if (scene_.root_node()) {
+        detail::unbind_root_focus_manager(scene_.root());
+    }
 }
 
 // =============================================================================
