@@ -10,21 +10,45 @@
 #include "aurora/app/menu.h"
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
+#include "aurora/i18n/locale.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"  // default_catalog：词条工厂构造期的缺省档回落
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：未显式设色时取主题角色
 #include "aurora/widget/descriptor.h"
 #include "aurora/widget/props_io.h"  // color_to_json / json_to_color
+#include "aurora/widget/provider.h"  // resolve_display_text：布局期按作用域刷新标题
 #include "aurora/widget/widget.h"
 
 namespace aurora {
 
 /// @brief 顶级菜单：菜单名 + 菜单项列表（复用 app/menu.h 的 MenuItem）。
 struct Menu {
-    std::string title;  ///< 顶级菜单名（如 "File"）
+    std::string title;  ///< 顶级菜单名（如 "File"；`title_source` 有效时由自绘菜单栏按当前 locale 刷新）
     std::vector<MenuItem> items;  ///< 下拉菜单项
     std::string id;  ///< 稳定标识（可空；自绘路径忽略，供原生菜单桥按标识路由点击）
+    /// @brief 标题词条源；字面构造时无效，自绘菜单栏布局期据此刷新 `title`。
+    LocalizedString title_source;
+    /// @brief 是否持有标题词条源（字面构造 / JSON 回填后清除）。
+    bool has_title_source = false;
+
+    /// @brief 以词条构造顶级菜单（持有标题词条源，自绘菜单栏布局期解析；投影口径按当前 locale 解析）。
+    /// @param title_text 标题词条。
+    /// @param menu_items 下拉菜单项。
+    /// @param menu_id 稳定标识（可空）。
+    /// @return 持有标题词条源的顶级菜单；title 先以缺省目录回落解析（真 locale 以布局期刷新为准）。
+    static auto localized(LocalizedString title_text, std::vector<MenuItem> menu_items, const std::string &menu_id = "")
+        -> Menu {
+        Menu menu;
+        menu.title = title_text.resolve(&default_catalog(), Locale{});  // 未布局时的缺省档回落。
+        menu.title_source = std::move(title_text);
+        menu.has_title_source = true;
+        menu.items = std::move(menu_items);
+        menu.id = menu_id;
+        return menu;
+    }
 };
 
 /// @brief 声明式菜单栏：自绘跨平台实现。
@@ -272,7 +296,11 @@ class MenuBar : public Widget {
     }
 
   protected:
-    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
+    auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        // 持词条源的标题与菜单项按当前 locale 刷新（与 Chip 等展示属性同口径；飞出层与投影同源）。
+        for (auto &m : menus_) {
+            refresh_menu_texts(m, ctx);
+        }
         // 菜单栏占满宽度、固定高度（下拉为覆盖绘制，不占布局）
         const float w = c.max.is_finite() ? c.max.width : 640.0F;
         return c.constrain(Size{.width = w, .height = bar_height_});
@@ -369,6 +397,24 @@ class MenuBar : public Widget {
     static constexpr float AURORA_TITLE_PADDING = 10.0F;  ///< 顶级菜单标题左右内边距(dp)
     static constexpr float AURORA_ITEM_HEIGHT = 26.0F;  ///< 下拉菜单项行高(dp)
     static constexpr float AURORA_DROPDOWN_WIDTH = 180.0F;  ///< 下拉菜单宽度(dp)
+
+    /// @brief 递归刷新持词条源的菜单项文案（当前 locale；语言热切换不重建控件即生效）。
+    static auto refresh_item_texts(std::vector<MenuItem> &items, const BuildContext &ctx) -> void {
+        for (auto &item : items) {
+            if (item.has_label_source) {
+                item.label = resolve_display_text(item.label_source, ctx);
+            }
+            refresh_item_texts(item.children, ctx);
+        }
+    }
+
+    /// @brief 刷新一个顶级菜单的标题与各级菜单项文案（持词条源者按当前 locale 解析）。
+    static auto refresh_menu_texts(Menu &menu, const BuildContext &ctx) -> void {
+        if (menu.has_title_source) {
+            menu.title = resolve_display_text(menu.title_source, ctx);
+        }
+        refresh_item_texts(menu.items, ctx);
+    }
 
     /// @brief 顶级菜单标题宽度。
     [[nodiscard]] auto title_width(std::size_t i) const -> float {

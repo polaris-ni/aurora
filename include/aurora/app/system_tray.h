@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "aurora/app/menu.h"
+#include "aurora/i18n/locale.h"
+#include "aurora/i18n/message_catalog.h"  // set_context_menu 解析重载的目录形参
 
 namespace aurora {
 
@@ -74,6 +76,14 @@ class SystemTray {
     /// 菜单项模型与 MenuBar / ContextMenuNode 共用 MenuItem 声明式数据结构。
     /// @param items 菜单项列表（整体替换既有菜单）。
     void set_context_menu(std::vector<MenuItem> items);
+    /// @brief 设置点击 / 右键上下文菜单，并按给定目录与 locale 解析文案词条源（投影时解析口径）。
+    ///
+    /// 持 `label_source` 的菜单项在存入前按给定 locale 解析为 `label`；locale 变化后重新调用本重载
+    /// 即完成热切换（与原生菜单桥「投影时解析」同口径，见 `06-app-platform.md` §8.4）。
+    /// @param items 菜单项列表（整体替换既有菜单）。
+    /// @param catalog [in] 解析词条所用的消息目录。
+    /// @param locale [in] 解析词条所用的 locale。
+    void set_context_menu(std::vector<MenuItem> items, const MessageCatalog &catalog, const Locale &locale);
     /// @brief 当前右键菜单项（只读访问）。
     /// @return 最近一次 `set_context_menu` 存入的菜单项列表引用。
     [[nodiscard]] auto context_menu_items() const -> const std::vector<MenuItem> & { return context_menu_items_; }

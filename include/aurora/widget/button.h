@@ -434,13 +434,17 @@ class ButtonProps : public AbstractProps<ButtonProps> {
     }
 
     /// @brief 可空值件：最小高度（dp）；只参与度量。
+    ///
+    /// 未表态时走派生档：按 `size_tier` 读主题 `controls.control_height`（Small 档读
+    /// `control_height_small`），显式表态仍优先。
     /// @return 本行的表行对象。
     [[nodiscard]] static constexpr auto min_height_row() {
         return prop_row<&ButtonProps::min_height_>("min_height")
             .layout()
             .bounds("0")
             .fallback(&ButtonProps::min_height_default)
-            .note("Min height (dp)");
+            .shows_token<&ControlMetrics::control_height, &ControlMetrics::control_height_small>()
+            .note("Min height (dp; follows theme control height by size tier when unset)");
     }
 
     /// @brief 权威表本体：本控件全部属性行的元组。
@@ -548,9 +552,10 @@ class ButtonProps : public AbstractProps<ButtonProps> {
     /// @return 生效最小宽度。
     [[nodiscard]] auto min_width() const -> float { return stated(min_width_row()); }
 
-    /// @brief 当前生效的最小高度（dp）。
-    /// @return 生效最小高度。
-    [[nodiscard]] auto min_height() const -> float { return stated(min_height_row()); }
+    /// @brief 当前生效的最小高度（dp）：回落点是按尺寸档派生的主题令牌 ⇒ 带上下文读件。
+    /// @param ctx 构建上下文：未表态时据此解主题令牌。
+    /// @return 生效最小高度；表态过即表态值。
+    [[nodiscard]] auto min_height(const BuildContext &ctx) const -> float { return resolve(min_height_row(), ctx); }
 
     // ---- 写面：同名重载区分「装值」与「换源」，档位仍由行决定 ----
 

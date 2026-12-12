@@ -156,20 +156,25 @@ AURORA_TEST_CASE(read_only_flag_state_and_serialization) {
 }
 
 AURORA_TEST_CASE(layout_uses_finite_width_and_pads_height) {
-    // 有限约束宽度直接采用；高度至少含默认 24px 垂直内边距。
+    // 有限约束宽度直接采用；未表态盒高 = 主题 control_height（进程级 light 档 30dp），文本框内垂直居中。
     TextInput ti;
     LayoutEngine::layout(ti, bounded(300.0F, 200.0F));
     AURORA_TEST_CHECK_NEAR(ti.size().width, 300.0F, 1e-4F);
-    AURORA_TEST_CHECK_TRUE(ti.size().height > 24.0F);
+    AURORA_TEST_CHECK_NEAR(ti.size().height, 30.0F, 1e-4F);
 
-    // 字号更大 → 文本度量更高（相对断言，不依赖具体字形宽度）。
+    // 字号不再驱动盒高（高度跟随令牌）：两档字号同高；显式表态压过令牌。
     TextInput small;
     small.set_font_size(10.0F);
     LayoutEngine::layout(small, bounded(300.0F, 300.0F));
     TextInput big;
     big.set_font_size(30.0F);
     LayoutEngine::layout(big, bounded(300.0F, 300.0F));
-    AURORA_TEST_CHECK_TRUE(big.size().height > small.size().height);
+    AURORA_TEST_CHECK_NEAR(small.size().height, big.size().height, 1e-4F);
+    TextInput tall;
+    tall.set_font_size(30.0F);
+    tall.set_box_height(48.0F);
+    LayoutEngine::layout(tall, bounded(300.0F, 300.0F));
+    AURORA_TEST_CHECK_NEAR(tall.size().height, 48.0F, 1e-4F);
 }
 
 AURORA_TEST_CASE(text_input_entry_fires_on_changed) {
@@ -1254,13 +1259,21 @@ AURORA_TEST_CASE(font_size_follows_type_scale_when_unset) {
     stated.clear(TextInputProps::font_size_row());
     AURORA_TEST_CHECK_NEAR(stated.font_size(ctx), 22.5F, 1e-4F);
 
-    // ③ 回落点确实进了度量路径：放大字阶的作用域下同一控件排得更高（两实例各排一次——
-    //    同实例连排会命中布局缓存、整段跳过 `on_layout`）。
+    // ③ 回落点确实进了度量路径：字号只驱动**宽度**（无约束宽度取文本度量），盒高改随
+    //    `controls.control_height` 令牌（随动断言见 `box_height_follows_theme_token`）——两实例各排
+    //    一次，同实例连排会命中布局缓存、整段跳过 `on_layout`。
     TextInput tuned_box;
+    tuned_box.set_value("MMMMMMMM");
     TextInput bare_box;
+    bare_box.set_value("MMMMMMMM");
     LayoutEngine::layout(tuned_box, bounded(300.0F, 300.0F), ctx);
     LayoutEngine::layout(bare_box, bounded(300.0F, 300.0F));
-    AURORA_TEST_CHECK_GT(tuned_box.size().height, bare_box.size().height);
+    AURORA_TEST_CHECK_NEAR(tuned_box.size().height, bare_box.size().height, 1e-4F);
+    Constraints unbounded{.min = Size{.width = 0.0F, .height = 0.0F},
+                          .max = Size{.width = Size::infinity().width, .height = 300.0F}};
+    LayoutEngine::layout(tuned_box, unbounded, ctx);
+    LayoutEngine::layout(bare_box, unbounded);
+    AURORA_TEST_CHECK_GT(tuned_box.size().width, bare_box.size().width);
 
     // ④ 主题被写成 0pt：兜底取 `TypeScale{}` 的声明值，不退化成零高度文本。
     Theme degenerate;
@@ -1452,10 +1465,63 @@ AURORA_TEST_CASE(undo_redo_do_not_record_new_undo_steps) {
 }
 
 AURORA_TEST_CASE(text_input_placeholder_accepts_localized_string) {
-    // 回归 AI-017：占位符属性面收词条，设置时刻解析为当前区域文本。
+    // 回归 AI-017：占位符行直持词条源——字面档读回原文本；词条档读回 Id（显示文本走解析口径）。
     TextInputProps props;
     props.set_placeholder(LocalizedString{"Search files"});
-    AURORA_TEST_CHECK_EQ(props.placeholder(), std::string{"Search files"});
+    AURORA_TEST_CHECK_EQ(props.placeholder().text, std::string{"Search files"});
+    AURORA_TEST_CHECK_FALSE(props.placeholder().localize);
+
+    // 词条档：行内存的是词条 Id 而非解析结果，解析延迟到布局期（refresh_placeholder）。
+    MessageCatalog &catalog = default_catalog();
+    AURORA_TEST_REQUIRE(catalog.register_vocabulary(2403U, std::vector<std::string>{"utest.input.ph"}).ok());
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "en"}, "utest.input.ph", "Type here").ok());
+    const MessageId id = catalog.find_by_name("utest.input.ph");
+    AURORA_TEST_REQUIRE_MSG(id != AURORA_INVALID_MESSAGE_ID, "registered vocabulary name resolves to an Id");
+    props.set_placeholder(LocalizedString::tr(id));
+    AURORA_TEST_CHECK_TRUE(props.placeholder().localize);
+    AURORA_TEST_CHECK_EQ(props.placeholder().id, id);
+    // 序列化：词条档落 $msg 完整形态，字面档落纯串（旧 JSON 宽容回填不变）。序列化面在控件上。
+    TextInput msg_input;
+    msg_input.set_placeholder(LocalizedString::tr(id));
+    Json stated = Json::object();
+    msg_input.serialize_props(stated);
+    AURORA_TEST_CHECK_TRUE(stated.at("placeholder")->find("$msg") != nullptr);
+    TextInput literal;
+    literal.set_placeholder("Search files");
+    Json plain = Json::object();
+    literal.serialize_props(plain);
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(plain, "placeholder"), std::string{"Search files"});
+}
+
+AURORA_TEST_CASE(box_height_follows_theme_token) {
+    Theme tuned;
+    tuned.controls.control_height = 44.0F;
+    const auto [env, ctx] = themed_ctx(tuned);
+    (void)env;
+
+    // ① 改令牌即随动：默认档 30dp（见 layout_uses_finite_width_and_pads_height），44dp 档实测同值。
+    TextInput bare;
+    LayoutEngine::layout(bare, bounded(300.0F, 200.0F));
+    TextInput themed;
+    LayoutEngine::layout(themed, bounded(300.0F, 200.0F), ctx);
+    AURORA_TEST_CHECK_NEAR(themed.size().height, 44.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(bare.size().height, 30.0F, 1e-4F);
+
+    // ② 显式表态压过主题：两档作用域都读显式值。
+    TextInput explicit_box;
+    explicit_box.set_box_height(26.0F);
+    LayoutEngine::layout(explicit_box, bounded(300.0F, 200.0F), ctx);
+    AURORA_TEST_CHECK_NEAR(explicit_box.size().height, 26.0F, 1e-4F);
+
+    // ③ 只写意图：表态过才落键（prop_row 序列化面），未表态行不产生键。
+    Json stated = Json::object();
+    explicit_box.serialize_props(stated);
+    AURORA_TEST_CHECK_NEAR(require_field<float>(stated, "box_height"), 26.0F, 1e-4F);
+    Json bare_props = Json::object();
+    TextInput{}.serialize_props(bare_props);
+    AURORA_TEST_CHECK_FALSE(bare_props.contains("box_height"));
+
+    // 变异自证：布局若仍按「字号度量 + 内边距」定高（漏读 box_height 行），① 的 44dp 断言即转红。
 }
 
 }  // namespace aurora::test_cases::utest_text_input

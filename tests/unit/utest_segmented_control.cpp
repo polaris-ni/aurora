@@ -274,4 +274,41 @@ AURORA_TEST_CASE(segmented_control_accepts_localized_segments) {
     AURORA_TEST_CHECK_EQ(sc.segments()[1], std::string{"High"});
 }
 
+AURORA_TEST_CASE(segmented_box_height_follows_theme_token) {
+    Theme tuned;
+    tuned.controls.control_height = 44.0F;
+    const auto [env, ctx] = themed_ctx(tuned);
+    (void)env;
+
+    // ① 改令牌即随动：默认档 30dp（进程级 light 档），44dp 档实测同值。
+    SegmentedControl bare({"Alpha", "Beta"});
+    LayoutEngine::layout(bare, bounded(900.0F, 200.0F));
+    AURORA_TEST_CHECK_NEAR(bare.size().height, 30.0F, 1e-4F);
+    SegmentedControl themed({"Alpha", "Beta"});
+    LayoutEngine::layout(themed, bounded(900.0F, 200.0F), ctx);
+    AURORA_TEST_CHECK_NEAR(themed.size().height, 44.0F, 1e-4F);
+
+    // ② 显式表态压过主题：两档作用域都读显式值。
+    SegmentedControl explicit_box;
+    explicit_box.set_box_height(26.0F);
+    LayoutEngine::layout(explicit_box, bounded(900.0F, 200.0F), ctx);
+    AURORA_TEST_CHECK_NEAR(explicit_box.size().height, 26.0F, 1e-4F);
+
+    // ③ 只写意图 + 回填降级：表态过才落键；非法值不落键且退出表态。
+    Json stated = Json::object();
+    explicit_box.serialize_props(stated);
+    AURORA_TEST_CHECK_NEAR(require_field<float>(stated, "box_height"), 26.0F, 1e-4F);
+    Json bare_props = Json::object();
+    SegmentedControl(std::vector<std::string>{"A"}).serialize_props(bare_props);
+    AURORA_TEST_CHECK_FALSE(bare_props.contains("box_height"));
+    Json junk = Json::object();
+    junk.set("box_height", Json{"not-a-number"});
+    explicit_box.deserialize_props(junk);
+    Json cleared = Json::object();
+    explicit_box.serialize_props(cleared);
+    AURORA_TEST_CHECK_FALSE(cleared.contains("box_height"));  // 非法值确实清了表态
+
+    // 变异自证：布局若仍按「文本高 + 12」定高（漏读令牌），① 的 44dp 断言即转红。
+}
+
 }  // namespace aurora::test_cases::utest_segmented_control

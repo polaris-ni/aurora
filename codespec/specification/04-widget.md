@@ -277,7 +277,7 @@ au::Text("Welcome").font_size(24).bold();
 | `Text` | `content`、`font_size`（未表态即取主题正文档 `type_scale.body_medium`，见 §4.1）、`color`、`bold()`、`family()`（注：斜体经 `font_style=Italic` 设置，由 FontEngine 施加合成斜体实现，见 `text.h`）。支持指针拖选、键盘扩选与复制 |
 | `RichText` / `TextSpan` | 富文本片段组合。片段来源是只读句柄 `ReadOnlyState<std::vector<TextSpan>>`（可由 `State<std::vector<TextSpan>>` 隐式降级或字面量自有来源承载） |
 | `RichTextEdit` | 富文本编辑器（`widget/rich_text_edit.h`）；序列化键 `text`（纯文本内容），回调 `on_text_input` |
-| `TextInput` | 全部 19 枚序列化键进 `TextInputProps` 权威表（`text_input.h`）：`value`（**必填可写来源行**，字段形状 `State<std::string>`）、`placeholder`、`font_size`、`corner_radius`、`padding`、`cursor_color`、`enabled`、`text_color`、`placeholder_color`、`background`、`focused_background`、`border_color`、`focused_border_color`、`border_width`、`selection_color`、`max_length`、`read_only`、`obscure_text`、`direction`。八枚色行与 `border_width` 未表态时回落主题令牌（`roles.on_surface` / `on_surface_variant` / `surface_container` / `surface_bright` / `outline` / `primary` 与 `controls.border_thickness`），`selection_color` 走派生档（`roles.primary` 加 90 透明度）。回调 `on_changed`（每次编辑）/`on_submit`（Enter） |
+| `TextInput` | 全部 20 枚序列化键进 `TextInputProps` 权威表（`text_input.h`）：`value`（**必填可写来源行**，字段形状 `State<std::string>`）、`placeholder`、`font_size`、`corner_radius`、`padding`、`box_height`、`cursor_color`、`enabled`、`text_color`、`placeholder_color`、`background`、`focused_background`、`border_color`、`focused_border_color`、`border_width`、`selection_color`、`max_length`、`read_only`、`obscure_text`、`direction`。八枚色行与 `border_width` / `box_height` 未表态时回落主题令牌（`roles.on_surface` / `on_surface_variant` / `surface_container` / `surface_bright` / `outline` / `primary` 与 `controls.border_thickness` / `controls.control_height`），`selection_color` 走派生档（`roles.primary` 加 90 透明度）。回调 `on_changed`（每次编辑）/`on_submit`（Enter） |
 
 `TextInput` 点击经 `FocusManager` 获焦；读当前文本用 `value()`（`text_input.h`），程序化改值用 `set_value()`（写穿当前来源，不换源）；换绑整只来源用同名的 `set_value(State<std::string>)` 重载——本库第一枚双向绑定面，见 §2.5.1；无 `.text()` 方法。
 
@@ -297,7 +297,7 @@ au::Text("Welcome").font_size(24).bold();
 | `RadioGroup` | `active_color`（主题回退）、`border_color`、`text_color`、`dot_size`、`row_height`、`font_size`、`enabled` |
 | `SpinBox` | `background`、`border_color`、`text_color`、`arrow_color`、`corner_radius`、`font_size`、`enabled`；获焦后 ArrowUp / ArrowDown 调节 |
 | `Dropdown` | `accent_color`（主题回退）、`box_color`、`border_color`、`text_color`、`arrow_color`、`box_height`、`item_height`、`font_size`、`corner_radius`、`placeholder`、`enabled` |
-| `SegmentedControl` | `active_color`（主题回退）、`text_color`、`selected_text_color`、`border_color`、`font_size`、`corner_radius`、`enabled`、`segments`（已序列化，支持完整重建） |
+| `SegmentedControl` | `active_color`（主题回退）、`text_color`、`selected_text_color`、`border_color`、`font_size`、`box_height`（未表态回落主题 `controls.control_height`）、`corner_radius`、`enabled`、`segments`（已序列化，支持完整重建） |
 | `Chip` | 胶囊圆角（`corner_radius` <0 自动）、`text_color`、`delete_color`、`font_size` |
 | `Badge` | 胶囊徽章；`badge_color`、`text_color` |
 | `DatePicker` | `year`、`month`（1..12）、`day`（1..31）；回调 `on_change`（`widget/pickers.h`） |

@@ -121,6 +121,20 @@ class TextInputProps : public AbstractProps<TextInputProps> {
             .note("Padding");
     }
 
+    /// @brief 可空值件：主框高度（dp）。参与度量 ⇒ 布局档；下界 0。
+    ///
+    /// 未表态时取主题 `controls.control_height`（与 `Dropdown` / `SegmentedControl` 同一令牌档）：
+    /// 文本在框内垂直居中，超大字号请显式设高避免截断；表态过即以表态值为准。
+    /// @return 本行的表行对象。
+    [[nodiscard]] static constexpr auto box_height_row() {
+        return prop_row<&TextInputProps::box_height_>("box_height")
+            .layout()
+            .paint()
+            .bounds("0")
+            .fallback<&ControlMetrics::control_height>()
+            .note("Box height (dp; follows theme control_height when unset)");
+    }
+
     /// @brief 可空值件：光标色。未表态时取主题 `roles.on_surface`，换肤即随动。
     /// @return 本行的表行对象。
     [[nodiscard]] static constexpr auto cursor_color_row() {
@@ -255,8 +269,8 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @return 按声明顺序排列的行元组（发射面与序列化面都遍历它）。
     [[nodiscard]] static constexpr auto rows() {
         return make_prop_rows(value_row(), placeholder_row(), font_size_row(), corner_radius_row(), padding_row(),
-                              cursor_color_row(), enabled_row(), text_color_row(), placeholder_color_row(),
-                              background_row(), focused_background_row(), border_color_row(),
+                              box_height_row(), cursor_color_row(), enabled_row(), text_color_row(),
+                              placeholder_color_row(), background_row(), focused_background_row(), border_color_row(),
                               focused_border_color_row(), border_width_row(), selection_color_row(), max_length_row(),
                               read_only_row(), obscure_text_row(), direction_row());
     }
@@ -267,9 +281,9 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @return 文本的 UTF-8 副本（不含组合期 preedit）。
     [[nodiscard]] auto value() const -> std::string { return get(value_row()); }
 
-    /// @brief 当前生效占位提示。
-    /// @return 占位文本；未表态时为空串。
-    [[nodiscard]] auto placeholder() const -> std::string { return stated(placeholder_row()); }
+    /// @brief 当前生效占位词条（字面词条原样持；词条档以 Id 表示，显示文本经解析口径取得）。
+    /// @return 占位词条；未表态时为空词条。
+    [[nodiscard]] auto placeholder() const -> LocalizedString { return stated(placeholder_row()); }
 
     /// @brief 当前作用域下生效的字号（pt）：回落点是主题正文档 ⇒ 带上下文读件。
     /// @param ctx 构建上下文：未表态时据此解主题 `type_scale.body_medium`。
@@ -283,6 +297,11 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @brief 当前生效内边距。
     /// @return 四边内边距。
     [[nodiscard]] auto padding() const -> EdgeInsets { return stated(padding_row()); }
+
+    /// @brief 当前作用域下生效的主框高度（dp）：回落点是主题 `controls.control_height` ⇒ 带上下文读件。
+    /// @param ctx 构建上下文：未表态时据此解主题令牌。
+    /// @return 生效盒高（dp）；表态过即表态值。
+    [[nodiscard]] auto box_height(const BuildContext &ctx) const -> float { return resolve(box_height_row(), ctx); }
 
     /// @brief 当前作用域下生效的光标色。
     /// @param ctx 构建上下文：未表态时据此解主题 `roles.on_surface`。
@@ -379,30 +398,24 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @return 引用本属性对象，便于链式续写。
     auto set_value(State<std::string> source) -> TextInputProps & { return rebind(value_row(), std::move(source)); }
 
-    /// @brief 装入占位提示。
-    /// @param value 空值时显示的文本（也充当无障碍名称）。
-    /// @return 引用本属性对象，便于链式续写。
-    auto set_placeholder(const std::string &value) -> TextInputProps & { return assign(placeholder_row(), value); }
-
-    /// @brief 装入占位提示（`const char *` 精确匹配，避免与词条重载歧义）。
-    /// @param value 空值时显示的文本。
-    /// @return 引用本属性对象，便于链式续写。
-    auto set_placeholder(const char *value) -> TextInputProps & { return set_placeholder(std::string{value}); }
-
-    /// @brief 装入词条占位提示（持有词条源，布局 / 绘制期解析）。
+    /// @brief 装入词条占位提示（行内直持词条源，布局 / 绘制期按当前 locale 解析）。
     /// @param value 占位词条；解析失败时回落到词条自带文本。
     /// @return 引用本属性对象，便于链式续写。
     /// @note 未布局时按缺省档解析；布局后随当前 locale 热切换。
-    auto set_placeholder(const LocalizedString &value) -> TextInputProps & {
-        auto &self = set_placeholder(value.resolve(&default_catalog(), Locale{}));
-        placeholder_source_ = value;
-        return self;
+    auto set_placeholder(const LocalizedString &value) -> TextInputProps & { return assign(placeholder_row(), value); }
+
+    /// @brief 装入字面占位提示（std::string 形态；转成字面词条存行，避免与词条重载歧义）。
+    /// @param value 空值时显示的文本。
+    /// @return 引用本属性对象，便于链式续写。
+    auto set_placeholder(const std::string &value) -> TextInputProps & {
+        return assign(placeholder_row(), LocalizedString{value});
     }
 
-    /// @brief 占位符词条源（未设置词条时为 nullptr）。
-    /// @return 词条源指针；字面占位符返回 nullptr。
-    [[nodiscard]] auto placeholder_source() const -> const LocalizedString * {
-        return placeholder_source_.has_value() ? &*placeholder_source_ : nullptr;
+    /// @brief 装入字面占位提示（`const char *` 精确匹配，避免与词条重载歧义）。
+    /// @param value 空值时显示的文本。
+    /// @return 引用本属性对象，便于链式续写。
+    auto set_placeholder(const char *value) -> TextInputProps & {
+        return set_placeholder(value != nullptr ? std::string{value} : std::string{});
     }
 
     /// @brief 装入字号（pt）。
@@ -419,6 +432,11 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @param value 新的四边内边距。
     /// @return 引用本属性对象，便于链式续写。
     auto set_padding(EdgeInsets value) -> TextInputProps & { return assign(padding_row(), value); }
+
+    /// @brief 设置主框高度（dp）。
+    /// @param value 盒高；未表态时布局期取主题 `controls.control_height`。
+    /// @return 引用 *this。
+    auto set_box_height(float value) -> TextInputProps & { return assign(box_height_row(), value); }
 
     /// @brief 装入光标色常量值（表态即脱离主题 `roles.on_surface`）。
     /// @param value 新光标色。
@@ -493,8 +511,8 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     // ---- 回落点提供者：常量档与派生档的唯一基线（同族互读只经读件） ----
 
     /// @brief 占位提示回落基线。
-    /// @return 空串（无占位）。
-    [[nodiscard]] static auto placeholder_default() -> std::string { return {}; }
+    /// @return 空词条（无占位）。
+    [[nodiscard]] static auto placeholder_default() -> LocalizedString { return {}; }
 
     /// @brief 圆角回落基线。
     /// @return 0.0F（直角）。
@@ -549,11 +567,11 @@ class TextInputProps : public AbstractProps<TextInputProps> {
 
   private:
     State<std::string> value_;  ///< 文本来源（必填 ⇒ 裸句柄；可写 ⇒ 编辑落进当前源）
-    std::optional<std::string> placeholder_;  ///< 占位提示表态位（词条源解析后的字面回退）
-    std::optional<LocalizedString> placeholder_source_;  ///< 占位词条源；表态时布局期重新解析
+    std::optional<LocalizedString> placeholder_;  ///< 占位词条源表态位（字面词条原样持，词条按 Id 布局期解析）
     std::optional<float> font_size_;  ///< 字号表态位（pt）
     std::optional<float> corner_radius_;  ///< 圆角半径表态位（dp）
     std::optional<EdgeInsets> padding_;  ///< 内边距表态位
+    std::optional<float> box_height_;  ///< 主框高度表态位（dp）
     std::optional<Color> cursor_color_;  ///< 光标色表态位
     std::optional<bool> enabled_;  ///< 启用位表态位
     std::optional<Color> text_color_;  ///< 文本色表态位
@@ -1263,18 +1281,18 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @return 严格为正的字号（pt）。
     [[nodiscard]] auto effective_font_size() const -> float { return layout_font_size_; }
 
-    /// @brief 按当前作用域刷新词条占位符（字面占位符无需刷新）。
+    /// @brief 按当前作用域刷新词条占位符（字面占位符无需刷新，解析结果恒为其自带文本）。
     /// @param ctx 构建上下文：提供 locale 与词表作用域。
     auto refresh_placeholder(const BuildContext &ctx) -> void {
-        if (const LocalizedString *src = placeholder_source(); src != nullptr) {
-            display_placeholder_ = resolve_display_text(*src, ctx);
+        if (present(placeholder_row())) {
+            display_placeholder_ = resolve_display_text(placeholder(), ctx);
         }
     }
 
-    /// @brief 当前展示用占位符：词条源走布局期缓存，字面源直读表态值。
+    /// @brief 当前展示用占位符：表态行走布局期解析缓存，未表态为空。
     /// @return 当前 locale 下的占位文本。
     [[nodiscard]] auto current_placeholder() const -> std::string {
-        return placeholder_source() != nullptr ? display_placeholder_ : placeholder();
+        return present(placeholder_row()) ? display_placeholder_ : placeholder().text;
     }
 
     // ---- 继承扩展点 ----
@@ -1353,7 +1371,8 @@ class TextInput : public LeafWidget, public TextInputProps {
         const Font f{.size_pt = fs};
         const std::string shown = composed_text(value_ref().empty() ? current_placeholder() : display_value());
         const float tw = render::FontEngine::measure_width(shown, f) + padding().left + padding().right;
-        const float h = render::FontEngine::measure_height(f) + padding().top + padding().bottom;
+        // 盒高：显式表态优先，未表态跟随主题 control_height（文本框内垂直居中，超大字号请显式设高）。
+        const float h = box_height(ctx);
         const float w = (c.max.width != Size::infinity().width) ? c.max.width : tw;
         const Size sz = c.constrain(Size{.width = w, .height = h});
         // 盒宽变化（含收窄）后光标可能落到视口外：布局期即回卷，绘制不会出现「光标失踪」。

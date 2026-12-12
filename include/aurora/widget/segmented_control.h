@@ -179,6 +179,14 @@ class SegmentedControl : public LeafWidget {
         mark_needs_paint();
         return *this;
     }
+    /// @brief 设置分段条主框高度 dp（链式）。
+    /// @param h 主框高度（dp）；> 0 才记为显式表态，<= 0 视作清除表态、回落主题 `controls.control_height`。
+    /// @return *this（链式调用）。
+    auto set_box_height(float h) -> SegmentedControl & {
+        box_height_ = h > 0.0F ? std::optional<float>{h} : std::nullopt;
+        mark_needs_layout();
+        return *this;
+    }
     /// @brief 设置是否启用（链式）；禁用态灰化绘制并忽略点击。
     /// @param v 启用为 true。
     /// @return *this（链式调用）。
@@ -235,6 +243,14 @@ class SegmentedControl : public LeafWidget {
                      .default_value = "type_scale.body_medium",
                      .required = false,
                      .note = "Font size (pt; follows the theme body type scale when unset)",
+                     .json_type = "number",
+                     .enum_values = {},
+                     .min_value = "0"},
+                    {.name = "box_height",
+                     .type = "float",
+                     .default_value = theme_token_expr<&ControlMetrics::control_height>(),
+                     .required = false,
+                     .note = "Box height (dp; follows theme control_height when unset)",
                      .json_type = "number",
                      .enum_values = {},
                      .min_value = "0"},
@@ -342,6 +358,10 @@ class SegmentedControl : public LeafWidget {
         if (font_size_.has_value()) {
             props.set("font_size", *font_size_);
         }
+        // 盒高「只写意图」：缺键 ≡ 未表态 ≡ 取主题 controls.control_height
+        if (box_height_.has_value()) {
+            props.set("box_height", *box_height_);
+        }
         props.set("corner_radius", corner_radius_);
         props.set("enabled", Json{enabled_});
     }
@@ -378,6 +398,10 @@ class SegmentedControl : public LeafWidget {
         if (props.contains("font_size")) {
             const auto s = props.at("font_size")->as_or<float>(0.0F);
             font_size_ = s > 0.0F ? std::optional<float>{s} : std::nullopt;  // 非法值 ⇒ 退出表态，回落主题字阶
+        }
+        if (props.contains("box_height")) {
+            const auto h = props.at("box_height")->as_or<float>(0.0F);
+            box_height_ = h > 0.0F ? std::optional<float>{h} : std::nullopt;  // 非法值 ⇒ 退出表态，回落主题令牌
         }
         if (props.contains("corner_radius")) {
             corner_radius_ = props.at("corner_radius")->as_or<float>(0.0F);
@@ -417,7 +441,8 @@ class SegmentedControl : public LeafWidget {
         layout_font_size_ =
             effective_font_size(ctx);  // 命中路径没有 BuildContext，按这份缓存取值（见 layout_font_size_）
         const Font f{.size_pt = layout_font_size_};
-        const float seg_h = render::FontEngine::measure_height(f) + 12.0F;
+        // 分段条主框高：显式表态优先，未表态跟随主题 control_height（与 TextInput / Dropdown 同一令牌档）。
+        const float seg_h = box_height_.value_or(inherit_theme(ctx).controls.control_height);
         float total_w = 0.0F;
         for (const auto &s : segments_) {
             total_w += render::FontEngine::measure_width(s, f) + 24.0F;
@@ -503,6 +528,7 @@ class SegmentedControl : public LeafWidget {
     std::optional<Color> selected_text_color_;  ///< 选中段文本色；空 = 跟随主题 on_primary
     std::optional<Color> border_color_;  ///< 外框边框色；空 = 跟随主题 outline_variant
     std::optional<float> font_size_;  ///< 字号 pt；空 = 跟随主题字阶正文档 `type_scale.body_medium`
+    std::optional<float> box_height_;  ///< 主框高度表态位（dp）；空 = 跟随主题 `controls.control_height`
     float corner_radius_ = 6.0F;  ///< 外框圆角半径 dp；0 = 直角
     bool enabled_ = true;  ///< 禁用态灰化并忽略点击
     float layout_font_size_ =

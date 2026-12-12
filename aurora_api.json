@@ -442,8 +442,9 @@
         {
           "name": "min_height",
           "type": "float",
-          "note": "Min height (dp)",
-          "minimum": "0"
+          "note": "Min height (dp; follows theme control height by size tier when unset)",
+          "minimum": "0",
+          "default_expr": "\"theme.controls.control_height\" / \"theme.controls.control_height_small\""
         },
         {
           "name": "width",
@@ -1157,9 +1158,9 @@
         {
           "name": "box_height",
           "type": "float",
-          "default": 30.0,
-          "note": "Main box height (dp)",
-          "minimum": "0"
+          "note": "Main box height (dp; follows theme control_height when unset)",
+          "minimum": "0",
+          "default_expr": "\"theme.controls.control_height\""
         },
         {
           "name": "item_height",
@@ -3303,6 +3304,13 @@
           "default_expr": "type_scale.body_medium"
         },
         {
+          "name": "box_height",
+          "type": "float",
+          "note": "Box height (dp; follows theme control_height when unset)",
+          "minimum": "0",
+          "default_expr": "\"theme.controls.control_height\""
+        },
+        {
           "name": "corner_radius",
           "type": "float",
           "default": 6.0,
@@ -4439,7 +4447,7 @@
         },
         {
           "name": "placeholder",
-          "type": "string",
+          "type": "LocalizedString",
           "default": "",
           "note": "Placeholder shown when empty"
         },
@@ -4468,6 +4476,13 @@
           },
           "note": "Padding",
           "minimum": "0"
+        },
+        {
+          "name": "box_height",
+          "type": "float",
+          "note": "Box height (dp; follows theme control_height when unset)",
+          "minimum": "0",
+          "default_expr": "\"theme.controls.control_height\""
         },
         {
           "name": "cursor_color",
@@ -5524,6 +5539,15 @@
       "values": [
         "Horizontal",
         "Vertical"
+      ]
+    },
+    {
+      "name": "PopupAnchor",
+      "values": [
+        "BelowStart",
+        "BelowEnd",
+        "AboveStart",
+        "AboveEnd"
       ]
     },
     {

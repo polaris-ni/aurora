@@ -473,7 +473,10 @@ class Dropdown : public Widget {
         if (arrow_color_.has_value()) {
             props.set("arrow_color", color_to_json(*arrow_color_));  // 未设置不输出：保留「跟随主题」语义
         }
-        props.set("box_height", box_height_);
+        // 盒高「只写意图」：缺键 ≡ 未表态 ≡ 布局期取主题 controls.control_height（回放后仍随主题）。
+        if (box_height_explicit_) {
+            props.set("box_height", box_height_);
+        }
         props.set("item_height", item_height_);
         // 字号「只写意图」：缺键 ≡ 未表态 ≡ 取主题字阶正文档（旧 JSON 里显式的 13.0 仍逐字复原）
         if (font_size_.has_value()) {
@@ -957,9 +960,9 @@ inline auto Dropdown::describe_static() -> WidgetDescriptor {
                  .json_type = "array"},
                 {.name = "box_height",
                  .type = "float",
-                 .default_value = "30.0",
+                 .default_value = theme_token_expr<&ControlMetrics::control_height>(),
                  .required = false,
-                 .note = "Main box height (dp)",
+                 .note = "Main box height (dp; follows theme control_height when unset)",
                  .json_type = "number",
                  .enum_values = {},
                  .min_value = "0"},

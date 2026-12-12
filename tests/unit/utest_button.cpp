@@ -227,7 +227,7 @@ AURORA_TEST_CASE(button_defaults_and_type_name) {
     AURORA_TEST_CHECK_NEAR(d.font_size(BuildContext{}), 14.0F, 1e-4F);
     AURORA_TEST_CHECK_NEAR(d.min_width(), 0.0F, 1e-4F);
     // 最小高度改读主题控件基准高（Material 基线 30dp），不再是零回落；显式表态仍压过令牌。
-    AURORA_TEST_CHECK_NEAR(d.min_height(), 30.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(d.min_height(BuildContext{}), 30.0F, 1e-4F);
     AURORA_TEST_CHECK_TRUE(d.label().text.empty());
     // 圆角与内边距的「默认值」不再是本件字面量，而是「未表态」这一态：取值随主题形状 / 间距档
     // 解算（Material 基线下实测为 6 与 12/6，由 button_radius_and_padding_follow_the_theme 逐档核）。
@@ -366,7 +366,7 @@ AURORA_TEST_CASE(button_serialize_deserialize_roundtrip) {
     // 未随键来的行保持未表态（写盘的是意图集合，回填不会把系统默认伪装成用户意图）。
     AURORA_TEST_CHECK_FALSE(dst.present(ButtonProps::padding_row()));
     AURORA_TEST_CHECK_NEAR(dst.min_width(), 80.0F, 1e-4F);
-    AURORA_TEST_CHECK_NEAR(dst.min_height(), 36.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(dst.min_height(BuildContext{}), 36.0F, 1e-4F);
 }
 
 // ---- 标签 i18n：绘制 / 无障碍 / 自然宽同源，字面档输出不变 ----
@@ -819,7 +819,7 @@ AURORA_TEST_CASE(button_constant_rows_read_identically_under_light_and_dark) {
     AURORA_TEST_CHECK_NEAR(b.border_width(), b.resolve(ButtonProps::border_width_row(), light), 1e-6F);
     AURORA_TEST_CHECK_NEAR(b.border_width(), b.resolve(ButtonProps::border_width_row(), dark), 1e-6F);
     AURORA_TEST_CHECK_NEAR(b.min_width(), b.resolve(ButtonProps::min_width_row(), light), 1e-6F);
-    AURORA_TEST_CHECK_NEAR(b.min_height(), b.resolve(ButtonProps::min_height_row(), dark), 1e-6F);
+    AURORA_TEST_CHECK_NEAR(b.min_height(dark), b.resolve(ButtonProps::min_height_row(), dark), 1e-6F);
     // 表态后仍与解析同值（两半都恒等，才排除「无参读件读的是另一份存储」）。
     b.set_min_width(64.0F);
     AURORA_TEST_CHECK_NEAR(b.min_width(), b.resolve(ButtonProps::min_width_row(), light), 1e-6F);
@@ -1004,7 +1004,7 @@ AURORA_TEST_CASE(button_full_key_json_restores_every_effective_value) {
     AURORA_TEST_CHECK(dst.disabled_color(ctx) == src.disabled_color(ctx));
     AURORA_TEST_CHECK(dst.disabled_text_color(ctx) == src.disabled_text_color(ctx));
     AURORA_TEST_CHECK_NEAR(dst.min_width(), src.min_width(), 1e-6F);
-    AURORA_TEST_CHECK_NEAR(dst.min_height(), src.min_height(), 1e-6F);
+    AURORA_TEST_CHECK_NEAR(dst.min_height(ctx), src.min_height(ctx), 1e-6F);
 
     // 快照佐证：同一份意图经「链式构造」与「旧全量键 JSON」两条路走来，必须落同一帧像素。
     LayoutEngine::layout(src, bounded(300.0F, 80.0F), ctx);

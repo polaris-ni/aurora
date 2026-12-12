@@ -252,6 +252,26 @@ void SystemTray::set_context_menu(std::vector<MenuItem> items) {
 #endif
 }
 
+namespace {
+
+/// @brief 递归把持词条源的托盘菜单项按给定目录 / locale 解析为展示文案。
+auto resolve_tray_items(std::vector<MenuItem> &items, const MessageCatalog &catalog, const Locale &locale) -> void {
+    for (auto &item : items) {
+        if (item.has_label_source) {
+            item.label = item.label_source.resolve(&catalog, locale);
+        }
+        resolve_tray_items(item.children, catalog, locale);
+    }
+}
+
+}  // namespace
+
+void SystemTray::set_context_menu(std::vector<MenuItem> items, const MessageCatalog &catalog, const Locale &locale) {
+    // 投影时解析：持词条源的项按给定 locale 落成 label 后再走同一存储路径（托盘菜单无布局期可刷新）。
+    resolve_tray_items(items, catalog, locale);
+    set_context_menu(std::move(items));
+}
+
 #ifdef AURORA_PLATFORM_WINDOWS
 // 【豁免说明】Win32 托盘接线：句柄/字符串按字节搬运，且须以 reinterpret_cast 在 WCHAR 与
 // char、LPARAM 与指针之间往返，C 数组变址与联合体赋值同样是 API 形状所定 —— 逐点抑制不成
