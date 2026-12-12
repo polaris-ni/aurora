@@ -202,4 +202,9 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
   - `core (windows-llvm)` 冷跑 24.9 min 绿；下一轮 ccache 命中 **894 / 0 miss**、Build 步 **42 s**、整腿 3 min（基线 22.8 / 38.6）。
   - `backends (windows-d3d11-glfw)` 在修掉 rustc 误用 Git 的 `link.exe` 之后建测全绿，冷跑 42 min（基线 43.3，含 wgpu cargo 构建）。
   - `core (windows-msvc)` 关 PCH 时 Release 建到 48 min 仍未结束（基线 26.2），据此判定 MSVC 侧「关 PCH 换缓存」不成立，改为保留 PCH、只缓存三方边。改回后 Debug 配置两轮都报 C1041（并行 `cl` 写同一 `.PDB`）：先补 `/FS` 无效——sccache 包装下仍撞；最终用 `-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded`（`/Z7`）把调试信息内嵌进 obj，同时让 Debug 对象可缓存。
+- 第三轮全绿（2026-12-13，run 49026286291，整轮 **48.5 min**，基线 78.1）：
+  - `core (windows-llvm)` 2.9 min（基线 38.6）：Build 步 42 s、ccache 894 命中 / 0 miss，关 PCH 换来的整腿命中成立。
+  - `core (macos-clang)` 10.2 min（原两遍串行 76.9）。
+  - `backends (windows-d3d11-glfw)` 40.8 min（基线 43.3），rustc 链接器修复后建测全绿。
+  - `core (windows-msvc)` 48.4 min（基线 38.6）：`/Z7` 修掉 C1041 后建测绿，但 sccache 的可缓存面只剩 316 条（PCH 边 1470 条一律不可缓存），本轮全 miss；这条腿成了新的最长腿，冷建成本比 VS 生成器版本高约 10 min，待下一轮命中后复测是否回落（可缓存面只覆盖三方边，预计回收 3–4 min）。若稳定后仍高于 38.6，回退该腿到 VS 生成器是明确的备选。
 - 状态：实施中（2026-12-13）。判据 1 / 2 已在 run 48993780634 取值达标；判据 3 由第一批的 −58%（`linux-gcc-release`）与第二批的 macOS 拆腿、MSVC 接缓存共同推进，待推送后复测；判据 4 因 macOS 拆腿改为「等价拆分 + 其余不变」口径；判据 8 的三方热运行命中率与「msvc 三方边占比」在两条 MSVC 腿接入 sccache 后由 `sccache --show-stats` 直接回答。unity 铺开与 GCC 消费者 PCH 两项另立后续。
