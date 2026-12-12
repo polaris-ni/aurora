@@ -180,6 +180,10 @@ env:
     -DAURORA_ENABLE_IMAGE_JPEG=OFF -DAURORA_ENABLE_IMAGE_WEBP=OFF
     -DAURORA_ENABLE_IMAGE_PNG=OFF -DAURORA_ENABLE_CCACHE=ON -DAURORA_ENABLE_LLD=ON
     -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_CLANG_FORMAT=ON
+  # MSVC 腿的 sccache 必须用 GHA 缓存后端：本地磁盘缓存既不跨作业也不跨运行共享，
+  # 等于每条腿每轮都冷跑（实测首轮 Cache location 就是 Local disk）。后端不可用时
+  # sccache 只把请求计为 miss 并照常调用编译器，不会让构建失败。
+  SCCACHE_GHA_ENABLED: "true"
   # lint 家族共用的「全能力开关集」，两份口径各自一串（折叠标量 >- 按空格并成单行 shell 参数）：
   #   LINT_CAPABILITY_FLAGS       — job 8 主遍、8p 辅助极性遍与 8i 的 native 编译库；
   #   LINT_CAPABILITY_FLAGS_WASM  — job 8w 辅助浏览器遍与 8i 的 build-wasm-lint（无 PROFILING/VERIFY）。
@@ -319,12 +323,14 @@ jobs:
           # <LANG>_COMPILER_LAUNCHER，而 cl 又不被 ccache 支持，此前该腿每次重编
           # 全部三方边（394 条）。改用 Ninja Multi-Config 保住「一次 configure 出
           # Release/Debug 两套边、AUTO genex 逐 config 求值」的多配置语义，同时挂
-          # sccache；sccache 不缓存 /Yc 与 /Fp（PCH）边，故显式关 PCH 换整腿命中
-          # （本机实测：644 条编译请求全部可缓存，无 PCH 相关拒绝）。
+          # sccache。**PCH 保留**：sccache 不缓存 /Yc、/Fp 边，关掉 PCH 虽能把可缓存
+          # 率从三方边扩到全腿，但 MSVC 的冷建会从 26.2 min 涨到 48 min 以上（实测
+          # run 49009676147），而冷建正是这条腿的常态成本。折中是缓存三方边（不含
+          # PCH 的 TU 全部可缓存），库与消费者的 PCH 边照旧直编。
           - name: windows-msvc
             os: windows-latest
             build-type: Release
-            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
             sccache: true
             e2e-expect: ""
           - name: windows-mingw
@@ -628,9 +634,9 @@ jobs:
             # runner 上建窗失败（Task 0 实测），不期望。WEBVIEW=ON 自动推导 WEBVIEW2=ON
             # （引擎头 vendor 于 third_party/webview2/，运行期 LoadLibrary、零构建期链接依赖），
             # 覆盖 engine_webview2.cpp 的真编译链接面。
-            # 与 core(windows-msvc) 同口径：Ninja Multi-Config + cl + sccache + 关 PCH，
-            # 把后端面（D3D11/GLFW/wgpu/WebView/Audio）的编译边也纳入缓存。
-            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
+            # 与 core(windows-msvc) 同口径：Ninja Multi-Config + cl + sccache，
+            # PCH 保留（关 PCH 的冷建代价 26 → 48 min 以上，见该腿注释）。
+            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
             sccache: true
             e2e-expect: "win32,d3d11"
           - name: macos-appkit-glfw
@@ -786,7 +792,23 @@ jobs:
 
       - name: Build (library + tools + tests)
         shell: bash
-        run: cmake --build build --config Release --parallel
+        run: |
+          set -euo pipefail
+          # wgpu-native 的 cargo 构建由 CMake 拉起，而它跑在 MSYS 的 PATH 下：Git for
+          # Windows 的 /usr/bin/link.exe（GNU coreutils）排在 MSVC 的 link.exe 之前，
+          # rustc 链接 wgpu 的构建脚本时会选错并以 "missing operand" 失败（实测见
+          # run 49009676147 的 d3d11 腿）。这里把 rustc 的链接器显式钉回 MSVC。
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+            if [ -x "$vswhere" ]; then
+              link_exe=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
+                -find 'VC\Tools\MSVC\**\bin\HostX64\x64\link.exe' | head -n 1)
+              if [ -n "$link_exe" ]; then
+                export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$link_exe"
+              fi
+            fi
+          fi
+          cmake --build build --config Release --parallel
 
       # 真机验收探针（EXCLUDE_FROM_ALL，默认构建不含）：VERIFY_TOOLS 打开后本平台所有可用探针
       # 在此显式编出，证明它们对当前 API/平台的编译面——此前仅 lint 静态分析、从不编二进制。
