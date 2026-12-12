@@ -183,7 +183,7 @@ AURORA_TEST_CASE(match_locale_walks_script_ladder) {
     const auto hit =
         aurora::match_locale(aurora::Locale{.language = "zh", .script = "Hans", .region = "CN"}, available);
     AURORA_TEST_CHECK(hit.has_value());
-    AURORA_TEST_CHECK_EQ(hit->tag(), std::string("zh-Hans"));
+    AURORA_TEST_CHECK_EQ(aurora::testing::require_value(hit).tag(), std::string("zh-Hans"));
 }
 
 AURORA_TEST_CASE(match_locale_walks_region_ladder) {
@@ -192,7 +192,7 @@ AURORA_TEST_CASE(match_locale_walks_region_ladder) {
                                                   aurora::Locale{.language = "zh", .region = "CN"}};
     const auto hit = aurora::match_locale(aurora::Locale{.language = "zh", .region = "CN"}, available);
     AURORA_TEST_CHECK(hit.has_value());
-    AURORA_TEST_CHECK_EQ(hit->tag(), std::string("zh-CN"));
+    AURORA_TEST_CHECK_EQ(aurora::testing::require_value(hit).tag(), std::string("zh-CN"));
 }
 
 AURORA_TEST_CASE(match_locale_falls_back_to_same_language) {
@@ -200,7 +200,7 @@ AURORA_TEST_CASE(match_locale_falls_back_to_same_language) {
     const std::array<aurora::Locale, 1> available{aurora::Locale{.language = "fr", .region = "FR"}};
     const auto hit = aurora::match_locale(aurora::Locale{.language = "fr", .region = "CA"}, available);
     AURORA_TEST_CHECK(hit.has_value());
-    AURORA_TEST_CHECK_EQ(hit->tag(), std::string("fr-FR"));
+    AURORA_TEST_CHECK_EQ(aurora::testing::require_value(hit).tag(), std::string("fr-FR"));
 }
 
 AURORA_TEST_CASE(match_locale_prefers_same_script_on_language_fallback) {
@@ -210,7 +210,7 @@ AURORA_TEST_CASE(match_locale_prefers_same_script_on_language_fallback) {
     const auto hit =
         aurora::match_locale(aurora::Locale{.language = "zh", .script = "Hant", .region = "HK"}, available);
     AURORA_TEST_CHECK(hit.has_value());
-    AURORA_TEST_CHECK_EQ(hit->tag(), std::string("zh-Hant-TW"));
+    AURORA_TEST_CHECK_EQ(aurora::testing::require_value(hit).tag(), std::string("zh-Hant-TW"));
 }
 
 AURORA_TEST_CASE(match_locale_returns_empty_for_unknown_language) {
@@ -226,7 +226,8 @@ AURORA_TEST_CASE(match_locale_normalizes_candidate_tags) {
     const auto hit =
         aurora::match_locale(aurora::Locale{.language = "zh", .script = "Hans", .region = "CN"}, available);
     AURORA_TEST_CHECK(hit.has_value());
-    AURORA_TEST_CHECK_EQ(aurora::Locale::from_tag(hit->tag()).tag(), std::string("zh-Hans-CN"));
+    AURORA_TEST_CHECK_EQ(aurora::Locale::from_tag(aurora::testing::require_value(hit).tag()).tag(),
+                         std::string("zh-Hans-CN"));
 }
 
 AURORA_TEST_CASE(match_locales_uses_first_satisfied_preference) {
@@ -238,7 +239,7 @@ AURORA_TEST_CASE(match_locales_uses_first_satisfied_preference) {
                                                   aurora::Locale{.language = "zh", .region = "CN"}};
     const auto hit = aurora::match_locales(preferred, available);
     AURORA_TEST_CHECK(hit.has_value());
-    AURORA_TEST_CHECK_EQ(hit->tag(), std::string("zh-CN"));
+    AURORA_TEST_CHECK_EQ(aurora::testing::require_value(hit).tag(), std::string("zh-CN"));
 }
 
 AURORA_TEST_CASE(match_locales_returns_empty_when_nothing_fits) {

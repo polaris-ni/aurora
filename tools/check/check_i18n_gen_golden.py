@@ -509,7 +509,8 @@ def main():
                                               capture_output=True, text=True,
                                               encoding="utf-8", errors="replace")
                     if imported.returncode != 0 or not os.path.isfile(out_json):
-                        fail("--import-xliff failed on %s:\n%s" % (rel(locale_path), imported.stderr))
+                        fail("--import-xliff failed on %s (stderr follows)\n%s"
+                             % (rel(locale_path), imported.stderr))
                         roundtrip_ok = False
                         break
                     original = json.loads(read_bytes(locale_path).decode("utf-8"))["messages"]

@@ -241,7 +241,7 @@ using MessageCatalogProvider = Provider<MessageCatalog *>;
 /// @note Side-effects: none
 /// @note Rebuildable: no
 [[nodiscard]] inline auto catalog_of(const BuildContext &ctx) -> MessageCatalog & {
-    if (MessageCatalog *const *slot = ctx.environment<MessageCatalog *>(); slot != nullptr && *slot != nullptr) {
+    if (const auto *slot = ctx.environment<MessageCatalog *>(); slot != nullptr && *slot != nullptr) {
         return **slot;
     }
     return default_catalog();
