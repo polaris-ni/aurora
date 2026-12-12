@@ -53,6 +53,10 @@ namespace aurora::tools {
     enums["FontWeight"] = {"Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"};
     enums["FontStyle"] = {"Normal", "Italic"};
 
+    // ---- button ----
+    enums["ButtonVariant"] = {"Filled", "Tonal", "Outlined", "Text"};
+    enums["ButtonSizeTier"] = {"Small", "Medium"};
+
     // ---- image / media ----
     enums["BoxFit"] = {"Fill", "Contain", "Cover", "FitWidth", "FitHeight", "None", "ScaleDown"};
 

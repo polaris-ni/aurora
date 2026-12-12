@@ -75,6 +75,7 @@ auto probe_font(const Button &b) -> Font {
 class PropsProbe final : public Button {
   public:
     using Button::collect_signals;
+    using Button::layout_font_;
     using Button::present;
     using Button::resolve;
     using Button::resolve_background;
@@ -128,6 +129,29 @@ class TextCapture final : public rhi::RhiBackend {
     // 探针后端：命令序列供用例直接读取，故有意保持公开。
     // NOLINTNEXTLINE(*-non-private-member-variables-in-classes)
     std::vector<Entry> entries;  ///< 按提交顺序记录的文本绘制
+};
+
+/// 边框阶段探针：拦下 `on_paint` 传给 `paint_border` 的生效色与线宽（这是 `Outlined` 档
+/// 「未表态即回落主题描边」的唯一可观测面，像素上无法区分钟描边来自主题还是显式表态）。
+class BorderProbe final : public Button {
+  public:
+    struct Frame {
+        Color color = Color::transparent();  ///< 本帧生效边框色
+        float width = 0.0F;  ///< 本帧生效线宽
+        int calls = 0;  ///< 本帧 `paint_border` 被调用次数
+    };
+
+    Frame frame;  ///< 最近一帧的边框生效值（探针数据，用例直接读）
+
+  protected:
+    auto paint_border(Painter &p, const Rect &bounds, float radius, Color color, float width) -> void override {
+        (void)p;
+        (void)bounds;
+        (void)radius;
+        frame.color = color;
+        frame.width = width;
+        ++frame.calls;
+    }
 };
 
 /// 画一遍并取回本帧发出的全部 DrawText（录制模式：只记命令、不上屏）。
@@ -1050,6 +1074,213 @@ AURORA_TEST_CASE(button_invalid_json_degrades_to_row_fallback_without_stating) {
     AURORA_TEST_CHECK_EQ(d.label().text, std::string{"Fine"});
 
     Diagnostics::take();
+}
+
+// ---- 内容模型：图标槽 ----
+
+AURORA_TEST_CASE(button_icon_slots_enter_natural_size) {
+    // 图标槽计入自然宽：文字实测 + 左右内边距 + 前槽（边长 + 间距）+ 后槽（边长）；
+    // 间距只在有文字时计入（空标签时槽独占整组，不再留空白）。
+    Button plain("OK");
+    LayoutEngine::layout(plain, bounded(400.0F, 200.0F));
+    const float text_w = plain.size().width - 24.0F;  // 缺省内边距左右各 12
+
+    Button with_icons("OK");
+    with_icons.set_leading_icon(IconSlot{.name = "undo", .size = 10.0F, .gap = 4.0F});
+    with_icons.set_trailing_icon(IconSlot{.name = "expand_more", .size = 10.0F, .gap = 4.0F});
+    LayoutEngine::layout(with_icons, bounded(400.0F, 200.0F));
+    AURORA_TEST_CHECK_NEAR(with_icons.size().width, text_w + 24.0F + ((10.0F + 4.0F) * 2.0F), 1e-4F);
+
+    // 空标签 + 单槽 = 图标钮形态：整宽 = 内边距 + 槽边长（间距不计）。
+    Button icon_only("");
+    icon_only.set_leading_icon(IconSlot{.name = "undo", .size = 12.0F, .gap = 9.0F});
+    LayoutEngine::layout(icon_only, bounded(400.0F, 200.0F));
+    AURORA_TEST_CHECK_NEAR(icon_only.size().width, 24.0F + 12.0F, 1e-4F);
+
+    // 未注册语义名只影响绘制（跳过该槽），不改变度量。
+    AURORA_TEST_CHECK_NEAR(with_icons.size().height,
+                           std::max(render::FontEngine::measure_height(probe_font(with_icons)) + 12.0F, 10.0F) + 0.0F,
+                           0.5F);
+}
+
+AURORA_TEST_CASE(button_icon_slot_roundtrips_name_size_gap) {
+    // 图标槽三键往返：`data` 是代码侧字面（不落盘），`name` / `size` / `gap` 必须逐键复原。
+    Button src;
+    src.set_label("Undo");
+    src.set_trailing_icon(IconSlot{.name = "expand_more", .size = 14.0F, .gap = 3.0F});
+    Json j = Json::object();
+    src.serialize_props(j);
+    AURORA_TEST_REQUIRE_TRUE(j.contains("trailing_icon"));
+    const auto *slot_json = j.at("trailing_icon");
+    AURORA_TEST_REQUIRE(slot_json != nullptr);
+    AURORA_TEST_CHECK_TRUE(slot_json->is_object());
+
+    PropsProbe dst;
+    dst.deserialize_props(j);
+    AURORA_TEST_CHECK_TRUE(dst.present(ButtonProps::trailing_icon_row()));
+    const IconSlot slot = dst.trailing_icon();
+    AURORA_TEST_CHECK_EQ(slot.name, std::string{"expand_more"});
+    AURORA_TEST_CHECK_NEAR(slot.size, 14.0F, 1e-6F);
+    AURORA_TEST_CHECK_NEAR(slot.gap, 3.0F, 1e-6F);
+    AURORA_TEST_CHECK_FALSE(slot.data.has_value());  // 字面不入盘
+}
+
+// ---- 视觉档位：variant ----
+
+AURORA_TEST_CASE(button_variant_drives_color_and_text_fallbacks) {
+    // 四档各自绑定一组主题角色回落点；表态过则以表态值为准（两态语义不因档位而破）。
+    const auto [env, light] = themed_ctx(Theme::light());
+    const auto &roles = inherit_theme(light).roles;
+    PropsProbe b;
+
+    b.set_variant(ButtonVariant::Filled);
+    AURORA_TEST_CHECK(b.color(light) == roles.primary);
+    AURORA_TEST_CHECK(b.on_color(light) == roles.on_primary);
+    AURORA_TEST_CHECK(b.disabled_color(light) == roles.surface_container_high);
+
+    b.set_variant(ButtonVariant::Tonal);
+    AURORA_TEST_CHECK(b.color(light) == roles.surface_container_high);
+    AURORA_TEST_CHECK(b.on_color(light) == roles.on_surface);
+
+    b.set_variant(ButtonVariant::Outlined);
+    AURORA_TEST_CHECK(b.color(light) == Color::transparent());
+    AURORA_TEST_CHECK(b.on_color(light) == roles.primary);
+    AURORA_TEST_CHECK(b.disabled_color(light) == Color::transparent());
+
+    b.set_variant(ButtonVariant::Text);
+    AURORA_TEST_CHECK(b.color(light) == Color::transparent());
+    AURORA_TEST_CHECK(b.on_color(light) == roles.on_surface_variant);
+
+    // 显式表态压过档位回落点。
+    b.set_color(Color{0x11, 0x22, 0x33});
+    b.set_on_color(Color{0x44, 0x55, 0x66});
+    AURORA_TEST_CHECK(b.color(light) == Color{0x11, 0x22, 0x33});
+    AURORA_TEST_CHECK(b.on_color(light) == Color{0x44, 0x55, 0x66});
+}
+
+AURORA_TEST_CASE(button_outlined_variant_falls_back_to_theme_border) {
+    // Outlined 档只在 border_color / border_width 均未表态时回落主题描边（1dp）；表态优先。
+    Painter p;
+    const Rect box{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 100.0F, .height = 32.0F}};
+    const auto [env, light] = themed_ctx(Theme::light());
+    const auto &roles = inherit_theme(light).roles;
+
+    BorderProbe outlined;
+    outlined.set_label("Go");
+    outlined.set_variant(ButtonVariant::Outlined);
+    outlined.paint(p, box, light);
+    AURORA_TEST_REQUIRE_EQ(outlined.frame.calls, 1);
+    AURORA_TEST_CHECK(outlined.frame.color == roles.outline_variant);
+    AURORA_TEST_CHECK_NEAR(outlined.frame.width, 1.0F, 1e-6F);
+
+    // 只表态色：线宽仍按档取 1dp；色取表态值。
+    BorderProbe stated_color;
+    stated_color.set_label("Go");
+    stated_color.set_variant(ButtonVariant::Outlined);
+    stated_color.set_border_color(Color{0x0A, 0x0B, 0x0C});
+    stated_color.paint(p, box, light);
+    AURORA_TEST_CHECK(stated_color.frame.color == Color{0x0A, 0x0B, 0x0C});
+    AURORA_TEST_CHECK_NEAR(stated_color.frame.width, 1.0F, 1e-6F);
+
+    // 两行都表态：不再补主题值。
+    BorderProbe stated_both;
+    stated_both.set_label("Go");
+    stated_both.set_variant(ButtonVariant::Outlined);
+    stated_both.set_border_color(Color{0x0A, 0x0B, 0x0C}).set_border_width(3.0F);
+    stated_both.paint(p, box, light);
+    AURORA_TEST_CHECK(stated_both.frame.color == Color{0x0A, 0x0B, 0x0C});
+    AURORA_TEST_CHECK_NEAR(stated_both.frame.width, 3.0F, 1e-6F);
+
+    // 非 Outlined 档缺省无描边（线宽 0）。
+    BorderProbe filled;
+    filled.set_label("Go");
+    filled.paint(p, box, light);
+    AURORA_TEST_CHECK_NEAR(filled.frame.width, 0.0F, 1e-6F);
+}
+
+// ---- 视觉档位：尺寸档与字重 ----
+
+AURORA_TEST_CASE(button_size_tier_reads_compact_tokens) {
+    // Small 档：水平 spacing.medium、垂直 spacing.small、字号 type_scale.body_small。
+    Theme tuned = Theme::light();
+    tuned.spacing.medium = 9.0F;
+    tuned.spacing.small = 5.0F;
+    tuned.type_scale.body_small.size_pt = 12.5F;
+    const auto [env, ctx] = themed_ctx(tuned);
+
+    PropsProbe small;
+    small.set_size_tier(ButtonSizeTier::Small);
+    const EdgeInsets pad = small.padding(ctx);
+    AURORA_TEST_CHECK_NEAR(pad.left, 9.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(pad.right, 9.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(pad.top, 5.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(small.font_size(ctx), 12.5F, 1e-4F);
+
+    // Medium 档仍是迁移前的一档（对照防「档位只是空转」）。
+    PropsProbe medium;
+    const EdgeInsets wide = medium.padding(ctx);
+    AURORA_TEST_CHECK_NEAR(wide.left, tuned.spacing.large, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(medium.font_size(ctx), 14.0F, 1e-4F);
+}
+
+AURORA_TEST_CASE(button_font_weight_feeds_the_measured_font) {
+    // 字重表态进 `effective_font`：布局期缓存的字体带该字重，缺省仍是 Normal。
+    PropsProbe b;
+    b.set_label("W");
+    AURORA_TEST_CHECK(b.font_weight() == FontWeight::Normal);
+    LayoutEngine::layout(b, bounded(200.0F, 60.0F));
+    AURORA_TEST_CHECK_EQ(b.layout_font_.weight, static_cast<int>(FontWeight::Normal));
+
+    b.set_font_weight(FontWeight::Medium);
+    LayoutEngine::layout(b, bounded(200.0F, 60.0F));
+    AURORA_TEST_CHECK_EQ(b.layout_font_.weight, static_cast<int>(FontWeight::Medium));
+}
+
+// ---- 文字色换源 ----
+
+AURORA_TEST_CASE(button_on_color_accepts_a_source) {
+    // 换源后外部 `State` 推送即生效；来源集合比空白基线恰多一枚。
+    StateSink baseline_sink;
+    PropsProbe bare;
+    bare.collect_signals(baseline_sink);
+    const std::size_t baseline_sources = baseline_sink.sources().size();
+
+    const State<Color> owner{Color{0x10, 0x20, 0x30}};
+    PropsProbe b;
+    b.set_on_color(owner);
+    b.mount(BuildContext{});
+    AURORA_TEST_CHECK_TRUE(b.present(ButtonProps::on_color_row()));
+    AURORA_TEST_CHECK(b.on_color(BuildContext{}) == Color{0x10, 0x20, 0x30});
+
+    StateSink sink;
+    b.collect_signals(sink);
+    AURORA_TEST_CHECK_EQ(sink.sources().size(), baseline_sources + 1);
+
+    owner.set(Color{0x0F, 0x1E, 0x2D});
+    AURORA_TEST_CHECK(b.on_color(BuildContext{}) == Color{0x0F, 0x1E, 0x2D});
+}
+
+AURORA_TEST_CASE(button_new_rows_stay_out_of_serialization_until_stated) {
+    // 新行同样只在表态时写盘（未表态不写键，回落语义不外泄）。
+    Button const b;
+    Json j = Json::object();
+    b.serialize_props(j);
+    for (const char *key : {"variant", "size_tier", "font_weight", "leading_icon", "trailing_icon"}) {
+        AURORA_TEST_CHECK_FALSE(j.contains(key));
+    }
+
+    Button stated;
+    stated.set_variant(ButtonVariant::Tonal).set_size_tier(ButtonSizeTier::Small).set_font_weight(FontWeight::Bold);
+    Json sj = Json::object();
+    stated.serialize_props(sj);
+    for (const char *key : {"variant", "size_tier", "font_weight"}) {
+        AURORA_TEST_CHECK_TRUE(sj.contains(key));
+    }
+    Button back;
+    back.deserialize_props(sj);
+    AURORA_TEST_CHECK(back.variant() == ButtonVariant::Tonal);
+    AURORA_TEST_CHECK(back.size_tier() == ButtonSizeTier::Small);
+    AURORA_TEST_CHECK(back.font_weight() == FontWeight::Bold);
 }
 
 }  // namespace aurora::test_cases::utest_button

@@ -412,6 +412,13 @@ class IconButton : public LeafWidget {
     /// @return C 字符串 "IconButton"。
     [[nodiscard]] auto type_name() const -> const char * override { return "IconButton"; }
 
+    /// @brief 无障碍语义角色：显式声明为按钮。
+    ///
+    /// 默认推断表按 `type_name()` 取角色，而本型名为 `"IconButton"`、表里没有这一项，回落 `Generic`——
+    /// 图标钮在 UIA 里会成 pane 而非 button。一行覆写把动作面（Invoke / 焦点 / 点击）报成按钮。
+    /// @return 恒为 `AccessibilityRole::Button`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Button; }
+
     /// @brief 无障碍语义标签：返回 `semantic_label_`。
     /// @return 语义标签（UTF-8）；空串时由语义树按回退链继续推断。
     [[nodiscard]] auto accessibility_label() const -> std::string override { return semantic_label_; }

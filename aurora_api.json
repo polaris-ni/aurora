@@ -302,24 +302,64 @@
           "note": "Button text"
         },
         {
+          "name": "variant",
+          "type": "ButtonVariant",
+          "default": "Filled",
+          "note": "Visual variant (drives the background / text / border fallbacks)",
+          "enum": [
+            "Filled",
+            "Tonal",
+            "Outlined",
+            "Text"
+          ]
+        },
+        {
+          "name": "size_tier",
+          "type": "ButtonSizeTier",
+          "default": "Medium",
+          "note": "Size tier (drives the padding and font size fallbacks)",
+          "enum": [
+            "Small",
+            "Medium"
+          ]
+        },
+        {
           "name": "color",
           "type": "Color",
           "source": true,
-          "note": "Background color (follows theme primary when unset)",
-          "default_expr": "\"theme.primary\""
+          "note": "Background color (by variant when unset)",
+          "default_expr": "by_variant"
         },
         {
           "name": "on_color",
           "type": "Color",
-          "note": "Text color (follows theme on_primary when unset)",
-          "default_expr": "\"theme.on_primary\""
+          "source": true,
+          "note": "Text color (by variant when unset)",
+          "default_expr": "by_variant"
         },
         {
           "name": "font_size",
           "type": "float",
           "note": "Font size (pt; follows the theme body type scale when unset)",
           "minimum": "0",
-          "default_expr": "type_scale.body_medium"
+          "default_expr": "type_scale.body_small / type_scale.body_medium"
+        },
+        {
+          "name": "font_weight",
+          "type": "FontWeight",
+          "default": "400",
+          "note": "Font weight",
+          "enum": [
+            "Thin",
+            "ExtraLight",
+            "Light",
+            "Normal",
+            "Medium",
+            "SemiBold",
+            "Bold",
+            "ExtraBold",
+            "Black"
+          ]
         },
         {
           "name": "corner_radius",
@@ -332,7 +372,19 @@
           "name": "padding",
           "type": "EdgeInsets",
           "note": "Padding (follows theme spacing when unset)",
-          "default_expr": "\"theme.spacing.large\" / \"theme.spacing.small\""
+          "default_expr": "\"theme.spacing.large\" / \"theme.spacing.medium\" / \"theme.spacing.small\""
+        },
+        {
+          "name": "leading_icon",
+          "type": "IconSlot",
+          "note": "Leading icon slot (semantic name or IconData)",
+          "default_expr": "none"
+        },
+        {
+          "name": "trailing_icon",
+          "type": "IconSlot",
+          "note": "Trailing icon slot (semantic name or IconData)",
+          "default_expr": "none"
         },
         {
           "name": "enabled",
@@ -371,8 +423,8 @@
         {
           "name": "disabled_color",
           "type": "Color",
-          "note": "Disabled background color (follows theme surface_container_high when unset)",
-          "default_expr": "\"theme.surface_container_high\""
+          "note": "Disabled background color (by variant when unset)",
+          "default_expr": "by_variant"
         },
         {
           "name": "disabled_text_color",
@@ -4971,6 +5023,22 @@
         "FitHeight",
         "None",
         "ScaleDown"
+      ]
+    },
+    {
+      "name": "ButtonSizeTier",
+      "values": [
+        "Small",
+        "Medium"
+      ]
+    },
+    {
+      "name": "ButtonVariant",
+      "values": [
+        "Filled",
+        "Tonal",
+        "Outlined",
+        "Text"
       ]
     },
     {

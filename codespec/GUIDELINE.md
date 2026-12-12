@@ -892,7 +892,7 @@ class GradientButton : public au::Button {
 };
 ```
 
-**可用钩子速查**：Button `resolve_background` / `resolve_text_color` / `paint_background` / `paint_border` / `paint_label`；Slider `paint_track` / `paint_active_track` / `paint_thumb`；Switch `paint_track` / `paint_thumb`；ProgressIndicator `paint_track` / `paint_fill`；RadioGroup `paint_option`；SpinBox `paint_box` / `paint_value` / `paint_arrows`；Dropdown `paint_box` / `paint_item`；TabBar `paint_tab`；SegmentedControl `paint_segment`；Chip `paint_background` / `paint_content`；TextInput `paint_frame`。
+**可用钩子速查**：Button `resolve_background` / `resolve_text_color` / `paint_background` / `paint_border`（收本帧生效色与线宽，`Outlined` 档的主题描边已由 `on_paint` 解算） / `paint_label`（首个 `Rect` 是标签盒：无图标槽时即按钮区域）；Slider `paint_track` / `paint_active_track` / `paint_thumb`；Switch `paint_track` / `paint_thumb`；ProgressIndicator `paint_track` / `paint_fill`；RadioGroup `paint_option`；SpinBox `paint_box` / `paint_value` / `paint_arrows`；Dropdown `paint_box` / `paint_item`；TabBar `paint_tab`；SegmentedControl `paint_segment`；Chip `paint_background` / `paint_content`；TextInput `paint_frame`。
 
 状态色派生用 `Color::shaded(k)`（调暗）与 `Color::with_alpha(a)`（淡色底）。
 

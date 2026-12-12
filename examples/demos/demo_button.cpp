@@ -32,11 +32,29 @@ auto main() -> int {
     };
     btn_row.set_gap(12);  // 相邻按钮间的水平间距（主轴为水平，真正的 gap）
 
+    // 视觉档位：同一枚控件按 variant 取四组回落点（底色 / 文字色 / 描边），不再每个调用点手抄色值。
+    au::Button v_filled{au::ButtonProps().set_label(au::LocalizedString{"Filled"})};
+    au::Button v_tonal{au::ButtonProps().set_label(au::LocalizedString{"Tonal"}).set_variant(au::ButtonVariant::Tonal)};
+    au::Button v_outlined{
+        au::ButtonProps().set_label(au::LocalizedString{"Outlined"}).set_variant(au::ButtonVariant::Outlined)};
+    au::Button v_text{au::ButtonProps().set_label(au::LocalizedString{"Text"}).set_variant(au::ButtonVariant::Text)};
+    au::Row variant_row{std::move(v_filled), std::move(v_tonal), std::move(v_outlined), std::move(v_text)};
+    variant_row.set_gap(12);
+
+    // 尺寸档与字重：Small 档换一组间距 / 字阶回落点，字重单独表态（标题行口径）。
+    au::Button compact{au::ButtonProps()
+                           .set_label(au::LocalizedString{"Small tier"})
+                           .set_size_tier(au::ButtonSizeTier::Small)
+                           .set_font_weight(au::FontWeight::Medium)};
+    au::Row metric_row{std::move(compact)};
+
     au::Node root = au::Column{
         // GradientTitle{ "Button widget" },
         // gap(100),
         au::Text{au::LocalizedString{"Click button to change counter (visible in run log)"}},
         std::move(btn_row),
+        std::move(variant_row),
+        std::move(metric_row),
     };
     return run_demo(Card{std::move(root)}, "Button · Aurora Demo", 520.0F, 380.0F);
 }

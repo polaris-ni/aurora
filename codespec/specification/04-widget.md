@@ -289,7 +289,7 @@ au::Text("Welcome").font_size(24).bold();
 
 | 控件 | 关键属性 |
 |:---|:---|
-| `Button` | `label`、`on_click`、`color`（背景色字段，链式 setter 为 `background()`）/ `on_color`（文字色字段，链式 setter 为 `text_color()`）、`corner_radius`（默认 6dp）、`padding`、`enabled`；状态样式 `hover_color` / `pressed_color`（缺省由背景色自动调暗 ×0.92 / ×0.80）、`border_color` + `border_width`（Outlined 风格）、`disabled_color` / `disabled_text_color`、`min_width` / `min_height` |
+| `Button` | `variant`（`Filled` / `Tonal` / `Outlined` / `Text`，缺省 `Filled`：底色 / 文字色 / 描边按档取回落点）、`size_tier`（`Small` / `Medium`，缺省 `Medium`：内边距与字号按档取主题规则）、`label`、`leading_icon` / `trailing_icon`（图标槽 `{name,size,gap}`，`data` 为代码侧字面不入 JSON）、`on_click`、`color` / `on_color`（两行都是来源行，可 `set_color(ReadOnlyState<Color>)` / `set_on_color(ReadOnlyState<Color>)` 换源）、`font_size`（未表态取字阶）、`font_weight`、`corner_radius`（未表态取 `theme.shapes.small`）、`padding`（未表态取 `theme.spacing`）、`enabled`；状态样式 `hover_color` / `pressed_color`（缺省取主题 `roles.hover` / `roles.pressed` 的半透明叠层）、`border_color` + `border_width`（表态优先；`Outlined` 档两行都未表态时取 `roles.outline_variant` 与 1dp）、`disabled_color` / `disabled_text_color`、`min_width` / `min_height`。写件一律 `set_<键>()`（`set_variant` / `set_size_tier` / `set_leading_icon` / `set_font_weight` …） |
 | `Checkbox` | `checked`、`on_changed`、`active_color`（缺省跟随主题 primary）、`border_color`、`check_color`、`size`、`corner_radius`（<0 自动 = 边长 ×0.2）、`border_width`、`enabled` |
 | `Switch` | `checked`、`on_changed`、`active_color`（缺省 = primary）、`inactive_color`、`thumb_color`、`track_width`、`track_height`、`thumb_inset`、`enabled` |
 | `Slider` | `value`、`min`、`max`、`on_changed`、`active_color`（缺省 = primary）、`inactive_color`、`thumb_color`、`track_height`、`thumb_size`（<0 自动）、`step`（>0 步进吸附）、`enabled` |
@@ -482,14 +482,14 @@ au::Text("Welcome").font_size(24).bold();
 
 ### 4.1 主题回退
 
-强调色（`active_color` / `accent_color` / `focused_border_color` 等）一律为 `std::optional<Color>`。未显式设置时，绘制期经 `inherit_theme(ctx)` 解析对应角色（`ThemeScope` 换肤即生效），且**未设置不序列化**——保留「跟随主题」语义，`to_json` / `from_json` 往返不丢失意图。`Button` / `Divider` 遵同一契约，但已迁到属性单一声明形态（§2.5），「未设」不再由公有 `std::optional` 字段外泄表达，而是写在该行的回落点上：`Button` 的 `color` 回落 `roles.primary`、`on_color` 回落 `roles.on_primary`，`Divider` 的 `color` 回落 `roles.outline_variant`；表态位是 `*Props` 的私有 `std::optional`，故活令牌档行的解析点就是同名读件 `x(const BuildContext &)`（`color(ctx)` / `on_color(ctx)` / `thickness(ctx)`），受保护的 `resolve_background(ctx)` / `resolve_text_color(ctx)` 仍在，但只负责按状态档挑色后调用同名读件，不再是默认值的落点。响应式来源行另有一只同名写件收 `ReadOnlyState<Color>`（`Button::set_color`），句柄自身可空即「未表态」，不再有 `ReadOnlyState<std::optional<Color>>` 那种双重空态；`describe_static` 的 `default_value` 令牌路径串（`"theme.primary"` / `"theme.on_primary"`）由行上的回落点派生，仍是 AI/codegen 面文档值、不参与运行时。
+强调色（`active_color` / `accent_color` / `focused_border_color` 等）一律为 `std::optional<Color>`。未显式设置时，绘制期经 `inherit_theme(ctx)` 解析对应角色（`ThemeScope` 换肤即生效），且**未设置不序列化**——保留「跟随主题」语义，`to_json` / `from_json` 往返不丢失意图。`Button` / `Divider` 遵同一契约，但已迁到属性单一声明形态（§2.5），「未设」不再由公有 `std::optional` 字段外泄表达，而是写在该行的回落点上：`Button` 的 `color` / `on_color` / `disabled_color` 三行按 `variant` 档位回落（`Filled` 即 `roles.primary` / `roles.on_primary` / `roles.surface_container_high`，`Tonal` 取 `surface_container_high` / `on_surface`，`Outlined` 取透明底 / `primary` / 无底，`Text` 取透明底 / `on_surface_variant` / 无底；描边另由 `Outlined` 档在 `border_*` 两行均未表态时补 `roles.outline_variant` 与 1dp），`Divider` 的 `color` 回落 `roles.outline_variant`；表态位是 `*Props` 的私有 `std::optional`，故行解析点就是同名读件 `x(const BuildContext &)`（`color(ctx)` / `on_color(ctx)` / `thickness(ctx)`），受保护的 `resolve_background(ctx)` / `resolve_text_color(ctx)` 仍在，但只负责按状态档挑色后调用同名读件，不再是默认值的落点。响应式来源行另有一只同名写件收 `ReadOnlyState<Color>`（`Button::set_color` / `Button::set_on_color`），句柄自身可空即「未表态」，不再有 `ReadOnlyState<std::optional<Color>>` 那种双重空态；`describe_static` 的 `default_expr`（按档派生的行发 `"by_variant"`，仍未被表态固定）由行上的回落点派生，仍是 AI/codegen 面文档值、不参与运行时。
 
 **度量、形状与惯例同契约**——首批把颜色侧的两态语义推广到令牌层，逐控件落点清单如下：
 
 | 控件 / 面 | 属性（未显式设值时解算） | 令牌 | 解算点 |
 | :--- | :--- | :--- | :--- |
 | `Button` | `corner_radius` | `theme.shapes.small` | `corner_radius(ctx)`（读件即解析点；每帧由 `on_paint` 解算一次，再传给 `paint_background` / `paint_border`，避免背景与描边取到两个半径） |
-| `Button` | `padding` | `theme.spacing.large`（水平）与 `theme.spacing.small`（垂直） | `padding(ctx)`（布局与绘制同源） |
+| `Button` | `padding` / `font_size` | `theme.spacing.large`（`Medium` 档水平）/ `theme.spacing.medium`（`Small` 档水平）与 `theme.spacing.small`（垂直）；`type_scale.body_medium` / `type_scale.body_small`（按 `size_tier`） | `padding(ctx)` / `font_size(ctx)`（布局与绘制同源；两行的派生回落点都读 `size_tier` 行） |
 | `Divider` | `thickness` | `theme.controls.separator_thickness` | `thickness(ctx)`（`color` 同形，回落 `roles.outline_variant`；控件侧的 `resolve_thickness` / `resolve_color` 随迁移退役） |
 | `Checkbox` | `size` | `theme.controls.indicator_size` | `resolve_size(ctx)` |
 | `Dialog` 工厂 | 动作按钮排布、标题对齐、行距 | `theme.conventions.dialog_button_order` / `dialog_title_alignment`、`theme.spacing.medium` / `large` | `detail::dialog_actions` / `dialog_title_text` / `dialog_stretches_children`；两个工厂的末位形参是 `const Theme & = Theme::defaults()` |
@@ -497,7 +497,7 @@ au::Text("Welcome").font_size(24).bold();
 | 滚动容器（`Scroll` / `LazyList` / `GridView` / `LazyRow`） | 内容盒收缩带宽 | `theme.controls.scrollbar_thickness` | 布局期消费：`Classic` 档按 `thickness + 2×inset` 收缩内容盒、预留右侧 / 底侧带宽；`Overlay` 档不收缩，悬停 / 滚动后按同带宽浮层绘制（`widget/detail/scrollbar.h::reserve_band()` 两档共用） |
 | `Widget` | 焦点环环宽 / 环距 | `theme.controls.focus_ring_width` / `theme.controls.focus_ring_inset` | `paint_content` 取两值画环、`dirty_bounds()` 取两帧外扩并集（环宽由小变大不裁新环带、由大变小不留残影）；窗口脏区收集与 `Scroll` 离屏缓冲两读取方调同一入口、天然同源 |
 
-三行度量项与颜色面逐条同构：未表态即不序列化、`describe_static` 的 `default_value` 登记令牌路径串（`"theme.shapes.small"` / `"theme.spacing(large/small)"` / `"theme.controls.separator_thickness"` / `"theme.controls.indicator_size"`，均为 AI/codegen 面文档值，不参与运行时）——`Button` / `Divider` 迁移后这串由行上的回落点自动派生，不再手抄；`Checkbox` 仍是公有 `std::optional` 字段 + 手写 `default_value`。显式设值一律优先，两态语义见 §2.5。`Dialog` 那行的主题来自 `Theme::defaults()`（风格轴探测档），因此它是「惯例真实生效」的落点：`AcceptFirst` + `Leading` 档（Material / Windows / KDE）产出的节点树与接线前逐位同构，其余档位才多包一层右靠容器——右靠需要自由空间，故非默认档的动作行会被拉到 `Dialog` 给的内容盒宽（`Dialog::on_layout` 的 0.8× 上限），这是排布观感的取舍而非尺寸变化。
+三行度量项与颜色面逐条同构：未表态即不序列化、`describe_static` 的 `default_value` 登记令牌路径串（`"theme.shapes.small"` / `"theme.spacing.large" / "theme.spacing.medium" / "theme.spacing.small"` / `"theme.controls.separator_thickness"` / `"theme.controls.indicator_size"`，均为 AI/codegen 面文档值，不参与运行时）——`Button` / `Divider` 迁移后这串由行上的回落点自动派生，不再手抄；`Checkbox` 仍是公有 `std::optional` 字段 + 手写 `default_value`。显式设值一律优先，两态语义见 §2.5。`Dialog` 那行的主题来自 `Theme::defaults()`（风格轴探测档），因此它是「惯例真实生效」的落点：`AcceptFirst` + `Leading` 档（Material / Windows / KDE）产出的节点树与接线前逐位同构，其余档位才多包一层右靠容器——右靠需要自由空间，故非默认档的动作行会被拉到 `Dialog` 给的内容盒宽（`Dialog::on_layout` 的 0.8× 上限），这是排布观感的取舍而非尺寸变化。
 
 **滚动条几何、模式与交互（新增，CHG-075）**：四容器（`Scroll` / `LazyList` / `GridView` / `LazyRow`）共享 `widget/detail/scrollbar.h` 的纯函数内核，几何与绘制逐位同构。滑块长度 `thumb = clamp(track × viewport/content, min(24, track), track)`（`track = viewport − 2×inset`；`min` 取 `min(24, track)` 是为防 `std::clamp` 的 `lo ≤ hi` 前提违例；`track ≤ 0` 即不溢出、不绘制）；拖拽映射 `Δoffset = Δpointer × max_offset/(track − thumb)`，`track == thumb` 的退化几何（内容填满视口，本不该出现条）短路不响应拖拽；轨道点击翻一页（`±(viewport − thumb)`）。模式走 `theme.conventions.scrollbar_mode`：`Classic` 收缩内容盒预留带宽、条恒绘；`Overlay` 浮层、内容盒不变、指针进入即显、滚轮 / 程序化滚动后保持 1 秒再隐（显隐瞬时、无淡入淡出，便于基线逐像素判定；保持窗口由 `needs_gesture_tick_` 驱动，`LazyRow` 补该入口）。命中优先级：拖拽 / 轨道翻页只在条带内交自身、不下降给内容子树；其余区域照常命中内容。条带绘制经 `roles.scrollbar_thumb`（非文本档，对 `surface` ≥ 3:1）与 `roles.scrollbar_track`（纯装饰、登记为不适用、不标识状态）；绘制经 `draw_rounded_border` / 半透明 `fill_rect`，不出现数字色构造式（`check_no_theme_color_literals` 判零）。
 
@@ -519,7 +519,7 @@ hover / 按下统一是**半透明状态层叠加**：基色先按显式表态�
 
 | 控件 | 绘制钩子 |
 |:---|:---|
-| `Button` | `resolve_background` / `resolve_state_overlay` / `resolve_text_color` / `paint_background` / `paint_border` / `paint_label`（`resolve_state_overlay` 返回本帧要叠的半透明状态层，空即不叠；`paint_label` 多收一个 `const std::string &display` 形参 = 本帧显示串） |
+| `Button` | `resolve_background` / `resolve_state_overlay` / `resolve_text_color` / `paint_background` / `paint_border` / `paint_label`（`resolve_state_overlay` 返回本帧要叠的半透明状态层，空即不叠；`paint_border` 收本帧生效色与线宽——`Outlined` 档的主题描边由 `on_paint` 解算一次后传入；`paint_label` 多收一个 `const std::string &display` 形参 = 本帧显示串，其首个 `Rect` 形参是标签盒：无图标槽时即按钮区域，有槽时为槽间剩余盒） |
 | `Switch` | `paint_track` / `paint_thumb` |
 | `Slider` | `paint_track` / `paint_active_track` / `paint_thumb`；几何 `track_rect` / `value_fraction` |
 | `ProgressIndicator` | `paint_track` / `paint_fill` |
