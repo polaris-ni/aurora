@@ -127,8 +127,8 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
 1. **墙钟**：同一提交、同一事件（push）下，矩阵 p50 ≤ 40 min（基线 68）、p90 ≤ 50 min（基线 99）；任一作业 ≤ 35 min。以 `ci_time_report.py` 的汇总表为准，取连续 5 次运行的中位数。
 2. **缓存**：Actions 缓存总量 ≤ 8 GB；`ccache-backends-macos-appkit-glfw` 在连续两次运行之间稳定在列（不被挤掉）；`asan` 腿落盘 ≤ 1.5 GB。
 3. **编译工作量**：各腿 `build_baseline.py` 的 `total_edge_seconds` 相对本提案记录的基线下降 ≥ 30%（macOS 腿以缓存命中后的热构建口径计）。unity 本轮被挡回，本判据的达标路径只剩缓存命中与 demo 收口；若实测不足 30%，在验收记录里写明缺口归属与后续项（宏泄漏审计 / PCH 实验），不调低数值。
-4. **覆盖面不变**：矩阵腿数与作业名逐条不变；每腿编译的后端 / 宏组合不变；`ctest` 注册用例数以 `core (linux-gcc-release)` 为参照不变（499）；`core (linux-gcc-release)` 仍为非 unity 参照腿。
-5. **demo 覆盖**：`core (linux-gcc-release)` 每次全量构建 `demos`；`windows-llvm` 与 macOS 第二遍构建 `demos-smoke`；每周 `schedule` 事件下至少一条腿全量构建 `demos`。`demos` 目标语义（全量）不变。
+4. **覆盖面不变**：矩阵作业数与作业名除一处等价拆分外逐条不变——`backends (macos-appkit-glfw)` 的第二遍判据拆成 `core` 的新条目 `macos-clang`（同一台 macOS runner 上的两遍串行改为两条并行腿，编译面逐条相同）；每腿编译的后端 / 宏组合不变；`ctest` 注册用例数以 `core (linux-gcc-release)` 为参照不变（499）；`core (linux-gcc-release)` 仍为非 unity 参照腿。
+5. **demo 覆盖**：`core (linux-gcc-release)` 每次全量构建 `demos`；`windows-llvm` 与 `core (macos-clang)` 构建 `demos-smoke`；每周 `schedule` 事件下至少一条腿全量构建 `demos`。`demos` 目标语义（全量）不变。
 6. **观测可用**：工件里同时存在 `.ninja_log`（或 `ninja_log.txt`）、`build-baseline.json`，且 JSON 含 `ccache` 与 `wall` 两段。
 7. **门禁**：`check_workflow_yaml`、`check_change_proposals`、`check_codespec_xref`、`check_code_doc_sync`、`check_no_hardcoded_paths` 全绿；`ci.yml` 经 `yaml.safe_load` 解析通过。
 8. **三方缓存**：热运行下 `third_party` 目标的 ccache 命中率 ≥ 80%（以 `ccache --show-stats --verbose` 的分类计数为准）；`windows-msvc` 腿的三方边占比有一次运行记录，作为是否给它单独做缓存的判据。
@@ -139,6 +139,15 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
 - `codespec/BUILD_OPTIONS.md`：§4.3 增「按腿缓存上限」小节（`AURORA_CCACHE_MAX_SIZE` 与 `AURORA_CCACHE_ARGS` 的分工、CI 取值与理由）、§4.8 增「CI 侧 unity 腿清单与非 unity 参照腿」、§2.1 增 `demos-smoke` 聚合目标与选集判据、§2.2 按 GCC 消费者 PCH 实验结果补「采纳」或「已证否」结论。
 - `codespec/specification/08-tooling.md`：§8.2「CI 作业口径」期望集表里 demo 覆盖一列（全量 / smoke / 每周全量）。
 - `codespec/changes/ci-compile-time-budget/proposal.md`：状态流转与验收记录。
+
+## 变更内容（第二批：关键路径与 MSVC 缓存）
+
+第一批把整轮从 99 min 压到 78.1 min 后，最长腿仍是 macOS 的 76.9 min（两遍串行），其次是 D3D11 的 49.4 min 与 MSVC 的 38.6 min。第二批按「先摘最长腿、再给两条最重的无缓存腿接上缓存」的顺序动三处：
+
+- **macOS 拆腿**：`backends` 作业删掉第二遍四个步骤，`core` 矩阵新增 `macos-clang` 条目（os `macos-latest`、Release、`-G Ninja`、音频 / 三枚图片解码 / SQLite / Tracing / WebView 全开、`build-demos: smoke`、E2E 期望集为空）。两条 macOS 腿并行，理论最长腿落到 D3D11 的 49.4 min；代价是多占一个并发位（macOS 侧 4 个作业，账户上限 5），这是对第一批「省一个并发位」设计的显式反转，依据是实测 37.6 + 35.8 的串行构成。
+- **两条 MSVC 腿接 sccache**：`windows-msvc` 与 `windows-d3d11-glfw` 由 VS 生成器改 `Ninja Multi-Config`，`cmake-flags` 带 `-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_{C,CXX}_COMPILER_LAUNCHER=sccache`，作业里加 `ilammy/msvc-dev-cmd@v1`（Ninja 生成器不像 VS 生成器自带工具链定位）与 `mozilla-actions/sccache-action@v0.0.9`（GHA 后端）。VS 生成器不实现 `<LANG>_COMPILER_LAUNCHER`，`cl` 又不被 ccache 支持（`AuroraCcache` 在 MSVC 下整体禁用），这是两条腿此前零缓存的唯一成因。
+- **三条 Windows 腿关 PCH**：`windows-msvc` / `windows-d3d11-glfw` / `windows-llvm` 一律带 `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`。sccache 与 ccache 都不缓存 `/Yc` + `/Fp` 边：run 48993780634 的 `core (windows-llvm)` 日志记 `Cacheable calls: 152 / 893 (17.02%)` 且命中 0%；本机最小实验（`.scratch/sccache-test`）复现 `Non-cacheable reasons: /Fp 2, /Yc 1`。关 PCH 后同一日志口径的可缓存率升到 100%（下条实测）。`cmake/AuroraPCH.cmake` 的 `aurora_pch_enabled()` 为此把 `CMAKE_DISABLE_PRECOMPILE_HEADERS` 纳入门控，避免 `REUSE_FROM` 锚点目标不建、消费者 TU 因缺 `-include-pch` 而 broken。
+- **不做的部分（第二批）**：第三方跨腿共享缓存（`CCACHE_DIR` 单列 + 平台级固定 key）留到这批结果出来后再评估——它只对 Linux gcc Release 族有意义（feature 宏只作用于 aurora 目标），收益 3–4 min/腿，且与「同 key 不可变、无法随源码更新」的维护负担相抵，先把前三条的命中率拿到手再决定。
 
 ## 兼容性与迁移
 
@@ -179,4 +188,12 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
   - 判据 8（热运行三方命中率 ≥80%）未取值：本轮 macOS 属冷跑（其缓存末段才落盘），且工件只有整腿汇总、没有按边命中分布。
   - 缓存总量 20 份 / 10.09 GB，**判据未达**：asan 单份仍 5.83 GB。根因不是上限没传进去，而是 ccache 自动清理异步且逐次限时（该腿 stats 记 5.9 GB / 0.5 GB 限、388 次 cleanup）。修法见变更内容的「收尾同步裁剪」，待下次运行验证。
   - `demos-smoke` 在 windows-llvm（clang-cl + Debug）编译通过，该腿 22.8 min（基线 38.6）；`timing-report` 作业与 `include-hidden-files` 均生效，7 条腿的 `.ninja_log` 进了工件。
-- 状态：实施中（2026-12-12）。判据 1 / 2 已取值并达标；判据 3 未达，关键路径仍是 macOS（76.9 min，本轮冷跑）；判据 8 与缓存 ≤8 GB 待下一次热运行验证（收尾裁剪已落地）。unity 铺开与 GCC 消费者 PCH 两项另立后续。
+- 第二批实施（2026-12-13，未推送）：
+  - 两条 MSVC 腿在构建后各加一步 `sccache --show-stats`：该腿没有 ccache，`build_baseline.py` 的 `ccache` 段会跳过，命中率与 `Non-cacheable reasons` 只能从这里读。
+  - `core` 矩阵新增 `macos-clang`、`backends` 删第二遍四步、两处注释同步改写；`yaml.safe_load` 通过，18 个作业 / `core` 7 条腿 / `backends` 3 条腿。
+  - MSVC 实机验证（本机 16 核、VS 2026 / MSVC 14.52、`Ninja Multi-Config`、sccache 0.21.0、`-DAURORA_ENABLE_CCACHE=OFF -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`，`aurora` 目标 656 条边）：首次 650 请求 / 644 执行 / 0 命中（冷跑预期，无 PCH 相关拒绝）；随后同目录 `--clean-first` 重编 **0.4 min、644/644 命中**，仅 6 条非编译请求被拒。日志落 `.scratch/msvc-nmc.log` 与 `.scratch/msvc-nmc2.log`。
+  - 最小 PCH 试验（`.scratch/sccache-test`）：3/3 不可缓存，`Non-cacheable reasons: /Fp 2, /Yc 1`，与 CI 日志的 17% 可缓存互证。
+  - clang-cl 可缓存性：run 48993780634 的 `core (windows-llvm)` 记 `Cacheable calls: 152 / 893`、命中 0%；关 PCH 后同一编译器侧达到 100%（sccache 侧 644/644）。
+  - 文档回写：`ARCHITECTURE.md` §14.4（core 段的 `macos-clang` 与 MSVC 生成器口径、缓存两条）、`BUILD_OPTIONS.md` §2.2（`CMAKE_DISABLE_PRECOMPILE_HEADERS` 门控）与 §4.3（MSVC 走 sccache）、`specification/08-tooling.md` §8.2（macOS 拆两条腿）、`CHANGELOG.md`。
+  - 门禁：`check_workflow_yaml`、`check_change_proposals`、`check_codespec_xref`、`check_code_doc_sync`、`check_no_hardcoded_paths` 全绿。
+- 状态：实施中（2026-12-13）。判据 1 / 2 已在 run 48993780634 取值达标；判据 3 由第一批的 −58%（`linux-gcc-release`）与第二批的 macOS 拆腿、MSVC 接缓存共同推进，待推送后复测；判据 4 因 macOS 拆腿改为「等价拆分 + 其余不变」口径；判据 8 的三方热运行命中率与「msvc 三方边占比」在两条 MSVC 腿接入 sccache 后由 `sccache --show-stats` 直接回答。unity 铺开与 GCC 消费者 PCH 两项另立后续。

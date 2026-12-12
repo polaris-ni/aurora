@@ -831,7 +831,8 @@ CI 默认范围，由真机或本地会话 opt-in。另有两点硬约束：CI �
 |:---|:---|:---|:---|
 | core 的 linux ×3 与 windows Release ×2（`windows-msvc` / `windows-mingw`） | 纯 Headless（X11/GLFW/D3D11 等默认 OFF） | 空 | 无真实后端编译进来，E2E 全部 skipped by policy（编译与注册面由内核自测覆盖）；空集是声明的事实而非疏漏 |
 | core 的 windows Debug（`windows-msvc` 的 Debug 配置 / `windows-llvm`） | Win32 默认编译，Debug 下 DEBUG 宏生效 | `win32` | Win32 读回受 `AURORA_ENABLE_DEBUG` 门控——Release 型作业（DEBUG=AUTO→OFF）若声明期望必误红，win32 的 E2E 运行覆盖由 Debug 型作业承担；`windows-msvc` 走 VS 多配置，Release / Debug 两遍各自声明期望集 |
-| backends 的 macos（两遍：真实后端 + 默认装配能力全开） | MacOS/GLFW 编译，且 Apple 侧能力开关全开（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing；第一遍另带 DEBUG 与 VERIFY_TOOLS，第二遍为原 core(macos-clang) 的默认装配判据、DEBUG 走 AUTO→OFF） | 空 | GLFW 在无人值守会话无窗口系统（探针实测）；AppKit 腿在该 runner 上**从未实测**，按「宁可留空也不声明未实测的后端」不进取望集——全部 skipped by policy，编译与注册面仍被覆盖 |
+| backends 的 macos（单遍：真实后端，DEBUG + VERIFY_TOOLS） | MacOS/GLFW 编译，能力开关开满（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing） | 空 | GLFW 在无人值守会话无窗口系统（探针实测）；AppKit 腿在该 runner 上**从未实测**，按「宁可留空也不声明未实测的后端」不进取望集——全部 skipped by policy，编译与注册面仍被覆盖 |
+| core 的 `macos-clang`（默认装配 + 能力全开） | 同上一行的能力串，但 DEBUG 走 AUTO→OFF、`-G Ninja`；构建含 `demos-smoke` 与全量 ctest | 空 | 与 backends 的 macOS 腿原为串行两遍（该腿 76.9 min 是全矩阵最长腿），拆成两条并行腿后各自 ~38 min；期望集与上一条同源（无人值守会话无窗口系统） |
 | backends `linux-x11-wayland-glfw` | X11+GLFW+Wayland + 显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw` | Release 作业须显式 DEBUG=ON 使 X11 读回可用；xvfb + llvmpipe 实测可建 GLX 3.3 上下文（GLFW 可跑）；Wayland 无 compositor 不期望 |
 | backends `windows-d3d11-glfw` | D3D11+GLFW + 显式 DEBUG=ON（Win32 随平台默认编译） | `win32,d3d11` | DEBUG=ON 使 Win32 读回可用；D3D11 读回无条件可用；GLFW 在该 runner 无 GL 环境实测不可建窗，不期望 |
 | asan / coverage | 纯 Headless 默认面 | —（ctest 带 `-LE e2e` 排除） | 无真实后端可跑、全 skip 无信息量，排除以省 ctest 时间；coverage 聚合目标内置的 ctest 同口径排除 |

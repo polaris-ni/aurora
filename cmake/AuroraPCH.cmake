@@ -42,6 +42,13 @@ function(aurora_pch_enabled _out)
     if (AURORA_ENABLE_COVERAGE OR AURORA_ENABLE_ASAN)
         set(_enabled OFF)
     endif ()
+    # 用户/CI 显式关 PCH（CMAKE_DISABLE_PRECOMPILE_HEADERS=ON）时，本编排必须同步跳过：
+    # 否则 target_precompile_headers 与 REUSE_FROM 仍会装配，而锚点已被 CMake 关掉，
+    # 生成期报 "ignoring" 警告且消费者拿不到 gch。CI 上这是「用 PCH 换缓存命中」的开关
+    # （MSVC/sccache 与 clang-cl/ccache 都不缓存 /Yu 边，关 PCH 才能整腿命中）。
+    if (CMAKE_DISABLE_PRECOMPILE_HEADERS)
+        set(_enabled OFF)
+    endif ()
     # 编译器判定恒执行（与迁移前的判定次序一致），即使插桩已关也不短路。
     _aurora_pch_compiler_enabled(_compiler_enabled)
     if (NOT _compiler_enabled)

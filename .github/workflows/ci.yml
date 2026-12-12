@@ -315,10 +315,17 @@ jobs:
           # （AUTO→ON，类布局不同、Win32 读回可用）由下方「MSVC multi-config」两步追加。
           # 此前 Release / Debug 是两个矩阵项、各付一遍 checkout+configure；MSVC 本就不接 ccache，
           # 合并零缓存损失。E2E 期望集按 config 分步声明（Release 空、Debug win32）。
+          # MSVC 单腿（Ninja Multi-Config + cl + sccache）：VS 生成器不实现
+          # <LANG>_COMPILER_LAUNCHER，而 cl 又不被 ccache 支持，此前该腿每次重编
+          # 全部三方边（394 条）。改用 Ninja Multi-Config 保住「一次 configure 出
+          # Release/Debug 两套边、AUTO genex 逐 config 求值」的多配置语义，同时挂
+          # sccache；sccache 不缓存 /Yc 与 /Fp（PCH）边，故显式关 PCH 换整腿命中
+          # （本机实测：644 条编译请求全部可缓存，无 PCH 相关拒绝）。
           - name: windows-msvc
             os: windows-latest
             build-type: Release
-            cmake-flags: "" # 默认 Visual Studio 生成器（多配置）
+            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+            sccache: true
             e2e-expect: ""
           - name: windows-mingw
             os: windows-latest
@@ -332,16 +339,28 @@ jobs:
           - name: windows-llvm
             os: windows-latest
             build-type: Debug
-            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DAURORA_ENABLE_LLD=ON
+            # 关 PCH 换缓存命中：clang-cl 的 /Yu、/Fp 边 ccache 一律判不可缓存
+            # （实测 893 条边只有 152 条可缓存、命中 0%）。关掉消费者与库自身 PCH 后
+            # 本机验证 clang-cl 的 TU 100% 可缓存（同一 TU 二次编译即命中）。
+            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DAURORA_ENABLE_LLD=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
             # clang 侧全量 demo 编译面从「每次」降为「每周一次」：本腿只编 AURORA_DEMO_SMOKE 选集，
             # 兜底由 linux-gcc-release（每 push 全量 + 每周 schedule 全量）承担。
             build-demos: smoke
-            ccache: true # clang-cl 的 compiler id 为 Clang（非 MSVC），AuroraCcache.cmake 会自动接管启动器
+            ccache: true # clang-cl 的 compiler id 为 Clang（非 MSVC），AuroraCcache.cmake 会自动接管启动器；PCH 已关（见 cmake-flags）
             e2e-expect: "win32"
-          # macOS 的「默认装配 + 能力全开」判据不在 core 单列腿：它与 backends 的
-          # macos-appkit-glfw 腿共用同一台 macOS runner（该腿第二遍 configure/build/ctest
-          # 原样承载本判据，含 demos）。macOS 并发位稀缺（账户级上限 5），两腿串行合一
-          # 省一个排队位与一遍 setup；判据一条不丢，见 backends 矩阵该项注释。
+          # macOS「默认装配 + 能力全开」：此前是 backends(macos) 的第二遍，串行付两遍
+          # 构建（实测 33.8 + 34.1 min，整腿 76.9 min，全矩阵最长）。拆回独立腿后两遍
+          # 并行，墙钟 ≈ 单遍 38 min；macOS 并发位（账户级上限 5）现有 4 个 macOS 作业，
+          # 仍在限内。不开 GLFW/wgpu/Win32/D3D11/X11/Wayland/WASM（跨平台即 FATAL），
+          # DEBUG 走 AUTO→OFF（Release）；CoreAudio、三枚图片解码、SQLite、Tracing 与
+          # WebView（WKWebView 由 ENABLE_WEBVIEW ^ APPLE 推导）一并打开，demos 走 smoke。
+          - name: macos-clang
+            os: macos-latest
+            build-type: Release
+            cmake-flags: -G Ninja -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_WEBVIEW=ON
+            build-demos: smoke
+            # 无人值守会话无窗口系统（探针实测，见 08-tooling §8.2），E2E 全部 skipped by policy
+            e2e-expect: ""
 
     steps:
       - uses: actions/checkout@v7
@@ -376,6 +395,19 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: core-${{ matrix.name }}
+
+      # MSVC 腿的缓存路径：sccache（cl 只能走它；GHA 后端，免本地磁盘缓存步骤）。
+      # ilammy/msvc-dev-cmd 先把 cl/rc/link 放上 PATH——Ninja 生成器不像 VS 生成器
+      # 自带工具链定位；缺了这步 CMake 会在 Configure 期找不到 cl。
+      - name: Setup MSVC dev environment
+        if: matrix.sccache
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Setup sccache
+        if: matrix.sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
 
       # windows-latest 预装的 Clang 20 与 MSVC 14.52 STL 不兼容：yvals_core.h 的 STL1000
       # 硬断言要求 Clang 22+，任何纳入 <cstdint> 的 TU 都会在 configure 后的首个编译边失败。
@@ -465,6 +497,12 @@ jobs:
       - name: Build (Debug, MSVC multi-config)
         if: matrix.name == 'windows-msvc'
         run: cmake --build build --config Debug --parallel
+
+      # MSVC 腿的缓存读数（该腿没有 ccache，build_baseline 的 ccache 段会跳过）：
+      # 命中率与 Non-cacheable reasons 只能从这里看，关 PCH 的效果据此判定。
+      - name: sccache stats
+        if: matrix.sccache
+        run: sccache --show-stats
 
       - name: Test (Debug, MSVC multi-config)
         if: matrix.name == 'windows-msvc'
@@ -590,7 +628,10 @@ jobs:
             # runner 上建窗失败（Task 0 实测），不期望。WEBVIEW=ON 自动推导 WEBVIEW2=ON
             # （引擎头 vendor 于 third_party/webview2/，运行期 LoadLibrary、零构建期链接依赖），
             # 覆盖 engine_webview2.cpp 的真编译链接面。
-            cmake-flags: -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
+            # 与 core(windows-msvc) 同口径：Ninja Multi-Config + cl + sccache + 关 PCH，
+            # 把后端面（D3D11/GLFW/wgpu/WebView/Audio）的编译边也纳入缓存。
+            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
+            sccache: true
             e2e-expect: "win32,d3d11"
           - name: macos-appkit-glfw
             os: macos-latest
@@ -600,8 +641,8 @@ jobs:
             # GLFW_GPU_GL 随 GLFW 打开（GPU 特性探针的 TU 只在双门控下存在）。VERIFY_TOOLS 打开后由
             # 下方「Build verify probes」步骤只编不跑，Apple 的九枚 ObjC++ 探针（窗口壳、拖放、菜单栏、
             # 最近文档、剪贴板、通知、托盘、热键、光标）随之进入 CI 编译面——探针里的 AppKit 调用写错
-            # 过去只有本机能发现。本腿另承载第二遍「默认装配 + 能力全开」（原 core(macos-clang) 判据，
-            # 见下方 macOS default-assembly pass 步骤）：两遍串行同一台 runner，省一个 macOS 并发位。
+            # 过去只有本机能发现。第二遍「默认装配 + 能力全开」已拆回 core(macos-clang) 独立腿
+            # （两遍并行，实测把 76.9 min 的最长腿压到单遍量级）。
             cmake-flags: -G Ninja -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
             # 无人值守会话无窗口系统（探针实测，见 08-tooling §8.2），E2E 全部 skipped by policy
             e2e-expect: ""
@@ -635,6 +676,17 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: backends-${{ matrix.name }}
+
+      # 与 core 的 MSVC 腿同口径：sccache + msvc-dev-cmd（Ninja 多配置生成器需要 cl 在 PATH）。
+      - name: Setup MSVC dev environment
+        if: matrix.sccache
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Setup sccache
+        if: matrix.sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
 
       # AURORA_BACKEND_GPU_WGPU=ON 需要 Rust 工具链（cargo/rustc）与 libclang（wgpu-native 的
       # build.rs 经 bindgen 从 webgpu.h 生成 FFI）。三腿都开了 WGPU，configure 期硬探测二者，
@@ -747,6 +799,11 @@ jobs:
         if: runner.os == 'Linux' || runner.os == 'macOS'
         run: ccache --show-stats --verbose || ccache --show-stats
 
+      # MSVC 腿的缓存读数（与 core 同款；ccache 段在 Windows 上不适用）。
+      - name: sccache stats
+        if: matrix.sccache
+        run: sccache --show-stats
+
       # Linux headless runner 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 并用 xvfb-run
       # 包裹 ctest，让依赖系统剪贴板的用例真正执行而非 SKIP；Windows/macOS 剪贴板原生可用，直跑 ctest。
       - name: Install virtual display + clipboard tools (Linux)
@@ -774,40 +831,6 @@ jobs:
           else
             ctest --test-dir build --output-on-failure -C Release -j "$(nproc)"
           fi
-
-      # macOS 第二遍：默认装配 + 能力全开（原 core(macos-clang) 腿的判据，搬进同一台 runner）。
-      # 与第一遍（真实后端 + GLFW/wgpu/探针 + DEBUG=ON）串行，省一个 macOS 并发位（账户级上限 5）
-      # 与一遍 setup；判据一条不丢。本遍不开 GLFW/wgpu/Win32/D3D11/X11/Wayland/WASM（跨平台即
-      # FATAL），DEBUG 走 AUTO→OFF（Release）；音频（CoreAudio 随 AUDIO=ON 在 Apple 自动）、三枚
-      # 图片解码、SQLite、Tracing（强制连带 Profiling）、WebView 门面一并打开——这些能力的 TU 在
-      # Apple 上至少被编译并跑一遍全量 ctest。WKWebView 由 ENABLE_WEBVIEW ^ APPLE 推导编入
-      # （系统 WebKit 框架直链），覆盖第三引擎腿的真编译链接面；未开 WEBVIEW 的 macOS 作业仍走
-      # 「有门面、无引擎即占位降级」那条真实路径。demos 按公开 API 写，聚合目标 EXCLUDE_FROM_ALL。
-      - name: Configure (macOS default-assembly pass)
-        if: matrix.name == 'macos-appkit-glfw'
-        shell: bash
-        run: >-
-          cmake -S . -B build-core ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON
-          -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_TRACING=ON
-          -DAURORA_ENABLE_WEBVIEW=ON ${{ steps.net-flags.outputs.flags }}
-
-      - name: Build (macOS default-assembly pass)
-        if: matrix.name == 'macos-appkit-glfw'
-        run: cmake --build build-core --config Release --parallel
-
-      - name: Build demos (macOS default-assembly pass, smoke selection)
-        if: matrix.name == 'macos-appkit-glfw'
-        run: cmake --build build-core --config Release --target demos-smoke --parallel
-
-      - name: Test (macOS default-assembly pass)
-        if: matrix.name == 'macos-appkit-glfw'
-        env:
-          PYTHONUTF8: 1
-          # 无人值守会话无窗口系统（探针实测，见 08-tooling §8.2），E2E 全部 skipped by policy
-          AURORA_E2E_EXPECT: ""
-        shell: bash
-        run: ctest --test-dir build-core --output-on-failure -C Release -j "$(nproc)"
 
       # 编译/测试耗时观测（纯观测、恒退出 0、不进门禁；见 ARCHITECTURE.md §14.4）。
       - name: Build/test timing baseline

@@ -140,7 +140,7 @@ demo 不进默认构建（`EXCLUDE_FROM_ALL`）：日常 `cmake --build build` �
 
 - **库自身**：`include/aurora/aurora_pch.h` 收录标准库（不含 aurora 自有头，保证库开发时命中率），`aurora` 库 PRIVATE 编译一份。**GCC（MinGW）下同样强制关闭**：实测 122MB 的库 gch 每库 TU 全量加载 + ccache 全文 hash，且 gch 字节参与缓存 key（头文件一变全部库 TU 失效）；关闭后全量重编 155.4s → 68s（库侧），冷构建省约 1 分钟。MSVC/Clang 不变。（原收录的第三方 JSON 单头已移除：自研 JSON 值容器 `au::json::Value` 已收敛并承担其角色；见 [`specification/01-core.md`](specification/01-core.md) §9。）
 - **消费者**：MSVC/Clang 下 `aurora_consumer_pch` 锚定目标把 `aurora.h` 伞头整体预编译一份，全部 demo / 测试 / 工具经 `target_precompile_headers(REUSE_FROM aurora_consumer_pch)` 复用（aurora 头变更本就触发消费者重编，不增加失效面）。**GCC（MinGW）下消费者 PCH 强制关闭**：实测 296MB 的 .gch 从未被消费者命中（生成/消费侧编译器设置失配，`-Winvalid-pch` 拒用），却仍要每 TU 全量探测加载（GCC）+ 全文 hash（ccache），每 TU ≈ 600MB 纯亏损 I/O，净收益为负；消费者改走伞头文本编译 + ccache 缓存。
-- 覆盖率 / ASan 开启时 PCH 全部自动关闭（与 GCC 判定共用同一门控变量）。
+- 覆盖率 / ASan 开启时 PCH 全部自动关闭（与 GCC 判定共用同一门控变量）。`CMAKE_DISABLE_PRECOMPILE_HEADERS=ON` 同样关闭全部门控——它是 CMake 自带的全局 PCH 关闭口，CI 的 `windows-msvc` / `windows-d3d11-glfw` / `windows-llvm` 三条腿靠它换取 sccache / ccache 的整腿命中（§4.3、[`ARCHITECTURE.md`](ARCHITECTURE.md) §14.4）。
 - **优化档一致性约束**：consumer PCH 按构建类型默认档（Release = `-O3`）编译，clang 要求复用它的 TU 优化档与 PCH 一致——emscripten 档位失配直接报 `OptimizationLevel differs in precompiled file` 硬错，vanilla clang 仅 `-Winvalid-pch` 警告回退（TU 静默失去 PCH）。故 `AURORA_TEST_OPT_LEVEL`（§2）在 PCH 门下不注入优化档；该 PCH 被全部消费者共用，无法随单一目标降档。
 
 ### 2.3 `AURORA_BUILD_INSPECTOR_SERVER`
@@ -479,7 +479,7 @@ SIMD 是**纯内部优化**：消费者代码与 ABI 均不感知，不引入新
 - **其余选项 `AURORA_CCACHE_ARGS`**：字符串，configure 期追加 ccache 命令行选项，**嵌在框架默认 `CCACHE_*` 环境之后**，例如 `-DAURORA_CCACHE_ARGS="--max-files=1000000 --cache-dir=/path/to/ccache"`。ccache CLI 选项优先级高于同名 `CCACHE_*` 环境变量（CLI > env > config > builtin），故用户覆盖直观可控；框架默认（PCH 必需的 `SLOPPINESS` 等）在用户未覆盖时仍逐字生效，开箱即 PCH 可缓存。此变量只接受能与编译器命令共存的选项。
   注：CLI 选项会写入用户缓存的 `ccache.conf` 并**持久生效**；若覆盖了 `SLOPPINESS` 等导致 PCH 失配，移除 `AURORA_CCACHE_ARGS` 重 configure 后框架默认会重新注入，但 `ccache.conf` 里的残留需手动清（或清缓存目录）。
 - **完全接管**：若需绕过框架默认，用 `-DAURORA_ENABLE_CCACHE=OFF` 关闭后自行在构建环境配置 ccache（也可在 `AURORA_CCACHE_ARGS` 中覆盖全部相关项）。
-- **MSVC 豁免**：当检测到的编译器为 MSVC（`cl`）时，即便 `AURORA_ENABLE_CCACHE=ON`，ccache 也会整体被禁用（见 `cmake/AuroraCcache.cmake`）：ccache 对 MSVC 的 `/Yu + /FI + /Fp` PCH 旗标组合支持不完整，改写强制包含会丢失 PCH 边界匹配导致 C1010；且 VS 多配置生成器本就不实现 `<LANG>_COMPILER_LAUNCHER`（Ninja + cl 同样命中）。MSVC 下靠 PCH 提速（MSVC 上 PCH 为正收益），不接入 ccache。
+- **MSVC 豁免**：当检测到的编译器为 MSVC（`cl`）时，即便 `AURORA_ENABLE_CCACHE=ON`，ccache 也会整体被禁用（见 `cmake/AuroraCcache.cmake`）：ccache 对 MSVC 的 `/Yu + /FI + /Fp` PCH 旗标组合支持不完整，改写强制包含会丢失 PCH 边界匹配导致 C1010；且 VS 多配置生成器本就不实现 `<LANG>_COMPILER_LAUNCHER`。MSVC 的缓存路径是 sccache（同样不缓存 PCH 边，故两条 MSVC 腿在 CI 上关 PCH），由工作流直接注入启动器，不经过本开关。AUNCHER`（Ninja + cl 同样命中）。MSVC 下靠 PCH 提速（MSVC 上 PCH 为正收益），不接入 ccache。
 - **CI 按腿封顶**：插桩腿（asan / asan-graphics / tsan / coverage）在 Configure 串里带 `-DAURORA_CCACHE_MAX_SIZE=1.5G`。这些腿的插桩对象复用率最低，却曾以单份 6.70 GB 吃穿仓库 10 GB 配额，把 `ccache-backends-macos-appkit-glfw` 挤出 LRU——墙钟最长的腿因此每跑必冷（同一条腿两次 push 实测 24.4 ↔ 48.0 min 的差异就是缓存驻留与否，不是编译变慢）。其余腿维持 10 G 默认。三方库 TU 无需单独缓存：启动器在 `add_subdirectory(third_party)` 之前就已设到目录作用域。
 - **收尾同步裁剪**：上限只约束编译期写入。ccache 的自动清理是异步、且逐次限时的，恢复进来的大缓存在一次构建内收不到上限（实测 asan 腿 5.9 GB / 0.5 GB 限、388 次 cleanup 后仍超十倍），而保存进仓库配额的是收尾这一刻的体积。故四条插桩腿在 Build 后各加一步 `ccache --max-size=1.5G && ccache --cleanup`，把保存体积真正压到预算内。
 
