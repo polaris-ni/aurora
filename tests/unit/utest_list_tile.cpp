@@ -12,6 +12,8 @@
 
 namespace aurora::test_cases::utest_list_tile {
 
+namespace au = aurora;
+
 AURORA_TEST_CASE(list_tile_role_actions_and_state) {
     au::ListTile tile{"Title", "Subtitle"};
     AURORA_TEST_CHECK(tile.accessibility_role() == au::AccessibilityRole::ListItem);

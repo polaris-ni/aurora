@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "aurora/event/focus.h"
+#include "aurora/event/keycode.h"  // on_scope_key：KeyCode 不借 focus.h 传递
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：遮罩取主题 scrim
 #include "aurora/widget/button.h"
