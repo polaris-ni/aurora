@@ -1121,7 +1121,7 @@ jobs:
       # 却曾以单份 6.70 GB 吃穿仓库 10 GB 配额、把 macOS 腿的缓存挤出 LRU。1.5 G 只削冗余，
       # 不改变「第二次跑能否少编一点」这条判据。其余腿维持框架默认 10 G。
       - name: Configure
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_ASAN=ON -DAURORA_CCACHE_ARGS="--max-size=1.5G" ${{ steps.net-flags.outputs.flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_ASAN=ON -DAURORA_CCACHE_MAX_SIZE=1.5G ${{ steps.net-flags.outputs.flags }}
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -1193,7 +1193,7 @@ jobs:
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           -DCMAKE_BUILD_TYPE=Release
           -DAURORA_ENABLE_ASAN=ON
-          -DAURORA_CCACHE_ARGS="--max-size=1.5G"
+          -DAURORA_CCACHE_MAX_SIZE=1.5G
           -DAURORA_BACKEND_X11=ON -DAURORA_BACKEND_GLFW=ON
           -DAURORA_ENABLE_DEBUG=ON
 
@@ -1251,7 +1251,7 @@ jobs:
           -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread'
           -DCMAKE_SHARED_LINKER_FLAGS='-fsanitize=thread'
           -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
-          -DAURORA_CCACHE_ARGS="--max-size=1.5G"
+          -DAURORA_CCACHE_MAX_SIZE=1.5G
           -DAURORA_ENABLE_ASAN=OFF -DAURORA_ENABLE_COVERAGE=OFF
 
       - name: Build
@@ -1301,7 +1301,7 @@ jobs:
 
       - name: Configure
         # 缓存按腿封顶（CHG-170）：覆盖率构建强制关 PCH、-O0 插桩，缓存复用率低，1.5 G 足够。
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_COVERAGE=ON -DAURORA_CCACHE_ARGS="--max-size=1.5G" ${{ steps.net-flags.outputs.flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_COVERAGE=ON -DAURORA_CCACHE_MAX_SIZE=1.5G ${{ steps.net-flags.outputs.flags }}
 
       # headless runner 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 提供虚拟显示，
       # 让 coverage 聚合目标内的 ctest 中依赖系统剪贴板的用例真正执行而非 SKIP。

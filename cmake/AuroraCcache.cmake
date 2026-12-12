@@ -19,9 +19,11 @@
 #
 # ⚠️ Aurora 作为三方库不主动安装 ccache：仅在 PATH 中查找；未找到则提示用户自行安装，
 # 缓存关闭不影响构建正确性。各 ccache 配置默认由框架经 env 注入（含 PCH 必需的
-# SLOPPINESS），用户侧仅暴露单一变量 AURORA_CCACHE_ARGS 做追加/覆盖：
-#   -DAURORA_CCACHE_ARGS="--max-size=20G --max-files=1000000"
-# 该变量追加在框架默认之后；ccache CLI 选项优先于同名 CCACHE_* 环境变量，覆盖直观可控。
+# SLOPPINESS），用户侧暴露两个变量：
+#   -DAURORA_CCACHE_MAX_SIZE=20G                      # 容量上限（走 CCACHE_MAXSIZE 环境注入）
+#   -DAURORA_CCACHE_ARGS="--max-files=1000000"        # 其余命令行选项（追加在默认之后）
+# 容量单列一个变量的原因：ccache 的 --max-size 是「特殊选项」，作为编译器之前的
+# 第一个参数出现时只改容量、不执行编译（每条边都不产出目标文件），不能走 ARGS。
 # ============================================================
 
 # 默认值按依赖探测取：PATH 上有可用的 ccache（`--version` 通过）才默认开；MSVC 下即使找到
@@ -71,6 +73,19 @@ if (AURORA_ENABLE_CCACHE)
     endif ()
 
     if (CCACHE_PROGRAM)
+        # ---- 容量上限：AURORA_CCACHE_MAX_SIZE ----
+        # 必须走 env（CCACHE_MAXSIZE）而不是 ARGS：ccache 的 --max-size 属「特殊选项」，
+        # 出现在编译器之前时被当成独立命令执行（只改容量、不编译），每条边都会丢目标文件。
+        set(AURORA_CCACHE_MAX_SIZE "10G" CACHE STRING
+                "Per-build ccache size cap, injected as CCACHE_MAXSIZE")
+        # 形状校验：值直接进启动器环境，写错（如误传 --max-size=1.5G）会在每条边静默失效。
+        string(TOUPPER "${AURORA_CCACHE_MAX_SIZE}" _aurora_ccache_max_upper)
+        if (NOT _aurora_ccache_max_upper MATCHES "^[0-9]+(\\.[0-9]+)?[KMGTP]?$")
+            aurora_error("AURORA_CCACHE_MAX_SIZE must look like 10G or 1.5G, got '"
+                    "${AURORA_CCACHE_MAX_SIZE}'")
+        endif ()
+        unset(_aurora_ccache_max_upper)
+
         # ---- 框架默认（经 env 注入，保 PCH 可缓存 + 多构建目录共享）----
         # 这些不是用户可读变量；要改任意一项，用 AURORA_CCACHE_ARGS（见下）。
         # ccache CLI 选项优先级高于同名 CCACHE_* 环境变量（CLI > env > config > builtin），
@@ -81,7 +96,7 @@ if (AURORA_ENABLE_CCACHE)
                 "CCACHE_NOHASHDIR=1"
                 "CCACHE_COMPRESS=1"
                 "CCACHE_COMPRESSLEVEL=6"
-                "CCACHE_MAXSIZE=10G")
+                "CCACHE_MAXSIZE=${AURORA_CCACHE_MAX_SIZE}")
 
         # ---- 单一用户覆盖点：AURORA_CCACHE_ARGS ----
         # 追加式 ccache 命令行选项，嵌在框架默认之后。用于覆盖任意默认或设置本框架未

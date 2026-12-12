@@ -60,7 +60,7 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
 
 ### 缓存预算：按腿封顶，先让 macOS 缓存活下来
 
-- `asan` / `asan-graphics` / `coverage` / `tsan` 四条插桩腿在 Configure 的 `-D` 串里加 `-DAURORA_CCACHE_ARGS="--max-size=1.5G"`。`AURORA_CCACHE_ARGS` 是 §4.3 已文档化的唯一用户覆盖点（CLI 选项的生效顺序高于同名 `CCACHE_*` 环境变量），不需要改 `cmake/AuroraCcache.cmake`。
+- `asan` / `asan-graphics` / `coverage` / `tsan` 四条插桩腿在 Configure 的 `-D` 串里加 `-DAURORA_CCACHE_MAX_SIZE=1.5G`。容量上限为此新增一个 cache 变量（默认 `10G`，经启动器注入为 `CCACHE_MAXSIZE`）：`--max-size` 是 ccache 的「特殊选项」，出现在编译器之前时只改容量、不编译，走 `AURORA_CCACHE_ARGS` 会让每条边都不产出目标文件（首次 push 实测 Build 步立即失败，见验收记录）。
 - 其余腿维持框架默认的 10 G 上限不动：它们的实际落盘是 0.02–0.74 GB（见缓存清单），真正的挤占来自插桩腿。asan 从 6.70 GB 压到 ≤1.5 GB 后，配额余量从 0.04 GB 回到 5 GB 量级，`ccache-backends-macos-appkit-glfw` 才有驻留空间。
 - 观测口径同步：`build_baseline.py` 增加 `ccache` 段（解析 `ccache --show-stats --verbose` 的 hit / miss / cache size），把「命中率」与「编译边耗时」放进同一份 JSON，避免下次再把「冷构建」误读成「编译变慢」。
 
@@ -135,13 +135,13 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
 ## 回写落点
 
 - `codespec/ARCHITECTURE.md`：§14.4 的 `ci.yml` 行（缓存预算、demos 三态、unity 腿清单、macOS 双遍判据）与「编译耗时观测」段的预算口径（单腿 35 min / 矩阵 p50 40 min）。
-- `codespec/BUILD_OPTIONS.md`：§4.3 增「按腿缓存上限」小节（`AURORA_CCACHE_ARGS` 在 CI 的取值与理由）、§4.8 增「CI 侧 unity 腿清单与非 unity 参照腿」、§2.1 增 `demos-smoke` 聚合目标与选集判据、§2.2 按 GCC 消费者 PCH 实验结果补「采纳」或「已证否」结论。
+- `codespec/BUILD_OPTIONS.md`：§4.3 增「按腿缓存上限」小节（`AURORA_CCACHE_MAX_SIZE` 与 `AURORA_CCACHE_ARGS` 的分工、CI 取值与理由）、§4.8 增「CI 侧 unity 腿清单与非 unity 参照腿」、§2.1 增 `demos-smoke` 聚合目标与选集判据、§2.2 按 GCC 消费者 PCH 实验结果补「采纳」或「已证否」结论。
 - `codespec/specification/08-tooling.md`：§8.2「CI 作业口径」期望集表里 demo 覆盖一列（全量 / smoke / 每周全量）。
 - `codespec/changes/ci-compile-time-budget/proposal.md`：状态流转与验收记录。
 
 ## 兼容性与迁移
 
-- 公共 API、`aurora_api.json`、构建开关默认值、`CMakePresets.json` 均无差异；本地构建与 `add_subdirectory` 消费方不受影响。
+- 公共 API、`aurora_api.json`、构建开关默认值、`CMakePresets.json` 均无差异；本地构建与 `add_subdirectory` 消费方不受影响。新增的 `AURORA_CCACHE_MAX_SIZE` 默认 `10G`，与改动前的 `CCACHE_MAXSIZE` 取值一致，行为等价。
 - 变更记录按 AGENTS.md 硬规则 5 记入仓库根 `CHANGELOG.md` 的 `Changed` 类（无公共 API 影响）。
 - 作业名不变，分支保护若按 job 名配了必需检查，无需改动。
 - `demos-smoke` 是新增聚合目标；`demos` 仍是全量，语义不变。未入选 smoke 的 demo 仍可按名单建。
@@ -164,10 +164,12 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
   - 目标归组（runner 53% / demo 36% / 库 9%）取自本机 `build/.ninja_log` 的 1150 条编译边（Windows + gcc，ccache 部分命中），与 CI 侧「demos 步 18.2 / 48.0 min」的 38% 同构。
 - 实施（2026-12-12）：
   - `cmake/AuroraDemos.cmake`：`demos-smoke` 与 `AURORA_DEMO_SMOKE` 落地；本机 `measure` 目录实测十枚代表 24 条边 / 37.4 s（16 核），按 CPU 口径折算 4 vCPU 约 3 min，对照全量 90 枚的 18.2 min。
-  - `.github/workflows/ci.yml`：四条插桩腿加 `-DAURORA_CCACHE_ARGS="--max-size=1.5G"`；`matrix.build-demos` 改三态（`linux-gcc-release`=demos、`windows-llvm`=smoke、其余缺省）；macOS 第二遍 demos → demos-smoke；两处 timing 上传加 `include-hidden-files: true`；新增 `timing-report` 观测作业（`needs: [core, backends]`，恒退出 0）。
+  - `.github/workflows/ci.yml`：四条插桩腿加 `-DAURORA_CCACHE_MAX_SIZE=1.5G`（首次实现误用 `AURORA_CCACHE_ARGS`，push `be47a71a` 的 asan / coverage 两条腿在 Build 步失败，已改为新增 cache 变量并重推）；`matrix.build-demos` 改三态（`linux-gcc-release`=demos、`windows-llvm`=smoke、其余缺省）；macOS 第二遍 demos → demos-smoke；两处 timing 上传加 `include-hidden-files: true`；新增 `timing-report` 观测作业（`needs: [core, backends]`，恒退出 0）。
+  - `cmake/AuroraCcache.cmake`：新增 `AURORA_CCACHE_MAX_SIZE`（默认 `10G`），启动器的 `CCACHE_MAXSIZE` 改由它取值；容量单列变量的原因写进文件头注释与 §4.3。
   - `tools/check/build_baseline.py`：`wall` 段取 `.ninja_log` 首边起点到末边终点（本机 493.5 s，与秒表逐位一致）+ `ccache` 段（本机读数 33.1% 命中 / 7.50 ÷ 20.00 GB / PCH 拒绝 44801）；`--wall-seconds` 保留为外部覆盖。`tools/check/ci_time_report.py` 新增，对 9 份历史工件出表正常、缺失目录恒退出 0。
   - `CMakeLists.txt`：`storage/fs_backend.cpp` 与 `sqlite_backend.cpp` 进 unity 排除列表。
   - MSVC unity 实测（VS 2026 + Release + `AURORA_UNITY_BUILD=ON`，与 CI 同 `AURORA_PINNED_DEFAULTS`）：281.8 s 后失败于 C2084（storage 匿名命名空间）与 C2838 / C2676（`DrawText` 宏）；MinGW + unity 下另复现 `win32_recent_documents.cpp` 的 `BridgeState` 重定义与 `audio_wasapi.cpp` 的 `-Werror=subobject-linkage`。据此判定 Windows / macOS 不启 unity（详见「unity」节）。排除列表本身以 configure 日志（两文件各 `excluded 1 file(s)`）与非 unity 腿的常态构建佐证——被排除文件独立编译，与关闭 unity 时逐字节相同。
   - 文档回写：`ARCHITECTURE.md` §14.4、`BUILD_OPTIONS.md` §2.1 / §4.3 / §4.8、`specification/08-tooling.md` §8.2、`CHANGELOG.md` 的 Changed。§8.2 的 demo 覆盖以子表落地而非往原「期望集」表里加一列——那张表四列全是后端口径，混入 demo 维会破坏其语义。
   - 门禁：`check_workflow_yaml`、`check_change_proposals`、`check_codespec_xref`、`check_code_doc_sync`、`check_no_hardcoded_paths` 全绿；`ci.yml` 经 `yaml.safe_load` 通过。
+- 首推失败与纠正（2026-12-12，push `be47a71a` / run 48992562161）：`asan (ubuntu-gcc)` 与 `coverage (ubuntu-gcc)` 在 Build 步立刻失败，其余腿不受影响。根因是本机用 `AURORA_CCACHE_ARGS` 携带 `--max-size=1.5G`——它是 ccache 的「特殊选项」，启动器变成 `cmake -E env … ccache --max-size=1.5G <编译器>` 后，ccache 把后续参数当 `key=value` 继续解析并报 `missing equal sign in "…"`，一条边也不编译（本机 ccache 4.14.2 复现）。改为新增 cache 变量 `AURORA_CCACHE_MAX_SIZE` 走 `CCACHE_MAXSIZE` 环境注入，并加形状校验（非法值 configure 期 `aurora_error`）；本机 configure 的 ninja 规则 663 处带 `CCACHE_MAXSIZE=1.5G`，`ccache --show-config` 读回 `(environment) max_size = 1.5 GB`。
 - 状态：实施中（2026-12-12）。判据 1 / 2 / 3 / 8 需至少两次 CI 运行（冷缓存 + 热缓存各一次）才能取值，回填后转「已归档」；unity 铺开与 GCC 消费者 PCH 两项另立后续。

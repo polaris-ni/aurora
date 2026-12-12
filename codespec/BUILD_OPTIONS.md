@@ -470,21 +470,22 @@ SIMD 是**纯内部优化**：消费者代码与 ABI 均不感知，不引入新
 |:---|:---|
 | 默认值 | `ON` |
 | feature 宏 | 不注入，仅设置编译器启动器 |
-| 缓存策略 | 压缩（level 6）、默认缓存大小 10G、`SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime`、`BASEDIR=<源码根>` + `NOHASHDIR`（多构建目录共享缓存）。以上默认由框架经 env 注入（保 PCH 可缓存）；用户侧仅暴露单一变量 `AURORA_CCACHE_ARGS` 做追加/覆盖 |
+| 缓存策略 | 压缩（level 6）、缓存大小上限默认 10G、`SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime`、`BASEDIR=<源码根>` + `NOHASHDIR`（多构建目录共享缓存）。以上默认由框架经 env 注入（保 PCH 可缓存）；用户侧暴露 `AURORA_CCACHE_MAX_SIZE`（容量）与 `AURORA_CCACHE_ARGS`（其余选项）两个变量 |
 
 - **安装方式**：Aurora 作为三方库**不主动安装 ccache**，仅在 `PATH` 中查找；未找到则提示用户自行安装（见 configure 日志），缓存关闭不影响构建正确性。不支持扫描 winget 等安装目录的自动检测。
 - **配置注入机制**：CMake 的 `set(ENV{...})` 只在 configure 期生效、不随构建期子进程传递，因此全部 ccache 配置经编译器启动器注入——`CMAKE_{C,CXX}_COMPILER_LAUNCHER = cmake -E env <CCACHE_*>… ccache [<用户选项>]`，在每个编译边构建期展开，精确作用于本项目、不污染全局环境，对 Ninja / Make / Visual Studio 生成器与 GCC/Clang/MSVC 一律适用。
 - **SLOPPINESS 各项**：`pch_defines` + `time_macros` 为 PCH 场景必需（缺省时命令行带 `-include cmake_pch.hxx` 的消费者 TU 直接被判 Uncacheable）；`include_file_mtime` / `include_file_ctime` 让头文件时间戳变化而内容不变时仍命中（preprocessor 模式按内容摘要，安全）。
-- **用户覆盖点 `AURORA_CCACHE_ARGS`**（唯一面向用户的 cache 变量）：字符串，configure 期追加任意 ccache 命令行选项，**嵌在框架默认 `CCACHE_*` 环境之后**，用 CLI 形式覆盖默认或设置高级开关，例如 `-DAURORA_CCACHE_ARGS="--max-size=20G --max-files=1000000 --cache-dir=/path/to/ccache"`。ccache CLI 选项优先级高于同名 `CCACHE_*` 环境变量（CLI > env > config > builtin），故用户覆盖直观可控；框架默认（PCH 必需的 `SLOPPINESS` 等）在用户未覆盖时仍逐字生效，开箱即 PCH 可缓存。
+- **容量上限 `AURORA_CCACHE_MAX_SIZE`**：字符串，默认 `10G`，经启动器环境注入为 `CCACHE_MAXSIZE`。容量必须单列变量而不是走 `AURORA_CCACHE_ARGS`：`--max-size` 是 ccache 的「特殊选项」，作为编译器之前的第一个参数出现时只改容量、不执行编译，嵌进启动器会让每条编译边都不产出目标文件（CI 实测：Build 步立即失败）。
+- **其余选项 `AURORA_CCACHE_ARGS`**：字符串，configure 期追加 ccache 命令行选项，**嵌在框架默认 `CCACHE_*` 环境之后**，例如 `-DAURORA_CCACHE_ARGS="--max-files=1000000 --cache-dir=/path/to/ccache"`。ccache CLI 选项优先级高于同名 `CCACHE_*` 环境变量（CLI > env > config > builtin），故用户覆盖直观可控；框架默认（PCH 必需的 `SLOPPINESS` 等）在用户未覆盖时仍逐字生效，开箱即 PCH 可缓存。此变量只接受能与编译器命令共存的选项。
   注：CLI 选项会写入用户缓存的 `ccache.conf` 并**持久生效**；若覆盖了 `SLOPPINESS` 等导致 PCH 失配，移除 `AURORA_CCACHE_ARGS` 重 configure 后框架默认会重新注入，但 `ccache.conf` 里的残留需手动清（或清缓存目录）。
 - **完全接管**：若需绕过框架默认，用 `-DAURORA_ENABLE_CCACHE=OFF` 关闭后自行在构建环境配置 ccache（也可在 `AURORA_CCACHE_ARGS` 中覆盖全部相关项）。
 - **MSVC 豁免**：当检测到的编译器为 MSVC（`cl`）时，即便 `AURORA_ENABLE_CCACHE=ON`，ccache 也会整体被禁用（见 `cmake/AuroraCcache.cmake`）：ccache 对 MSVC 的 `/Yu + /FI + /Fp` PCH 旗标组合支持不完整，改写强制包含会丢失 PCH 边界匹配导致 C1010；且 VS 多配置生成器本就不实现 `<LANG>_COMPILER_LAUNCHER`（Ninja + cl 同样命中）。MSVC 下靠 PCH 提速（MSVC 上 PCH 为正收益），不接入 ccache。
-- **CI 按腿封顶**：插桩腿（asan / asan-graphics / tsan / coverage）在 Configure 串里带 `-DAURORA_CCACHE_ARGS="--max-size=1.5G"`。这些腿的插桩对象复用率最低，却曾以单份 6.70 GB 吃穿仓库 10 GB 配额，把 `ccache-backends-macos-appkit-glfw` 挤出 LRU——墙钟最长的腿因此每跑必冷（同一条腿两次 push 实测 24.4 ↔ 48.0 min 的差异就是缓存驻留与否，不是编译变慢）。其余腿维持 10 G 默认。三方库 TU 无需单独缓存：启动器在 `add_subdirectory(third_party)` 之前就已设到目录作用域。
+- **CI 按腿封顶**：插桩腿（asan / asan-graphics / tsan / coverage）在 Configure 串里带 `-DAURORA_CCACHE_MAX_SIZE=1.5G`。这些腿的插桩对象复用率最低，却曾以单份 6.70 GB 吃穿仓库 10 GB 配额，把 `ccache-backends-macos-appkit-glfw` 挤出 LRU——墙钟最长的腿因此每跑必冷（同一条腿两次 push 实测 24.4 ↔ 48.0 min 的差异就是缓存驻留与否，不是编译变慢）。其余腿维持 10 G 默认。三方库 TU 无需单独缓存：启动器在 `add_subdirectory(third_party)` 之前就已设到目录作用域。
 
 ```powershell
 cmake -S . -B build -DAURORA_ENABLE_CCACHE=OFF                                  # 禁用
-cmake -S . -B build -DAURORA_CCACHE_ARGS="--max-size=20G"                       # 改容量（保留默认 SLOPPINESS 等）
-cmake -S . -B build -DAURORA_CCACHE_ARGS="--max-size=20G --max-files=1000000 --cache-dir=/path/to/ccache"  # 叠加多项覆盖
+cmake -S . -B build -DAURORA_CCACHE_MAX_SIZE=20G                                # 改容量（保留默认 SLOPPINESS 等）
+cmake -S . -B build -DAURORA_CCACHE_MAX_SIZE=20G -DAURORA_CCACHE_ARGS="--max-files=1000000 --cache-dir=/path/to/ccache"  # 容量 + 叠加多项选项
 cmake -S . -B build -DAURORA_CCACHE_ARGS="--compression-level=9"               # 改压缩级别（覆盖默认 6）
 ```
 
