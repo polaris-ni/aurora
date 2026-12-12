@@ -1,0 +1,160 @@
+# CHG-170 CI 编译时间专项：缓存预算、demo 编译面与 unity 铺开
+
+| 字段 | 值 |
+|:---|:---|
+| 变更编号 | CHG-170 |
+| 提出日期 | 2026-12-12 |
+| 当前状态 | 已提议 |
+| 关联需求 | 无 |
+| 影响面 | 只动 CI 编排、demo 聚合目标与耗时观测工具，不涉及公共 API、构建开关默认值与覆盖矩阵：① `.github/workflows/ci.yml` 的 ccache 容量、demos 步、unity 旗标与工件上传；② `cmake/AuroraDemos.cmake` 新增 `demos-smoke` 聚合目标与其选集；③ `tools/check/build_baseline.py` 增 ccache 与墙钟两段，并新增同目录的 `ci_time_report.py`；④ `codespec/ARCHITECTURE.md` §14.4、`codespec/BUILD_OPTIONS.md` §2.1 / §2.2 / §4.3 / §4.8、`codespec/specification/08-tooling.md` §8.2 的口径回写。作业名、矩阵腿数、每腿编译的宏组合一律不变。 |
+
+## 动机
+
+CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展开 27 个作业，实测全部在 6 秒内起跑（同一事件无排队），因此「全绿用时」≈ 最慢作业的用时 + 约 1 分钟收尾。两次代表性运行（2026-12-10 与 2026-12-12 的 push，均为 success）：
+
+| 作业 | 墙钟 | 主要构成 |
+|:---|:---|:---|
+| `backends (macos-appkit-glfw)` | 82.6 / 67.7 min | 第一遍构建 26.9 + 探针 1.6 + 第二遍构建 29.5 + demos 4.8 + 两遍 ctest 1.6 + LLVM 安装 1.9 |
+| `core (windows-msvc)` | 57.5 / 46.8 min | Release 31.8 + Debug 12.5（VS 多配置，无 ccache） |
+| `core (linux-gcc-release)` | 24.4 / 48.0 min | 构建 28.3 + demos 18.2 |
+| `core (windows-llvm)` / `(windows-mingw)` | 38.6 / 37.6 min | 单遍全量构建 |
+| `backends (windows-d3d11-glfw)` | 37.3 min | 单遍全量构建 |
+| `asan (ubuntu-gcc)` | 34.7 min | `-O0` 插桩全量构建 |
+
+矩阵整体：p50 ≈ 68 min、p90 ≈ 99 min，历史最坏 322 min（失败重试）。同一作业在两次运行间可差 2 倍（`core (linux-gcc-release)` 24.4 → 48.0），说明耗时不是稳定量，而是「缓存命中与否」的开关量。
+
+拆开看，三个结构性成因各自独立、可分别处置：
+
+**其一，缓存预算被单一作业吃穿，最长腿因此常年冷构建。** 仓库 Actions 缓存配额 10 GB，当前 19 份缓存合计 9.96 GB，其中 `ccache-asan-ubuntu-gcc` 一份占 **6.70 GB**（67%）。`ccache-backends-macos-appkit-glfw` 与 `ccache-backends-windows-d3d11-glfw` 已不在缓存清单里——前者正是墙钟最长的腿：它每跑一次都从零编译 1250 条边（macOS 侧编译边合计 8321 s），缓存被 LRU 挤掉后无处复用。这不是「编译慢」，而是「每次都从零」。
+
+**其二，消费者侧的编译面远大于库本身，而摊薄它的旋钮只开在三张轻腿上。** 本机冷构建（ccache 关、16 逻辑核）按边秒归组：测试用例 60.5%（unit 38.2 + integration 20.3 + e2e 1.4 + framework 0.6）、主库 21.2%、三方 10.7%、工具 5.0%、代码生成 1.7%、链接 0.6%——主库在 182 s 就全部编完，其后 310 s 全是消费者。CI 侧同构：`core (linux-gcc-release)` 的 demos 步 18.2 min，占该腿 48.0 min 的 38%；编译边 p95 70.7 s，top-20 慢边里 17 条是 demo。根因是每个消费者 TU 都要各自解析一遍 300+ 公共头组成的伞头，而 `AURORA_UNITY_BUILD`（Batch 16 实测：16 核墙钟 -73%、CPU -43%）当前只开在 `linux-gcc-debug`、`linux-clang-release` 与 `toggles (fast-build)` 三张轻腿；墙钟前十的腿（backends 三腿、core 的 Windows 三腿、macOS 两遍）全是逐 TU 编译。4 vCPU 的 runner 是饱和机器，收益按 CPU 口径收敛，仍约 -40% 墙钟。
+
+**其三，每个腿都重付一遍同构的冷构建，而墙钟由最慢的那条腿决定。** 二十余条构建腿各编一份库 + runner 是覆盖面要求（不同宏组合各自出对象），不是浪费；但每条腿的单位成本可以一起降下来。反过来，只优化平均腿（比如 asan、coverage、install）对墙钟贡献为零——它们都在 35 min 以下，永远不在关键路径上。
+
+三条成因对应三组动作：把缓存预算从「一份 6.7 GB 的 asan 缓存」改回「每腿各自可驻留」，把 unity 从三张轻腿铺到全部重腿，再把 demo 的全量编译面从三条腿收口到一条腿 + 每周兜底。
+
+### 本机冷构建实测：阶段与模块
+
+`measure` 预设（ccache 关、Release、gcc 16.1 + Ninja、16 逻辑核，WIN32 + D3D11 + GLFW + 音频 + 三枚图像解码 + SQLite + FreeType/HarfBuzz；WebView 关，因 MinGW 下 `-Werror` 与 WebView2 头的 `#pragma warning` 不兼容）。demo 不进默认构建，故下表不含 demo：
+
+| 阶段 | 边 | 边秒 | 占比 | 墙钟区间 |
+|:---|--:|--:|--:|:---|
+| tests/unit | 391 | 3244.6 | 38.2% | 274–475 s |
+| tests/integration | 69 | 1721.3 | 20.3% | 189–303 s |
+| library | 244 | 1797.9 | 21.2% | 50–182 s |
+| third_party | 394 | 909.8 | 10.7% | 1–54 s |
+| tools + bench | 10 | 427.0 | 5.0% | 152–205 s |
+| codegen（6 个生成器） | 9 | 144.0 | 1.7% | 7–186 s |
+| tests/e2e | 5 | 119.3 | 1.4% | 467–492 s |
+| link | 25 | 52.5 | 0.6% | 4–494 s |
+
+总计 1167 条边 / 8488.8 边秒 / 墙钟 493.5 s（平均并行 17.2×）；configure 21.4 s（首次冷 33–38 s）；ctest 22.9 s（499 用例、16 路并行）。库内模块：net 392 s、window 360 s、app 205 s、widget 160 s（仅 10 个 TU，均值 16 s，`serialization.cpp` 单文件 59 s）、render 129 s、core 81 s。
+
+三条与规划直接相关的读数：
+
+1. **库不是大头，消费者是。** 主库 182 s 编完，之后 310 s 全部花在测试上；测试 60.5% vs 库 21.2%，与 CI 侧「demos 占该腿 38%」同向。
+2. **三方不在关键路径上，但吃掉 10.7% 的 CPU。** 394 条边在 54 s 内全部结束；HarfBuzz 一家 541 s（6.4%），sqlite 单条 amalgamation 62 s，libjpeg 101 条边 61 s。缓存它省的是 CPU 占用，不是尾段墙钟。
+3. **codegen 是测试面的串行前置。** 6 个生成器在 186 s 才全部落地（`gen_codegen_matrix` 36 s、`gen_api_tools` 34 s、`gen_contrast_tools` 34 s），测试编译 274 s 才起跑。4 核 runner 上这段串行段决定「第一批用例 TU 什么时候能开始」。
+
+## 变更内容
+
+### 缓存预算：按腿封顶，先让 macOS 缓存活下来
+
+- `asan` / `asan-graphics` / `coverage` / `tsan` 四条插桩腿在 Configure 的 `-D` 串里加 `-DAURORA_CCACHE_ARGS="--max-size=1.5G"`。`AURORA_CCACHE_ARGS` 是 §4.3 已文档化的唯一用户覆盖点（CLI 选项的生效顺序高于同名 `CCACHE_*` 环境变量），不需要改 `cmake/AuroraCcache.cmake`。
+- 其余腿维持框架默认的 10 G 上限不动：它们的实际落盘是 0.02–0.74 GB（见缓存清单），真正的挤占来自插桩腿。asan 从 6.70 GB 压到 ≤1.5 GB 后，配额余量从 0.04 GB 回到 5 GB 量级，`ccache-backends-macos-appkit-glfw` 才有驻留空间。
+- 观测口径同步：`build_baseline.py` 增加 `ccache` 段（解析 `ccache --show-stats --verbose` 的 hit / miss / cache size），把「命中率」与「编译边耗时」放进同一份 JSON，避免下次再把「冷构建」误读成「编译变慢」。
+
+预期：macOS 腿从「每跑必冷」变成「命中即热」，是本次专项里唯一能直接压缩最长腿的动作。风险低——纯 CI 参数，且插桩腿的对象复用率本来就低（`-O0` + 插桩旗标使缓存键几乎不重叠）。
+
+### 三方产物：TU 级缓存已经就位，缺口在 MSVC 与预算
+
+先把事实钉住，避免重复造轮子：
+
+- **ccache 已经覆盖三方。** `AuroraCcache` 在 `add_subdirectory(third_party)` 之前就设置了目录作用域的 `CMAKE_{C,CXX}_COMPILER_LAUNCHER`，生成的 Ninja 规则逐条带 `${LAUNCHER}`（zlib / harfbuzz / freetype / libpng / libjpeg / libwebp / glfw / sqlite 皆然）。所以「三方 TU 级缓存」不是缺口，缺口是这份缓存被预算挤掉、以及 MSVC 腿根本没有启动器。
+- **MSVC 腿是唯一真正没有三方缓存的形态。** `windows-msvc` 走默认 VS 多配置生成器，CMake 只在 Makefile / Ninja 生成器实现 `<LANG>_COMPILER_LAUNCHER`，sccache 同样挂不上——这不是 ccache 对 `cl` 的支持问题（三方目标不涉 PCH）。该腿每次重编 394 条三方边，冷态约 6–8 min，占其 Release 遍 31.8 min 的两成上下。
+- **生成物不在 ccache 语义内。** 六个 `gen_*` 生成器的产物与 wgpu 的 cargo target 都由各自的输入决定；wgpu 已有独立 cache（`cargo-wgpu-*` + `Cache wgpu-native build`），codegen 产物小、重生成 <1 s/个，不值得单独缓存。
+
+预编译三方包的账也算过：CPU 上限 10.7%（4 核腿约 3.8 min），代价是一套新的「预编译装配模式」+ 每条腿的 ABI/旗标矩阵（Release/Debug、ASan、覆盖率、MSVC/MinGW/clang、wasm 互不通用），并与「源码随仓库、断网可构建」的交付口径相冲突。**本次不做**；先让现有 ccache 真正命中（预算项），MSVC 腿的三方缓存作为有界后续项——先用一次运行确认三方边占该腿 ≥20%，再决定是给该腿换 Ninja + `cl` 单配置（可挂启动器，代价是 Debug 多一遍 configure），还是只对 `windows-msvc` 引入三方预编译包这一特例。
+
+### demo 编译面：一条腿全量、其余腿选集、每周兜底
+
+- `cmake/AuroraDemos.cmake` 新增聚合目标 `demos-smoke` 与选集变量 `AURORA_DEMO_SMOKE`（stem 清单，缺省为一组覆盖各控件族/后端面的代表：`demo_button`、`demo_text`、`demo_form`、`demo_line_chart`、`demo_animation`、`demo_i18n`、`demo_image_view`、`demo_multi_window`、`demo_command_palette`、`demo_inspector`）。未入选的 demo 仍然定义、仍可 `--target demo_<name>` 单建，只是不进聚合目标——`demos` 的语义与目标面一概不变。
+- CI 的 `matrix.build-demos` 由布尔改为三态（`demos` / `smoke` / 空）：`core (linux-gcc-release)` 保持 `demos` 全量；`core (windows-llvm)` 与 `backends (macos-appkit-glfw)` 第二遍改 `demos-smoke`；每周 `schedule` 事件下 `core (linux-gcc-release)` 照旧全量（它已经是每周全量腿）。
+- 选集判据写进 `AuroraDemos.cmake` 注释：每个真实后端至少一个、每个控件族至少一个、i18n / Inspector / 图像三条能力面各一个。选型变了要在 PR 里说明「新增的 demo 归哪一族、为什么不进 smoke」。
+
+预期：`core (linux-gcc-release)` 冷构建 -10~18 min（90 个 demo TU → 10 个）、macOS 第二遍 -4 min、`windows-llvm` -8~12 min。代价是 MSVC/clang 侧的全量 demo 编译面从「每次」降为「每周一次」。
+
+### unity 铺到重腿：Batch 16，保留一条非 unity 参照腿
+
+- 加 `-DAURORA_UNITY_BUILD=ON` 的腿：`backends` 三腿、`core (windows-msvc)`（Release + Debug 同一份 configure，一次开两边都受益）、`core (windows-llvm)`、`backends (macos-appkit-glfw)` 两遍。批次先用缺省 16，单腿扫 8 / 16 / 32 各一次，取该腿墙钟最低值写进 `ci.yml` 的矩阵注释（不动 `CMakePresets.json`）。
+- `core (linux-gcc-release)` 保持 **非 unity**：它是 ODR、匿名命名空间重名、宏边界这三类问题的唯一参照腿，也是 `format-check` 与 `AUTO` 极性断言所在腿。每周 `schedule` 事件下其余腿仍跑 unity，参照腿不跑。
+- `AURORA_UNITY_BUILD` 与 `AURORA_ENABLE_CLANG_TIDY=ON` 的极性判定已有先例（`linux-gcc-debug` / `linux-clang-release` 就是显式开 unity + 公共串带 `CLANG_TIDY=ON`），本次沿用「显式开优先」的口径，不改 `AuroraUnity.cmake` 的判定。
+
+预期：4 vCPU 饱和 runner 上按 CPU 口径 -40%，macOS 两遍 26.9 + 29.5 → 约 16 + 18；`windows-msvc` 31.8 + 12.5 → 约 22 + 9。风险集中在一处：unity 会掩盖「同批次内两个 TU 的匿名命名空间重名」这类只在全量合并时才暴露的问题——`aurora_unity_exclude()` 白名单已覆盖 `net/` 与 `perf/` 的已知冲突源，新增冲突按同一机制加白名单，不改源码。
+
+### macOS 双遍：按判据决定是否拆回两个作业
+
+- 现状是同一台 runner 串两遍（26.9 + 29.5 min），省一个 macOS 并发位。缓存预算与 unity 落地后若该腿仍 > 45 min，则拆成 `backends (macos-appkit-glfw)` 与 `core (macos-default-assembly)` 两个作业，各自独立 runner、各自 checkout + setup。
+- 拆分代价明确：+1 个 macOS 并发位（账户级上限 5，当前 macOS 作业 3 个），+1 遍 setup（约 3–4 min）。并发位一旦吃紧（两个 PR 同时跑），排队会把省下的墙钟还回去——所以这条是**判据触发**，不默认执行：先看「缓存 + unity + demo 收口」之后的实测值，> 45 min 才拆。
+
+预期：拆分后 macOS 侧两条腿各约 25–30 min，矩阵墙钟由 macOS 决定变为由 windows-msvc 决定。
+
+### GCC 消费者 PCH：一次时间盒实验，不达标即归档
+
+- 现状（§2.2 已记）：GCC 下消费者 PCH 被强制关闭，理由是实测 296 MB 的 `.gch` 从未被消费者命中（生成/消费侧编译器设置失配、`-Winvalid-pch` 拒用），却仍要每 TU 探测加载 + 全文 hash，净收益为负。
+- 实验口径：在 `measure` 预设（ccache 关、固定 gcc/Release）上，把消费者 PCH 固定按 `-O2` 生成、用例 TU 也跟随 `-O2`（当前 `AURORA_TEST_OPT_LEVEL=auto` 注入 `-O1`，正是最可能的失配源），只量 `core (linux-gcc-release)` 的 700 个消费者 TU。
+- 采纳门槛：PCH 命中率 ≥ 80%（以 `-Winvalid-pch` 计数为 0 为准）**且** 消费者 TU 总时长下降 ≥ 25%。不达标就把结论与复现步骤写回 §2.2，明确「已证否」，不再重复尝试。
+
+预期：上限是消费者 TU -30%（700 个 TU 一次伞头解析省下来）；下限是零收益 + 一次实验成本。这条是唯一带不确定性的工作项，所以单独时间盒、不进主线判据。
+
+### 观测与预算：让「慢」在当天可见
+
+- `tools/check/build_baseline.py` 增两段：`ccache`（hit / miss / size，来自 `ccache --show-stats --verbose`）与 `wall`（构建步墙钟，由 CI 以 `--wall-seconds` 传入；`.ninja_log` 本身没有全局跨度，脚本已在输出里声明这一点）。
+- 修一个既有的观测缺口：`upload-artifact` 默认不收隐藏文件，`build/.ninja_log` 因此**从未真正上传**（工件里只有 `build-baseline.json` 与 `LastTest.log`）。给两个上传步加 `include-hidden-files: true`，或在脚本里先复制成 `ninja_log.txt` 再传。
+- 新增耗时汇总脚本（`ci_time_report.py`，与 `build_baseline.py` 同目录）：读一次运行的多个 `build-timing-*` 工件，汇总成「腿 / 墙钟 / 编译边总秒 / p95 / 缓存命中率」一张表，写 `$GITHUB_STEP_SUMMARY`。纯观测、恒退出 0、不进门禁——runner 抖动会让硬门禁产生假红。
+- `ARCHITECTURE.md` §14.4 增一行预算口径：单腿 ≤ 35 min、矩阵 p50 ≤ 40 min，标注「观测不红」。
+
+预期：任何一次回归都能在下一次运行里以数字形式出现，而不是靠「感觉最近 CI 变慢了」。
+
+## 验收判据
+
+1. **墙钟**：同一提交、同一事件（push）下，矩阵 p50 ≤ 40 min（基线 68）、p90 ≤ 50 min（基线 99）；任一作业 ≤ 35 min。以 `ci_time_report.py` 的汇总表为准，取连续 5 次运行的中位数。
+2. **缓存**：Actions 缓存总量 ≤ 8 GB；`ccache-backends-macos-appkit-glfw` 在连续两次运行之间稳定在列（不被挤掉）；`asan` 腿落盘 ≤ 1.5 GB。
+3. **编译工作量**：各腿 `build_baseline.py` 的 `total_edge_seconds` 相对本提案记录的基线下降 ≥ 30%（macOS 腿以缓存命中后的热构建口径计）。
+4. **覆盖面不变**：矩阵腿数与作业名逐条不变；每腿编译的后端 / 宏组合不变；`ctest` 注册用例数以 `core (linux-gcc-release)` 为参照不变（499）；`core (linux-gcc-release)` 仍为非 unity 参照腿。
+5. **demo 覆盖**：`core (linux-gcc-release)` 每次全量构建 `demos`；`windows-llvm` 与 macOS 第二遍构建 `demos-smoke`；每周 `schedule` 事件下至少一条腿全量构建 `demos`。`demos` 目标语义（全量）不变。
+6. **观测可用**：工件里同时存在 `.ninja_log`（或 `ninja_log.txt`）、`build-baseline.json`，且 JSON 含 `ccache` 与 `wall` 两段。
+7. **门禁**：`check_workflow_yaml`、`check_change_proposals`、`check_codespec_xref`、`check_code_doc_sync`、`check_no_hardcoded_paths` 全绿；`ci.yml` 经 `yaml.safe_load` 解析通过。
+8. **三方缓存**：热运行下 `third_party` 目标的 ccache 命中率 ≥ 80%（以 `ccache --show-stats --verbose` 的分类计数为准）；`windows-msvc` 腿的三方边占比有一次运行记录，作为是否给它单独做缓存的判据。
+
+## 回写落点
+
+- `codespec/ARCHITECTURE.md`：§14.4 的 `ci.yml` 行（缓存预算、demos 三态、unity 腿清单、macOS 双遍判据）与「编译耗时观测」段的预算口径（单腿 35 min / 矩阵 p50 40 min）。
+- `codespec/BUILD_OPTIONS.md`：§4.3 增「按腿缓存上限」小节（`AURORA_CCACHE_ARGS` 在 CI 的取值与理由）、§4.8 增「CI 侧 unity 腿清单与非 unity 参照腿」、§2.1 增 `demos-smoke` 聚合目标与选集判据、§2.2 按 GCC 消费者 PCH 实验结果补「采纳」或「已证否」结论。
+- `codespec/specification/08-tooling.md`：§8.2「CI 作业口径」期望集表里 demo 覆盖一列（全量 / smoke / 每周全量）。
+- `codespec/changes/ci-compile-time-budget/proposal.md`：状态流转与验收记录。
+
+## 兼容性与迁移
+
+- 公共 API、`aurora_api.json`、构建开关默认值、`CMakePresets.json` 均无差异；本地构建与 `add_subdirectory` 消费方不受影响。
+- 变更记录按 AGENTS.md 硬规则 5 记入仓库根 `CHANGELOG.md` 的 `Changed` 类（无公共 API 影响）。
+- 作业名不变，分支保护若按 job 名配了必需检查，无需改动。
+- `demos-smoke` 是新增聚合目标；`demos` 仍是全量，语义不变。未入选 smoke 的 demo 仍可按名单建。
+- 唯一的行为面变化在 CI：MSVC / clang 侧的全量 demo 编译从「每次 push」降为「每周一次 + smoke 每次」。这是本次专项明确接受的覆盖取舍，兜底路径写进 §8.2 的期望集表。
+
+## 风险与取舍
+
+- **缓存收紧会让 asan 腿冷跑回退**：asan 本来就 34.7 min，不在关键路径上；它的插桩对象复用率低，1.5 GB 上限只影响「第二次跑能否少编一点」，不影响判据。
+- **unity 掩盖 ODR**：以「一条非 unity 参照腿 + 每周全量」兜底；unity 只改编译编排，不改任何宏与源码，出现冲突按 `aurora_unity_exclude()` 加白名单。
+- **demo 选集漏掉个别 MSVC 编译失败**：smoke 按「每后端 / 每控件族各一」选型，配合每周全量；新增 demo 必须在 PR 里声明归属族。
+- **预算只观测不设红**：runner 抖动（同腿 24.4 ↔ 48.0）会让硬门禁长期假红，故预算进 summary 与文档，不进 `check_*`。
+- **不做的部分**：不换自托管 runner / 付费大 runner（成本决策，另议）；不删任何后端 × 编译器腿；不优化用例运行期耗时（ctest 串行合计 83 s Linux / 176 s macOS，不在关键路径）；不动 lint 家族（push 事件走增量遍，实测 2.5 min）；不上 `AURORA_TEST_SHARDS`——链接与用例执行合计不足 2 min/腿，收益低于「多进程 + 多份产物」的复杂度；不缓存 codegen 产物（六个生成器合计 144 s，产物重生成 <1 s/个，维护面大于收益）；不做通用三方预编译包（ABI 矩阵与交付口径的代价高于 10.7% 的 CPU 上限）。
+
+## 验收记录
+
+- 基线采集（2026-12-12，只读，未改任何文件）：
+  - 作业墙钟与分步耗时取自两次 push 运行（2026-12-10 01:26 与 2026-12-12 06:48，均 success）的 jobs / steps 时间戳；27 个作业起跑时间集中在 6 秒内。
+  - 编译边分布取自该两次运行的 `build-timing-*` 工件（`build-baseline.json`：Linux 1253 边 / 16701 s / p95 70.7 s；macOS 1250 边 / 8321 s / p95 21.7 s）。
+  - 缓存配额与逐份体积取自仓库 Actions caches 接口（19 份 / 9.96 GB / asan 6.70 GB / macOS backends 不在列）。
+  - 目标归组（runner 53% / demo 36% / 库 9%）取自本机 `build/.ninja_log` 的 1150 条编译边（Windows + gcc，ccache 部分命中），与 CI 侧「demos 步 18.2 / 48.0 min」的 38% 同构。
+- 状态：已提议（2026-12-12）。本提案只落规划与口径，`ci.yml` / `AuroraDemos.cmake` / `build_baseline.py` 均未改动；实施后按判据逐条回填实测值。
