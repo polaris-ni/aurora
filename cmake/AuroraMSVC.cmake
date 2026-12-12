@@ -42,8 +42,9 @@
 # `codespec/BUILD_OPTIONS.md` §6 与 §8 编译器行。
 if (MSVC)
     # /FS：并行 cl 共写同一 .PDB 时的串行化开关。VS 生成器由 MSBuild 自动加，Ninja 生成器
-    # 不会——`Ninja Multi-Config` 下 Debug 的 /Zi 边并发编译时直接报 C1041（实测 run
-    # 49015026071 的 windows-msvc 腿），Release 无调试信息才侥幸不触发。
+    # 不会——`Ninja Multi-Config` 下 Debug 的 /Zi 边并发编译会报 C1041。注意 /FS 只覆盖
+    # 「同一 PDB、无外部包装」的常规情形：被 sccache 之类启动器包住时仍会撞（CI 实测），
+    # 那条路改用 `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded`（/Z7，调试信息进 obj）。
     add_compile_options(/utf-8 /bigobj /FS)
 endif ()
 

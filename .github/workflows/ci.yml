@@ -327,10 +327,13 @@ jobs:
           # 率从三方边扩到全腿，但 MSVC 的冷建会从 26.2 min 涨到 48 min 以上（实测
           # run 49009676147），而冷建正是这条腿的常态成本。折中是缓存三方边（不含
           # PCH 的 TU 全部可缓存），库与消费者的 PCH 边照旧直编。
+          # 调试信息改 Embedded（/Z7）：Debug 的 /Zi 会把同一 .PDB 交给并行 cl，即便带
+          # /FS 在 sccache 包装下仍报 C1041（run 49019521889）；/Z7 把调试信息内嵌进
+          # obj，既消掉共享 PDB，也让 Debug 对象进得了 sccache。
           - name: windows-msvc
             os: windows-latest
             build-type: Release
-            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
             sccache: true
             e2e-expect: ""
           - name: windows-mingw
