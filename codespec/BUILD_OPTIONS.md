@@ -481,6 +481,7 @@ SIMD 是**纯内部优化**：消费者代码与 ABI 均不感知，不引入新
 - **完全接管**：若需绕过框架默认，用 `-DAURORA_ENABLE_CCACHE=OFF` 关闭后自行在构建环境配置 ccache（也可在 `AURORA_CCACHE_ARGS` 中覆盖全部相关项）。
 - **MSVC 豁免**：当检测到的编译器为 MSVC（`cl`）时，即便 `AURORA_ENABLE_CCACHE=ON`，ccache 也会整体被禁用（见 `cmake/AuroraCcache.cmake`）：ccache 对 MSVC 的 `/Yu + /FI + /Fp` PCH 旗标组合支持不完整，改写强制包含会丢失 PCH 边界匹配导致 C1010；且 VS 多配置生成器本就不实现 `<LANG>_COMPILER_LAUNCHER`（Ninja + cl 同样命中）。MSVC 下靠 PCH 提速（MSVC 上 PCH 为正收益），不接入 ccache。
 - **CI 按腿封顶**：插桩腿（asan / asan-graphics / tsan / coverage）在 Configure 串里带 `-DAURORA_CCACHE_MAX_SIZE=1.5G`。这些腿的插桩对象复用率最低，却曾以单份 6.70 GB 吃穿仓库 10 GB 配额，把 `ccache-backends-macos-appkit-glfw` 挤出 LRU——墙钟最长的腿因此每跑必冷（同一条腿两次 push 实测 24.4 ↔ 48.0 min 的差异就是缓存驻留与否，不是编译变慢）。其余腿维持 10 G 默认。三方库 TU 无需单独缓存：启动器在 `add_subdirectory(third_party)` 之前就已设到目录作用域。
+- **收尾同步裁剪**：上限只约束编译期写入。ccache 的自动清理是异步、且逐次限时的，恢复进来的大缓存在一次构建内收不到上限（实测 asan 腿 5.9 GB / 0.5 GB 限、388 次 cleanup 后仍超十倍），而保存进仓库配额的是收尾这一刻的体积。故四条插桩腿在 Build 后各加一步 `ccache --max-size=1.5G && ccache --cleanup`，把保存体积真正压到预算内。
 
 ```powershell
 cmake -S . -B build -DAURORA_ENABLE_CCACHE=OFF                                  # 禁用

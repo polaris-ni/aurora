@@ -1119,7 +1119,8 @@ jobs:
 
       # 缓存按腿封顶（CHG-170）：插桩腿的产物复用率本来最低（-O0 + 插桩旗标使缓存键几乎不重叠），
       # 却曾以单份 6.70 GB 吃穿仓库 10 GB 配额、把 macOS 腿的缓存挤出 LRU。1.5 G 只削冗余，
-      # 不改变「第二次跑能否少编一点」这条判据。其余腿维持框架默认 10 G。
+      # 不改变「第二次跑能否少编一点」这条判据。其余腿维持框架默认 10 G。上限只约束编译期
+      # 写入，真正进仓库配额的是收尾裁剪后的体积（见下方 trim 步）。
       - name: Configure
         run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_ASAN=ON -DAURORA_CCACHE_MAX_SIZE=1.5G ${{ steps.net-flags.outputs.flags }}
 
@@ -1128,6 +1129,12 @@ jobs:
 
       - name: ccache stats
         run: ccache --show-stats --verbose || ccache --show-stats
+
+      # 收尾同步裁剪：ccache 的自动清理是异步且逐次限时的，恢复进来的大缓存一次构建内收不到
+      # 上限（实测该腿统计出 5.9 GB / 0.5 GB 限、388 次 cleanup 后仍超 10 倍）。保存进仓库
+      # 配额的是收尾这一刻的体积，故在此同步削到按腿预算。
+      - name: Trim ccache to per-leg budget
+        run: ccache --max-size=1.5G && ccache --cleanup
 
       # headless runner 无 X display、无剪贴板工具：装 xvfb 提供虚拟显示 + xclip/xsel，
       # 并用 xvfb-run 包裹 ctest，让依赖系统剪贴板的用例（如 itest_text_selection 的
@@ -1203,6 +1210,10 @@ jobs:
       - name: ccache stats
         run: ccache --show-stats --verbose || ccache --show-stats
 
+      # 收尾同步裁剪，理由同 asan 腿：异步 cleanup 收不到上限，保存体积由这一步决定。
+      - name: Trim ccache to per-leg budget
+        run: ccache --max-size=1.5G && ccache --cleanup
+
       - name: Test E2E (under virtual X display)
         env:
           # 期望集 = 本作业编进来的两个真实后端：集内不可用判失败（不是跳过），
@@ -1260,6 +1271,10 @@ jobs:
       - name: ccache stats
         run: ccache --show-stats --verbose || ccache --show-stats
 
+      # 收尾同步裁剪，理由同 asan 腿：异步 cleanup 收不到上限，保存体积由这一步决定。
+      - name: Trim ccache to per-leg budget
+        run: ccache --max-size=1.5G && ccache --cleanup
+
       # 判定同时看 ctest 退出码与 log_path 落盘报告：竞态是 WARNING 级，不令断言失败却
       # 令进程退出码非零，且 ctest 不回显通过用例的 stderr，只读测试日志会零报告假绿。
       # 报告目录按本次运行隔离，脚本开头先清残留；绝不使用 exitcode=0 洗红。
@@ -1313,6 +1328,10 @@ jobs:
 
       - name: ccache stats
         run: ccache --show-stats --verbose || ccache --show-stats
+
+      # 收尾同步裁剪，理由同 asan 腿：异步 cleanup 收不到上限，保存体积由这一步决定。
+      - name: Trim ccache to per-leg budget
+        run: ccache --max-size=1.5G && ccache --cleanup
 
       - name: Upload coverage report (CSV + HTML)
         if: always()

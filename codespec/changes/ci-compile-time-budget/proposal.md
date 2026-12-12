@@ -63,6 +63,7 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
 - `asan` / `asan-graphics` / `coverage` / `tsan` 四条插桩腿在 Configure 的 `-D` 串里加 `-DAURORA_CCACHE_MAX_SIZE=1.5G`。容量上限为此新增一个 cache 变量（默认 `10G`，经启动器注入为 `CCACHE_MAXSIZE`）：`--max-size` 是 ccache 的「特殊选项」，出现在编译器之前时只改容量、不编译，走 `AURORA_CCACHE_ARGS` 会让每条边都不产出目标文件（首次 push 实测 Build 步立即失败，见验收记录）。
 - 其余腿维持框架默认的 10 G 上限不动：它们的实际落盘是 0.02–0.74 GB（见缓存清单），真正的挤占来自插桩腿。asan 从 6.70 GB 压到 ≤1.5 GB 后，配额余量从 0.04 GB 回到 5 GB 量级，`ccache-backends-macos-appkit-glfw` 才有驻留空间。
 - 观测口径同步：`build_baseline.py` 增加 `ccache` 段（解析 `ccache --show-stats --verbose` 的 hit / miss / cache size），把「命中率」与「编译边耗时」放进同一份 JSON，避免下次再把「冷构建」误读成「编译变慢」。
+- 上限只约束编译期写入：ccache 的自动清理是异步且逐次限时的，恢复进来的大缓存在一次构建内收不到上限（首次全矩阵实测 asan 腿 5.9 GB / 0.5 GB 限、388 次 cleanup 后仍超十倍）。故四条插桩腿在 Build 后各加一步 `ccache --max-size=1.5G && ccache --cleanup` 同步裁剪——保存进仓库配额的是收尾这一刻的体积。
 
 预期：macOS 腿从「每跑必冷」变成「命中即热」，是本次专项里唯一能直接压缩最长腿的动作。风险低——纯 CI 参数，且插桩腿的对象复用率本来就低（`-O0` + 插桩旗标使缓存键几乎不重叠）。
 
@@ -171,5 +172,11 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
   - MSVC unity 实测（VS 2026 + Release + `AURORA_UNITY_BUILD=ON`，与 CI 同 `AURORA_PINNED_DEFAULTS`）：281.8 s 后失败于 C2084（storage 匿名命名空间）与 C2838 / C2676（`DrawText` 宏）；MinGW + unity 下另复现 `win32_recent_documents.cpp` 的 `BridgeState` 重定义与 `audio_wasapi.cpp` 的 `-Werror=subobject-linkage`。据此判定 Windows / macOS 不启 unity（详见「unity」节）。排除列表本身以 configure 日志（两文件各 `excluded 1 file(s)`）与非 unity 腿的常态构建佐证——被排除文件独立编译，与关闭 unity 时逐字节相同。
   - 文档回写：`ARCHITECTURE.md` §14.4、`BUILD_OPTIONS.md` §2.1 / §4.3 / §4.8、`specification/08-tooling.md` §8.2、`CHANGELOG.md` 的 Changed。§8.2 的 demo 覆盖以子表落地而非往原「期望集」表里加一列——那张表四列全是后端口径，混入 demo 维会破坏其语义。
   - 门禁：`check_workflow_yaml`、`check_change_proposals`、`check_codespec_xref`、`check_code_doc_sync`、`check_no_hardcoded_paths` 全绿；`ci.yml` 经 `yaml.safe_load` 通过。
-- 首推失败与纠正（2026-12-12，push `be47a71a` / run 48992562161）：`asan (ubuntu-gcc)` 与 `coverage (ubuntu-gcc)` 在 Build 步立刻失败，其余腿不受影响。根因是本机用 `AURORA_CCACHE_ARGS` 携带 `--max-size=1.5G`——它是 ccache 的「特殊选项」，启动器变成 `cmake -E env … ccache --max-size=1.5G <编译器>` 后，ccache 把后续参数当 `key=value` 继续解析并报 `missing equal sign in "…"`，一条边也不编译（本机 ccache 4.14.2 复现）。改为新增 cache 变量 `AURORA_CCACHE_MAX_SIZE` 走 `CCACHE_MAXSIZE` 环境注入，并加形状校验（非法值 configure 期 `aurora_error`）；本机 configure 的 ninja 规则 663 处带 `CCACHE_MAXSIZE=1.5G`，`ccache --show-config` 读回 `(environment) max_size = 1.5 GB`。
-- 状态：实施中（2026-12-12）。判据 1 / 2 / 3 / 8 需至少两次 CI 运行（冷缓存 + 热缓存各一次）才能取值，回填后转「已归档」；unity 铺开与 GCC 消费者 PCH 两项另立后续。
+- 首推失败与纠正（2026-12-12，push `be47a71a` / run 48992562161）：`asan (ubuntu-gcc)` 与 `coverage (ubuntu-gcc)` 在 Build 步立刻失败。根因是用 `AURORA_CCACHE_ARGS` 携带 `--max-size=1.5G`——它是 ccache 的「特殊选项」，启动器变成 `cmake -E env … ccache --max-size=1.5G <编译器>` 后，ccache 把后续参数当 `key=value` 继续解析并报 `missing equal sign`，一条边也不编译（本机 ccache 4.14.2 复现）。改为新增 `AURORA_CCACHE_MAX_SIZE` 走 `CCACHE_MAXSIZE` 环境注入并加形状校验（非法值 configure 期报错）；本机 ninja 规则 663 处带 `CCACHE_MAXSIZE=1.5G`，`ccache --show-config` 读回 `(environment) max_size = 1.5 GB`。
+- 首次全矩阵实测（2026-12-12，run 48993780634，23 个非跳过作业全绿，整轮 78.1 min）：
+  - 判据 1 矩阵 p50 = 11.4 min（≤40，达标）；判据 2 p90 = 38.6（≤50，达标）；判据 3 单腿 ≤35 **未达**——macOS 76.9 / d3d11 49.4 / msvc 38.6 / tls-macos 35.0。整轮墙钟 ≈ 最慢腿 76.9 + 1.2，再次印证「墙钟 = 最慢腿 + 约 1 分钟」。
+  - 逐腿边秒（`ci_time_report.py` 直读工件）：linux-gcc-release 1254 边 / 6959 边秒（基线 16701，−58%）、命中 69.3%；macOS 1251 / 10668（命中 35.3%，本轮冷跑）；windows-llvm 973 / 7436（命中 0%，待查）；x11-wayland 1195 / 1824（92.1%）；mingw 945 / 3570（62.9%）；linux-clang-release 447 / 3474（68.7%）。两条 VS 多配置腿不产 `.ninja_log`，报告按缺失显示。
+  - 判据 8（热运行三方命中率 ≥80%）未取值：本轮 macOS 属冷跑（其缓存末段才落盘），且工件只有整腿汇总、没有按边命中分布。
+  - 缓存总量 20 份 / 10.09 GB，**判据未达**：asan 单份仍 5.83 GB。根因不是上限没传进去，而是 ccache 自动清理异步且逐次限时（该腿 stats 记 5.9 GB / 0.5 GB 限、388 次 cleanup）。修法见变更内容的「收尾同步裁剪」，待下次运行验证。
+  - `demos-smoke` 在 windows-llvm（clang-cl + Debug）编译通过，该腿 22.8 min（基线 38.6）；`timing-report` 作业与 `include-hidden-files` 均生效，7 条腿的 `.ninja_log` 进了工件。
+- 状态：实施中（2026-12-12）。判据 1 / 2 已取值并达标；判据 3 未达，关键路径仍是 macOS（76.9 min，本轮冷跑）；判据 8 与缓存 ≤8 GB 待下一次热运行验证（收尾裁剪已落地）。unity 铺开与 GCC 消费者 PCH 两项另立后续。
