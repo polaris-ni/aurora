@@ -838,6 +838,17 @@ CI 默认范围，由真机或本地会话 opt-in。另有两点硬约束：CI �
 | asan-graphics | X11+GLFW 编入且 `AURORA_ENABLE_ASAN=ON`，显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw`（只跑 `-L e2e`） | 真实图形栈 × 插桩的专用通道：平台 TU（X11Surface 建窗/上屏/输入、GlfwSurface 的 GLX 上下文）只在这里被 ASan+UBSan 覆盖。期望集与 backends `linux-x11-wayland-glfw` 同镜像同依赖，故照抄；`ASAN_OPTIONS=detect_leaks=0` 仅限本作业——GLX/llvmpipe 与 Xlib 未被插桩，其退出期分配属噪声，泄漏检测仍由纯 Headless 的 asan 作业承担；触发口径同 tsan，只在 PR 与 master(+main) 推送跑（插桩冷构建比常规作业贵一个量级） |
 | tsan | 纯 Headless 默认面，C/C++ 全量插入 `-fsanitize=thread` | —（`-R` 定点四例，不跑 E2E） | 竞态定点红线，只跑四个网络用例；不装配网络能力公共前缀，避免扩大插桩面与第三方噪声 |
 
+**demo 编译面按腿分档**（CHG-170；`demos` 的全量语义不变）：
+
+| 作业 | demo 目标 | 说明 |
+|:---|:---|:---|
+| `core` 的 `linux-gcc-release` | `demos`（全量） | 唯一每 push 全量腿；每周 `schedule` 亦由它兜底，其余腿只编选集 |
+| `core` 的 `windows-llvm` | `demos-smoke` | clang 侧全量 demo 编译面由「每次」降为「每周一次」 |
+| `backends` 的 macOS 第二遍 | `demos-smoke` | 第一遍（真实后端 + 探针）不建 demo |
+| 其余全部作业 | 不建 | demo 验的是「公开 API 写得出的程序能编能链」，不承担后端覆盖；后端覆盖由 `backends` 矩阵与探针承担 |
+
+smoke 十枚代表：`demo_button` / `demo_text` / `demo_form` / `demo_line_chart` / `demo_animation` / `demo_i18n` / `demo_image_view` / `demo_multi_window` / `demo_command_palette` / `demo_inspector`——控件族（基础控件 / 图表 / 动画）、能力面（i18n 外部词表 / 图像解码 / Inspector）、装配面（多窗口 / 锚定浮层）各有代表。选集判据与改名报错口径见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §2.1。
+
 **线程消毒定点判据**（`tools/check/tsan_gate.sh`，作业 4t）：判定必须同时看 ctest 退出码与 `TSAN_OPTIONS` 的 `log_path` 落盘报告正文，任一非零即红。三条假绿陷阱须同时防住——① data race 是 `WARNING` 级，不令断言失败却令进程退出码非零，只看 `[ RUN ]/[ OK ]` 会误判成测试逻辑挂了；② TSan 默认写 stderr，而 ctest 不回显通过用例的输出，`--output-log` 里命中数恒为零，不用 `log_path` 落盘就是零报告假绿；③ `halt_on_error=1` 也不保证非零退出。另两条纪律：每轮开头先清 `report.*` 残留，否则上轮报告被重复计数；`TSAN_OPTIONS` 绝不可含 `exitcode=0`——那是把红洗成绿的开关，只出现在变异自证里。`ignore_noninstrumented_modules=1` 用于抑制第三方未插桩库（glib / gio / dconf）内部噪声，实测该开关不掩盖本库竞态。项目无对应 CMake 开关，注入参数见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4。
 
 **覆盖引导模糊测试短跑判据**（`tools/check/fuzz_gate.sh`，独立 `.github/workflows/fuzz.yml`）：五个正式目标覆盖 URI list 往返、JSON 的 DOM 与 SAX 出口、HTTP 响应头与分块装配、WebSocket 解帧、内置 BMP 解码，各跑九十秒、输入长度上限四千零九十六字节；语料只入初始种子，每轮复制进临时目录，避免演化单元写回仓库。判定次序是**先让有效性自证转红**：`fuzz_effectiveness` 故意含一处有符号溢出与一处越界读，必须产生崩溃输入与消毒报告，否则说明 `UBSAN_OPTIONS=halt_on_error=1` 或插桩没接上，其余五个目标的零发现全部无效、作业整体失败。随后每个正式目标同时看退出码、崩溃输入文件、日志中的消毒报告正文与 `Done N runs` 正常收尾行；缺收尾行本身就是红信号（崩溃路径不打印它），通过用例的输出不会自动回显到作业日志，故日志须落盘后逐条 grep。每轮开头先清上轮残留。零发现只对内存错误与未定义行为成立，语义类缺陷（如合法解析出危险路径）不在此覆盖内；BMP 目标在头部校验即拒绝绝大多数输入，边覆盖显著偏低，其零发现置信度须打折。PNG / GIF / WebP 与 JPEG 走第三方解码器，归版本治理而非本仓模糊测试。

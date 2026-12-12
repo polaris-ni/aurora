@@ -283,7 +283,9 @@ jobs:
             os: ubuntu-26.04
             build-type: Release
             cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-            build-demos: true
+            # demo 编译面三态（CHG-170）：demos=全量、smoke=选集、缺省=不建。
+            # 本腿是唯一「每次 push 全量」的腿，也是每周 schedule 的全量兜底腿。
+            build-demos: demos
             # E2E 期望集 = 作业实际编译的真实后端（见 08-tooling §8.2「CI 作业口径」）。
             # core 的 linux 默认后端面是纯 Headless（X11/GLFW 默认 OFF），无真实后端可期望。
             e2e-expect: ""
@@ -331,7 +333,9 @@ jobs:
             os: windows-latest
             build-type: Debug
             cmake-flags: -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DAURORA_ENABLE_LLD=ON
-            build-demos: true
+            # clang 侧全量 demo 编译面从「每次」降为「每周一次」：本腿只编 AURORA_DEMO_SMOKE 选集，
+            # 兜底由 linux-gcc-release（每 push 全量 + 每周 schedule 全量）承担。
+            build-demos: smoke
             ccache: true # clang-cl 的 compiler id 为 Clang（非 MSVC），AuroraCcache.cmake 会自动接管启动器
             e2e-expect: "win32"
           # macOS 的「默认装配 + 能力全开」判据不在 core 单列腿：它与 backends 的
@@ -421,10 +425,15 @@ jobs:
         if: runner.os == 'Linux' || runner.os == 'macOS' || matrix.mingw || matrix.ccache
         run: ccache --show-stats --verbose || ccache --show-stats
 
-      # demos 不进默认构建（EXCLUDE_FROM_ALL），单独拉起聚合目标确保持续可编译
-      - name: Build demos
-        if: matrix.build-demos
+      # demos 不进默认构建（EXCLUDE_FROM_ALL），单独拉起聚合目标确保持续可编译。
+      # 三态（matrix.build-demos）：demos=全量、smoke=选集、缺省=不建。
+      - name: Build demos (full)
+        if: matrix.build-demos == 'demos'
         run: cmake --build build --config ${{ matrix.build-type }} --target demos --parallel
+
+      - name: Build demos (smoke)
+        if: matrix.build-demos == 'smoke'
+        run: cmake --build build --config ${{ matrix.build-type }} --target demos-smoke --parallel
 
       # Linux headless runner 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 并用 xvfb-run
       # 包裹 ctest，让依赖系统剪贴板的用例真正执行而非 SKIP；Windows/macOS 剪贴板原生可用，直跑 ctest。
@@ -545,6 +554,8 @@ jobs:
             build/.ninja_log
             build/Testing/Temporary/LastTest.log
             build/build-baseline.json
+          # upload-artifact 默认不收隐藏文件：.ninja_log 因此长期没进工件（只剩 json 与 ctest 日志）。
+          include-hidden-files: true
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
@@ -785,9 +796,9 @@ jobs:
         if: matrix.name == 'macos-appkit-glfw'
         run: cmake --build build-core --config Release --parallel
 
-      - name: Build demos (macOS default-assembly pass)
+      - name: Build demos (macOS default-assembly pass, smoke selection)
         if: matrix.name == 'macos-appkit-glfw'
-        run: cmake --build build-core --config Release --target demos --parallel
+        run: cmake --build build-core --config Release --target demos-smoke --parallel
 
       - name: Test (macOS default-assembly pass)
         if: matrix.name == 'macos-appkit-glfw'
@@ -822,6 +833,8 @@ jobs:
             build/.ninja_log
             build/Testing/Temporary/LastTest.log
             build/build-baseline.json
+          # upload-artifact 默认不收隐藏文件：.ninja_log 因此长期没进工件（只剩 json 与 ctest 日志）。
+          include-hidden-files: true
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
@@ -1104,8 +1117,11 @@ jobs:
         id: net-flags
         uses: ./.github/actions/setup-net-capability-flags
 
+      # 缓存按腿封顶（CHG-170）：插桩腿的产物复用率本来最低（-O0 + 插桩旗标使缓存键几乎不重叠），
+      # 却曾以单份 6.70 GB 吃穿仓库 10 GB 配额、把 macOS 腿的缓存挤出 LRU。1.5 G 只削冗余，
+      # 不改变「第二次跑能否少编一点」这条判据。其余腿维持框架默认 10 G。
       - name: Configure
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_ASAN=ON ${{ steps.net-flags.outputs.flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_ASAN=ON -DAURORA_CCACHE_ARGS="--max-size=1.5G" ${{ steps.net-flags.outputs.flags }}
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -1177,6 +1193,7 @@ jobs:
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           -DCMAKE_BUILD_TYPE=Release
           -DAURORA_ENABLE_ASAN=ON
+          -DAURORA_CCACHE_ARGS="--max-size=1.5G"
           -DAURORA_BACKEND_X11=ON -DAURORA_BACKEND_GLFW=ON
           -DAURORA_ENABLE_DEBUG=ON
 
@@ -1234,6 +1251,7 @@ jobs:
           -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread'
           -DCMAKE_SHARED_LINKER_FLAGS='-fsanitize=thread'
           -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+          -DAURORA_CCACHE_ARGS="--max-size=1.5G"
           -DAURORA_ENABLE_ASAN=OFF -DAURORA_ENABLE_COVERAGE=OFF
 
       - name: Build
@@ -1282,7 +1300,8 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Configure
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_COVERAGE=ON ${{ steps.net-flags.outputs.flags }}
+        # 缓存按腿封顶（CHG-170）：覆盖率构建强制关 PCH、-O0 插桩，缓存复用率低，1.5 G 足够。
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_COVERAGE=ON -DAURORA_CCACHE_ARGS="--max-size=1.5G" ${{ steps.net-flags.outputs.flags }}
 
       # headless runner 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 提供虚拟显示，
       # 让 coverage 聚合目标内的 ctest 中依赖系统剪贴板的用例真正执行而非 SKIP。
@@ -2281,3 +2300,30 @@ jobs:
   #    历史背景：该门禁曾完全缺失，配置写 Left 而代码库按右对齐书写（约 8.4 : 1），背离累积到
   #    488/823 文件才被发现；加门禁是为让排版漂移在引入那一刻暴露。版本钉 clang-format-22。
   # ---------------------------------------------------------------------------
+
+  # ---------------------------------------------------------------------------
+  # 10. 编译耗时汇总（纯观测、恒退出 0）：把各构建腿的 build-timing-* 工件汇总成
+  #     「腿 / 墙钟 / 编译边总秒 / p95 / 缓存命中率」一张表写进 run summary。
+  #     不进门禁、不进分支保护——runner 抖动（同一腿 24.4 ↔ 48.0 min）会让硬门禁长期假红；
+  #     预算口径见 codespec/ARCHITECTURE.md §14.4（单腿 ≤ 35 min / 矩阵 p50 ≤ 40 min）。
+  # ---------------------------------------------------------------------------
+  timing-report:
+    name: timing report (observability)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: [core, backends]
+    # 任一上游失败/跳过都要出表（always），但整次运行被取消时不再起。
+    if: ${{ always() && !cancelled() }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download build-timing artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: build-timing-*
+          path: timing
+
+      # 恒退出 0：工件缺失、JSON 损坏都只打一行说明，不把观测变成红。
+      - name: Summarise per-leg timing
+        continue-on-error: true
+        run: python3 tools/check/ci_time_report.py --dir timing --summary "$GITHUB_STEP_SUMMARY"

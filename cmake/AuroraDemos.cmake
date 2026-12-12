@@ -33,6 +33,31 @@ if (AURORA_BUILD_DEMOS)
         add_dependencies(demos ${demo_name})
     endforeach ()
 
+    # ------------------------------------------------------------
+    # 冒烟选集（demos-smoke）：CI 部分腿只编这一小撮 demo，省下 80+ 个消费者 TU
+    # 各解析一遍伞头的成本。`demos` 仍是全量、语义不变；未入选的 demo 仍按名可建
+    # （--target demo_xxx），只是不进这个聚合目标。
+    # 选型判据（选型变了要在 PR 里写明「新增 demo 归哪一族、为什么不进 smoke」）：
+    #   ① 控件族覆盖：基础控件与布局（button / text / form）、图表绘制（line_chart）、
+    #      动画与时钟（animation）；
+    #   ② 能力面覆盖：i18n 外部词表（demo_i18n 是唯一走 aurora_i18n_generate 的 leg）、
+    #      图像解码（image_view 覆盖 JPEG/WebP/PNG 三引擎的公共面）、Inspector 远程检视；
+    #   ③ 装配面覆盖：多窗口与窗口壳（multi_window）、锚定浮层（command_palette）。
+    # 后端不参与选型：每条腿编哪种后端由 cmake 旗标决定，demo 源码与后端无关。
+    # 名字必须是 examples/demos/<stem>.cpp 的 stem；写错即 configure 期报错。
+    set(AURORA_DEMO_SMOKE
+            "demo_button;demo_text;demo_form;demo_line_chart;demo_animation;demo_i18n;demo_image_view;demo_multi_window;demo_command_palette;demo_inspector"
+            CACHE STRING
+            "Demo stems built by the demos-smoke aggregate target (selection rules above)")
+    add_custom_target(demos-smoke COMMENT "Building the Aurora demo smoke selection")
+    foreach (smoke_demo ${AURORA_DEMO_SMOKE})
+        if (TARGET ${smoke_demo})
+            add_dependencies(demos-smoke ${smoke_demo})
+        else ()
+            aurora_error("AURORA_DEMO_SMOKE names an undefined target '${smoke_demo}' (expected examples/demos/${smoke_demo}.cpp)")
+        endif ()
+    endforeach ()
+
     # demo_i18n 的外部词表走构建期生成（cmake/AuroraI18n.cmake 的唯一 in-tree 消费 leg，
     # 亦为其用法示范）：强类型 Id / 具名形参构造函数出自 examples/demos/i18n/*.json，
     # 译文不落源码（check_no_cjk_literals 口径：demo 词条全走外部数据）。

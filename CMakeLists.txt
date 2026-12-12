@@ -170,6 +170,12 @@ if (AURORA_UNITY_BUILD)
             # 监控门面的进程级状态落在匿名命名空间（State / state() / Scope 等），
             # 与同域其他 TU 合并时存在 ODR 重名风险，独立编译与关闭 unity 时逐字节相同。
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/perf/frame_monitor.cpp"
+            # 存储后端：fs_backend.cpp 与 sqlite_backend.cpp 各自在匿名命名空间定义
+            # mtime_to_ms() / ms_to_mtime()，合并进同一 unity TU 即 C2084「已有主体」
+            # （MSVC 实测）。此前两文件落在不同批次纯属分组运气，按「不依赖 batch 边界」
+            # 原则整对排除；独立编译与关闭 unity 时逐字节相同。
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/storage/fs_backend.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/storage/sqlite_backend.cpp"
             # 成对实现文件在各自匿名命名空间定义同名符号，合并进同一 unity TU
             # 即 ODR 冲突（重名来源见下，独立编译与关闭 unity 时逐字节相同）：
             #  - app：os_hotkey.cpp / clipboard.cpp 的 test_backend() + TestBackend*
