@@ -215,6 +215,8 @@ auto FocusManager::push_scope(Widget *subtree) -> void {
     }
 }
 
+auto FocusManager::scope_subtree() const -> Widget * { return scopes_.empty() ? nullptr : scopes_.back().subtree; }
+
 auto FocusManager::pop_scope() -> void {
     if (scopes_.empty()) {
         return;

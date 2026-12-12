@@ -442,7 +442,6 @@
         {
           "name": "min_height",
           "type": "float",
-          "default": 0.0,
           "note": "Min height (dp)",
           "minimum": "0"
         },
@@ -1100,6 +1099,24 @@
           "default": 0,
           "note": "Current selected index",
           "minimum": "0"
+        },
+        {
+          "name": "selected_keys",
+          "type": "vector<int>",
+          "note": "Selected source indices (multi-select)",
+          "default_expr": "[]"
+        },
+        {
+          "name": "multi_select",
+          "type": "bool",
+          "note": "Enable multi-select",
+          "default_expr": "false"
+        },
+        {
+          "name": "searchable",
+          "type": "bool",
+          "note": "Enable substring search filter",
+          "default_expr": "false"
         },
         {
           "name": "placeholder",
@@ -1986,6 +2003,66 @@
       ]
     },
     {
+      "type": "ListTile",
+      "props": [
+        {
+          "name": "title",
+          "type": "string",
+          "default": "",
+          "note": "Primary text and default accessible name"
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "default": "",
+          "note": "Secondary text"
+        },
+        {
+          "name": "leading",
+          "type": "string",
+          "default": "",
+          "note": "Leading icon glyph"
+        },
+        {
+          "name": "trailing",
+          "type": "string",
+          "default": "",
+          "note": "Trailing text or glyph"
+        },
+        {
+          "name": "selected",
+          "type": "bool",
+          "default": false,
+          "note": "Selected state"
+        },
+        {
+          "name": "width",
+          "type": "Length",
+          "default": "auto"
+        },
+        {
+          "name": "height",
+          "type": "Length",
+          "default": "auto"
+        },
+        {
+          "name": "show",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "overflow",
+          "type": "string",
+          "default": "Visible"
+        }
+      ],
+      "events": [
+        "on_selected_change"
+      ],
+      "children_policy": "none",
+      "examples": []
+    },
+    {
       "type": "ListView",
       "props": [
         {
@@ -2152,6 +2229,66 @@
       "examples": [
         "au::MenuBar({ {\"File\", {au::MenuItem{\"Open\", fn}}} })"
       ]
+    },
+    {
+      "type": "NavItem",
+      "props": [
+        {
+          "name": "title",
+          "type": "string",
+          "default": "",
+          "note": "Primary text and default accessible name"
+        },
+        {
+          "name": "subtitle",
+          "type": "string",
+          "default": "",
+          "note": "Secondary text"
+        },
+        {
+          "name": "leading",
+          "type": "string",
+          "default": "",
+          "note": "Leading icon glyph"
+        },
+        {
+          "name": "trailing",
+          "type": "string",
+          "default": "",
+          "note": "Trailing text or glyph"
+        },
+        {
+          "name": "selected",
+          "type": "bool",
+          "default": false,
+          "note": "Selected state"
+        },
+        {
+          "name": "width",
+          "type": "Length",
+          "default": "auto"
+        },
+        {
+          "name": "height",
+          "type": "Length",
+          "default": "auto"
+        },
+        {
+          "name": "show",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "overflow",
+          "type": "string",
+          "default": "Visible"
+        }
+      ],
+      "events": [
+        "on_selected_change"
+      ],
+      "children_policy": "none",
+      "examples": []
     },
     {
       "type": "OverlayHost",

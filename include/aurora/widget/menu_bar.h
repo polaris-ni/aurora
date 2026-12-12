@@ -48,6 +48,10 @@ class MenuBar : public Widget {
     /// @return 静态字符串 "MenuBar"。
     [[nodiscard]] auto type_name() const -> const char * override { return "MenuBar"; }
 
+    /// @brief 菜单栏语义为列表容器。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
+
     /// @brief 运行时自描述：声明 bar_height / open_menu 属性键与示例。
     /// @return 属性键、示例组成的静态描述符（子策略 none，下拉为覆盖绘制）。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor {

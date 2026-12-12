@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -57,6 +58,10 @@ class Dropdown : public Widget {
     /// @return 静态字符串 "Dropdown"。
     [[nodiscard]] auto type_name() const -> const char * override { return "Dropdown"; }
 
+    /// @brief 下拉框承担展开动作，语义为按钮。
+    /// @return 恒为 `AccessibilityRole::Button`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Button; }
+
     /// @brief Dropdown 的静态控件描述符：属性键、事件、不变量与示例（定义见类外 inline 实现）。
     /// @return 完整 WidgetDescriptor。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor;
@@ -93,11 +98,36 @@ class Dropdown : public Widget {
     /// @brief 选择指定序号（越界忽略；触发 on_change）。
     /// @param index 目标选项序号；负值或 >= option_count() 时忽略，与当前值相同时不回调。
     auto select(int index) -> void {
-        if (index >= 0 && std::cmp_less(index, options_.size()) && index != selected_.get()) {
+        if (index < 0 || !std::cmp_less(index, options_.size())) {
+            return;
+        }
+        if (multi_select_) {
+            // 多选：切换集合，最近项始终写 selected_；on_change(int) 仍回传最近点选下标。
+            if (selected_set_.contains(index)) {
+                selected_set_.erase(index);
+            } else {
+                selected_set_.insert(index);
+            }
             selected_.set(index);
             mark_needs_paint();
             if (on_change_) {
                 on_change_(index);
+            }
+            if (on_change_key_) {
+                on_change_key_(option_key(index), index);
+            }
+            return;
+        }
+        if (index != selected_.get()) {
+            selected_.set(index);
+            selected_set_.clear();
+            selected_set_.insert(index);
+            mark_needs_paint();
+            if (on_change_) {
+                on_change_(index);
+            }
+            if (on_change_key_) {
+                on_change_key_(option_key(index), index);
             }
         }
     }
@@ -114,6 +144,104 @@ class Dropdown : public Widget {
     /// @return 引用 *this。
     auto set_on_change(std::function<void(int)> cb) -> Dropdown & {
         on_change_ = std::move(cb);
+        return *this;
+    }
+
+    /// @brief 设置稳定 key 表（与 options 等长；缺省取选项文本）。
+    /// @param keys 各选项稳定 key。
+    /// @return 引用 *this。
+    auto set_option_keys(std::vector<std::string> keys) -> Dropdown & {
+        option_keys_ = std::move(keys);
+        return *this;
+    }
+    /// @brief 设置携带稳定 key 的选中回调（在 on_change(int) 之后调用）。
+    /// @param cb 回调：(key, index)。
+    /// @return 引用 *this。
+    auto set_on_change_key(std::function<void(const std::string &, int)> cb) -> Dropdown & {
+        on_change_key_ = std::move(cb);
+        return *this;
+    }
+    /// @brief 取指定下标的稳定 key（无显式 key 表时回落选项文本）。
+    /// @param index 数据源下标。
+    /// @return 稳定 key；越界为空串。
+    [[nodiscard]] auto option_key(int index) const -> std::string {
+        if (index < 0 || !std::cmp_less(index, options_.size())) {
+            return {};
+        }
+        const auto i = static_cast<std::size_t>(index);
+        return i < option_keys_.size() ? option_keys_[i] : options_[i];
+    }
+
+    /// @brief 多选开关：开启后点选切换选中集合，最近点选下标仍走 `on_change(int)`。
+    /// @param v true 开启多选；false 回到单选（关闭时保留已选集合，不自动清空）。
+    /// @return 引用 *this。
+    auto set_multi_select(bool v) -> Dropdown & {
+        multi_select_ = v;
+        mark_needs_paint();
+        return *this;
+    }
+    /// @brief 读取多选开关。
+    /// @return 多选开启为 true。
+    [[nodiscard]] auto is_multi_select() const -> bool { return multi_select_; }
+
+    /// @brief 搜索开关：开启后面板顶部显示查询串，选项按子串过滤（只影响显示与命中，不改数据源）。
+    /// @param v true 开启搜索；false 关闭并清空查询串。
+    /// @return 引用 *this。
+    auto set_searchable(bool v) -> Dropdown & {
+        searchable_ = v;
+        if (!v) {
+            search_query_.clear();
+        }
+        mark_needs_layout();
+        mark_needs_paint();
+        return *this;
+    }
+    /// @brief 读取搜索开关。
+    /// @return 搜索开启为 true。
+    [[nodiscard]] auto is_searchable() const -> bool { return searchable_; }
+
+    /// @brief 设置搜索查询串（仅搜索开启时生效；大小写敏感的子串匹配）。
+    /// @param q 查询串；空串显示全部。
+    /// @return 引用 *this。
+    auto set_search_query(std::string q) -> Dropdown & {
+        search_query_ = std::move(q);
+        mark_needs_layout();
+        mark_needs_paint();
+        return *this;
+    }
+    /// @brief 读取当前搜索查询串。
+    /// @return 查询串常引用。
+    [[nodiscard]] auto search_query() const -> const std::string & { return search_query_; }
+
+    /// @brief 自定义行内容回调：只替换选项行的文本，不改行盒几何与命中链。
+    /// @param cb 输入数据源下标，返回显示文本；置空回落 `options_[index]`。
+    /// @return 引用 *this。
+    auto set_row_builder(std::function<std::string(std::size_t)> cb) -> Dropdown & {
+        row_builder_ = std::move(cb);
+        mark_needs_paint();
+        return *this;
+    }
+
+    /// @brief 多选选中集合（数据源下标，升序去重）。
+    /// @return 当前选中的下标集合。
+    [[nodiscard]] auto selected_keys() const -> std::vector<int> {
+        return {selected_set_.begin(), selected_set_.end()};
+    }
+
+    /// @brief 直接设置选中集合（多选语义；单选只取首个）。
+    /// @param keys 数据源下标集合；越界项忽略。
+    /// @return 引用 *this。
+    auto set_selected_keys(const std::vector<int> &keys) -> Dropdown & {
+        selected_set_.clear();
+        for (int k : keys) {
+            if (k >= 0 && std::cmp_less(k, options_.size())) {
+                selected_set_.insert(k);
+            }
+        }
+        if (!selected_set_.empty()) {
+            selected_.set(*selected_set_.begin());
+        }
+        mark_needs_paint();
         return *this;
     }
 
@@ -176,6 +304,7 @@ class Dropdown : public Widget {
     /// @return 引用 *this。
     auto set_box_height(float h) -> Dropdown & {
         box_height_ = h > 0.0F ? h : 30.0F;
+        box_height_explicit_ = true;
         mark_needs_layout();
         return *this;
     }
@@ -257,9 +386,10 @@ class Dropdown : public Widget {
         const std::optional<PanelGeometry> geo = panel_geometry(size().width, self_top);
         if (geo.has_value() && geo->window.contains(e.local_position)) {
             const float content_y = (e.local_position.y - geo->window.origin.y) + geo->scroll;
-            const int idx = static_cast<int>(std::floor(content_y / item_height_));
-            if (idx >= 0 && std::cmp_less(idx, options_.size())) {
-                select(idx);
+            const int row = static_cast<int>(std::floor(content_y / item_height_));
+            const auto visible = visible_indices();
+            if (row >= 0 && std::cmp_less(static_cast<std::size_t>(row), visible.size())) {
+                select(static_cast<int>(visible[static_cast<std::size_t>(row)]));
             }
             is_open_ = false;
             panel_scroll_ = 0.0F;
@@ -318,6 +448,13 @@ class Dropdown : public Widget {
         }
         props.set("options", opts);
         props.set("selected_index", selected_.get());
+        if (multi_select_) {
+            Json keys = Json::array();
+            for (int k : selected_set_) {
+                keys.push_back(k);
+            }
+            props.set("selected_keys", keys);
+        }
         if (!placeholder_.empty()) {
             props.set("placeholder", placeholder_);
         }
@@ -357,8 +494,12 @@ class Dropdown : public Widget {
                 options_.push_back(o.as_or<std::string>(""));
             }
         }
-        if (props.contains("selected_index")) {
+        if (const auto *keys_val = props.at("selected_keys"); keys_val != nullptr && keys_val->is_array()) {
+            selected_keys_from_json(*keys_val);
+        } else if (props.contains("selected_index")) {
             selected_.set(props.at("selected_index")->as_or<std::int32_t>(0));
+            selected_set_.clear();
+            selected_set_.insert(selected_.get());
         }
         if (props.contains("placeholder")) {
             placeholder_ = props.at("placeholder")->as_or<std::string>("");
@@ -380,6 +521,7 @@ class Dropdown : public Widget {
         }
         if (props.contains("box_height")) {
             box_height_ = props.at("box_height")->as_or<float>(0.0F);
+            box_height_explicit_ = box_height_ > 0.0F;
         }
         if (props.contains("item_height")) {
             item_height_ = props.at("item_height")->as_or<float>(0.0F);
@@ -429,6 +571,10 @@ class Dropdown : public Widget {
         if (options_.empty() && !placeholder_.empty()) {
             w = std::max(w,
                          render::FontEngine::measure_width(placeholder_, f) + (AURORA_PAD * 2.0F) + AURORA_ARROW_ZONE);
+        }
+        // 未显式设主框高时按主题令牌解析（与 Button / TextInput 同源）；显式表态优先。
+        if (!box_height_explicit_) {
+            box_height_ = inherit_theme(ctx).controls.control_height;
         }
         return c.constrain(Size{.width = w, .height = box_height_});
     }
@@ -488,10 +634,14 @@ class Dropdown : public Widget {
             // 裁剪到窗口盒：被限高时只画窗口内那几行，其余行滚入后才可见。
             p.push_clip(drop);
             const float y = drop.origin.y - geo->scroll;  // 内容顶相对窗口顶上移 scroll
-            for (std::size_t i = 0; i < options_.size(); ++i) {
-                const Rect item{.origin = Point{.x = drop.origin.x, .y = y + (static_cast<float>(i) * item_height_)},
+            const auto visible = visible_indices();
+            for (std::size_t row = 0; row < visible.size(); ++row) {
+                const std::size_t data_index = visible[row];
+                const bool is_sel = multi_select_ ? selected_set_.contains(static_cast<int>(data_index))
+                                                  : std::cmp_equal(data_index, selected_.get());
+                const Rect item{.origin = Point{.x = drop.origin.x, .y = y + (static_cast<float>(row) * item_height_)},
                                 .size = Size{.width = drop.size.width, .height = item_height_}};
-                paint_item(p, i, item, std::cmp_equal(i, selected_.get()), f, accent, text);
+                paint_item(p, data_index, item, is_sel, f, accent, text);
             }
             p.pop_clip();
         }
@@ -526,6 +676,44 @@ class Dropdown : public Widget {
         p.draw_text(arrow_box, is_open_ ? "^" : "v", f, arrow);
     }
 
+    /// @brief 从 JSON 数组回填多选集合（越界项忽略）。
+    /// @param arr 下标数组。
+    auto selected_keys_from_json(const Json &arr) -> void {
+        selected_set_.clear();
+        for (const auto &v : arr) {
+            const int k = v.as_or<std::int32_t>(-1);
+            if (k >= 0 && std::cmp_less(k, options_.size())) {
+                selected_set_.insert(k);
+            }
+        }
+        if (!selected_set_.empty()) {
+            selected_.set(*selected_set_.begin());
+        }
+    }
+
+    /// @brief 当前可见的数据源下标序列（搜索过滤后；未开启搜索时为全部）。
+    /// @return 数据源下标数组，顺序即面板行序。
+    [[nodiscard]] auto visible_indices() const -> std::vector<std::size_t> {
+        std::vector<std::size_t> out;
+        out.reserve(options_.size());
+        for (std::size_t i = 0; i < options_.size(); ++i) {
+            if (!searchable_ || search_query_.empty() || options_[i].find(search_query_) != std::string::npos) {
+                out.push_back(i);
+            }
+        }
+        return out;
+    }
+
+    /// @brief 绘制用行文本：自定义回调优先，回落数据源文本。
+    /// @param index 数据源下标。
+    /// @return 该行显示文本。
+    [[nodiscard]] auto row_text(std::size_t index) const -> std::string {
+        if (row_builder_) {
+            return row_builder_(index);
+        }
+        return index < options_.size() ? options_[index] : std::string{};
+    }
+
     /// @brief 继承扩展点：绘制单个下拉选项行（选中项铺强调色淡底 + 强调色文本）。
     /// @param p 绘制器。
     /// @param index 选项下标（取 options_[index] 文本）。
@@ -542,7 +730,7 @@ class Dropdown : public Widget {
         const Rect item_box{
             .origin = Point{.x = item.origin.x + AURORA_PAD, .y = item.origin.y + 5.0F},
             .size = Size{.width = item.size.width - (AURORA_PAD * 2.0F), .height = item.size.height - 10.0F}};
-        p.draw_text(item_box, options_[index], f, selected ? accent : text);
+        p.draw_text(item_box, row_text(index), f, selected ? accent : text);
     }
 
     /// @brief 下拉面板几何：翻转 / 高度上限 / 内部滚动的**唯一算式**，四处共用一份。
@@ -603,7 +791,7 @@ class Dropdown : public Widget {
         if (!is_open_) {
             return std::nullopt;
         }
-        const float full_h = static_cast<float>(options_.size()) * item_height_;
+        const float full_h = static_cast<float>(visible_indices().size()) * item_height_;
         const float viewport_h = viewport_height();
         if (viewport_h <= 0.0F) {
             // 无视口读数（未布局 / 环境链无 MediaQuery）：退化为无限高、恒向下、不可滚。
@@ -665,15 +853,23 @@ class Dropdown : public Widget {
     /// @brief 选项文本列表：构造/反序列化回填，绘制、命中测试与宽度测量按序号索引。
     std::vector<std::string> options_;
     State<int> selected_{0};  ///< 选中序号信号：写入即通知订阅者（collect_signals 暴露）
+    std::set<int> selected_set_;  ///< 多选选中集合（数据源下标）；单选时同步只含 selected_
+    bool multi_select_ = false;  ///< 多选开关；缺省关闭保持单选行为
+    bool searchable_ = false;  ///< 搜索开关；缺省关闭
+    std::string search_query_;  ///< 搜索查询串（子串匹配）
+    std::function<std::string(std::size_t)> row_builder_;  ///< 自定义行文本；空 = 用 options_
     bool is_open_ = false;  ///< 下拉面板展开态标记
     std::function<void(int)> on_change_;  ///< 选中变更回调（入参为新序号）；空 = 不回调
+    std::vector<std::string> option_keys_;  ///< 稳定 key 表；空 = 回落选项文本
+    std::function<void(const std::string &, int)> on_change_key_;  ///< 带 key 的选中回调
     std::string placeholder_;  ///< 空选项时的占位文本
     std::optional<Color> accent_color_;  ///< 选中高亮色；空 = 跟随主题 primary
     std::optional<Color> box_color_;  ///< 主框背景色；空 = 跟随主题 surface_container_lowest
     std::optional<Color> border_color_;  ///< 主框/面板边框色；空 = 跟随主题 outline_variant
     std::optional<Color> text_color_;  ///< 选项文本色；空 = 跟随主题 on_surface
     std::optional<Color> arrow_color_;  ///< 箭头颜色；空 = 跟随主题 on_surface_variant
-    float box_height_ = 30.0F;  ///< 主框高度 dp
+    float box_height_ = 30.0F;  ///< 主框高度 dp（未显式时布局期按主题 control_height 解析）
+    bool box_height_explicit_ = false;  ///< 是否经 set_box_height / 反序列化显式表态
     float item_height_ = 26.0F;  ///< 选项行高 dp
     float panel_scroll_ = 0.0F;  ///< 面板内部滚动偏移 dp（仅面板被限高时非零；见 panel_geometry）
     const Environment *env_ = nullptr;  ///< 环境链（on_layout 从 ctx.env 存；窗口期恒定，事件阶段读视口用）
@@ -705,6 +901,24 @@ inline auto Dropdown::describe_static() -> WidgetDescriptor {
                  .json_type = "integer",
                  .enum_values = {},
                  .min_value = "0"},
+                {.name = "selected_keys",
+                 .type = "vector<int>",
+                 .default_value = "[]",
+                 .required = false,
+                 .note = "Selected source indices (multi-select)",
+                 .json_type = "array"},
+                {.name = "multi_select",
+                 .type = "bool",
+                 .default_value = "false",
+                 .required = false,
+                 .note = "Enable multi-select",
+                 .json_type = "boolean"},
+                {.name = "searchable",
+                 .type = "bool",
+                 .default_value = "false",
+                 .required = false,
+                 .note = "Enable substring search filter",
+                 .json_type = "boolean"},
                 {.name = "placeholder",
                  .type = "string",
                  .default_value = "\"\"",

@@ -598,6 +598,10 @@ class Modifier {
     /// @brief 获取当前应显示的 Tooltip 文本（无则返回空字符串）。
     /// @return 链上首个已可见 TooltipNode 的文本；无可见提示时为空字符串。
     [[nodiscard]] auto active_tooltip() const -> std::string;
+
+    /// @brief 声明态提示文本：修饰链上首个 TooltipNode 的原文，不依赖悬停计时与可见性。
+    /// @return 声明的提示文本；无提示节点时为空串。供无障碍名兜底使用（读屏用户不悬停也应有名）。
+    [[nodiscard]] auto declared_tooltip() const -> std::string;
     /// @brief 检查修饰链是否含任意 `TooltipNode`（用于决定是否需每帧 tick 驱动延迟计时）。
     /// @return 链上存在 TooltipNode 时为 true。
     [[nodiscard]] auto has_tooltip() const -> bool;

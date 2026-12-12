@@ -786,6 +786,10 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     /// @param e 键盘事件；默认实现只置 `e.is_handled = true`（吞键，不产生控件级语义）。
     virtual auto on_key_event(KeyEvent &e) -> void { e.is_handled = true; }
 
+    /// @brief 焦点作用域根优先观察按键（Esc / Enter 等模态快捷键）。默认不观察。
+    /// @param e 键盘事件；消费时写 `is_handled = true`，未消费则继续走常规快捷键与焦点路由。
+    virtual auto on_scope_key(KeyEvent &e) -> void { (void)e; }
+
     /// @brief 滚轮事件入口（命中目标上调用）。默认标记为已消费。
     ///
     /// 声明了 `OverflowStrategy::Scroll` 的控件在此获得**轻量滚动**能力——
@@ -1095,7 +1099,21 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     /// 见 `a11y_tree.h`）。
     /// @return 播报名（UTF-8）：未显式设置且控件无自带语义时为空串（由语义树按回退链继续推断）。
     /// @note Side-effects: reads state
-    [[nodiscard]] virtual auto accessibility_label() const -> std::string { return explicit_label_; }
+    [[nodiscard]] virtual auto accessibility_label() const -> std::string {
+        if (!explicit_label_.empty()) {
+            return explicit_label_;
+        }
+        // 声明态而非可见态：读屏用户不会悬停触发提示，故用声明原文作兜底名。
+        return modifier().declared_tooltip();
+    }
+
+    /// @brief 声明语义模态：语义树只投影本节点子树，不改命中与焦点规则。
+    /// @param value true = 本节点为模态边界；false = 撤除声明。
+    auto set_accessibility_modal(bool value) -> void { accessibility_modal_ = value; }
+
+    /// @brief 读取语义模态声明。
+    /// @return 当前是否声明为模态边界。
+    [[nodiscard]] auto is_accessibility_modal() const -> bool { return accessibility_modal_; }
 
     /// @brief 宿主显式声明的读屏名（对标 ARIA `aria-label`）；未设置为空串。
     /// @return `explicit_label_` 的引用（生命周期同本控件）；未显式声明时为空串。
@@ -1192,6 +1210,16 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     /// @note 定义见 `src/aurora/widget/widget.cpp`（需完整 `AccessibilityRole`）。
     /// @note Side-effects: pure
     [[nodiscard]] virtual auto accessibility_role() const -> AccessibilityRole;
+
+    /// @brief 无障碍动作位集：默认按角色的 `default_actions` 推导。
+    ///
+    /// 控件有角色不足以表达的动作（如列表项的选中）时覆写本钩子并置位，
+    /// 执行仍由 `perform_accessibility_action` 负责，二者分工：本钩子只声明「能做什么」。
+    /// @return 动作位集：基类返回 `default_actions(accessibility_role())`。
+    /// @note Side-effects: pure
+    [[nodiscard]] virtual auto accessibility_actions() const -> AccessibilityAction {
+        return default_actions(accessibility_role());
+    }
 
     /// @brief 无障碍状态位集：基类默认只填 `focused`。
     ///
@@ -2000,6 +2028,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     FocusArrival focus_arrival_ = FocusArrival::Programmatic;
     /// @brief 宿主显式声明的读屏名（对标 ARIA `aria-label`）：Name 回退链最高优先级，空串 = 未声明。
     std::string explicit_label_;
+    bool accessibility_modal_ = false;  ///< 语义模态声明（默认非模态）
     /// @brief 用户可设的跨重建稳定标识（对标 HTML `id`），空串 = 未设；见 `stable_key()`。
     std::string stable_key_;
     /// @brief 引用式标签关联的目标键（对标 `aria-labelledby`），空串 = 未声明；见 `set_labelled_by()`。

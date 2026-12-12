@@ -29,6 +29,7 @@
 #include "aurora/theming/theme_scope.h"  // inherit_theme
 #include "aurora/theming/type_scale.h"  // 非正字号兜底取字阶声明默认值，不另立常量
 #include "aurora/widget/props.h"
+#include "aurora/widget/provider.h"  // resolve_display_text：占位符按当前 locale 解析
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -388,12 +389,20 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @return 引用本属性对象，便于链式续写。
     auto set_placeholder(const char *value) -> TextInputProps & { return set_placeholder(std::string{value}); }
 
-    /// @brief 装入词条占位提示（设置时刻即解析为当前区域文本）。
+    /// @brief 装入词条占位提示（持有词条源，布局 / 绘制期解析）。
     /// @param value 占位词条；解析失败时回落到词条自带文本。
     /// @return 引用本属性对象，便于链式续写。
-    /// @note 解析发生在设置时刻，不随语言热切换；需热切换请在重建属性时重新调用。
+    /// @note 未布局时按缺省档解析；布局后随当前 locale 热切换。
     auto set_placeholder(const LocalizedString &value) -> TextInputProps & {
-        return set_placeholder(value.resolve(&default_catalog(), Locale{}));
+        auto &self = set_placeholder(value.resolve(&default_catalog(), Locale{}));
+        placeholder_source_ = value;
+        return self;
+    }
+
+    /// @brief 占位符词条源（未设置词条时为 nullptr）。
+    /// @return 词条源指针；字面占位符返回 nullptr。
+    [[nodiscard]] auto placeholder_source() const -> const LocalizedString * {
+        return placeholder_source_.has_value() ? &*placeholder_source_ : nullptr;
     }
 
     /// @brief 装入字号（pt）。
@@ -540,7 +549,8 @@ class TextInputProps : public AbstractProps<TextInputProps> {
 
   private:
     State<std::string> value_;  ///< 文本来源（必填 ⇒ 裸句柄；可写 ⇒ 编辑落进当前源）
-    std::optional<std::string> placeholder_;  ///< 占位提示表态位
+    std::optional<std::string> placeholder_;  ///< 占位提示表态位（词条源解析后的字面回退）
+    std::optional<LocalizedString> placeholder_source_;  ///< 占位词条源；表态时布局期重新解析
     std::optional<float> font_size_;  ///< 字号表态位（pt）
     std::optional<float> corner_radius_;  ///< 圆角半径表态位（dp）
     std::optional<EdgeInsets> padding_;  ///< 内边距表态位
@@ -657,7 +667,7 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @brief 无障碍名称：无宿主覆写时以占位提示充当（编辑框的屏幕阅读器惯例）。
     /// @return 占位提示文本（UTF-8；未设置占位时为空串）。
     /// @note Side-effects: pure
-    [[nodiscard]] auto accessibility_label() const -> std::string override { return placeholder(); }
+    [[nodiscard]] auto accessibility_label() const -> std::string override { return current_placeholder(); }
 
     /// @brief 无障碍值：取当前编辑内容（`value()`）。
     /// @return 当前文本；组合态含光标处的 preedit（与绘制显示一致）。
@@ -1167,7 +1177,7 @@ class TextInput : public LeafWidget, public TextInputProps {
         const float fs = effective_font_size();
         const Font f{.size_pt = fs};
         const bool empty = value_ref().empty() && !is_composing();
-        const std::string shown = composed_text(empty ? placeholder() : display_value());
+        const std::string shown = composed_text(empty ? current_placeholder() : display_value());
         const float th = render::FontEngine::measure_height(f);
         const render::TextLayoutOpts opts = layout_opts();
         const float text_w = render::FontEngine::measure_width(shown, f, opts);
@@ -1253,6 +1263,20 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @return 严格为正的字号（pt）。
     [[nodiscard]] auto effective_font_size() const -> float { return layout_font_size_; }
 
+    /// @brief 按当前作用域刷新词条占位符（字面占位符无需刷新）。
+    /// @param ctx 构建上下文：提供 locale 与词表作用域。
+    auto refresh_placeholder(const BuildContext &ctx) -> void {
+        if (const LocalizedString *src = placeholder_source(); src != nullptr) {
+            display_placeholder_ = resolve_display_text(*src, ctx);
+        }
+    }
+
+    /// @brief 当前展示用占位符：词条源走布局期缓存，字面源直读表态值。
+    /// @return 当前 locale 下的占位文本。
+    [[nodiscard]] auto current_placeholder() const -> std::string {
+        return placeholder_source() != nullptr ? display_placeholder_ : placeholder();
+    }
+
     // ---- 继承扩展点 ----
 
     /// @brief 生效布局选项：direction 取缓存方向（布局期解析），nullopt 时保持默认
@@ -1323,10 +1347,11 @@ class TextInput : public LeafWidget, public TextInputProps {
         // 与 Text 缓存 resolved_text 同模式——布局期解析一次，事件/绘制共用。
         cached_direction_ =
             present(direction_row()) ? std::optional<TextDirection>{direction()} : explicit_text_direction(ctx);
+        refresh_placeholder(ctx);
         layout_font_size_ = effective_font_size(ctx);
         const float fs = layout_font_size_;
         const Font f{.size_pt = fs};
-        const std::string shown = composed_text(value_ref().empty() ? placeholder() : display_value());
+        const std::string shown = composed_text(value_ref().empty() ? current_placeholder() : display_value());
         const float tw = render::FontEngine::measure_width(shown, f) + padding().left + padding().right;
         const float h = render::FontEngine::measure_height(f) + padding().top + padding().bottom;
         const float w = (c.max.width != Size::infinity().width) ? c.max.width : tw;
@@ -1337,6 +1362,7 @@ class TextInput : public LeafWidget, public TextInputProps {
     }
 
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
+        refresh_placeholder(ctx);  // 布局缓存命中时 on_layout 会被跳过，绘制侧是主刷新点
         layout_font_size_ = effective_font_size(ctx);  // 未经布局也要让事件路径拿到本轮作用域的字号
         const float fs = layout_font_size_;
         const Font f{.size_pt = fs};
@@ -1353,7 +1379,7 @@ class TextInput : public LeafWidget, public TextInputProps {
         }
 
         const bool empty = value_ref().empty() && !is_composing();
-        const std::string shown = composed_text(empty ? placeholder() : display_value());
+        const std::string shown = composed_text(empty ? current_placeholder() : display_value());
         const Color text_col = [&] {  // NOLINT
             if (disabled) {
                 return inherit_theme(ctx).roles.outline;
@@ -1594,6 +1620,7 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @brief 生效字号缓存（pt）：on_layout / on_paint 经 ctx 解析一次（未表态取主题正文档），
     ///        供无 BuildContext 的事件、命中与滚动路径共用；初值取字阶声明默认值，未布局也不为 0。
     float layout_font_size_ = TypeScale{}.body_medium.size_pt;
+    std::string display_placeholder_;  ///< 词条占位符的布局期解析缓存（字面占位符不使用）
     std::function<void(const std::string &)> on_changed_;  ///< 每次编辑后触发
     std::function<void(const std::string &)> on_submit_;  ///< Enter 提交触发
 

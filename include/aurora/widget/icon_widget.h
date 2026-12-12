@@ -11,6 +11,7 @@
 #include "aurora/icon/icon.h"
 #include "aurora/theming/theme.h"
 #include "aurora/widget/props_io.h"
+#include "aurora/widget/provider.h"
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -115,6 +116,7 @@ class Icon : public LeafWidget {
     /// @param label 语义标签（UTF-8）；空 = 纯装饰。
     /// @return 自身引用。
     auto set_semantic_label(std::string label) & -> Icon & {
+        semantic_label_source_ = LocalizedString{label};
         semantic_label_ = std::move(label);
         return *this;
     }
@@ -127,9 +129,11 @@ class Icon : public LeafWidget {
     /// @brief 设置词条化语义标注（设置时刻即解析为当前区域文本）。
     /// @param label 语义词条；空串回落为纯装饰。
     /// @return 自身引用。
-    /// @note 解析发生在设置时刻，不随语言热切换。
+    /// @note 词条入源，布局期按当前 locale 重新解析；未布局时按缺省档解析。
     auto set_semantic_label(const LocalizedString &label) & -> Icon & {
-        return set_semantic_label(label.resolve(&default_catalog(), Locale{}));
+        semantic_label_source_ = label;
+        semantic_label_ = label.resolve(&default_catalog(), Locale{});
+        return *this;
     }
 
     /// @brief 右值链式：设置语义标注后按值交出自身。
@@ -141,13 +145,17 @@ class Icon : public LeafWidget {
     /// @return C 字符串 "Icon"。
     [[nodiscard]] auto type_name() const -> const char * override { return "Icon"; }
 
-    /// @brief 无障碍语义标签：返回 `semantic_label_`。
-    /// @return 语义标签；空串时基类约定不进语义树。
-    [[nodiscard]] auto accessibility_label() const -> std::string override { return semantic_label_; }
+    /// @brief 无障碍语义标签：显式语义标注优先，空则回落基类的声明态 tooltip 兜底。
+    /// @return 语义标签；两者皆空时由语义树按回退链继续推断。
+    [[nodiscard]] auto accessibility_label() const -> std::string override {
+        return semantic_label_.empty() ? Widget::accessibility_label() : semantic_label_;
+    }
 
-    /// @brief 仅当设置了语义标注时才进语义树（纯装饰图标排除）。
-    /// @return `!semantic_label_.empty()`。
-    [[nodiscard]] auto accessibility_is_semantic() const -> bool override { return !semantic_label_.empty(); }
+    /// @brief 设有语义标注或声明态 tooltip 时进语义树；纯装饰图标排除。
+    /// @return 语义标注或 tooltip 兜底名非空时为 true。
+    [[nodiscard]] auto accessibility_is_semantic() const -> bool override {
+        return !semantic_label_.empty() || !modifier().declared_tooltip().empty();
+    }
 
     /// @brief 运行时自描述。
     /// @return Icon 的控件描述符（icon/size/color/semantic_label 属性）。
@@ -231,7 +239,8 @@ class Icon : public LeafWidget {
     }
 
   protected:
-    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
+    auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        semantic_label_ = resolve_display_text(semantic_label_source_, ctx);
         return c.constrain(Size{.width = size_pt_, .height = size_pt_});
     }
 
@@ -243,7 +252,8 @@ class Icon : public LeafWidget {
     std::optional<icon::IconData> icon_data_;  ///< 代码侧 `IconData` 字面。
     float size_pt_ = 24.0F;  ///< 盒边长（dp）。
     std::optional<Color> color_;  ///< 显式着色；空 = 跟随主题。
-    std::string semantic_label_;  ///< 无障碍语义标注；空 = 纯装饰。
+    std::string semantic_label_;  ///< 无障碍语义标注的已解析显示串；空 = 纯装饰。
+    LocalizedString semantic_label_source_;  ///< 语义标注词条源（布局期重新解析）。
     float optical_bias_ = 0.0F;  ///< 光学中心垂直补偿量（参数化，单位 dp）。
 };
 
@@ -354,6 +364,7 @@ class IconButton : public LeafWidget {
     /// @param label 语义标签（UTF-8）；经 `accessibility_label()` 进语义树。
     /// @return 自身引用。
     auto set_semantic_label(std::string label) & -> IconButton & {
+        semantic_label_source_ = LocalizedString{label};
         semantic_label_ = std::move(label);
         return *this;
     }
@@ -366,9 +377,11 @@ class IconButton : public LeafWidget {
     /// @brief 设置词条化语义标注（设置时刻即解析为当前区域文本）。
     /// @param label 语义词条；空串回落为无标注。
     /// @return 自身引用。
-    /// @note 解析发生在设置时刻，不随语言热切换。
+    /// @note 词条入源，布局期按当前 locale 重新解析；未布局时按缺省档解析。
     auto set_semantic_label(const LocalizedString &label) & -> IconButton & {
-        return set_semantic_label(label.resolve(&default_catalog(), Locale{}));
+        semantic_label_source_ = label;
+        semantic_label_ = label.resolve(&default_catalog(), Locale{});
+        return *this;
     }
 
     /// @brief 右值链式：设置语义标注后按值交出自身。
@@ -419,9 +432,11 @@ class IconButton : public LeafWidget {
     /// @return 恒为 `AccessibilityRole::Button`。
     [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Button; }
 
-    /// @brief 无障碍语义标签：返回 `semantic_label_`。
-    /// @return 语义标签（UTF-8）；空串时由语义树按回退链继续推断。
-    [[nodiscard]] auto accessibility_label() const -> std::string override { return semantic_label_; }
+    /// @brief 无障碍语义标签：显式语义标注优先，空则回落基类的声明态 tooltip 兜底。
+    /// @return 语义标签（UTF-8）；两者皆空时由语义树按回退链继续推断。
+    [[nodiscard]] auto accessibility_label() const -> std::string override {
+        return semantic_label_.empty() ? Widget::accessibility_label() : semantic_label_;
+    }
 
     /// @brief 运行时自描述。
     /// @return IconButton 的控件描述符（icon/size/padding/color/semantic_label/enabled 属性与 on_click 事件）。
@@ -551,7 +566,8 @@ class IconButton : public LeafWidget {
     }
 
   protected:
-    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
+    auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        semantic_label_ = resolve_display_text(semantic_label_source_, ctx);
         const float total = size_pt_ + (2.0F * padding_);
         return c.constrain(Size{.width = total, .height = total});
     }
@@ -564,7 +580,8 @@ class IconButton : public LeafWidget {
     float size_pt_ = 24.0F;  ///< 图标盒边长（dp）。
     float padding_ = 8.0F;  ///< 图标与点击区边界的内边距（dp）。
     std::optional<Color> color_;  ///< 显式着色；空 = 四态取色。
-    std::string semantic_label_;  ///< 无障碍语义标注。
+    std::string semantic_label_;  ///< 无障碍语义标注的已解析显示串。
+    LocalizedString semantic_label_source_;  ///< 语义标注词条源（布局期重新解析）。
     bool enabled_ = true;  ///< 是否可交互。
 };
 

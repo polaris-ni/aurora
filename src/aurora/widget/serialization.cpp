@@ -35,7 +35,9 @@
 #include "aurora/widget/lazy_list.h"
 #include "aurora/widget/lazy_row.h"
 #include "aurora/widget/line_chart.h"
+#include "aurora/widget/list_tile.h"
 #include "aurora/widget/menu_bar.h"
+#include "aurora/widget/nav_item.h"
 #include "aurora/widget/pickers.h"
 #include "aurora/widget/pie_chart.h"
 #include "aurora/widget/placeholder.h"
@@ -250,6 +252,8 @@ auto register_core_widgets_impl() -> void {
     reg_default<Badge>("Badge");
     reg_default<SegmentedControl>("SegmentedControl");
     reg_default<Stepper>("Stepper");
+    reg_default<ListTile>("ListTile");
+    reg_default<NavItem>("NavItem");
     // 图表控件族：属性完整可序列化（含 series 对象数组），默认构造后回填属性即可重建。
     reg_default<BarChart>("BarChart");
     reg_default<LineChart>("LineChart");

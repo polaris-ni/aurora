@@ -43,6 +43,10 @@ class Chip : public LeafWidget {
     /// @brief 类型名：供注册表/日志/序列化按名分派。
     /// @return 静态字符串 `"Chip"`
     [[nodiscard]] auto type_name() const -> const char * override { return "Chip"; }
+
+    /// @brief 标签片可点击时语义为按钮。
+    /// @return 恒为 `AccessibilityRole::Button`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Button; }
     /// @brief 当前标签文字。
     /// @return `label_` 的常引用
     [[nodiscard]] auto label() const -> const std::string & { return label_; }

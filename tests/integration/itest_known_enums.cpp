@@ -60,7 +60,8 @@ namespace {
            static_cast<int>(aurora::StreamPolicy::Replace) + static_cast<int>(au::webview::WebViewMode::Snapshot) +
            static_cast<int>(au::ThemeStyle::Kde) + static_cast<int>(au::ThemeStyle::MacOs) +
            static_cast<int>(au::DesktopEnvironment::Other) + static_cast<int>(au::DesktopEnvironment::Gnome) +
-           static_cast<int>(au::ColorScheme::Unspecified) + static_cast<int>(au::ColorScheme::Dark);
+           static_cast<int>(au::ColorScheme::Unspecified) + static_cast<int>(au::ColorScheme::Dark) +
+           static_cast<int>(au::PopupAnchor::BelowStart) + static_cast<int>(au::PopupAnchor::AboveEnd);
 }
 
 /// @brief 属性类型是否属于「不参与枚举登记」的一类：标量 / 容器 / 值对象结构体。

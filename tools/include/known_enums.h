@@ -57,6 +57,9 @@ namespace aurora::tools {
     enums["ButtonVariant"] = {"Filled", "Tonal", "Outlined", "Text"};
     enums["ButtonSizeTier"] = {"Small", "Medium"};
 
+    // ---- popup ----
+    enums["PopupAnchor"] = {"BelowStart", "BelowEnd", "AboveStart", "AboveEnd"};
+
     // ---- image / media ----
     enums["BoxFit"] = {"Fill", "Contain", "Cover", "FitWidth", "FitHeight", "None", "ScaleDown"};
 

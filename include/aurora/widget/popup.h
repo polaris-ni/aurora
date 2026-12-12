@@ -7,13 +7,23 @@
 #include <vector>
 
 #include "aurora/core/types.h"
+#include "aurora/environment/media_query.h"  // media_query_of：浮层离屏放置取视口盒
 #include "aurora/event/focus.h"
+#include "aurora/event/keycode.h"  // KeyCode：浮层 Esc / 方向键快捷键
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：浮层投影取主题 shadow
 #include "aurora/widget/descriptor.h"
 #include "aurora/widget/widget.h"
 
 namespace aurora {
+
+/// @brief 相对锚点控件的弹出边。
+enum class PopupAnchor : std::uint8_t {
+    BelowStart,  ///< 锚点下方、起始边对齐。
+    BelowEnd,  ///< 锚点下方、结束边对齐。
+    AboveStart,  ///< 锚点上方、起始边对齐。
+    AboveEnd,  ///< 锚点上方、结束边对齐。
+};
 
 /// @brief 锚定弹出层：非模态浮层，锚定在指定位置弹出。
 ///
@@ -27,7 +37,6 @@ namespace aurora {
 /// 对标 Qt `QMenu` 弹出、WPF `Popup`、Flutter `showMenu`/`OverlayEntry`。
 /// @note Thread: main-thread only
 /// @note Rebuildable: yes, via from_json
-///
 class Popup : public SingleChild {
   public:
     /// @brief 默认构造：内容为空、初始为关闭状态。
@@ -89,21 +98,40 @@ class Popup : public SingleChild {
     /// @param anchor 弹出锚点（全局坐标）。
     /// @return *this（链式调用）。
     auto open_at(Point anchor) -> Popup & {
-        if (!open_ && current_focus_manager() != nullptr) {
-            current_focus_manager()->push_scope(this);
-        }
+        anchored_ = false;
         anchor_ = anchor;
-        open_ = true;
-        mark_needs_layout();
-        mark_needs_paint();
+        open_common();
         return *this;
     }
+
+    /// @brief 相对锚点控件打开（链式）：锚点盒在调用时刻快照，后续不持有控件指针。
+    /// @param anchor 锚点控件（已布局时取其 `window_bounds()`；未布局时退化为零盒）。
+    /// @param edge 弹出边（上下 × 起止对齐）。
+    /// @param offset 附加偏移（dp）；垂直分量按边方向叠加，水平分量按对齐侧叠加。
+    /// @return *this（链式调用）。
+    /// @note 锚点盒按值快照，避免长生命周期浮层持有已回收控件指针；需在锚点布局完成后调用。
+    auto open_anchored(const Widget &anchor, PopupAnchor edge, Point offset = {}) -> Popup & {
+        anchored_ = true;
+        anchor_box_ = anchor.window_bounds().value_or(
+            Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 0.0F, .height = 0.0F}});
+        anchor_edge_ = edge;
+        anchor_offset_ = offset;
+        open_common();
+        return *this;
+    }
+
+    /// @brief 当前是否按相对锚点放置（open_at 为 false）。
+    /// @return 相对锚点打开为 true；全局点直通为 false。
+    [[nodiscard]] auto is_anchored() const -> bool { return anchored_; }
+    /// @brief 当前锚点边。
+    /// @return 最近一次 `open_anchored` 声明的弹出边。
+    [[nodiscard]] auto anchor_edge() const -> PopupAnchor { return anchor_edge_; }
 
     /// @brief 关闭弹出层：弹出焦点作用域并恢复打开前焦点。
     auto close() -> void {
         if (open_) {
-            if (current_focus_manager() != nullptr) {
-                current_focus_manager()->pop_scope();
+            if (FocusManager *fm = resolve_focus_manager(*this); fm != nullptr) {
+                fm->pop_scope();
             }
             open_ = false;
             mark_needs_paint();
@@ -142,6 +170,36 @@ class Popup : public SingleChild {
     /// @brief 设置弹出内容。
     /// @param content 新的内容节点。
     auto set_content(Node content) -> void { child_ = std::move(content); }
+
+    /// @brief 浮层作用域快捷键：Esc 关闭；方向键在作用域内按几何最近候选迁移焦点。
+    /// @param e 键盘事件；仅按下阶段生效，消费后不再走常规快捷键与焦点路由。
+    auto on_scope_key(KeyEvent &e) -> void override {
+        if (!open_ || e.action != KeyAction::Down) {
+            return;
+        }
+        const int key = e.key;
+        if (key == static_cast<int>(KeyCode::Escape)) {
+            close();
+            e.is_handled = true;
+            return;
+        }
+        std::optional<FocusDirection> dir;
+        if (key == static_cast<int>(KeyCode::ArrowUp)) {
+            dir = FocusDirection::Up;
+        } else if (key == static_cast<int>(KeyCode::ArrowDown)) {
+            dir = FocusDirection::Down;
+        } else if (key == static_cast<int>(KeyCode::ArrowLeft)) {
+            dir = FocusDirection::Left;
+        } else if (key == static_cast<int>(KeyCode::ArrowRight)) {
+            dir = FocusDirection::Right;
+        }
+        if (dir.has_value()) {
+            FocusManager *fm = current_focus_manager();
+            if (fm != nullptr && fm->move_focus(*dir)) {
+                e.is_handled = true;
+            }
+        }
+    }
 
     /// @brief 处理一次「全局点击」：命中弹出内容返回 false（不关闭）；
     /// 点击外部且允许 dismiss 则关闭并返回 true（已消费该点击）。
@@ -195,6 +253,38 @@ class Popup : public SingleChild {
     }
 
   protected:
+    /// @brief 相对锚点求内容全局原点：先按边取起点，再按视口翻边并夹取。
+    /// @param ctx 构建上下文：提供 `MediaQuery` 视口盒；无注入时退化为不翻不夹。
+    /// @return 内容盒的新全局原点。
+    [[nodiscard]] auto place_anchored(const BuildContext &ctx) const -> Point {
+        const bool start = anchor_edge_ == PopupAnchor::BelowStart || anchor_edge_ == PopupAnchor::AboveStart;
+        const bool above = anchor_edge_ == PopupAnchor::AboveStart || anchor_edge_ == PopupAnchor::AboveEnd;
+        float x = start ? anchor_box_.origin.x : anchor_box_.right() - content_size_.width;
+        float y = above ? anchor_box_.origin.y - content_size_.height : anchor_box_.bottom();
+        x += anchor_offset_.x;
+        y += above ? -anchor_offset_.y : anchor_offset_.y;
+
+        const MediaQuery *mq = media_query_of(ctx);
+        if (mq == nullptr || mq->size.width <= 0.0F || mq->size.height <= 0.0F) {
+            return Point{.x = x, .y = y};
+        }
+        // 下方越界则优先翻到上方；上方越界则优先翻回下方。两侧都放不下时仍夹进视口。
+        if (!above && y + content_size_.height > mq->size.height) {
+            const float flipped = anchor_box_.origin.y - content_size_.height - anchor_offset_.y;
+            if (flipped >= 0.0F) {
+                y = flipped;
+            }
+        } else if (above && y < 0.0F) {
+            const float flipped = anchor_box_.bottom() + anchor_offset_.y;
+            if (flipped + content_size_.height <= mq->size.height) {
+                y = flipped;
+            }
+        }
+        const float max_x = std::max(0.0F, mq->size.width - content_size_.width);
+        const float max_y = std::max(0.0F, mq->size.height - content_size_.height);
+        return Point{.x = std::clamp(x, 0.0F, max_x), .y = std::clamp(y, 0.0F, max_y)};
+    }
+
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         if (open_ && child_) {
             // 弹出内容按无界约束测量（浮层不受常规流约束限制）
@@ -204,6 +294,9 @@ class Popup : public SingleChild {
                             .height = c.max.is_finite() ? c.max.height : 4096.0F};
             content_size_ = child_.widget().layout(free, ctx);
             child_.set_bounds(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = content_size_});
+            if (anchored_) {
+                anchor_ = place_anchored(ctx);
+            }
         } else {
             content_size_ = Size{.width = 0.0F, .height = 0.0F};
         }
@@ -322,8 +415,26 @@ class Popup : public SingleChild {
     }
 
   private:
+    /// @brief 打开态公共入口：压作用域、标脏；由 open_at / open_anchored 共用。
+    auto open_common() -> void {
+        // 与 Dialog 同源：派发栈外也取宿主登记的那一份管理器，不直读 current_focus_manager。
+        // push_scope 已把焦点移入子树内首个可聚焦控件，默认焦点无需在此重复设置。
+        FocusManager *fm = resolve_focus_manager(*this);
+        if (!open_ && fm != nullptr) {
+            fm->push_scope(this);
+        }
+        open_ = true;
+        mark_needs_layout();
+        mark_needs_paint();
+    }
+
     bool open_ = false;
     bool dismiss_outside_ = true;
+    bool anchored_ = false;  ///< true = 相对锚点放置；false = open_at 的全局点直通
+    PopupAnchor anchor_edge_ = PopupAnchor::BelowStart;  ///< 相对锚点的弹出边
+    Point anchor_offset_{.x = 0.0F, .y = 0.0F};  ///< 相对锚点偏移（dp）
+    Rect anchor_box_{.origin = Point{.x = 0.0F, .y = 0.0F},
+                     .size = Size{.width = 0.0F, .height = 0.0F}};  ///< 打开时快照的锚点全局盒
     Point anchor_{.x = 0.0F, .y = 0.0F};
     Size content_size_{.width = 0.0F, .height = 0.0F};
     std::function<void()> on_close_;

@@ -51,6 +51,10 @@ class ToastHost : public SingleChild {
     /// @return 静态字符串常量，指向类型名。
     [[nodiscard]] auto type_name() const -> const char * override { return "ToastHost"; }
 
+    /// @brief 轻提示宿主语义为文本。
+    /// @return 恒为 `AccessibilityRole::Text`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Text; }
+
     /// @brief 静态属性描述符：position 属性与单孩子策略声明。
     /// @return 名为 "ToastHost" 的完整描述符。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor {

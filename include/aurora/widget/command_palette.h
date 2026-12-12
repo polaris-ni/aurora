@@ -90,6 +90,10 @@ class CommandPalette : public Container {
     /// @return 静态字符串常量，指向类型名。
     [[nodiscard]] auto type_name() const -> const char * override { return "CommandPalette"; }
 
+    /// @brief 命令面板语义为对话框。
+    /// @return 恒为 `AccessibilityRole::Dialog`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Dialog; }
+
     /// @brief 运行时自描述（规格附录 B）。
     /// @return 名为 "CommandPalette" 的静态描述符（open / max_results 与两对文案属性，
     ///         事件 on_execute / on_close，子节点策略 none）。

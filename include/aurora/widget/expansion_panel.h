@@ -63,6 +63,10 @@ class ExpansionPanel : public SingleChild {
     /// @return C 字符串 "ExpansionPanel"。
     [[nodiscard]] auto type_name() const -> const char * override { return "ExpansionPanel"; }
 
+    /// @brief 折叠面板头部承担展开 / 收起动作，语义为按钮。
+    /// @return 恒为 `AccessibilityRole::Button`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Button; }
+
     /// @brief 类级自描述：声明 header/expanded/header_height 属性与 on_toggle 事件。
     /// @return 本控件的静态描述符。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor {

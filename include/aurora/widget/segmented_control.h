@@ -17,6 +17,7 @@
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"
 #include "aurora/theming/type_scale.h"  // 未显式设字号时取字阶正文档；非正字号的兜底也来自它的声明默认值
+#include "aurora/widget/provider.h"  // resolve_display_text / stable_key_of
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -49,16 +50,20 @@ class SegmentedControl : public LeafWidget {
     SegmentedControl(std::initializer_list<const char *> segments, int selected = 0)
         : SegmentedControl(std::vector<std::string>(segments.begin(), segments.end()), selected) {}
 
-    /// @brief 以词条分段列表构造（构造时刻即解析为当前区域文本）。
+    /// @brief 以词条分段列表构造（持有词条源，布局 / 绘制期解析）。
     /// @param segments 各分段词条。
     /// @param selected 初始选中序号（0 起，默认 0）。
-    /// @note 文本在构造时固定，不随语言热切换；切换语言需重建控件。
+    /// @note 显示文本随当前 locale 热切换；选项 key 取词条 Id，不随语言变化。
     explicit SegmentedControl(const std::vector<LocalizedString> &segments, int selected = 0)
-        : SegmentedControl(resolve_segments(segments), selected) {}
+        : segments_(resolve_segments(segments)), segment_sources_(segments), selected_(selected) {}
 
     /// @brief 类型标识。
     /// @return 类型名字符串 "SegmentedControl"。
     [[nodiscard]] auto type_name() const -> const char * override { return "SegmentedControl"; }
+
+    /// @brief 分段控件语义为列表容器。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
     /// @brief 分段文本列表。
     /// @return 只读引用，构造后经 JSON 反序列化可能已更新。
     [[nodiscard]] auto segments() const -> const std::vector<std::string> & { return segments_; }
@@ -79,6 +84,42 @@ class SegmentedControl : public LeafWidget {
     auto set_on_change(std::function<void(int)> cb) -> SegmentedControl & {
         on_change_ = std::move(cb);
         return *this;
+    }
+
+    /// @brief 设置与分段一一对应的稳定 key（链式）；短表按缺省 key 规则补齐。
+    /// @param keys 稳定键列表；空表表示完全走缺省 key。
+    /// @return *this（链式调用）。
+    auto set_option_keys(std::vector<std::string> keys) -> SegmentedControl & {
+        option_keys_ = std::move(keys);
+        return *this;
+    }
+
+    /// @brief 设置携带稳定 key 的选择回调（链式）；与 `on_change(int)` 并列触发。
+    /// @param cb 新选中项的 key 与序号；置空则停止 key 回调。
+    /// @return *this（链式调用）。
+    auto set_on_change_key(std::function<void(const std::string &, int)> cb) -> SegmentedControl & {
+        on_change_key_ = std::move(cb);
+        return *this;
+    }
+
+    /// @brief 查询某序号的稳定 key。
+    /// @param index 分段序号。
+    /// @return 显式键表优先；否则取词条 Id，词条源为空时取当前显示文本。
+    [[nodiscard]] auto option_key(int index) const -> std::string {
+        if (index < 0 || std::cmp_greater_equal(index, segments_.size())) {
+            return {};
+        }
+        const auto i = static_cast<std::size_t>(index);
+        if (i < option_keys_.size()) {
+            return option_keys_[i];
+        }
+        if (i < segment_sources_.size()) {
+            const std::string key = stable_key_of(segment_sources_[i]);
+            if (!key.empty()) {
+                return key;
+            }
+        }
+        return segments_[i];
     }
 
     /// @brief 设置选中段填充色（链式）。不调用则跟随主题 `Theme::primary`。
@@ -261,6 +302,9 @@ class SegmentedControl : public LeafWidget {
                         if (on_change_) {
                             on_change_(selected_);
                         }
+                        if (on_change_key_) {
+                            on_change_key_(option_key(selected_), selected_);
+                        }
                         mark_needs_paint();
                     }
                     break;
@@ -313,6 +357,7 @@ class SegmentedControl : public LeafWidget {
             const auto *arr = props.at("segments");
             if (arr != nullptr && arr->is_array()) {
                 segments_.clear();
+                segment_sources_.clear();  // JSON 只承载字面文本：回填后不再按旧词条源刷新
                 for (const auto &s : *arr) {
                     segments_.push_back(s.as_or<std::string>(""));
                 }
@@ -356,7 +401,19 @@ class SegmentedControl : public LeafWidget {
     }
 
   protected:
+    /// @brief 按当前作用域刷新显示文本（持有词条源时）。
+    /// @param ctx 构建上下文：提供 locale 与词表作用域。
+    auto sync_display_segments(const BuildContext &ctx) -> void {
+        if (segment_sources_.size() != segments_.size()) {
+            return;
+        }
+        for (std::size_t i = 0; i < segments_.size(); ++i) {
+            segments_[i] = resolve_display_text(segment_sources_[i], ctx);
+        }
+    }
+
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        sync_display_segments(ctx);
         layout_font_size_ =
             effective_font_size(ctx);  // 命中路径没有 BuildContext，按这份缓存取值（见 layout_font_size_）
         const Font f{.size_pt = layout_font_size_};
@@ -374,6 +431,7 @@ class SegmentedControl : public LeafWidget {
     /// @param ctx 构建上下文（用于解析主题色）。
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         // 每帧必过的主写入点：`on_layout` 在布局缓存命中时整段被跳过，不可作为唯一写入点。
+        sync_display_segments(ctx);
         layout_font_size_ = effective_font_size(ctx);
         const Font f{.size_pt = layout_font_size_};
         // 状态色解析：显式设置优先，否则跟随主题角色；禁用态统一灰化。
@@ -433,10 +491,13 @@ class SegmentedControl : public LeafWidget {
     /// @brief 分段绘制数据成员区起点；紧邻下方为区间式豁免起点，抑制成员可见性命名告警。
     /// NOLINTBEGIN(*-non-private-member-variables-in-classes)
     std::vector<std::string> segments_;
+    std::vector<LocalizedString> segment_sources_;  ///< 词条源；空 = 字面分段，非空时与 segments_ 等长
+    std::vector<std::string> option_keys_;  ///< 显式稳定键；短表按缺省规则补齐
     /// @brief 当前选中段序号（0 起）。
     int selected_ = 0;
     /// @brief 选中变化回调（可空；调用时传入新序号）。
     std::function<void(int)> on_change_;
+    std::function<void(const std::string &, int)> on_change_key_;  ///< 携带稳定键的选中回调
     std::optional<Color> active_color_;  ///< 选中段填充色；空 = 跟随主题 primary
     std::optional<Color> text_color_;  ///< 未选中段文本色；空 = 跟随主题 on_surface
     std::optional<Color> selected_text_color_;  ///< 选中段文本色；空 = 跟随主题 on_primary

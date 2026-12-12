@@ -48,6 +48,10 @@ class Dismissible : public SingleChild {
     /// @return C 字符串 "Dismissible"。
     [[nodiscard]] auto type_name() const -> const char * override { return "Dismissible"; }
 
+    /// @brief 手势包装层本身不产生语义，语义由被子件承载；裁掉本层不裁子树。
+    /// @return 恒为 false。
+    [[nodiscard]] auto accessibility_is_semantic() const -> bool override { return false; }
+
     /// @brief 静态运行时自描述（规格附录 B）。
     /// @return Dismissible 的控件描述符（axis 属性、on_dismissed 事件、single 子策略）。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor {

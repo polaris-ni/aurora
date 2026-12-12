@@ -91,6 +91,10 @@ class FocusManager {
     /// @return 作用域栈中栈项的个数。
     [[nodiscard]] auto scope_depth() const -> std::size_t { return scopes_.size(); }
 
+    /// @brief 当前焦点作用域子树根（无作用域时为 nullptr）。
+    /// @return 栈顶作用域声明的子树；空栈或空声明时返回 nullptr。
+    [[nodiscard]] auto scope_subtree() const -> Widget *;
+
   private:
     /// @brief 收集根树下所有可聚焦且可见的 widget，按 (tabIndex, 遍历序) 排序。
     static auto collect_focusable(const Widget &root) -> std::vector<Widget *>;

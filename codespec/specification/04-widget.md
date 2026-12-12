@@ -1,6 +1,6 @@
 # 控件（widget）
 
-> 覆盖 `include/aurora/widget/`（75 个头文件）、`include/aurora/ui/` 与根级 `todo.h`。
+> 覆盖 `include/aurora/widget/`（77 个头文件）、`include/aurora/ui/` 与根级 `todo.h`。
 > 本文件是控件清单、`Props` 约定、自描述契约与可定制性契约的**唯一权威**。
 > 绘制与文本内核见 [`03-layout-render.md`](03-layout-render.md) §8；序列化契约见 [`08-tooling.md`](08-tooling.md)；响应式属性见 [`02-state.md`](02-state.md) §2.2。
 
@@ -174,7 +174,7 @@ auto info = au::Button::describe_static();
 
 ### 2.5 双模 API 与 Props 约定
 
-**部分控件**（布局 / 文本 / 图片 / 滚动 / 导航 / 图表 / 下拉刷新 / 输入 / Web 嵌入类）采用**继承式双模 API**：`class Xxx : public XxxProps`，属性声明只有 `XxxProps` 这一处，控件不再用私有 `m_*` 重复声明同一属性；`XxxProps` 的字段收为私有，公共面只留读件与链式写件（见下句）。采用此模式的控件（共 18 个）：`BarChart` / `BottomNavBar` / `Button` / `Column` / `Divider` / `Grid` / `ImageView` / `LazyRow` / `LineChart` / `PieChart` / `PullToRefresh` / `Row` / `ScatterChart` / `Scroll` / `Sparkline` / `Text` / `TextInput` / `WebView`（真身 `au::webview::WebView`，见各自头声明）。**迁移已收口到「私有字段 + 权威表 + 链式写件」**：这 18 型对应的 `*Props` 类没有任何可直写的公有成员，属性只经 `set_<键>()` 装入，生效值只经读件读取（无参 `x()` 或带上下文 `x(const BuildContext &)`，逐行由其回落点决定，见 §4.1）；库内已不存在「有聚合却仍可指定初始化」的中间形态。例外——`Checkbox` / `Switch` / `Slider` / `ProgressIndicator` / `Dropdown` / `RadioGroup` / `SpinBox` / `SegmentedControl` / `Chip` 等仍使用私有 `*_` 成员 + setter，未采用双模。
+**部分控件**（布局 / 文本 / 图片 / 滚动 / 导航 / 图表 / 下拉刷新 / 输入 / Web 嵌入类）采用**继承式双模 API**：`class Xxx : public XxxProps`，属性声明只有 `XxxProps` 这一处，控件不再用私有 `m_*` 重复声明同一属性；`XxxProps` 的字段收为私有，公共面只留读件与链式写件（见下句）。采用此模式的控件（共 20 个）：`BarChart` / `BottomNavBar` / `Button` / `Column` / `Divider` / `Grid` / `ImageView` / `LazyRow` / `LineChart` / `PieChart` / `PullToRefresh` / `Row` / `ScatterChart` / `Scroll` / `Sparkline` / `StatusBar` / `Text` / `TextInput` / `ToolBar` / `WebView`（真身 `au::webview::WebView`，见各自头声明）。**迁移已收口到「私有字段 + 权威表 + 链式写件」**：这 20 型对应的 `*Props` 类没有任何可直写的公有成员，属性只经 `set_<键>()` 装入，生效值只经读件读取（无参 `x()` 或带上下文 `x(const BuildContext &)`，逐行由其回落点决定，见 §4.1）；库内已不存在「有聚合却仍可指定初始化」的中间形态。例外——`Checkbox` / `Switch` / `Slider` / `ProgressIndicator` / `Dropdown` / `RadioGroup` / `SpinBox` / `SegmentedControl` / `Chip` / `ListTile` / `NavItem` 等仍使用私有 `*_` 成员 + setter，未采用双模；其中 `ListTile` / `NavItem` 提供 `describe_static` / `serialize_props` 并进控件注册表与 schema，但不属继承式双模。
 
 ```cpp
 // 形态一：*Props 具名聚合（推荐，可分块生成）

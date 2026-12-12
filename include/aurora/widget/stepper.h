@@ -44,6 +44,11 @@ class Stepper : public LeafWidget {
     [[nodiscard]] auto type_name() const -> const char * override {
         return "Stepper";
     }  // NOLINT(readability-convert-member-functions-to-static)
+
+    /// @brief 步骤条语义为按钮（分步导航的激活点，无原生 Tab / List 角色）。
+    /// @return 恒为 `AccessibilityRole::Button`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Button; }
+
     /// @brief 只读访问步骤列表。
     /// @return 步骤描述列表的常量引用。
     [[nodiscard]] auto steps() const -> const std::vector<StepperStep> & { return steps_; }

@@ -809,9 +809,14 @@ class ButtonProps : public AbstractProps<ButtonProps> {
     /// @return 0.0F（不擑宽）。
     [[nodiscard]] static auto min_width_default() -> float { return 0.0F; }
 
-    /// @brief 最小高度回落基线。
-    /// @return 0.0F（不擑高）。
-    [[nodiscard]] static auto min_height_default() -> float { return 0.0F; }
+    /// @brief 最小高度回落点（派生档）：按尺寸档读主题控件基准高。
+    /// @param self 本属性对象：读同族 `size_tier` 行。
+    /// @param ctx 构建上下文：提供主题作用域。
+    /// @return `Small` 档取 `controls.control_height_small`，其余取 `controls.control_height`。
+    [[nodiscard]] static auto min_height_default(const ButtonProps &self, const BuildContext &ctx) -> float {
+        const auto &metrics = inherit_theme(ctx).controls;
+        return self.size_tier() == ButtonSizeTier::Small ? metrics.control_height_small : metrics.control_height;
+    }
 
     /// @brief 内边距回落点（派生档）：按尺寸档拼装当前作用域的间距档。
     /// @param self 本属性对象：读同族 `size_tier` 行。
@@ -1037,7 +1042,8 @@ class Button : public LeafWidget, public ButtonProps {
         }
         const float content_h = std::max(cached_text_height_, icon_h);
         const float w = std::max(cached_text_width_ + lead_w + trail_w + pad.left + pad.right, min_width());
-        const float h = std::max(content_h + pad.top + pad.bottom, min_height());
+        const float min_h = resolve(min_height_row(), ctx);
+        const float h = std::max(content_h + pad.top + pad.bottom, min_h);
         return c.constrain(Size{.width = w, .height = h});
     }
 

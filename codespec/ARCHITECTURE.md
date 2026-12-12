@@ -324,6 +324,8 @@ drain_posted → pump_all_once → on_frame_ → 关闭闸门询问步 poll_clos
 
 为什么不只靠 `accessibility_provider()`：桥是**惰性**构造的（首个平台查询到达才构造，见下）——首个查询到达时它才存在，此刻若还没有任何注入记录就无根可投影。故根由**恒存在**的宿主（`Win32Host::Impl::a11y_root`）承接，桥构造后由宿主补喂；无桥后端为 no-op。注入点在 `paint` 之后：语义树几何取自布局与绘制产物，先于此即无效。
 
+**语义角色、动作与模态的归属边界。** 角色由控件覆写 `Widget::accessibility_role()` 自声明（不扩 `AccessibilityRole` 的现有取值，近似角色在 `04-widget.md` 记录降级理由）；`Skeleton` / `Dismissible` 这类装饰或纯包装层覆写 `accessibility_is_semantic()` 返回 false，语义由子件承载。动作分两层：`Widget::accessibility_actions()` 声明「能做什么」（默认回落 `default_actions(role)`），`Widget::perform_accessibility_action()` 负责执行；列表项的 `Select` 由此闭环，`AccessibilityState::selected` 由控件覆写 `accessibility_state()` 填充（不再是预留位）。语义模态走**建树期裁剪**：`Widget::set_accessibility_modal()` 声明边界，`a11y_tree.h` 用文件内谓词递归判断子树是否含模态节点，含模态时同层仅保留模态分支；`AccessibilityNode` 不新增 `modal` 字段，四座平台桥（win32_ua / macos_ax / atspi / aria）零改动。被裁子树的 `labelled_by` 引用在整树建好后的引用解析阶段按既有缺失目标路径降级并出诊断。
+
 **重建模型（拉取式）。** 事件到达只置 dirty（`Provider::mark_dirty()`），平台查询（UIA `Navigate` / 属性拉取）到达时才 `sync_if_dirty()` → 全量重投影 + 快照 diff + 派发平台事件。**不进帧循环**：无读屏在线时零构建、零事件。规模假设是「桌面应用百级节点」，全量 O(n) 足够，避免高频变更下的重建风暴。
 
 **根的生命周期（两处硬不变量，均为实机崩溃的修复结论）。**

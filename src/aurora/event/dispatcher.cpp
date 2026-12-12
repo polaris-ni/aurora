@@ -499,16 +499,26 @@ auto EventDispatcher::dispatch(Widget & /*root*/, KeyEvent &e, FocusManager &fm)
     FocusManager *prev = current_focus_manager();
     set_current_focus_manager(&fm);
 
-    // ① 按键分类
+    // ① 作用域根优先观察按键：模态层的 Esc / 默认动作在快捷键与焦点路由之前兑现。
+    if (e.action == KeyAction::Down) {
+        if (Widget *scope = fm.scope_subtree(); scope != nullptr) {
+            scope->on_scope_key(e);
+            if (e.is_handled) {
+                set_current_focus_manager(prev);
+                return true;
+            }
+        }
+    }
+    // ② 按键分类
     const KeyCategory cat = classify_key(e);
-    // ② 修饰键合并
+    // ③ 修饰键合并
     const MergedModifiers mods = merge_modifiers(e);
-    // ③ 快捷键匹配：Tab/方向/激活；命中并消费则直接返回。
+    // ④ 快捷键匹配：Tab/方向/激活；命中并消费则直接返回。
     if (const auto handled = match_shortcut(e, fm, cat, mods); handled.has_value()) {
         set_current_focus_manager(prev);
         return handled.value();
     }
-    // ④ 焦点路由：无匹配快捷键则交给当前焦点控件。
+    // ⑤ 焦点路由：无匹配快捷键则交给当前焦点控件。
     const bool result = route_to_focused(e, fm.focused());
     set_current_focus_manager(prev);
     return result;

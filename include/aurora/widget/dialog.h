@@ -95,6 +95,7 @@ class Dialog : public Container {
                 scope_pushed_ = true;
             }
             open_ = true;
+            set_accessibility_modal(true);
         }
         mark_needs_layout();
         mark_needs_paint();
@@ -118,6 +119,7 @@ class Dialog : public Container {
             scope_pushed_ = false;
         }
         open_ = false;
+        set_accessibility_modal(false);
         mark_needs_layout();
         mark_needs_paint();
         if (on_close_) {
@@ -133,6 +135,14 @@ class Dialog : public Container {
     /// @param cb 关闭时执行的闭包；传空 `std::function` 即清除既有回调。
     /// @note 遮罩区点击**不**触发本回调（模态对话框的遮罩只吸收点击，不等于取消）。
     auto set_on_close(std::function<void()> cb) -> void { on_close_ = std::move(cb); }
+
+    /// @brief 设置取消回调（Esc 触发；未设置时 Esc 直接 close）。
+    /// @param cb 取消时执行的闭包；空闭包恢复默认 close 语义。
+    auto set_on_dismiss(std::function<void()> cb) -> void { on_dismiss_ = std::move(cb); }
+
+    /// @brief 设置默认动作（Enter 触发）。
+    /// @param cb 默认动作闭包；空闭包时 Enter 走常规焦点控件激活。
+    auto set_default_action(std::function<void()> cb) -> void { default_action_ = std::move(cb); }
 
     /// @brief 设置内容（替换而非追加：先清空既有子节点）。
     /// @param content 置于遮罩中央的内容根节点。
@@ -215,6 +225,24 @@ class Dialog : public Container {
         return std::vector{HitNode{this, weak_from_this(), bounds.origin}};
     }
 
+    /// @brief 模态层快捷键：Esc 取消、Enter 触发默认动作。
+    /// @param e 键盘事件；仅按下阶段生效，消费后不再走常规焦点路由。
+    auto on_scope_key(KeyEvent &e) -> void override {
+        if (!open_ || e.action != KeyAction::Down) {
+            return;
+        }
+        if (e.key == static_cast<int>(KeyCode::Escape)) {
+            if (on_dismiss_) {
+                on_dismiss_();
+            }
+            close();  // dismiss 后自动关闭（关闭通知仍由 close 派发）
+            e.is_handled = true;
+        } else if (e.key == static_cast<int>(KeyCode::Enter) && default_action_) {
+            default_action_();
+            e.is_handled = true;
+        }
+    }
+
   private:
     /// @brief 容器盒内居中一个内容盒（本控件几何折算的唯一实现）。
     /// @param self 本控件的盒尺寸。
@@ -230,6 +258,8 @@ class Dialog : public Container {
     /// @brief `show()` 是否已在本层压过焦点作用域（`close()` 只弹自己压过的那一帧）。
     bool scope_pushed_ = false;
     std::function<void()> on_close_;
+    std::function<void()> on_dismiss_;
+    std::function<void()> default_action_;
 };
 
 // ---------- 便捷工厂 ----------

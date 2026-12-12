@@ -299,6 +299,10 @@ for col in 0..cols:
 
 溢出策略**不影响布局尺寸计算**：容器尺寸始终由约束决定，溢出策略仅影响渲染裁剪与事件处理。
 
+### 5.3 浮层相对锚点与离屏放置
+
+`Popup::open_anchored(anchor, edge, offset)` 在调用时刻取锚点控件 `window_bounds()` 的**值快照**求全局起点（未布局时 `window_bounds()` 为 `nullopt`，退化为零盒且不翻不夹），不持有锚点指针，故锚点随后销毁也不会悬垂；`window_bounds()` 另有 `has_measured_` 区分「从未布局」。放置边界取 `BuildContext` 注入的 `MediaQuery` 视口：布局期按优先方向放，越界则上下翻转并夹取到视口内；无 `MediaQuery` 注入时退化为不翻不夹。锚点关系只影响本次打开时的坐标求值，不逐帧跟随，避免「打开时算全局坐标」与「布局期翻转」互相覆盖；序列化只写 `anchor_x` / `anchor_y`，锚点关系不入 JSON。`open_at` / `open_anchored` 统一经 `resolve_focus_manager(*this)` 取宿主管理器并压入焦点作用域，`push_scope` 自动把焦点移入子树内首个可聚焦控件；方向键迁移复用既有 `FocusDirection` / `move_focus`，不新增派发主链。
+
 ---
 
 ## 6 心算流程与示例

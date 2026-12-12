@@ -55,12 +55,8 @@ auto IconButton::on_paint(Painter &p, const Rect &bounds, const BuildContext &ct
     } else if (hovered()) {
         color = roles.on_surface;
     }
-    // 焦点环：复用 focus_ring，沿点击区描边。
-    if (is_focused_ && enabled_) {
-        p.draw_rect(Rect{.origin = Point{.x = bounds.origin.x, .y = bounds.origin.y},
-                         .size = Size{.width = bounds.size.width, .height = bounds.size.height}},
-                    roles.focus_ring);
-    }
+    // 焦点环统一由 Widget::paint_content 绘制；本类不再自绘，避免键盘到达时出现双环。
+    // 指针到达时基类按 focus_arrival 抑制环，属有意行为变更（文档已回写）。
     const Rect icon_box{.origin = Point{.x = bounds.origin.x + padding_, .y = bounds.origin.y + padding_},
                         .size = Size{.width = size_pt_, .height = size_pt_}};
     icon::paint_icon_data(p, icon_box, data.value(), color, 0.0F);

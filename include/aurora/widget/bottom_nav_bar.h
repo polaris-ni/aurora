@@ -31,6 +31,8 @@ struct BottomNavItem {
     std::function<void(Painter &, const Rect &, bool selected)> icon;
     /// @brief 项文案（图标下方居中的 12pt 文本）。
     std::string label;
+    /// @brief 稳定 key（空 = 回落 label）；语言切换后不变，供选中回调回传业务层。
+    std::string key;
 };
 
 /// @brief 底部导航栏属性（权威表）：一行一字段，键名、私有字段、脏档位与回落点只在行里声明一次。
@@ -264,6 +266,7 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
     ///        非属性行——它是回调而非可序列化状态，故留在控件本体。
     /// NOLINTNEXTLINE(*-non-private-member-variables-in-classes)
     std::function<void(int)> on_select;
+    std::function<void(const std::string &, int)> on_select_key;  ///< 带 key 的选中回调
 
     /// @brief 运行时可查询的默认属性值（属性表的单一事实来源，需求 SPEC.API.SENSIBLE-DEFAULTS.001）。
     /// @return 一份缺省构造的 `BottomNavBarProps`：各行未表态，生效值即该行回落点。
@@ -286,6 +289,14 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
         return *this;
     }
 
+    /// @brief 设置携带稳定 key 的选中回调（在 on_select 之后调用）。
+    /// @param cb 回调：(key, index)；key 取该项 `BottomNavItem::key`，空则回落 label。
+    /// @return *this（链式）。
+    auto set_on_select_key(std::function<void(const std::string &, int)> cb) -> BottomNavBar & {
+        on_select_key = std::move(cb);
+        return *this;
+    }
+
     /// @brief 登记需订阅的信号视图：表里没有来源型行，故只转发采集。
     /// @param out 信号采集出口。
     auto collect_signals(StateSink &out) -> void override { collect_prop_sources(out); }
@@ -293,6 +304,10 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
     /// @brief 类型名 "BottomNavBar"。
     /// @return 类型名常量串。
     [[nodiscard]] auto type_name() const -> const char * override { return "BottomNavBar"; }
+
+    /// @brief 底部导航栏语义为列表容器。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 运行时自描述（规格附录 B）：属性项全部由权威表发射，控件只补自己的事实。
     /// @return 名为 "BottomNavBar" 的描述表：`properties` 按 `rows()` 点名顺序，事件含 `on_select`，无子节点。
@@ -333,6 +348,10 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
             if (idx >= 0 && idx < n) {
                 if (on_select) {
                     on_select(idx);
+                }
+                if (on_select_key) {
+                    const auto &item = items[static_cast<std::size_t>(idx)];
+                    on_select_key(item.key.empty() ? item.label : item.key, idx);
                 }
                 e.is_handled = true;
             }

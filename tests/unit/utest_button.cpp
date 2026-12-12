@@ -226,7 +226,8 @@ AURORA_TEST_CASE(button_defaults_and_type_name) {
     AURORA_TEST_CHECK_TRUE(d.enabled());
     AURORA_TEST_CHECK_NEAR(d.font_size(BuildContext{}), 14.0F, 1e-4F);
     AURORA_TEST_CHECK_NEAR(d.min_width(), 0.0F, 1e-4F);
-    AURORA_TEST_CHECK_NEAR(d.min_height(), 0.0F, 1e-4F);
+    // 最小高度改读主题控件基准高（Material 基线 30dp），不再是零回落；显式表态仍压过令牌。
+    AURORA_TEST_CHECK_NEAR(d.min_height(), 30.0F, 1e-4F);
     AURORA_TEST_CHECK_TRUE(d.label().text.empty());
     // 圆角与内边距的「默认值」不再是本件字面量，而是「未表态」这一态：取值随主题形状 / 间距档
     // 解算（Material 基线下实测为 6 与 12/6，由 button_radius_and_padding_follow_the_theme 逐档核）。

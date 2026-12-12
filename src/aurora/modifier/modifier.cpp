@@ -280,6 +280,15 @@ auto Modifier::active_tooltip() const -> std::string {
     return {};
 }
 
+auto Modifier::declared_tooltip() const -> std::string {
+    for (const auto &n : nodes_) {
+        if (const auto *tt = dynamic_cast<const TooltipNode *>(n.get())) {
+            return tt->text();
+        }
+    }
+    return {};
+}
+
 auto Modifier::has_tooltip() const -> bool {
     return std::ranges::any_of(
         nodes_, [](const auto &n) -> auto { return dynamic_cast<const TooltipNode *>(n.get()) != nullptr; });

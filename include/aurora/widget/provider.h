@@ -247,4 +247,25 @@ using MessageCatalogProvider = Provider<MessageCatalog *>;
     return default_catalog();
 }
 
+/// @brief 按当前作用域解析展示词条（布局 / 绘制期统一入口）。
+/// @param text 待解析的词条。
+/// @param ctx 构建上下文：提供词表作用域与区域设置。
+/// @return 当前 locale 下的显示文本；字面词条原样返回。
+/// @note Thread: main-thread only
+/// @note Side-effects: reads catalog
+[[nodiscard]] inline auto resolve_display_text(const LocalizedString &text, const BuildContext &ctx) -> std::string {
+    const auto *slot = ctx.environment<Locale>();
+    return text.resolve(&catalog_of(ctx), (slot != nullptr) ? *slot : Locale{});
+}
+
+/// @brief 取词条的跨语言稳定键（选项回调用，不随 locale 变化）。
+/// @param text 词条源：带 Id 时取 Id，否则取字面回退文本。
+/// @return 以 `msg:` 前缀标注的词条 Id 或原样字面文本。
+[[nodiscard]] inline auto stable_key_of(const LocalizedString &text) -> std::string {
+    if (text.localize && text.id != AURORA_INVALID_MESSAGE_ID) {
+        return "msg:" + std::to_string(text.id.value);
+    }
+    return text.text;
+}
+
 }  // namespace aurora

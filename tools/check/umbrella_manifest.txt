@@ -214,7 +214,9 @@ aurora/widget/layout_query.h
 aurora/widget/lazy_list.h
 aurora/widget/lifecycle.h
 aurora/widget/line_chart.h
+aurora/widget/list_tile.h
 aurora/widget/menu_bar.h
+aurora/widget/nav_item.h
 aurora/widget/pickers.h
 aurora/widget/pie_chart.h
 aurora/widget/placeholder.h

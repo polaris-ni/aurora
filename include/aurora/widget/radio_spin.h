@@ -21,6 +21,7 @@
 #include "aurora/theming/theme_scope.h"
 #include "aurora/theming/type_scale.h"  // 未显式设字号时取字阶正文档；非正字号的兜底也来自它的声明默认值
 #include "aurora/widget/descriptor.h"
+#include "aurora/widget/provider.h"  // resolve_display_text / stable_key_of
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -65,13 +66,16 @@ class RadioGroup : public Widget {
     RadioGroup(std::initializer_list<const char *> options, int initial = 0, bool horizontal = false)
         : RadioGroup(std::vector<std::string>(options.begin(), options.end()), initial, horizontal) {}
 
-    /// @brief 以词条选项列表构造（构造时刻即解析为当前区域文本）。
+    /// @brief 以词条选项列表构造（持有词条源，布局 / 绘制期解析）。
     /// @param options 选项词条列表。
     /// @param initial 初始选中序号（越界自动钳制）。
     /// @param horizontal true 水平排列，false 垂直排列。
-    /// @note 文本在构造时固定，不随语言热切换；切换语言需重建控件。
+    /// @note 显示文本随当前 locale 热切换；选项 key 取词条 Id，不随语言变化。
     explicit RadioGroup(const std::vector<LocalizedString> &options, int initial = 0, bool horizontal = false)
-        : RadioGroup(resolve_localized_options(options), initial, horizontal) {}
+        : options_(resolve_localized_options(options)), option_sources_(options), horizontal_(horizontal) {
+        const int max_idx = static_cast<int>(options_.size()) - 1;
+        selected_.set(std::clamp(initial, 0, std::max(0, max_idx)));
+    }
 
   private:
     /// @brief 把词条列表解析为当前区域文本列表。
@@ -90,6 +94,10 @@ class RadioGroup : public Widget {
     /// @brief 类型名。
     /// @return 固定为 "RadioGroup"。
     [[nodiscard]] auto type_name() const -> const char * override { return "RadioGroup"; }
+
+    /// @brief 单选组语义为列表容器。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 静态描述符：属性矩阵（含 required 的 options）、事件 on_change 与不变式。
     /// @return WidgetDescriptor。
@@ -200,6 +208,9 @@ class RadioGroup : public Widget {
             if (on_change_) {
                 on_change_(index);
             }
+            if (on_change_key_) {
+                on_change_key_(option_key(index), index);
+            }
         }
     }
 
@@ -209,6 +220,42 @@ class RadioGroup : public Widget {
     auto set_on_change(std::function<void(int)> cb) -> RadioGroup & {
         on_change_ = std::move(cb);
         return *this;
+    }
+
+    /// @brief 设置与选项一一对应的稳定 key（链式）；短表按缺省 key 规则补齐。
+    /// @param keys 稳定键列表；可为短于选项数，空表表示完全走缺省 key。
+    /// @return 自身引用（链式调用）。
+    auto set_option_keys(std::vector<std::string> keys) -> RadioGroup & {
+        option_keys_ = std::move(keys);
+        return *this;
+    }
+
+    /// @brief 设置携带稳定 key 的选择回调（链式）；与 `on_change(int)` 并列触发。
+    /// @param cb 新选中项的 key 与序号；置空则停止 key 回调。
+    /// @return 自身引用（链式调用）。
+    auto set_on_change_key(std::function<void(const std::string &, int)> cb) -> RadioGroup & {
+        on_change_key_ = std::move(cb);
+        return *this;
+    }
+
+    /// @brief 查询某序号的稳定 key。
+    /// @param index 选项序号。
+    /// @return 显式键表优先；否则取词条 Id，词条源为空时取当前显示文本。
+    [[nodiscard]] auto option_key(int index) const -> std::string {
+        if (index < 0 || std::cmp_greater_equal(index, options_.size())) {
+            return {};
+        }
+        const auto i = static_cast<std::size_t>(index);
+        if (i < option_keys_.size()) {
+            return option_keys_[i];
+        }
+        if (i < option_sources_.size()) {
+            const std::string key = stable_key_of(option_sources_[i]);
+            if (!key.empty()) {
+                return key;
+            }
+        }
+        return options_[i];
     }
 
     /// @brief 设置选中态圆环与圆点色（链式）。不调用则跟随主题 `Theme::primary`。
@@ -346,6 +393,7 @@ class RadioGroup : public Widget {
             const auto *arr = props.at("options");
             if (arr != nullptr && arr->is_array()) {
                 options_.clear();
+                option_sources_.clear();  // JSON 只承载字面文本：回填后不再按旧词条源刷新
                 for (const auto &o : *arr) {
                     options_.push_back(o.as_or<std::string>(""));
                 }
@@ -382,7 +430,19 @@ class RadioGroup : public Widget {
     }
 
   protected:
+    /// @brief 按当前作用域刷新显示文本（持有词条源时）。
+    /// @param ctx 构建上下文：提供 locale 与词表作用域。
+    auto sync_display_options(const BuildContext &ctx) -> void {
+        if (option_sources_.size() != options_.size()) {
+            return;
+        }
+        for (std::size_t i = 0; i < options_.size(); ++i) {
+            options_[i] = resolve_display_text(option_sources_[i], ctx);
+        }
+    }
+
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        sync_display_options(ctx);
         layout_font_size_ =
             effective_font_size(ctx);  // 命中路径没有 BuildContext，按这份缓存取值（见 layout_font_size_）
         Font f;
@@ -407,6 +467,7 @@ class RadioGroup : public Widget {
     /// @param ctx 构建上下文（用于主题解析）。
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         // 每帧必过的主写入点：`on_layout` 在布局缓存命中时整段被跳过，不可作为唯一写入点。
+        sync_display_options(ctx);
         layout_font_size_ = effective_font_size(ctx);
         Font f;
         f.size_pt = layout_font_size_;
@@ -504,9 +565,12 @@ class RadioGroup : public Widget {
     /// @brief 选项文本列表（区间式豁免起点：成员可见性按设计豁免，详见类文档）。
     /// NOLINTBEGIN(*-non-private-member-variables-in-classes)
     std::vector<std::string> options_;
+    std::vector<LocalizedString> option_sources_;  ///< 词条源；空 = 字面选项，非空时与 options_ 等长
+    std::vector<std::string> option_keys_;  ///< 显式稳定键；短表按缺省规则补齐
     State<int> selected_{0};  ///< 响应式选中序号
     bool horizontal_ = false;  ///< 是否水平排列
     std::function<void(int)> on_change_;  ///< 选中变化回调（参数为新序号）
+    std::function<void(const std::string &, int)> on_change_key_;  ///< 携带稳定键的选中回调
     std::optional<Color> active_color_;  ///< 选中态圆环/圆点色；空 = 跟随主题 primary
     std::optional<Color> border_color_;  ///< 未选中圆环色；空 = 跟随主题 outline_variant
     std::optional<Color> text_color_;  ///< 选项文本色；空 = 跟随主题 on_surface
