@@ -9,6 +9,8 @@
 
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
@@ -16,15 +18,33 @@
 #include "aurora/theming/theme_scope.h"
 #include "aurora/theming/type_scale.h"  // 未显式设字号时取字阶正文档；非正字号的兜底也来自它的声明默认值
 #include "aurora/widget/descriptor.h"
+#include "aurora/widget/provider.h"  // resolve_display_text：绘制期按作用域刷新标签
 #include "aurora/widget/widget.h"
 
 namespace aurora {
 
 /// @brief 单个选项卡描述：标签文本 + 内容子树 + 可选可关闭标记。
 struct Tab {
-    std::string label;  ///< 标签文本
+    std::string label;  ///< 标签文本（`label_source` 有效时由布局/绘制期按当前 locale 刷新）
+    LocalizedString label_source;  ///< 标签词条源；字面构造时无效，热切换据此刷新 `label`
+    bool has_label_source = false;  ///< 是否持有词条源（直填字段或经词条便利构造置位）
     Node content;  ///< 选中时显示的内容
     bool closable = false;  ///< 是否显示关闭按钮
+
+    /// @brief 以词条构造选项卡（持有标签词条源，布局/绘制期解析）。
+    /// @param text     标签词条。
+    /// @param content  选中时显示的内容子树，移动接管。
+    /// @param closable 是否显示关闭按钮。
+    /// @return 组装好的选项卡。
+    static auto localized(LocalizedString text, Node content, bool closable = false) -> Tab {
+        Tab t;
+        t.label = text.resolve(&default_catalog(), Locale{});  // 未布局时的缺省档回落。
+        t.label_source = std::move(text);
+        t.has_label_source = true;
+        t.content = std::move(content);
+        t.closable = closable;
+        return t;
+    }
 };
 
 /// @brief 选项卡容器：标签栏 + 内容区。
@@ -481,6 +501,12 @@ class TabBar : public Widget {
         // 每帧必过的主写入点：`on_layout` 不量标签宽、命中路径（`tab_width`）又没有 BuildContext，
         // 字号只能由这里解好后递过去（见 layout_font_size_）。
         layout_font_size_ = effective_font_size(ctx);
+        // 持有词条源的标签按当前作用域刷新文本（语言热切换跟随）；字面构造不覆盖。
+        for (auto &tab : tabs_) {
+            if (tab.has_label_source) {
+                tab.label = resolve_display_text(tab.label_source, ctx);
+            }
+        }
         // 标签栏背景：显式设置优先，否则跟随主题 surface_container_low。
         const Rect bar{.origin = bounds.origin, .size = Size{.width = bounds.size.width, .height = tab_height_}};
         p.fill_rect(bar, bar_background_.value_or(inherit_theme(ctx).roles.surface_container_low));

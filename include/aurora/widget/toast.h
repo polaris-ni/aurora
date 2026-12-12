@@ -9,6 +9,9 @@
 
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
+#include "aurora/i18n/locale.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：通知条取主题反色面与配对前景
@@ -81,6 +84,11 @@ class ToastHost : public SingleChild {
     /// @param out 信号输出向量；本控件不向其写入任何信号。
     auto collect_signals([[maybe_unused]] StateSink &out) -> void override {}
 
+    /// @brief 入队一条通知（字面 `const char *` 精确匹配：避免字面量在字符串/词条重载间二义）。
+    /// @param text 通知正文字面文本。
+    /// @param duration_ms 显示时长（毫秒）；负值按 0 处理。
+    auto show(const char *text, float duration_ms = 3000.0F) -> void { show(std::string{text}, duration_ms); }
+
     /// @brief 入队一条通知（duration_ms 显示时长，默认 3 秒）。
     /// @param text 通知正文文本。
     /// @param duration_ms 显示时长（毫秒）；负值按 0 处理。
@@ -88,6 +96,15 @@ class ToastHost : public SingleChild {
         queue_.push_back(Entry{.text = std::move(text),
                                .duration_ms = duration_ms < 0.0F ? 0.0F : duration_ms});  // 时长夹到非负后入队尾部
         mark_needs_paint();  // 新通知立即参与叠加绘制
+    }
+
+    /// @brief 入队一条词条化通知：按最近一次布局缓存的作用域目录与 locale 解析后入队。
+    /// @param text 通知正文词条。
+    /// @param duration_ms 显示时长（毫秒）；负值按 0 处理。
+    /// @note 通知生命周期短（默认 3 秒），入队时按当时 locale 解析定稿；未布局时按默认
+    ///       目录与缺省档解析。`show(std::string)` 语义不变。
+    auto show(const LocalizedString &text, float duration_ms = 3000.0F) -> void {
+        show(text.resolve(catalog_cache_ != nullptr ? catalog_cache_ : &default_catalog(), locale_cache_), duration_ms);
     }
 
     /// @brief 当前可见 + 排队中的通知总数。
@@ -129,6 +146,12 @@ class ToastHost : public SingleChild {
 
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        // 缓存当前作用域目录与 locale：`show(LocalizedString)` 是命令式调用、无上下文可取，
+        // 词条通知的解析据此进行（环境槽优先，缺省回落默认目录与 `Locale{}`）。
+        const auto *loc_slot = ctx.environment<Locale>();
+        const auto *cat_slot = ctx.environment<MessageCatalog *>();
+        locale_cache_ = (loc_slot != nullptr) ? *loc_slot : Locale{};
+        catalog_cache_ = (cat_slot != nullptr && *cat_slot != nullptr) ? *cat_slot : nullptr;
         Size self = c.max;
         if (!c.max.is_finite()) {
             self = Size{.width = 320.0F, .height = 240.0F};
@@ -207,6 +230,8 @@ class ToastHost : public SingleChild {
 
     std::deque<Entry> queue_;  ///< 通知队列：前 AURORA_MAX_VISIBLE 条可见，其余排队
     ToastPosition position_ = ToastPosition::Bottom;  ///< 显示位置（默认底部居中）
+    Locale locale_cache_{};  ///< 布局期缓存的 locale（词条 show 重载的解析基准）
+    MessageCatalog *catalog_cache_ = nullptr;  ///< 布局期缓存的作用域目录；nullptr = 默认目录
 };
 
 }  // namespace aurora

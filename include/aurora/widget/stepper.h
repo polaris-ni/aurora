@@ -9,18 +9,36 @@
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
 #include "aurora/core/types.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：未显式设色时取主题角色
 #include "aurora/widget/props_io.h"  // color_to_json / json_to_color
+#include "aurora/widget/provider.h"  // resolve_display_text：绘制期按作用域刷新步骤标题
 #include "aurora/widget/widget.h"
 
 namespace aurora {
 
 /// @brief 分步向导的步骤描述。
 struct StepperStep {
-    std::string label;  ///< 步骤标题
+    std::string label;  ///< 步骤标题（`label_source` 有效时由绘制期按当前 locale 刷新）
+    LocalizedString label_source;  ///< 标题词条源；字面构造时无效，热切换据此刷新 `label`
+    bool has_label_source = false;  ///< 是否持有词条源
     std::function<bool()> validate;  ///< 验证当前步骤（可选）
+
+    /// @brief 以词条构造步骤（持有标题词条源，绘制期解析）。
+    /// @param text     步骤标题词条。
+    /// @param validate 当前步骤验证器（可选）。
+    /// @return 组装好的步骤描述。
+    static auto localized(LocalizedString text, std::function<bool()> validate = nullptr) -> StepperStep {
+        StepperStep s;
+        s.label = text.resolve(&default_catalog(), Locale{});  // 未布局时的缺省档回落。
+        s.label_source = std::move(text);
+        s.has_label_source = true;
+        s.validate = std::move(validate);
+        return s;
+    }
 };
 
 /// @brief 分步向导。
@@ -289,6 +307,12 @@ class Stepper : public LeafWidget {
         const Font f{.size_pt = 14.0F};
         const Font f_bold{.size_pt = 14.0F, .weight = 700};
         constexpr float step_h = 40.0F;
+        // 持有词条源的步骤按当前作用域刷新标题（语言热切换跟随）；字面构造不覆盖。
+        for (auto &step : steps_) {
+            if (step.has_label_source) {
+                step.label = resolve_display_text(step.label_source, ctx);
+            }
+        }
         float y = bounds.origin.y;
 
         // 步骤指示器

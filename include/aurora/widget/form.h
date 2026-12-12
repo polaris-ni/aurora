@@ -9,6 +9,7 @@
 
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
+#include "aurora/i18n/locale.h"
 #include "aurora/i18n/localized_string.h"
 #include "aurora/i18n/message_catalog.h"
 #include "aurora/render/painter.h"
@@ -22,7 +23,8 @@ namespace aurora {
 using Validator = std::function<std::string(const std::string &)>;  ///< 字段验证器：输入字符串 -> 错误消息（空 = 通过）
 
 /// @brief 词条化字段验证器：输入字符串 -> 错误词条（解析后空串 = 通过）。
-/// @note 解析发生在 `validate()` 当时，按默认目录与当前 `Locale{}` 求值；语言热切换后需再次 `validate()`。
+/// @note 解析发生在 `validate()` 当时，按最近一次布局缓存的作用域目录与 locale 求值
+///       （环境槽优先，缺省回落默认目录与 `Locale{}`）；语言热切换后字段处于错误态时自动重验。
 using LocalizedValidator = std::function<LocalizedString(const std::string &)>;
 
 // 内置验证器工厂所在命名空间，对标 Flutter `FormFieldValidator`、Qt `QValidator`、WPF `ValidationRule`。
@@ -168,9 +170,11 @@ class FormField : public SingleChild {
     /// @param child          实际输入控件子节点
     /// @param value_provider 当前值提供者，验证时读取被验证文本
     /// @param validator      词条化验证器，作用于 `value_provider()` 的结果
+    /// @note 解析目录与 locale 由布局期缓存（环境槽优先，缺省回落默认目录与 `Locale{}`），
+    ///       `validate()` 命令式调用无上下文，取最近一次布局缓存值。
     FormField(Node child, std::function<std::string()> value_provider, LocalizedValidator validator)
         : SingleChild(std::move(child)), value_provider_(std::move(value_provider)),
-          validator_(wrap_localized_validator(std::move(validator))) {}
+          localized_validator_(std::move(validator)) {}
 
     /// @brief 类型名：供注册表/日志/序列化按名分派。
     /// @return 静态字符串 `"FormField"`
@@ -206,11 +210,21 @@ class FormField : public SingleChild {
     /// @brief 执行验证：返回是否通过；错误消息写入响应式状态（驱动 UI 刷新）。
     /// @return true=验证通过（错误态已清除）；false=失败，消息见 `error_text()`
     auto validate() -> bool {
-        if (!validator_ || !value_provider_) {
+        if (!value_provider_) {
             error_.set(std::string{});
             return true;
         }
-        const std::string err = validator_(value_provider_());
+        const std::string value = value_provider_();
+        std::string err;
+        if (localized_validator_) {
+            err = localized_validator_(value).resolve(catalog_cache_ != nullptr ? catalog_cache_ : &default_catalog(),
+                                                      locale_cache_);
+        } else if (validator_) {
+            err = validator_(value);
+        } else {
+            error_.set(std::string{});
+            return true;
+        }
         error_.set(err);  // 写入响应式错误状态（空串=通过）
         mark_needs_layout();  // 错误文本会增减高度，需重排
         mark_needs_paint();  // 红框/错误文本需重绘
@@ -233,10 +247,16 @@ class FormField : public SingleChild {
 
     /// @brief 设置验证器。
     /// @param v 新验证器，移动存入 `validator_`，下次 `validate()` 起生效
-    auto set_validator(Validator v) -> void { validator_ = std::move(v); }
-    /// @brief 设置词条化验证器（适配为字面验证器）。
-    /// @param v 新验证器，返回词条；下次 `validate()` 起生效
-    auto set_validator(LocalizedValidator v) -> void { validator_ = wrap_localized_validator(std::move(v)); }
+    auto set_validator(Validator v) -> void {
+        validator_ = std::move(v);
+        localized_validator_ = nullptr;
+    }
+    /// @brief 设置词条化验证器。
+    /// @param v 新验证器，返回词条；解析目录/locale 由布局期缓存决定，`validate()` 时生效
+    auto set_validator(LocalizedValidator v) -> void {
+        localized_validator_ = std::move(v);
+        validator_ = nullptr;
+    }
     /// @brief 设置值提供者。
     /// @param fn 新提供者，移动存入 `value_provider_`，`validate()` 经它读取被验证文本
     auto set_value_provider(std::function<std::string()> fn) -> void { value_provider_ = std::move(fn); }
@@ -250,6 +270,20 @@ class FormField : public SingleChild {
 
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        // 缓存当前作用域目录与 locale：`validate()` 是命令式调用、无上下文可取，
+        // 词条化错误消息的解析据此进行（环境槽优先，缺省回落默认目录与 `Locale{}`）。
+        const auto *loc_slot = ctx.environment<Locale>();
+        const auto *cat_slot = ctx.environment<MessageCatalog *>();
+        locale_cache_ = (loc_slot != nullptr) ? *loc_slot : Locale{};
+        catalog_cache_ = (cat_slot != nullptr && *cat_slot != nullptr) ? *cat_slot : nullptr;
+        // locale 热切换且当前处于错误态：错误消息自动重验，避免残留旧语言的错误文本。
+        const std::string tag = locale_cache_.tag();
+        if (tag != cached_locale_tag_ && has_error()) {
+            cached_locale_tag_ = tag;
+            validate();
+        } else {
+            cached_locale_tag_ = tag;
+        }
         Size child_size{.width = 0.0F, .height = 0.0F};
         if (child_) {
             child_size = child_.widget().layout(c, ctx);
@@ -282,17 +316,12 @@ class FormField : public SingleChild {
   private:
     static constexpr float AURORA_ERROR_TEXT_HEIGHT = 18.0F;  ///< 错误文本预留高度（dp）
 
-    /// @brief 把词条化验证器包成字面验证器：调用时按默认目录与 `Locale{}` 解析。
-    /// @param v 词条化验证器
-    /// @return 等价字面验证器；词条解析为空串时语义为「通过」
-    static auto wrap_localized_validator(LocalizedValidator v) -> Validator {
-        return [fn = std::move(v)](const std::string &value) -> std::string {
-            return fn(value).resolve(&default_catalog(), Locale{});
-        };
-    }
-
     std::function<std::string()> value_provider_;  ///< 当前值提供者（供验证）
-    Validator validator_;  ///< 验证器
+    Validator validator_;  ///< 字面验证器；与 `localized_validator_` 互斥（后设者清空前者）
+    LocalizedValidator localized_validator_;  ///< 词条化验证器：validate 时按布局期缓存的作用域解析
+    Locale locale_cache_{};  ///< 布局期缓存的 locale（validate 无 ctx 路径用）
+    MessageCatalog *catalog_cache_ = nullptr;  ///< 布局期缓存的作用域目录；nullptr = 默认目录
+    std::string cached_locale_tag_;  ///< 上次布局见到的 locale 标签，用于热切换重验判定
     State<std::string> error_{std::string{}};  ///< 当前错误消息（响应式）
 };
 

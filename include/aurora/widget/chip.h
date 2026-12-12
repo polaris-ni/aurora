@@ -8,12 +8,14 @@
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
 #include "aurora/core/types.h"
+#include "aurora/i18n/localized_string.h"
 #include "aurora/icon/icon.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：未显式设色时取主题角色
 #include "aurora/theming/type_scale.h"  // 未显式设字号时取字阶正文档；非正字号的兜底也来自它的声明默认值
+#include "aurora/widget/provider.h"  // resolve_display_text：布局期按作用域刷新标签
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -40,6 +42,21 @@ class Chip : public LeafWidget {
     explicit Chip(std::string label, std::optional<Color> bg = std::nullopt)
         : label_(std::move(label)), bg_(bg) {}  // optional 平凡可拷贝，move 无收益
 
+    /// @brief 构造标签（字面 `const char *` 精确匹配：避免字面量在词条/字符串重载间二义）。
+    /// @param label 标签字面文本。
+    /// @param bg    背景色；缺省 `std::nullopt` ⇒ 跟随主题。
+    explicit Chip(const char *label, std::optional<Color> bg = std::nullopt) : Chip(std::string{label}, bg) {}
+
+    /// @brief 构造标签（词条）：持有词条源，布局期按当前 locale 重新解析。
+    /// @param label 标签词条。
+    /// @param bg    背景色；缺省 `std::nullopt` ⇒ 跟随主题。
+    /// @note 未布局时按默认目录与缺省档解析；布局后随语言热切换刷新。
+    explicit Chip(const LocalizedString &label, std::optional<Color> bg = std::nullopt)
+        : Chip(std::string{label.resolve(&default_catalog(), Locale{})}, bg) {
+        label_source_ = label;
+        has_label_source_ = true;
+    }
+
     /// @brief 类型名：供注册表/日志/序列化按名分派。
     /// @return 静态字符串 `"Chip"`
     [[nodiscard]] auto type_name() const -> const char * override { return "Chip"; }
@@ -50,12 +67,31 @@ class Chip : public LeafWidget {
     /// @brief 当前标签文字。
     /// @return `label_` 的常引用
     [[nodiscard]] auto label() const -> const std::string & { return label_; }
+    /// @brief 设置字面标签（`const char *` 精确匹配：避免字面量在字符串/词条重载间二义）。
+    /// @param l 新文字（移入 `label_` 并标记重绘）。
+    /// @return 引用 `*this` 以继续链式配置。
+    auto set_label(const char *l) -> Chip & { return set_label(std::string{l}); }
+
     /// @brief 设置标签文字（链式）。
     /// @param l 新文字（移入 `label_` 并标记重绘）
     /// @return 引用 `*this` 以继续链式配置
     auto set_label(std::string l) -> Chip & {
         label_ = std::move(l);
+        // 字面 setter 清词条源：后续布局不再按旧词条源覆盖（同 JSON 回填口径）。
+        label_source_ = LocalizedString{};
+        has_label_source_ = false;
         mark_needs_paint();  // 文字变更需重绘前景
+        return *this;
+    }
+
+    /// @brief 设置词条化标签文字（链式）：持有词条源，布局期按当前 locale 重新解析。
+    /// @param l 标签词条。
+    /// @return 引用 `*this` 以继续链式配置。
+    auto set_label(const LocalizedString &l) -> Chip & {
+        label_source_ = l;
+        has_label_source_ = true;
+        label_ = l.resolve(&default_catalog(), Locale{});  // 未布局时的缺省档回落。
+        mark_needs_paint();
         return *this;
     }
     /// @brief 当前背景色（可选）。
@@ -331,6 +367,10 @@ class Chip : public LeafWidget {
     }
 
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        // 持有词条源时按当前作用域刷新标签（语言热切换跟随）；字面构造不覆盖。
+        if (has_label_source_) {
+            label_ = resolve_display_text(label_source_, ctx);
+        }
         const float fs = resolve_font_size(ctx);
         const Font f{.size_pt = fs};
         constexpr float h_pad = 10.0F;
@@ -409,6 +449,8 @@ class Chip : public LeafWidget {
 
     // NOLINTBEGIN(*-non-private-member-variables-in-classes)
     std::string label_;
+    LocalizedString label_source_;  ///< 标签词条源；字面构造时无效，布局期据此决定是否刷新。
+    bool has_label_source_ = false;  ///< 是否经词条入口持有标签源（字面 setter / JSON 回填后清除）。
     std::string avatar_;
     std::optional<icon::IconData> avatar_icon_;  ///< 图标头像（`IconData` 字形 / SVG）；与 `avatar_` 互斥
     std::optional<Color> bg_;  ///< 标签背景色；空 = 跟随主题 surface_variant
