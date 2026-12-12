@@ -41,7 +41,10 @@
 # 侧的对位旗标（`-Wa,-mbig-obj`）见 `cmake/AuroraGNU.cmake`，两枚的口径与实测记在
 # `codespec/BUILD_OPTIONS.md` §6 与 §8 编译器行。
 if (MSVC)
-    add_compile_options(/utf-8 /bigobj)
+    # /FS：并行 cl 共写同一 .PDB 时的串行化开关。VS 生成器由 MSBuild 自动加，Ninja 生成器
+    # 不会——`Ninja Multi-Config` 下 Debug 的 /Zi 边并发编译时直接报 C1041（实测 run
+    # 49015026071 的 windows-msvc 腿），Release 无调试信息才侥幸不触发。
+    add_compile_options(/utf-8 /bigobj /FS)
 endif ()
 
 # MSVC Debug hybrid 前置：Debug 优化块会给 aurora / freetype / harfbuzz 抬 /O2，
