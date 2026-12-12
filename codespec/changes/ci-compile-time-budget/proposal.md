@@ -197,8 +197,9 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
   - 文档回写：`ARCHITECTURE.md` §14.4（core 段的 `macos-clang` 与 MSVC 生成器口径、缓存两条）、`BUILD_OPTIONS.md` §2.2（`CMAKE_DISABLE_PRECOMPILE_HEADERS` 门控）与 §4.3（MSVC 走 sccache）、`specification/08-tooling.md` §8.2（macOS 拆两条腿）、`CHANGELOG.md`。
   - 门禁：`check_workflow_yaml`、`check_change_proposals`、`check_codespec_xref`、`check_code_doc_sync`、`check_no_hardcoded_paths` 全绿。
 - 第二批首推失败与纠正（2026-12-13，push `11e20db6` / run 49009676147）：`backends (windows-d3d11-glfw)` 在 Build 步失败于 wgpu-native 的 cargo 构建——`error: linking with link.exe failed`，日志显示 rustc 实际调用的是 `C:\Program Files\Git\usr\bin\link.exe`（GNU coreutils），报 `missing operand`。根因是 MSBuild 式 vcvars 之后，构建步仍跑在 MSYS 的 PATH 下，`/usr/bin` 排在 MSVC 的 `bin` 之前；该腿此前一直靠 cargo 缓存命中躲过这一步（本次缓存被挤出，才第一次真正链接 wgpu 的构建脚本）。修法：backends 的 Build 步在 Windows 上用 `vswhere -find VC\Tools\MSVC\**\bin\HostX64\x64\link.exe` 取绝对路径并导出 `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER`，把 rustc 的链接器钉回 MSVC。同一轮另修一处：`sccache --show-stats` 显示 `Cache location = Local disk`——`mozilla-actions/sccache-action` 不自动启用 GHA 后端，须显式给 `SCCACHE_GHA_ENABLED=true`（现已提到 workflow 级 env），否则 MSVC 腿的缓存既不跨作业也不跨运行。
-- 第二批实测（2026-12-13，run 49009676147，红——仅 d3d11 腿失败）：
-  - `core (macos-clang)` 绿，整腿 **9.7 min**（原串行两遍合计 76.9；本腿 1122 条编译边全 miss 冷跑），拆腿收益成立。
-  - `core (windows-llvm)` 绿，整腿 **24.9 min**（基线 22.8，PCH 关闭的冷建代价 +2.1），ccache 1122 条边全 miss 冷跑，下一次运行才见命中。
-  - `core (windows-msvc)` 关 PCH 后 Release 建到 48 min 仍未结束（基线 26.2），据此判定 MSVC 侧「关 PCH 换缓存」不成立，改为保留 PCH、只缓存三方边（见上一条）。
+- 第二批实测（2026-12-13，run 49009676147 与 49019521889）：
+  - `core (macos-clang)` 绿，整腿 **9.7 min**（原串行两遍合计 76.9；本腿 1122 条编译边全 miss 冷跑），拆腿收益成立；后续两轮 29–33 min（runner 型号与 ccache 恢复状态不同），仍远低于 76.9。
+  - `core (windows-llvm)` 冷跑 24.9 min 绿；下一轮 ccache 命中 **894 / 0 miss**、Build 步 **42 s**、整腿 3 min（基线 22.8 / 38.6）。
+  - `backends (windows-d3d11-glfw)` 在修掉 rustc 误用 Git 的 `link.exe` 之后建测全绿，冷跑 42 min（基线 43.3，含 wgpu cargo 构建）。
+  - `core (windows-msvc)` 关 PCH 时 Release 建到 48 min 仍未结束（基线 26.2），据此判定 MSVC 侧「关 PCH 换缓存」不成立，改为保留 PCH、只缓存三方边。改回后 Debug 配置两轮都报 C1041（并行 `cl` 写同一 `.PDB`）：先补 `/FS` 无效——sccache 包装下仍撞；最终用 `-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded`（`/Z7`）把调试信息内嵌进 obj，同时让 Debug 对象可缓存。
 - 状态：实施中（2026-12-13）。判据 1 / 2 已在 run 48993780634 取值达标；判据 3 由第一批的 −58%（`linux-gcc-release`）与第二批的 macOS 拆腿、MSVC 接缓存共同推进，待推送后复测；判据 4 因 macOS 拆腿改为「等价拆分 + 其余不变」口径；判据 8 的三方热运行命中率与「msvc 三方边占比」在两条 MSVC 腿接入 sccache 后由 `sccache --show-stats` 直接回答。unity 铺开与 GCC 消费者 PCH 两项另立后续。

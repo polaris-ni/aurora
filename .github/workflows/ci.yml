@@ -329,11 +329,13 @@ jobs:
           # PCH 的 TU 全部可缓存），库与消费者的 PCH 边照旧直编。
           # 调试信息改 Embedded（/Z7）：Debug 的 /Zi 会把同一 .PDB 交给并行 cl，即便带
           # /FS 在 sccache 包装下仍报 C1041（run 49019521889）；/Z7 把调试信息内嵌进
-          # obj，既消掉共享 PDB，也让 Debug 对象进得了 sccache。
+          # obj，既消掉共享 PDB，也让 Debug 对象进得了 sccache。仓库的 cmake_minimum_required
+          # 是 3.20，CMP0141 还是 OLD、单给 CMAKE_MSVC_DEBUG_INFORMATION_FORMAT 不生效，
+          # 故连同把该策略的默认值翻成 NEW。
           - name: windows-msvc
             os: windows-latest
             build-type: Release
-            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
             sccache: true
             e2e-expect: ""
           - name: windows-mingw
