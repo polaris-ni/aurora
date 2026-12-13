@@ -122,9 +122,10 @@
 # 编译缓存（ccache-action）：core（Linux/MinGW/clang-cl）、backends（Linux/macOS）、
 #   toggles、asan、tsan、coverage、install 各 job 接入，key 按 job/矩阵名分桶；
 #   口径（SLOPPINESS / BASEDIR / NOHASHDIR / 压缩）统一由 cmake/AuroraCcache.cmake
-#   经编译器启动器注入，与本地构建共享同一缓存语义。windows-msvc 两 job 走默认
-#   VS 生成器——CMake 仅在 Makefile/Ninja 生成器实现编译器启动器，VS 生成器下
-#   sccache/ccache 均无法挂接，故不接入缓存。
+#   经编译器启动器注入，与本地构建共享同一缓存语义。windows-msvc 走默认 VS 生成器——
+#   VS 生成器不实现编译器启动器，sccache/ccache 均挂不上；试过切 Ninja Multi-Config 接
+#   sccache，实测负收益（PCH 边不可缓存却仍付包装成本），已回退，见该矩阵项注释。
+#   windows-d3d11-glfw 保留 Ninja Multi-Config + sccache（该腿收益成立）。
 #
 # 触发去重（作业 0 gate）：`push: "**"` 与 `pull_request` 对同一分支推送会双跑全家桶。
 #   gate 在 push 事件秒级查询「本次 sha 是否已是某个 open PR 的 head」，是则下游重作业全部
@@ -319,24 +320,16 @@ jobs:
           # （AUTO→ON，类布局不同、Win32 读回可用）由下方「MSVC multi-config」两步追加。
           # 此前 Release / Debug 是两个矩阵项、各付一遍 checkout+configure；MSVC 本就不接 ccache，
           # 合并零缓存损失。E2E 期望集按 config 分步声明（Release 空、Debug win32）。
-          # MSVC 单腿（Ninja Multi-Config + cl + sccache）：VS 生成器不实现
-          # <LANG>_COMPILER_LAUNCHER，而 cl 又不被 ccache 支持，此前该腿每次重编
-          # 全部三方边（394 条）。改用 Ninja Multi-Config 保住「一次 configure 出
-          # Release/Debug 两套边、AUTO genex 逐 config 求值」的多配置语义，同时挂
-          # sccache。**PCH 保留**：sccache 不缓存 /Yc、/Fp 边，关掉 PCH 虽能把可缓存
-          # 率从三方边扩到全腿，但 MSVC 的冷建会从 26.2 min 涨到 48 min 以上（实测
-          # run 49009676147），而冷建正是这条腿的常态成本。折中是缓存三方边（不含
-          # PCH 的 TU 全部可缓存），库与消费者的 PCH 边照旧直编。
-          # 调试信息改 Embedded（/Z7）：Debug 的 /Zi 会把同一 .PDB 交给并行 cl，即便带
-          # /FS 在 sccache 包装下仍报 C1041（run 49019521889）；/Z7 把调试信息内嵌进
-          # obj，既消掉共享 PDB，也让 Debug 对象进得了 sccache。仓库的 cmake_minimum_required
-          # 是 3.20，CMP0141 还是 OLD、单给 CMAKE_MSVC_DEBUG_INFORMATION_FORMAT 不生效，
-          # 故连同把该策略的默认值翻成 NEW。
+          # MSVC 单腿：留在 VS 生成器（多配置）。曾试过 Ninja Multi-Config + cl + sccache
+          # 接缓存，实测是负收益——PCH 打开时 sccache 判 1470 条 /Yc、/Yu 边不可缓存，
+          # 却仍要为每条边做一次包装与判定：Release 建 26.2 → 32.7 min，能被缓存的只剩
+          # 316 条三方边（158 命中，省 2–3 min）。关 PCH 换全腿命中更糟（冷建 48 min 以上）。
+          # 结论：这条腿的缓存收益覆盖不了包装成本，缓存交还给 backends 的 d3d11 腿
+          # （同口径下 43.3 → 27.3，收益成立）；本腿回到 VS 生成器吃 MSBuild 的 /FS 与 PCH。
           - name: windows-msvc
             os: windows-latest
             build-type: Release
-            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
-            sccache: true
+            cmake-flags: "" # 默认 Visual Studio 生成器（多配置）
             e2e-expect: ""
           - name: windows-mingw
             os: windows-latest
@@ -406,19 +399,6 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: core-${{ matrix.name }}
-
-      # MSVC 腿的缓存路径：sccache（cl 只能走它；GHA 后端，免本地磁盘缓存步骤）。
-      # ilammy/msvc-dev-cmd 先把 cl/rc/link 放上 PATH——Ninja 生成器不像 VS 生成器
-      # 自带工具链定位；缺了这步 CMake 会在 Configure 期找不到 cl。
-      - name: Setup MSVC dev environment
-        if: matrix.sccache
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Setup sccache
-        if: matrix.sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
 
       # windows-latest 预装的 Clang 20 与 MSVC 14.52 STL 不兼容：yvals_core.h 的 STL1000
       # 硬断言要求 Clang 22+，任何纳入 <cstdint> 的 TU 都会在 configure 后的首个编译边失败。
@@ -508,12 +488,6 @@ jobs:
       - name: Build (Debug, MSVC multi-config)
         if: matrix.name == 'windows-msvc'
         run: cmake --build build --config Debug --parallel
-
-      # MSVC 腿的缓存读数（该腿没有 ccache，build_baseline 的 ccache 段会跳过）：
-      # 命中率与 Non-cacheable reasons 只能从这里看，关 PCH 的效果据此判定。
-      - name: sccache stats
-        if: matrix.sccache
-        run: sccache --show-stats
 
       - name: Test (Debug, MSVC multi-config)
         if: matrix.name == 'windows-msvc'
@@ -639,8 +613,9 @@ jobs:
             # runner 上建窗失败（Task 0 实测），不期望。WEBVIEW=ON 自动推导 WEBVIEW2=ON
             # （引擎头 vendor 于 third_party/webview2/，运行期 LoadLibrary、零构建期链接依赖），
             # 覆盖 engine_webview2.cpp 的真编译链接面。
-            # 与 core(windows-msvc) 同口径：Ninja Multi-Config + cl + sccache，
-            # PCH 保留（关 PCH 的冷建代价 26 → 48 min 以上，见该腿注释）。
+            # Ninja Multi-Config + cl + sccache（core 的 windows-msvc 试过同款并回退，
+            # 那条腿 PCH 占比高、收益为负；本腿 43.3 → 27.3，收益成立）。PCH 保留：
+            # 关 PCH 的冷建代价 26 → 48 min 以上。
             cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
             sccache: true
             e2e-expect: "win32,d3d11"
