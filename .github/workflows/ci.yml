@@ -399,6 +399,10 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: core-${{ matrix.name }}
+          # 动作自带的 max-size 默认 500M，会写进 ccache.conf 并把仓库侧的
+          # AURORA_CCACHE_MAX_SIZE（走 CCACHE_MAXSIZE 环境）架空：实测 macOS 腿内容
+          # 需要 1.2 GB，被压在 0.5 GB 反复清理，命中率只有 35%。这里按腿给足容量。
+          max-size: 2G
 
       # windows-latest 预装的 Clang 20 与 MSVC 14.52 STL 不兼容：yvals_core.h 的 STL1000
       # 硬断言要求 Clang 22+，任何纳入 <cstdint> 的 TU 都会在 configure 后的首个编译边失败。
@@ -662,6 +666,9 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: backends-${{ matrix.name }}
+          # macOS 这条腿的缓存内容约 1.2 GB，动作默认 500M 会把它压在阈值上反复清理
+          # （实测 1.3 GB / 0.5 GB，413 命中 / 720 miss）。容量按内容给足。
+          max-size: 2G
 
       # 与 core 的 MSVC 腿同口径：sccache + msvc-dev-cmd（Ninja 多配置生成器需要 cl 在 PATH）。
       - name: Setup MSVC dev environment
@@ -927,6 +934,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: toggles-${{ matrix.name }}
+          max-size: 2G
 
       - name: Configure
         # 顺序要紧：同名缓存变量 cmake 取**最后一次**出现的值，故公共网络串在前、matrix.cmake-flags
@@ -1046,6 +1054,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: tls-${{ matrix.name }}
+          max-size: 2G
 
       # Windows 腿：动态 OpenSSL（vcpkg 三元组根）+ 系统栈 Schannel 共存，只证明链得上
       # （AURORA_BUILD_TESTS=OFF，动态 DLL 不在测试可执行检索路径上，运行测试会红成加载失败）。
@@ -1134,6 +1143,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: asan-ubuntu-gcc
+          max-size: 1.5G
 
       # 网络能力开关：Inspector Server 与此前的静态 mbedTLS provider 都推进 ASan 的插桩面——
       # Inspector 的 worker 线程与 socket 生命周期、TLS 引擎的握手状态机，正是最该过一遍
@@ -1209,6 +1219,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: asan-graphics-ubuntu-gcc
+          max-size: 1.5G
 
       # 依赖与 backends(linux-x11-wayland-glfw) 同集，另补 libgl1-mesa-dri：xvfb 下 GLFW 要靠
       # mesa（llvmpipe）提供 GLX 3.3 兼容上下文，只装 libgl1-mesa-dev 头文件是不够的。
@@ -1270,6 +1281,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: tsan-ubuntu-gcc
+          max-size: 1.5G
 
       # 项目无线程消毒开关：C 与 C++ 两侧同时注入（third_party 的 C 库漏插桩会漏报）；
       # *_FLAGS_RELEASE 必须覆盖 Release 缺省的 -O3，否则竞态时序被优化改写；关 PCH 避免
@@ -1332,6 +1344,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: coverage-ubuntu-gcc
+          max-size: 1.5G
 
       # 与其余 Linux 作业同一口径：Inspector Server 与静态 mbedTLS provider 都打开，
       # 这两个目标此前不进覆盖率统计，打开后它们的行覆盖并入本作业产出的 `coverage` 报告。
@@ -1492,6 +1505,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: install-${{ matrix.name }}
+          max-size: 2G
 
       # 安装态也开网络能力：Inspector Server 与 mbedTLS provider 都会改变 aurora 目标的链接面，
       # 而 `cmake --install` 只安装主库（`cmake/AuroraInstall.cmake` 不装 `aurora_inspector_server`），
