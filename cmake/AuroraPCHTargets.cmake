@@ -23,6 +23,8 @@ if (AURORA_PCH_ENABLED)
     set_target_properties(aurora_consumer_pch PROPERTIES CXX_STANDARD 20)
     # 项目统一告警（含 -Werror）：PCH 锚点 TU 编的是同一份伞头，与消费者 TU 同口径。
     aurora_compiler_library_warnings(aurora_consumer_pch)
+    # Clang PCH 的时间戳开关必须在 PCH 生成边上也生效（与消费者同选项，见 AuroraPCH.cmake）。
+    target_compile_options(aurora_consumer_pch PRIVATE ${AURORA_PCH_CCACHE_OPTIONS})
     target_precompile_headers(aurora_consumer_pch PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/include/aurora/aurora.h")
 endif ()

@@ -60,12 +60,24 @@ endfunction()
 
 aurora_pch_enabled(AURORA_PCH_ENABLED)
 
+# Clang 系 PCH 与 ccache 共存所需的额外编译选项。ccache 手册「Precompiled headers」
+# 要求 Clang 加 -fno-pch-timestamp：否则 PCH 内嵌构建时间戳，消费边即便走 -include
+# 隐式 PCH，预处理/清单哈希也每次不同——表现为「不带 PCH 的三方边全命中、带 PCH 的
+# 库与消费者边每跑必 miss」（macOS 腿实测 413 命中 ≈ 394 条三方边，720 miss 全是
+# aurora/测试 TU）。GCC 已在 _aurora_pch_compiler_enabled 整体关 PCH，MSVC/clang-cl
+# 不接 ccache，故这里只对 Clang/AppleClang 生效。PCH 生成边与全部消费边都要带。
+set(AURORA_PCH_CCACHE_OPTIONS "")
+if (AURORA_PCH_ENABLED AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    list(APPEND AURORA_PCH_CCACHE_OPTIONS -fno-pch-timestamp)
+endif ()
+
 # 库自身 PCH：只聚合「稳定且不常变更」的重型头（标准库），不纳入高频
 # 变更的 aurora 自有头以保证库开发时的命中率（见 aurora_pch.h 收录原则）；PRIVATE 仅
 # aurora 库编译一份 .gch。消费者（demo/测试/工具）另有含 aurora.h 的共享 PCH，见
 # AuroraPCHTargets.cmake 的 aurora_consumer_pch 目标（历史上 PUBLIC + 空 PCH：每目标
 # 一份空 .gch，纯开销零收益）。
 if (AURORA_PCH_ENABLED)
+    target_compile_options(aurora PRIVATE ${AURORA_PCH_CCACHE_OPTIONS})
     target_precompile_headers(aurora PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/include/aurora/aurora_pch.h")
 endif ()
@@ -74,6 +86,7 @@ endif ()
 # 插桩构建下 PCH 关闭，跳过 REUSE_FROM（见 AURORA_PCH_ENABLED）。
 function(aurora_pch_reuse _tgt)
     if (AURORA_PCH_ENABLED)
+        target_compile_options(${_tgt} PRIVATE ${AURORA_PCH_CCACHE_OPTIONS})
         target_precompile_headers(${_tgt} REUSE_FROM aurora_consumer_pch)
     endif ()
 endfunction()

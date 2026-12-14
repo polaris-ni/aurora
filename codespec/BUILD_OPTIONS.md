@@ -142,6 +142,7 @@ demo 不进默认构建（`EXCLUDE_FROM_ALL`）：日常 `cmake --build build` �
 - **消费者**：MSVC/Clang 下 `aurora_consumer_pch` 锚定目标把 `aurora.h` 伞头整体预编译一份，全部 demo / 测试 / 工具经 `target_precompile_headers(REUSE_FROM aurora_consumer_pch)` 复用（aurora 头变更本就触发消费者重编，不增加失效面）。**GCC（MinGW）下消费者 PCH 强制关闭**：实测 296MB 的 .gch 从未被消费者命中（生成/消费侧编译器设置失配，`-Winvalid-pch` 拒用），却仍要每 TU 全量探测加载（GCC）+ 全文 hash（ccache），每 TU ≈ 600MB 纯亏损 I/O，净收益为负；消费者改走伞头文本编译 + ccache 缓存。
 - 覆盖率 / ASan 开启时 PCH 全部自动关闭（与 GCC 判定共用同一门控变量）。`CMAKE_DISABLE_PRECOMPILE_HEADERS=ON` 同样关闭全部门控——它是 CMake 自带的全局 PCH 关闭口，CI 的 `windows-llvm` 腿靠它把 clang-cl 的可缓存率从 17% 抬到 100%（冷建代价 +2.1 min）；两条 MSVC 腿不关：`cl` 的冷建在无 PCH 时要多花 20 min 以上，缓存只覆盖三方边更划算（口径见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.4）。
 - **优化档一致性约束**：consumer PCH 按构建类型默认档（Release = `-O3`）编译，clang 要求复用它的 TU 优化档与 PCH 一致——emscripten 档位失配直接报 `OptimizationLevel differs in precompiled file` 硬错，vanilla clang 仅 `-Winvalid-pch` 警告回退（TU 静默失去 PCH）。故 `AURORA_TEST_OPT_LEVEL`（§2）在 PCH 门下不注入优化档；该 PCH 被全部消费者共用，无法随单一目标降档。
+- **Clang PCH 与 ccache 共存**：Clang/AppleClang 且 PCH 开启时，`AuroraPCH.cmake` 给 PCH 生成边（`aurora`、`aurora_consumer_pch`）与全部消费边统一加 `-fno-pch-timestamp`。缺该旗标时 PCH 内嵌构建时间戳，ccache 清单/预处理哈希每轮都变——macOS 腿实测不带 PCH 的三方边 413 条命中、带 PCH 的 720 条库与消费者边全 miss（命中率恒为 36%，与缓存容量无关）。这是 ccache 手册「Precompiled headers」对 Clang 的明确要求；GCC 已整体关 PCH、MSVC/clang-cl 不接 ccache，故旗标只对 Clang 家族注入（`AURORA_PCH_CCACHE_OPTIONS`）。
 
 ### 2.3 `AURORA_BUILD_INSPECTOR_SERVER`
 
