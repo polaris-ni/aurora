@@ -66,9 +66,11 @@ aurora_pch_enabled(AURORA_PCH_ENABLED)
 # 库与消费者边每跑必 miss」（macOS 腿实测 413 命中 ≈ 394 条三方边，720 miss 全是
 # aurora/测试 TU）。GCC 已在 _aurora_pch_compiler_enabled 整体关 PCH，MSVC/clang-cl
 # 不接 ccache，故这里只对 Clang/AppleClang 生效。PCH 生成边与全部消费边都要带。
+# 必须经 -Xclang 转发：-fno-pch-timestamp 是 cc1 选项，直接传给 clang 驱动会报
+# "unknown argument"（run 49320425101 的 linux-clang / wasm 腿实测）。
 set(AURORA_PCH_CCACHE_OPTIONS "")
 if (AURORA_PCH_ENABLED AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    list(APPEND AURORA_PCH_CCACHE_OPTIONS -fno-pch-timestamp)
+    list(APPEND AURORA_PCH_CCACHE_OPTIONS -Xclang -fno-pch-timestamp)
 endif ()
 
 # 库自身 PCH：只聚合「稳定且不常变更」的重型头（标准库），不纳入高频
