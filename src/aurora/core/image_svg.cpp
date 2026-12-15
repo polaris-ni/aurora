@@ -7,9 +7,11 @@
 // - 颜色：#rgb / #rrggbb / 常用命名色 / none；fill 与 stroke(+stroke-width) 分层绘制（描边盖填充）
 // - 描边：line/polygon/polyline 逐边距离精确；rect/circle 居中带精确；ellipse 沿射线近似
 // - 画布：viewBox 或 width/height 推导固有尺寸（缺省 64x64）；目标尺寸缩放光栅化
+// - 抗锯齿：自适应超采样——像素中心 + 四角探针一致即整像素取该类，分歧才细分 4×4 子采样，
+//   覆盖率按命中占比以 source-over（直 alpha）混合；形状先经包围盒（含描边半宽）快速拒绝
 // - 不支持：渐变、滤镜（遇到未知元素跳过，降级不失败）
 //
-// 设计：逐像素点内测试（图标尺寸下开销可忽略），零三方依赖，与 stb_image 同风格。
+// 设计：点内测试 + 边缘像素超采样（内部/外部像素只付探针成本），零三方依赖，与 stb_image 同风格。
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -952,32 +954,168 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
     return out;
 }
 
-/// @brief 光栅化：逐像素映射回 SVG 用户坐标，后画的形状覆盖先画的。
+/// @brief 抗锯齿子采样网格边长：每像素 4×4 = 16 个采样点，覆盖率 = 命中占比（16 级灰阶）。
+constexpr int AURORA_SVG_AA_GRID = 4;
+
+/// @brief 形状包围盒（用户坐标，含描边半宽外扩）：逐像素快速拒绝，外部像素不付采样成本。
+struct Bounds {
+    float x0 = 0.0F;
+    float y0 = 0.0F;
+    float x1 = 0.0F;
+    float y1 = 0.0F;
+};
+
+/// @brief 计算形状包围盒：按 kinds 取几何极值，再按描边半宽外扩。
+/// @param s 已应用样式的形状。
+/// @return 含描边带的包围盒。
+[[nodiscard]] auto shape_bounds(const Shape &s) -> Bounds {
+    Bounds b;
+    switch (s.kind) {
+        case Shape::Kind::Rect:
+            b = Bounds{.x0 = s.x, .y0 = s.y, .x1 = s.x + s.w, .y1 = s.y + s.h};
+            break;
+        case Shape::Kind::Circle:
+            b = Bounds{.x0 = s.cx - s.r, .y0 = s.cy - s.r, .x1 = s.cx + s.r, .y1 = s.cy + s.r};
+            break;
+        case Shape::Kind::Ellipse:
+            b = Bounds{.x0 = s.cx - s.r, .y0 = s.cy - s.ry, .x1 = s.cx + s.r, .y1 = s.cy + s.ry};
+            break;
+        case Shape::Kind::Line:
+            b = Bounds{.x0 = std::min(s.x1, s.x2),
+                       .y0 = std::min(s.y1, s.y2),
+                       .x1 = std::max(s.x1, s.x2),
+                       .y1 = std::max(s.y1, s.y2)};
+            break;
+        case Shape::Kind::Polygon:
+        case Shape::Kind::Polyline: {
+            if (!s.pts.empty()) {
+                b.x0 = s.pts.at(0);
+                b.x1 = s.pts.at(0);
+                b.y0 = s.pts.at(1);
+                b.y1 = s.pts.at(1);
+                for (std::size_t k = 2; k + 1 < s.pts.size(); k += 2) {
+                    b.x0 = std::min(b.x0, s.pts.at(k));
+                    b.x1 = std::max(b.x1, s.pts.at(k));
+                    b.y0 = std::min(b.y0, s.pts.at(k + 1));
+                    b.y1 = std::max(b.y1, s.pts.at(k + 1));
+                }
+            }
+            break;
+        }
+    }
+    const float pad = s.stroke.none ? 0.0F : std::max(0.5F, s.sw * 0.5F);
+    b.x0 -= pad;
+    b.y0 -= pad;
+    b.x1 += pad;
+    b.y1 += pad;
+    return b;
+}
+
+/// @brief source-over 混合（直 alpha）：把 src 色按覆盖率叠到目标像素上。
+/// @param px 像素缓冲（RGBA8 直 alpha）。
+/// @param off 目标像素首字节偏移。
+/// @param c 源颜色。
+/// @param coverage 覆盖率 [0,1]（子采样命中占比）。
+auto blend_pixel(std::vector<std::uint8_t> &px, std::size_t off, const SvgColor &c, float coverage) -> void {
+    const float sa = (static_cast<float>(c.a) / 255.0F) * coverage;
+    if (sa <= 0.0F) {
+        return;
+    }
+    const float da = static_cast<float>(px.at(off + 3)) / 255.0F;
+    const float out_a = sa + (da * (1.0F - sa));
+    if (out_a <= 0.0F) {
+        return;
+    }
+    const auto channel = [&](std::uint8_t sc, std::uint8_t dc) -> std::uint8_t {
+        const float v = ((static_cast<float>(sc) * sa) + (static_cast<float>(dc) * da * (1.0F - sa))) / out_a;
+        return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 255.0F)));
+    };
+    px.at(off) = channel(c.r, px.at(off));
+    px.at(off + 1) = channel(c.g, px.at(off + 1));
+    px.at(off + 2) = channel(c.b, px.at(off + 2));
+    px.at(off + 3) = static_cast<std::uint8_t>(std::lround(out_a * 255.0F));
+}
+
+/// @brief 光栅化：逐像素映射回 SVG 用户坐标，后画的形状覆盖先画的；边缘像素超采样抗锯齿。
+///
+/// 每个形状先经包围盒快速拒绝；命中盒的像素做「中心 + 四角」五点探针：同类（全外 / 全填充 /
+/// 全描边）即整像素取该类，探针分歧才细分 4×4 子采样按命中占比混合——内部与外部像素只付
+/// 探针成本，超采样开销集中在边缘。细于探针间距的几何可能与旧单点采样一样被漏采（不回归）。
 [[nodiscard]] auto rasterize(const std::vector<Shape> &shapes, int out_w, int out_h, float vb_x, float vb_y, float vb_w,
                              float vb_h) -> Image {
     Image img;
     img.width = out_w;
     img.height = out_h;
     img.pixels.assign(static_cast<std::size_t>(out_w) * out_h * 4, 0);  // 透明底
+    std::vector<Bounds> bounds;
+    bounds.reserve(shapes.size());
+    for (const Shape &s : shapes) {
+        bounds.push_back(shape_bounds(s));
+    }
     const float sx = vb_w / static_cast<float>(out_w);
     const float sy = vb_h / static_cast<float>(out_h);
+    constexpr auto grid = static_cast<float>(AURORA_SVG_AA_GRID);
+    constexpr float total = grid * grid;
     for (int py = 0; py < out_h; ++py) {
         for (int px = 0; px < out_w; ++px) {
-            const float ux = vb_x + ((static_cast<float>(px) + 0.5F) * sx);
-            const float uy = vb_y + ((static_cast<float>(py) + 0.5F) * sy);
-            for (const Shape &s : shapes) {
-                // 描边压在填充之上（SVG 的绘制顺序）；line 没有内部，只由描边承载。
-                const bool stroked = !s.stroke.none && hit_stroke(s, ux, uy);
-                const bool filled = s.kind != Shape::Kind::Line && !s.fill.none && hit(s, ux, uy);
-                if (!stroked && !filled) {
-                    continue;
+            const float ux0 = vb_x + (static_cast<float>(px) * sx);
+            const float uy0 = vb_y + (static_cast<float>(py) * sy);
+            const float ux1 = ux0 + sx;
+            const float uy1 = uy0 + sy;
+            const std::size_t off = ((static_cast<std::size_t>(py) * out_w) + px) * 4;
+            for (std::size_t si = 0; si < shapes.size(); ++si) {
+                const Shape &s = shapes.at(si);
+                const Bounds &b = bounds.at(si);
+                if (ux1 < b.x0 || ux0 > b.x1 || uy1 < b.y0 || uy0 > b.y1) {
+                    continue;  // 包围盒外：零采样成本
                 }
-                const SvgColor &c = stroked ? s.stroke : s.fill;
-                const std::size_t off = ((static_cast<std::size_t>(py) * out_w) + px) * 4;
-                img.pixels.at(off) = c.r;
-                img.pixels.at(off + 1) = c.g;
-                img.pixels.at(off + 2) = c.b;
-                img.pixels.at(off + 3) = c.a;
+                const bool can_fill = s.kind != Shape::Kind::Line && !s.fill.none;
+                const bool can_stroke = !s.stroke.none;
+                // 采样分类：0 未命中 / 1 填充 / 2 描边（描边压在填充之上，SVG 绘制顺序）。
+                const auto classify = [&](float x, float y) -> int {
+                    if (can_stroke && hit_stroke(s, x, y)) {
+                        return 2;
+                    }
+                    if (can_fill && hit(s, x, y)) {
+                        return 1;
+                    }
+                    return 0;
+                };
+                const float cx = (ux0 + ux1) * 0.5F;
+                const float cy = (uy0 + uy1) * 0.5F;
+                const int probe = classify(cx, cy);
+                float fill_cov = 0.0F;
+                float stroke_cov = 0.0F;
+                if (probe == classify(ux0, uy0) && probe == classify(ux1, uy0) && probe == classify(ux0, uy1) &&
+                    probe == classify(ux1, uy1)) {
+                    // 五点一致：整像素按同一类处理；全描边时填充仍按中心探针近似（只对半透明描边可见）。
+                    stroke_cov = probe == 2 ? 1.0F : 0.0F;
+                    fill_cov = probe == 1 || (probe == 2 && can_fill && hit(s, cx, cy)) ? 1.0F : 0.0F;
+                } else {
+                    int n_fill = 0;
+                    int n_stroke = 0;
+                    for (int gy = 0; gy < AURORA_SVG_AA_GRID; ++gy) {
+                        for (int gx = 0; gx < AURORA_SVG_AA_GRID; ++gx) {
+                            const float x = ux0 + (((static_cast<float>(gx) + 0.5F) / grid) * sx);
+                            const float y = uy0 + (((static_cast<float>(gy) + 0.5F) / grid) * sy);
+                            if (can_stroke && hit_stroke(s, x, y)) {
+                                ++n_stroke;
+                            }
+                            if (can_fill && hit(s, x, y)) {
+                                ++n_fill;
+                            }
+                        }
+                    }
+                    fill_cov = static_cast<float>(n_fill) / total;
+                    stroke_cov = static_cast<float>(n_stroke) / total;
+                }
+                // 先填充后描边：与逐采样点的画家顺序一致（描边盖填充）。
+                if (fill_cov > 0.0F) {
+                    blend_pixel(img.pixels, off, s.fill, fill_cov);
+                }
+                if (stroke_cov > 0.0F) {
+                    blend_pixel(img.pixels, off, s.stroke, stroke_cov);
+                }
             }
         }
     }

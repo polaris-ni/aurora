@@ -3,7 +3,7 @@
 /// 测试说明: 内置 SVG 子集光栅化与 Image::load / load_svg 集成——viewBox/固有尺寸、rect/circle/
 ///           ellipse/line/polygon 光栅化、fill 与 stroke 分层（描边居中、压在填充之上，polyline
 ///           开链而 polygon 闭链）、颜色解析、目标尺寸缩放、内容嗅探、不支持标签降级、
-///           viewBox 回退、尺寸/形状数量防御
+///           viewBox 回退、尺寸/形状数量防御、边缘超采样抗锯齿（覆盖率部分 alpha）
 
 #include <array>
 #include <cstdint>
@@ -346,6 +346,29 @@ AURORA_TEST_CASE(svg_line_stroke_unchanged_and_default_black) {
     const Image &img = r.value();
     AURORA_TEST_CHECK_EQ(px(img, 10, 10)[3], 255);
     AURORA_TEST_CHECK_EQ(px(img, 10, 2)[3], 0);
+}
+
+AURORA_TEST_CASE(svg_edges_are_antialiased) {
+    // 抗锯齿回归：边缘像素按子采样覆盖率取部分 alpha，内部全不透明、外部全透明。
+    // 直边半覆盖：rect 右边界 x=2.5 落在像素 [2,3] 正中 → 覆盖率恰 1/2（4×4 网格 8/16）。
+    const std::string half = write_file(
+        "svg_aa_half.svg", R"(<svg viewBox="0 0 4 4"><rect x="0" y="0" width="2.5" height="4" fill="black"/></svg>)");
+    const auto rh = aurora::Image::load(half);
+    AURORA_TEST_REQUIRE_TRUE(rh.ok());
+    const Image &himg = rh.value();
+    AURORA_TEST_CHECK_EQ(px(himg, 1, 2)[3], 255);  // 内部：全覆盖
+    AURORA_TEST_CHECK_EQ(px(himg, 2, 2)[3], 128);  // 边缘：半覆盖（lround(0.5*255)）
+    AURORA_TEST_CHECK_EQ(px(himg, 3, 2)[3], 0);  // 外部：零覆盖
+    // 曲边部分覆盖：圆周穿过像素 → 0 < alpha < 255（旧单点采样只会给 0 或 255）。
+    const std::string circle =
+        write_file("svg_aa_circle.svg", R"(<svg viewBox="0 0 8 8"><circle cx="4" cy="4" r="2.5" fill="black"/></svg>)");
+    const auto rc = aurora::Image::load(circle);
+    AURORA_TEST_REQUIRE_TRUE(rc.ok());
+    const Image &cimg = rc.value();
+    const auto edge = px(cimg, 6, 4);
+    AURORA_TEST_CHECK(edge[3] > 0 && edge[3] < 255);
+    AURORA_TEST_CHECK_EQ(px(cimg, 4, 4)[3], 255);  // 圆心全覆盖
+    AURORA_TEST_CHECK_EQ(px(cimg, 0, 0)[3], 0);  // 远角零覆盖
 }
 
 }  // namespace aurora::test_cases::itest_svg_image

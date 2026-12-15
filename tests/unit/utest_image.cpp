@@ -223,10 +223,10 @@ AURORA_TEST_CASE(load_svg_group_inherits_fill_none_and_stroke) {
     };
     // 中心：fill="none" ⇒ 透明（若分组未继承，这里会是黑色）。
     AURORA_TEST_CHECK_EQ(pixel(4, 4)[3], 0U);
-    // 左边框：描边为白且不透明。
+    // 左边框：描边为白；宽 1 的描边带 [0.5,1.5] 只盖住本像素左半 → 抗锯齿半覆盖（alpha≈128）。
     const auto edge = pixel(1, 4);
     AURORA_TEST_CHECK_EQ(edge[0], 255U);
-    AURORA_TEST_CHECK_EQ(edge[3], 255U);
+    AURORA_TEST_CHECK_EQ(edge[3], 128U);
     std::filesystem::remove_all(file.parent_path());
 }
 
