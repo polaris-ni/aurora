@@ -39,6 +39,11 @@ aurora/app/url_scheme.h
 aurora/app/validate.h
 aurora/app/validate_ui.h
 aurora/app/window_geometry.h
+aurora/asset/asset.h
+aurora/asset/loader.h
+aurora/asset/manifest.h
+aurora/asset/path.h
+aurora/asset/source.h
 aurora/cli/args.h
 aurora/cli/command.h
 aurora/commands.h
@@ -85,12 +90,14 @@ aurora/event/focus.h
 aurora/event/gesture.h
 aurora/event/keycode.h
 aurora/i18n/builtin_messages.h
+aurora/i18n/catalog_asset.h
 aurora/i18n/format.h
 aurora/i18n/localized_string.h
 aurora/i18n/message_catalog.h
 aurora/i18n/message_id.h
 aurora/i18n/plural.h
 aurora/icon/icon.h
+aurora/icon/icon_asset.h
 aurora/icon/icon_svg.h
 aurora/imperative.h
 aurora/layout/flex.h
@@ -147,6 +154,7 @@ aurora/perf/stopwatch.h
 aurora/perf/trace_writer.h
 aurora/preferences/preferences.h
 aurora/render/dirty_region.h
+aurora/render/font_asset.h
 aurora/render/font_engine.h
 aurora/render/image_cache.h
 aurora/render/offscreen.h

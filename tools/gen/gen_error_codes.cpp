@@ -58,7 +58,7 @@ struct ErrorEntry {
 // other. The declaration order of AURORA_DOMAINS is the order the generated enum (and therefore the toml entry order)
 // follows; the declaration order of AURORA_KINDS doubles as the classification priority: the first kind whose
 // description matches an error owns it, `internal` last as the fallback.
-constexpr std::array<const char *, 29> AURORA_DOMAINS = {
+constexpr std::array<const char *, 30> AURORA_DOMAINS = {
     "general",
     "layout",
     "widget",
@@ -88,6 +88,7 @@ constexpr std::array<const char *, 29> AURORA_DOMAINS = {
     "net",
     "http",
     "ws",
+    "asset",
 };
 constexpr std::array<const char *, 12> AURORA_KINDS = {
     "invalid",   "not-found", "unsupported", "unavailable", "denied", "conflict",
@@ -97,7 +98,7 @@ constexpr std::array<const char *, 4> AURORA_SEVERITIES = {"info", "warning", "e
 
 // Doc text emitted next to each enumerator (codespec/CODING_STANDARDS.md §13.5.2 requires one description per
 // enumerator). Kept parallel to the value arrays above: same order, same length, indexed by the same position.
-constexpr std::array<const char *, 29> AURORA_DOMAIN_DOC = {
+constexpr std::array<const char *, 30> AURORA_DOMAIN_DOC = {
     "cross-module fallback; no specific subsystem owns the error",
     "layout measurement and constraint errors",
     "widget contract and property errors",
@@ -127,6 +128,7 @@ constexpr std::array<const char *, 29> AURORA_DOMAIN_DOC = {
     "network socket layer errors",
     "HTTP client errors",
     "WebSocket errors",
+    "asset path, manifest, source, loader and cache errors",
 };
 constexpr std::array<const char *, 12> AURORA_KIND_DOC = {
     "argument or declaration is syntactically invalid or out of range",
@@ -155,7 +157,7 @@ constexpr std::array<const char *, 4> AURORA_SEVERITY_DOC = {
 // A derivation function would bury the `IO` special case as implicit knowledge inside code; parallel arrays keep it
 // grep-able and reviewable, and mirror the DOC arrays' existing convention. capitalize() below therefore stays
 // reserved for ErrorSeverity, whose names are single-segment words with no per-case exceptions.
-constexpr std::array<const char *, 29> AURORA_DOMAIN_NAMES = {
+constexpr std::array<const char *, 30> AURORA_DOMAIN_NAMES = {
     "General",
     "Layout",
     "Widget",
@@ -185,6 +187,7 @@ constexpr std::array<const char *, 29> AURORA_DOMAIN_NAMES = {
     "Net",
     "Http",
     "Ws",
+    "Asset",
 };
 constexpr std::array<const char *, 12> AURORA_KIND_NAMES = {
     "Invalid",   "NotFound", "Unsupported", "Unavailable", "Denied", "Conflict",

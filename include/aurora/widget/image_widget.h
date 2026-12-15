@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "aurora/asset/asset.h"
 #include "aurora/core/image.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
@@ -169,6 +170,19 @@ class ImageView : public Widget, public ImageViewProps {
         auto r = Image::load(path);
         if (r) {
             return ImageView{std::move(r.value())};
+        }
+        return ImageView{Image{}};
+    }
+
+    /// @brief 便捷工厂：通过 asset manager 加载并解码图片。
+    /// @param manager Asset manager that owns the mounted source.
+    /// @param request Asset request resolved and decoded by the manager.
+    /// @return Instance holding a copy of the decoded image; failure yields an empty bitmap.
+    [[nodiscard]] static auto from_asset(asset::AssetManager &manager, const asset::AssetRequest &request)
+        -> ImageView {
+        auto loaded = manager.load<Image>(request);
+        if (loaded.ok()) {
+            return ImageView{*loaded.value().value};
         }
         return ImageView{Image{}};
     }

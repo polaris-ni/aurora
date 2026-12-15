@@ -48,6 +48,7 @@ enum class ErrorDomain : std::uint8_t {
     Net = 26,  ///< network socket layer errors
     Http = 27,  ///< HTTP client errors
     Ws = 28,  ///< WebSocket errors
+    Asset = 29,  ///< asset path, manifest, source, loader and cache errors
 };
 
 /// @brief failure nature of an error; answers "which layer broke and what action follows". Orthogonal to
@@ -251,6 +252,21 @@ enum class ErrorCode : std::uint16_t {  // NOLINT(*-enum-size)
     WsHandshakeRejected = 166,  ///< ws-handshake-rejected: WebSocket upgrade was refused: '{detail}'
     WsProtocolError = 167,  ///< ws-protocol-error: WebSocket peer violated the frame grammar: '{detail}'
     WsSendQueueFull = 168,  ///< ws-send-queue-full: WebSocket send queue is full: '{detail}'
+    AssetPathInvalid = 169,  ///< asset-path-invalid: Asset path is invalid: '{path}'
+    AssetNotFound = 170,  ///< asset-not-found: Asset not found: '{path}'
+    AssetVariantUnresolved = 171,  ///< asset-variant-unresolved: No asset variant matches the request: '{path}'
+    AssetAmbiguous = 172,  ///< asset-ambiguous: Asset request is ambiguous: '{path}'
+    AssetDuplicateEntry = 173,  ///< asset-duplicate-entry: Duplicate asset entry: '{path}'
+    AssetUnsupportedKind = 174,  ///< asset-unsupported-kind: Asset kind has no registered loader: '{kind}'
+    AssetUnsupportedCodec = 175,  ///< asset-unsupported-codec: Asset pack uses an unsupported codec: '{codec}'
+    AssetSourceUnavailable = 176,  ///< asset-source-unavailable: Asset source is unavailable: '{source}'
+    AssetTooLarge = 177,  ///< asset-too-large: Asset exceeds the size limit: '{path}'
+    AssetLeaseExhausted = 178,  ///< asset-lease-exhausted: Asset lease limit reached
+    AssetManifestCorrupt = 179,  ///< asset-manifest-corrupt: Asset manifest is corrupt: '{detail}'
+    AssetPackCorrupt = 180,  ///< asset-pack-corrupt: Asset pack is corrupt: '{detail}'
+    AssetHashMismatch = 181,  ///< asset-hash-mismatch: Asset hash mismatch: '{path}'
+    AssetDecodeFailed = 182,  ///< asset-decode-failed: Asset decode failed: '{path}'
+    AssetWriteFailed = 183,  ///< asset-write-failed: Asset write failed: '{path}'
 };
 
 /// @brief static metadata row of one error code (everything the catalog knows about it).
@@ -267,7 +283,7 @@ struct ErrorMeta {
 };
 
 /// @brief one ErrorMeta row per codespec/errors.toml entry, indexed by ErrorCode's underlying value.
-inline constexpr std::array<ErrorMeta, 169> AURORA_ERROR_TABLE = {
+inline constexpr std::array<ErrorMeta, 184> AURORA_ERROR_TABLE = {
     {
         {
             .code = ErrorCode::GeneralUnknown,
@@ -2309,6 +2325,174 @@ inline constexpr std::array<ErrorMeta, 169> AURORA_ERROR_TABLE = {
                     "purpose - whether to keep buffering, drop, or close is the caller's decision. Slow the producer "
                     "down or raise the matching WebSocketOptions field",
         },
+        {
+            .code = ErrorCode::AssetPathInvalid,
+            .ident = "AssetPathInvalid",
+            .slug = "asset-path-invalid",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Invalid,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset path is invalid: '{path}'",
+            .hint = "Use lowercase ASCII segments separated by '/', no leading or trailing slash, no '.' or '..', and "
+                    "keep the path at or below 255 bytes",
+        },
+        {
+            .code = ErrorCode::AssetNotFound,
+            .ident = "AssetNotFound",
+            .slug = "asset-not-found",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::NotFound,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset not found: '{path}'",
+            .hint =
+                "Check the logical path and the mounted sources; run aurora_assets list to inspect the manifest view",
+        },
+        {
+            .code = ErrorCode::AssetVariantUnresolved,
+            .ident = "AssetVariantUnresolved",
+            .slug = "asset-variant-unresolved",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::NotFound,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "No asset variant matches the request: '{path}'",
+            .hint = "Check scale, appearance, locale, platform and tags; resolution uses the deterministic fallback "
+                    "chain documented in the asset specification",
+        },
+        {
+            .code = ErrorCode::AssetAmbiguous,
+            .ident = "AssetAmbiguous",
+            .slug = "asset-ambiguous",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Conflict,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset request is ambiguous: '{path}'",
+            .hint = "Two or more variants scored equally; make the request more specific or remove the duplicate",
+        },
+        {
+            .code = ErrorCode::AssetDuplicateEntry,
+            .ident = "AssetDuplicateEntry",
+            .slug = "asset-duplicate-entry",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Conflict,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Duplicate asset entry: '{path}'",
+            .hint = "Ensure each logical path has one kind and each variant appears once; run aurora_assets verify",
+        },
+        {
+            .code = ErrorCode::AssetUnsupportedKind,
+            .ident = "AssetUnsupportedKind",
+            .slug = "asset-unsupported-kind",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Unsupported,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset kind has no registered loader: '{kind}'",
+            .hint = "Register a loader for this kind or request Binary",
+        },
+        {
+            .code = ErrorCode::AssetUnsupportedCodec,
+            .ident = "AssetUnsupportedCodec",
+            .slug = "asset-unsupported-codec",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Unsupported,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset pack uses an unsupported codec: '{codec}'",
+            .hint = "Rebuild the pack with codec=store or enable the matching decoder",
+        },
+        {
+            .code = ErrorCode::AssetSourceUnavailable,
+            .ident = "AssetSourceUnavailable",
+            .slug = "asset-source-unavailable",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Unavailable,
+            .severity = ErrorSeverity::Error,
+            .retryable = true,
+            .message_tpl = "Asset source is unavailable: '{source}'",
+            .hint = "Mount the source, check the path, or use load_async for async-only sources",
+        },
+        {
+            .code = ErrorCode::AssetTooLarge,
+            .ident = "AssetTooLarge",
+            .slug = "asset-too-large",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Exhausted,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset exceeds the size limit: '{path}'",
+            .hint = "Raise max_asset_bytes or use open() for streaming access",
+        },
+        {
+            .code = ErrorCode::AssetLeaseExhausted,
+            .ident = "AssetLeaseExhausted",
+            .slug = "asset-lease-exhausted",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Exhausted,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset lease limit reached",
+            .hint = "Release an existing AssetLease or raise lease_limit / lease_bytes_limit",
+        },
+        {
+            .code = ErrorCode::AssetManifestCorrupt,
+            .ident = "AssetManifestCorrupt",
+            .slug = "asset-manifest-corrupt",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset manifest is corrupt: '{detail}'",
+            .hint = "Regenerate the manifest with aurora_assets scan; do not hand-edit it",
+        },
+        {
+            .code = ErrorCode::AssetPackCorrupt,
+            .ident = "AssetPackCorrupt",
+            .slug = "asset-pack-corrupt",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset pack is corrupt: '{detail}'",
+            .hint = "Run aurora_assets verify and rebuild the pack",
+        },
+        {
+            .code = ErrorCode::AssetHashMismatch,
+            .ident = "AssetHashMismatch",
+            .slug = "asset-hash-mismatch",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset hash mismatch: '{path}'",
+            .hint = "The bytes changed after the manifest was generated; rescan or rebuild the pack",
+        },
+        {
+            .code = ErrorCode::AssetDecodeFailed,
+            .ident = "AssetDecodeFailed",
+            .slug = "asset-decode-failed",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset decode failed: '{path}'",
+            .hint = "Check the media type and the registered loader for this kind",
+        },
+        {
+            .code = ErrorCode::AssetWriteFailed,
+            .ident = "AssetWriteFailed",
+            .slug = "asset-write-failed",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::IO,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset write failed: '{path}'",
+            .hint = "Check that the source is writable and the target directory exists",
+        },
     },
 };
 
@@ -2414,6 +2598,8 @@ constexpr auto to_string(ErrorDomain d) -> std::string_view {
             return "http";
         case ErrorDomain::Ws:
             return "ws";
+        case ErrorDomain::Asset:
+            return "asset";
     }
     return "unknown";
 }

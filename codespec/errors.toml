@@ -8,7 +8,7 @@
 # - slug         : frozen outward contract (e.g. "nav-depth-exceeded"); renaming
 #                  the enum does not affect it; out-of-process (JSON/log/IDE
 #                  tools) only recognize the slug, append-only
-# - domain       : which subsystem to look in (29 values, see the group markers
+# - domain       : which subsystem to look in (30 values, see the group markers
 #                  below). Explicitly declared, never derived from the slug
 #                  prefix: `not-restorable` / `recent-documents` / `system-drag-*`
 #                  all defeat a character-level rule.
@@ -1805,3 +1805,155 @@ severity = "warning"
 retryable = true
 message = "WebSocket send queue is full: '{detail}'"
 hint = "The producer outran the wire: pending outgoing payload reached its byte cap or the queue its entry cap. This refuses only the message that hit the limit and leaves the connection open, on purpose - whether to keep buffering, drop, or close is the caller's decision. Slow the producer down or raise the matching WebSocketOptions field"
+
+# ---- asset: logical asset path, manifest, source, loader and cache errors (15) ----
+
+[[error]]
+enum = "AssetPathInvalid"
+slug = "asset-path-invalid"
+domain = "asset"
+kind = "invalid"
+severity = "error"
+retryable = false
+message = "Asset path is invalid: '{path}'"
+hint = "Use lowercase ASCII segments separated by '/', no leading or trailing slash, no '.' or '..', and keep the path at or below 255 bytes"
+
+[[error]]
+enum = "AssetNotFound"
+slug = "asset-not-found"
+domain = "asset"
+kind = "not-found"
+severity = "error"
+retryable = false
+message = "Asset not found: '{path}'"
+hint = "Check the logical path and the mounted sources; run aurora_assets list to inspect the manifest view"
+
+[[error]]
+enum = "AssetVariantUnresolved"
+slug = "asset-variant-unresolved"
+domain = "asset"
+kind = "not-found"
+severity = "error"
+retryable = false
+message = "No asset variant matches the request: '{path}'"
+hint = "Check scale, appearance, locale, platform and tags; resolution uses the deterministic fallback chain documented in the asset specification"
+
+[[error]]
+enum = "AssetAmbiguous"
+slug = "asset-ambiguous"
+domain = "asset"
+kind = "conflict"
+severity = "error"
+retryable = false
+message = "Asset request is ambiguous: '{path}'"
+hint = "Two or more variants scored equally; make the request more specific or remove the duplicate"
+
+[[error]]
+enum = "AssetDuplicateEntry"
+slug = "asset-duplicate-entry"
+domain = "asset"
+kind = "conflict"
+severity = "error"
+retryable = false
+message = "Duplicate asset entry: '{path}'"
+hint = "Ensure each logical path has one kind and each variant appears once; run aurora_assets verify"
+
+[[error]]
+enum = "AssetUnsupportedKind"
+slug = "asset-unsupported-kind"
+domain = "asset"
+kind = "unsupported"
+severity = "error"
+retryable = false
+message = "Asset kind has no registered loader: '{kind}'"
+hint = "Register a loader for this kind or request Binary"
+
+[[error]]
+enum = "AssetUnsupportedCodec"
+slug = "asset-unsupported-codec"
+domain = "asset"
+kind = "unsupported"
+severity = "error"
+retryable = false
+message = "Asset pack uses an unsupported codec: '{codec}'"
+hint = "Rebuild the pack with codec=store or enable the matching decoder"
+
+[[error]]
+enum = "AssetSourceUnavailable"
+slug = "asset-source-unavailable"
+domain = "asset"
+kind = "unavailable"
+severity = "error"
+retryable = true
+message = "Asset source is unavailable: '{source}'"
+hint = "Mount the source, check the path, or use load_async for async-only sources"
+
+[[error]]
+enum = "AssetTooLarge"
+slug = "asset-too-large"
+domain = "asset"
+kind = "exhausted"
+severity = "error"
+retryable = false
+message = "Asset exceeds the size limit: '{path}'"
+hint = "Raise max_asset_bytes or use open() for streaming access"
+
+[[error]]
+enum = "AssetLeaseExhausted"
+slug = "asset-lease-exhausted"
+domain = "asset"
+kind = "exhausted"
+severity = "error"
+retryable = false
+message = "Asset lease limit reached"
+hint = "Release an existing AssetLease or raise lease_limit / lease_bytes_limit"
+
+[[error]]
+enum = "AssetManifestCorrupt"
+slug = "asset-manifest-corrupt"
+domain = "asset"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Asset manifest is corrupt: '{detail}'"
+hint = "Regenerate the manifest with aurora_assets scan; do not hand-edit it"
+
+[[error]]
+enum = "AssetPackCorrupt"
+slug = "asset-pack-corrupt"
+domain = "asset"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Asset pack is corrupt: '{detail}'"
+hint = "Run aurora_assets verify and rebuild the pack"
+
+[[error]]
+enum = "AssetHashMismatch"
+slug = "asset-hash-mismatch"
+domain = "asset"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Asset hash mismatch: '{path}'"
+hint = "The bytes changed after the manifest was generated; rescan or rebuild the pack"
+
+[[error]]
+enum = "AssetDecodeFailed"
+slug = "asset-decode-failed"
+domain = "asset"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Asset decode failed: '{path}'"
+hint = "Check the media type and the registered loader for this kind"
+
+[[error]]
+enum = "AssetWriteFailed"
+slug = "asset-write-failed"
+domain = "asset"
+kind = "io"
+severity = "error"
+retryable = false
+message = "Asset write failed: '{path}'"
+hint = "Check that the source is writable and the target directory exists"
