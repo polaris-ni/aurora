@@ -10,12 +10,12 @@
 #include <utility>
 #include <vector>
 
-#include "asset_gallery_pack.hpp"
 #include "aurora/asset/asset.h"
 #include "aurora/asset/loader.h"
 #include "aurora/asset/manifest.h"
 #include "aurora/asset/path.h"
 #include "aurora/asset/source.h"
+#include "demo_asset_gallery_pack.h"
 #include "demo_common.h"
 
 namespace {
@@ -52,8 +52,7 @@ auto main() -> int {
         source = dev.value();
         mode = "directory (development tree)";
     } else {
-        auto embedded = au::asset::EmbeddedSource::from_memory(bytes_of(std::span<const std::uint8_t>{
-            au::asset::generated::asset_gallery_pack, au::asset::generated::asset_gallery_pack_size}));
+        auto embedded = au::asset::EmbeddedSource::from_memory(bytes_of(aurora::demo::asset_gallery_pack_bytes()));
         if (embedded.ok()) {
             source = embedded.value();
         }

@@ -36,6 +36,14 @@ auto probe_assets_exe() -> std::string {
 
 auto quote(const std::filesystem::path &path) -> std::string { return "\"" + path.string() + "\""; }
 
+auto exit_code_of(int status) -> int {
+#ifdef _WIN32
+    return status;
+#else
+    return WIFEXITED(status) ? WEXITSTATUS(status) : status;
+#endif
+}
+
 auto run_assets(const std::string &exe, const std::string &args) -> int {
 #ifdef AURORA_PLATFORM_WINDOWS
     constexpr auto null_dev = ">nul 2>&1";
@@ -48,12 +56,7 @@ auto run_assets(const std::string &exe, const std::string &args) -> int {
 #endif
     // Test launches the self-built binary with fixed arguments and test-owned temp paths.
     // NOLINTNEXTLINE(bugprone-command-processor)
-    const int status = std::system(cmd.c_str());
-#ifdef _WIN32
-    return status;
-#else
-    return WIFEXITED(status) ? WEXITSTATUS(status) : status;
-#endif
+    return exit_code_of(std::system(cmd.c_str()));
 }
 
 auto write_text(const std::filesystem::path &file, std::string_view text) -> void {
@@ -163,12 +166,7 @@ AURORA_TEST_CASE(asset_cli_list_embed_watch_and_usage) {
 #endif
     // Test launches the self-built binary with fixed arguments and test-owned temp paths.
     // NOLINTNEXTLINE(bugprone-command-processor)
-    const int list_status = std::system(list_cmd.c_str());
-#ifdef _WIN32
-    AURORA_TEST_CHECK_EQ(list_status, 0);
-#else
-    AURORA_TEST_CHECK(list_status != 0 && WIFEXITED(list_status) && WEXITSTATUS(list_status) == 0);
-#endif
+    AURORA_TEST_CHECK_EQ(exit_code_of(std::system(list_cmd.c_str())), 0);
     const std::string listed = read_text(listing);
     AURORA_TEST_CHECK(listed.find("images/logo.png") != std::string::npos);
     AURORA_TEST_CHECK(listed.find("text/hello.txt") == std::string::npos);

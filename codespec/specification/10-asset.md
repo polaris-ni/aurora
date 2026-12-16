@@ -128,7 +128,7 @@ aurora_embed_asset_pack(<target>
 ```
 
 - 输出路径经 PARENT_SCOPE 变量 `<target>_OUTPUT` 回传；`add_custom_command` 以源树文件列表与 `aurora_assets` 为依赖。
-- `examples/demos/demo_asset_gallery.cpp` 是消费示例：开发态读 `DirectorySource`，发布态读 `EmbeddedSource`（构建期 `scan` 清单 → `pack` → `embed` 生成头）。
+- `examples/demos/demo_asset_gallery.cpp` 是消费示例：开发态读 `DirectorySource`，发布态读 `EmbeddedSource`（构建期 `scan` 清单 → `pack` → `embed` 生成头，再由 AUTO-GENERATED 桥接单元暴露访问函数，demo 源码不直接包含生成头）。
 
 ## 10.12 错误码
 
