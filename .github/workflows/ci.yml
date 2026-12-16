@@ -120,11 +120,14 @@
 #   该探测红过。
 #
 # 编译缓存（ccache-action）：core（Linux/MinGW/clang-cl）、backends（Linux/macOS）、
-#   toggles、asan、tsan、coverage、install 各 job 接入，key 按 job/矩阵名分桶；
+#   toggles、asan、tsan、coverage、install、wasm 各 job 接入，key 按 job/矩阵名分桶；
 #   口径（SLOPPINESS / BASEDIR / NOHASHDIR / 压缩）统一由 cmake/AuroraCcache.cmake
-#   经编译器启动器注入，与本地构建共享同一缓存语义。windows-msvc 走默认 VS 生成器——
-#   VS 生成器不实现编译器启动器，sccache/ccache 均挂不上；试过切 Ninja Multi-Config 接
-#   sccache，实测负收益（PCH 边不可缓存却仍付包装成本），已回退，见该矩阵项注释。
+#   经编译器启动器注入，与本地构建共享同一缓存语义。每次保存都以带时间戳的新 key
+#   落一份、旧代不自动清理，故 ci.yml 尾部有 cache-prune 作业按 key 家族保留最新 1 代
+#   （否则堆满 10 GB 配额后 LRU 会挤掉体积小的 macOS 腿）。windows-msvc 走默认 VS
+#   生成器——VS 生成器不实现编译器启动器，sccache/ccache 均挂不上；试过切 Ninja
+#   Multi-Config 接 sccache，实测负收益（PCH 边不可缓存却仍付包装成本），已回退，见该
+#   矩阵项注释。windows-msvc 的 Release / Debug 拆成两个并行矩阵项，见 core 矩阵注释。
 #   windows-d3d11-glfw 保留 Ninja Multi-Config + sccache（该腿收益成立）。
 #
 # 触发去重（作业 0 gate）：`push: "**"` 与 `pull_request` 对同一分支推送会双跑全家桶。
@@ -314,23 +317,23 @@ jobs:
             cmake-flags: -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DAURORA_UNITY_BUILD=ON
             apt-pkgs: clang
             e2e-expect: ""
-          # MSVC 多配置单腿：VS 生成器一次 configure 同时产出 Release / Debug 两套构建边，
-          # `AURORA_ENABLE_DEBUG=AUTO` 是 `$<CONFIG:Debug,RelWithDebInfo>` genex，多配置天然逐
-          # config 求值。Release 遍（AUTO→OFF，Win32 读回被门控）走通用 Build/Test 步；Debug 遍
-          # （AUTO→ON，类布局不同、Win32 读回可用）由下方「MSVC multi-config」两步追加。
-          # 此前 Release / Debug 是两个矩阵项、各付一遍 checkout+configure；MSVC 本就不接 ccache，
-          # 合并零缓存损失。E2E 期望集按 config 分步声明（Release 空、Debug win32）。
-          # MSVC 单腿：留在 VS 生成器（多配置）。曾试过 Ninja Multi-Config + cl + sccache
-          # 接缓存，实测是负收益——PCH 打开时 sccache 判 1470 条 /Yc、/Yu 边不可缓存，
-          # 却仍要为每条边做一次包装与判定：Release 建 26.2 → 32.7 min，能被缓存的只剩
-          # 316 条三方边（158 命中，省 2–3 min）。关 PCH 换全腿命中更糟（冷建 48 min 以上）。
-          # 结论：这条腿的缓存收益覆盖不了包装成本，缓存交还给 backends 的 d3d11 腿
-          # （同口径下 43.3 → 27.3，收益成立）；本腿回到 VS 生成器吃 MSBuild 的 /FS 与 PCH。
+          # MSVC 多配置：留在 VS 生成器（多配置），Release / Debug 拆成两个并行矩阵项。
+          # 曾合并为单腿串行两遍以省一遍 checkout+configure（MSVC 不接 ccache，合并零缓存
+          # 损失），但慢 runner 上实测 Release 39.7m + Debug 14.8m（run 49813592475），
+          # 串行把关键路径钉在 ~57m；拆并行后墙钟 ≈ max(Release, Debug)，代价是多一个
+          # Windows 并发位与一遍 setup。Debug 的 AURORA_ENABLE_DEBUG=AUTO genex 由 config
+          # 求值，类布局与 Release 不同、Win32 读回可用，E2E 期望 win32；Release 期望空。
+          # sccache 负收益结论（PCH /Yc、/Yu 边不可缓存）见 ARCHITECTURE.md §14.4，勿重试。
           - name: windows-msvc
             os: windows-latest
             build-type: Release
             cmake-flags: "" # 默认 Visual Studio 生成器（多配置）
             e2e-expect: ""
+          - name: windows-msvc-debug
+            os: windows-latest
+            build-type: Debug
+            cmake-flags: "" # 同为 VS 多配置生成器；只编 Debug config
+            e2e-expect: "win32"
           - name: windows-mingw
             os: windows-latest
             build-type: Release
@@ -484,22 +487,6 @@ jobs:
           else
             ctest --test-dir build --output-on-failure -C ${{ matrix.build-type }} -j "$(nproc)"
           fi
-
-      # MSVC 多配置第二遍（Debug）：与 Release 共用同一份 configure（VS 生成器多配置），
-      # AUTO genex 在 Debug 下求值为 ON——DEBUG/PROFILING 宏生效、类布局与 Release 不同，
-      # Win32 读回可用（Hidden 档真实建窗 + 像素读回），故 E2E 期望集为 win32。
-      # 此前是独立矩阵项 windows-msvc-debug，合并后省一遍 checkout+configure。
-      - name: Build (Debug, MSVC multi-config)
-        if: matrix.name == 'windows-msvc'
-        run: cmake --build build --config Debug --parallel
-
-      - name: Test (Debug, MSVC multi-config)
-        if: matrix.name == 'windows-msvc'
-        env:
-          PYTHONUTF8: 1
-          AURORA_E2E_EXPECT: "win32"
-        shell: bash
-        run: ctest --test-dir build --output-on-failure -C Debug -j "$(nproc)"
 
       # AUTO 三态解析判据（原 toggles 的 debug-auto-polarity 腿，configure-only）：
       # 两次 configure 各导出一份编译数据库，只读不编——Release 面零 `-DAURORA_ENABLE_DEBUG`、
@@ -1414,6 +1401,14 @@ jobs:
           # 本地两版都复现不出）。6.0.9 是两遍都能稳定构建出来的版本，故钉住、不做版本试探。
           version: 6.0.9
 
+      # 两遍 build 目录（default / pthreads）此前每轮全冷编。ccache 经 AuroraCcache 的
+      # 编译器启动器包住 em++，与其余腿同一口径；两遍参数不同会在同一缓存里自然分键。
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: wasm
+          max-size: 1.5G
+
       # wasm 口径：只取 Inspector Server（`setup-net-capability-flags` 的 `wasm` flavor 不装也不给
       # TLS provider——Emscripten 侧没有「含 include/ 与 lib/ 的安装根」，硬给即 configure 期 FATAL；
       # 本机实测 Inspector 目标在该配置下能产出 libaurora_inspector_server.a）。
@@ -1452,6 +1447,9 @@ jobs:
 
       - name: Build (pthreads-on)
         run: cmake --build build-wasm-pthreads --parallel
+
+      - name: ccache stats
+        run: ccache --show-stats --verbose || ccache --show-stats
 
       # 这一遍到此为止，**不跑 ctest**：`-pthread` 在 wasm 上是可选产物面（`AURORA_ENABLE_WASM_PTHREADS`
       # 默认 OFF，开了还要求宿主页面 COOP/COEP，否则实例化即失败），而整套 ctest 在这个运行时上会
@@ -2385,3 +2383,29 @@ jobs:
       - name: Summarise per-leg timing
         continue-on-error: true
         run: python3 tools/check/ci_time_report.py --dir timing --summary "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # 11. ccache 代际清理（缓存治理）：ccache-action 每轮以带时间戳的新 key 存一份
+  #     缓存，旧代不会自动消失；它们堆到仓库 10 GB 缓存配额后，LRU 会先挤掉体积小
+  #     的 macOS 腿（实测 macOS 两腿 128–151 MB，次轮直接 No cache found 冷编）。
+  #     本作业在各 ccache 腿跑完后只保留每个 key 家族最新 1 代，删除更早的项；
+  #     只动带 ISO 时间戳后缀的 ccache-* key，cargo-wgpu / sccache 不碰。
+  #     恒不阻断：清理失败（API 抖动）只留在日志里，不影响流水线结论。
+  # ---------------------------------------------------------------------------
+  cache-prune:
+    name: cache prune (housekeeping)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: [core, backends, toggles, tls-providers, asan, asan-graphics, tsan, coverage, wasm, install-consumer]
+    if: ${{ always() && !cancelled() }}
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prune superseded ccache generations
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/ci/prune_actions_caches.py --keep 1 --apply
