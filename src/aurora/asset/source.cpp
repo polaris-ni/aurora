@@ -327,10 +327,14 @@ auto MemorySource::add(const AssetPath &path, AssetKind kind, const AssetVariant
 auto MemorySource::stat(const AssetPath &path, const AssetVariantSpec &variant) const -> Result<AssetStat> {
     std::scoped_lock const lock(mutex_);
     const auto entry_it = entries_.find(std::string(path.str()));
-    if (entry_it == entries_.end() || !entry_it->second.has_value()) {
+    if (entry_it == entries_.end()) {
         return not_found(path);
     }
-    const auto &entry = *entry_it->second;
+    const auto &slot = entry_it->second;
+    if (!slot.has_value()) {
+        return not_found(path);
+    }
+    const auto &entry = *slot;
     const auto *variant_entry = find_variant(entry.meta, variant);
     if (variant_entry == nullptr) {
         return variant_unresolved(path);
@@ -360,10 +364,14 @@ auto MemorySource::read(const AssetPath &path, const AssetVariantSpec &variant, 
     -> Result<std::vector<std::byte>> {
     std::scoped_lock const lock(mutex_);
     const auto entry_it = entries_.find(std::string(path.str()));
-    if (entry_it == entries_.end() || !entry_it->second.has_value()) {
+    if (entry_it == entries_.end()) {
         return not_found(path);
     }
-    const auto &entry = *entry_it->second;
+    const auto &slot = entry_it->second;
+    if (!slot.has_value()) {
+        return not_found(path);
+    }
+    const auto &entry = *slot;
     const auto *variant_entry = find_variant(entry.meta, variant);
     if (variant_entry == nullptr) {
         return variant_unresolved(path);
@@ -384,10 +392,14 @@ auto MemorySource::open(const AssetPath &path, const AssetVariantSpec &variant, 
     {
         std::scoped_lock const lock(mutex_);
         const auto entry_it = entries_.find(std::string(path.str()));
-        if (entry_it == entries_.end() || !entry_it->second.has_value()) {
+        if (entry_it == entries_.end()) {
             return not_found(path);
         }
-        const auto &entry = *entry_it->second;
+        const auto &slot = entry_it->second;
+        if (!slot.has_value()) {
+            return not_found(path);
+        }
+        const auto &entry = *slot;
         kind = entry.meta.kind;
     }
     auto bytes = read(path, variant, expected_hash);
@@ -408,10 +420,14 @@ auto MemorySource::write(const AssetPath &path, const AssetVariantSpec &variant,
     const auto hash = detail::sha256_hex(bytes);
     std::scoped_lock const lock(mutex_);
     const auto entry_it = entries_.find(std::string(path.str()));
-    if (entry_it == entries_.end() || !entry_it->second.has_value()) {
+    if (entry_it == entries_.end()) {
         return not_found(path);
     }
-    auto &entry = *entry_it->second;
+    auto &slot = entry_it->second;
+    if (!slot.has_value()) {
+        return not_found(path);
+    }
+    auto &entry = *slot;
     auto *variant_entry = find_variant(entry.meta, variant);
     if (variant_entry == nullptr) {
         return variant_unresolved(path);
@@ -426,7 +442,7 @@ DirectorySource::DirectorySource(std::filesystem::path root, AssetManifest manif
 
 auto DirectorySource::create(const std::filesystem::path &root, const std::filesystem::path &manifest_path)
     -> Result<std::shared_ptr<DirectorySource>> {
-#if defined(AURORA_PLATFORM_WASM)
+#ifdef AURORA_PLATFORM_WASM
     (void)root;
     (void)manifest_path;
     return source_unavailable("directory", "directory sources are unavailable on wasm");

@@ -118,7 +118,7 @@ AURORA_TEST_CASE(every_domain_and_kind_is_used_by_table_entries) {
         domains.insert(entry.domain);
         kinds.insert(entry.kind);
     }
-    AURORA_TEST_CHECK_EQ(domains.size(), std::size_t{29});
+    AURORA_TEST_CHECK_EQ(domains.size(), std::size_t{30});
     AURORA_TEST_CHECK_EQ(kinds.size(), std::size_t{12});
 }
 

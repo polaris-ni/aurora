@@ -15,6 +15,7 @@
 #include "aurora/asset/asset.h"
 #include "aurora/asset/sha256.h"
 #include "aurora/asset/source.h"
+#include "aurora/core/platform.h"
 #include "aurora/environment/environment.h"
 #include "framework/aurora_test.h"
 
@@ -68,9 +69,15 @@ AURORA_TEST_CASE(memory_source_loads_binary_and_caches) {
     auto again = manager->load<aurora::asset::AssetBytes>(request);
     AURORA_TEST_CHECK(again.ok());
     const auto stats = manager->debug_cache_stats();
+#ifdef AURORA_ENABLE_DEBUG
     AURORA_TEST_CHECK(stats.available);
     AURORA_TEST_CHECK_EQ(stats.entries, std::size_t{1});
     AURORA_TEST_CHECK_EQ(stats.hits, std::size_t{1});
+#else
+    AURORA_TEST_CHECK(!stats.available);
+    AURORA_TEST_CHECK_EQ(stats.entries, std::size_t{0});
+    AURORA_TEST_CHECK_EQ(stats.hits, std::size_t{0});
+#endif
 }
 
 AURORA_TEST_CASE(scale_falls_back_to_smallest_above_request) {
@@ -137,7 +144,7 @@ AURORA_TEST_CASE(lease_uses_independent_budget) {
     const auto factory = [](const aurora::asset::AssetMeta &, std::span<const std::byte>) {
         return aurora::Result<aurora::asset::LeasePayload<int>>{aurora::asset::LeasePayload<int>{
             .handle = std::make_shared<int>(7), .release = [](int &) {}, .cost_bytes = 4}};
-    };
+    };  // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): analyzer misses the release in acquire test below
     auto lease = manager->acquire<int>(aurora::asset::AssetRequest{path}, factory);
     AURORA_TEST_CHECK(lease.ok());
     AURORA_TEST_CHECK_EQ(*lease.value(), 7);
@@ -200,6 +207,9 @@ AURORA_TEST_CASE(memory_document_save_refreshes_manifest) {
 }
 
 AURORA_TEST_CASE(directory_document_save_then_poll_updates_value) {
+#ifdef AURORA_PLATFORM_WASM
+    AURORA_TEST_SKIP("directory sources are unavailable on wasm");
+#endif
     const auto root = std::filesystem::path{aurora::testing::isolation::temp_dir()} / "asset_document";
     std::filesystem::create_directories(root);
     const auto path = path_of("doc.txt");
@@ -237,6 +247,9 @@ AURORA_TEST_CASE(directory_document_save_then_poll_updates_value) {
 }
 
 AURORA_TEST_CASE(poll_reports_logical_path_for_prefixed_mount) {
+#ifdef AURORA_PLATFORM_WASM
+    AURORA_TEST_SKIP("directory sources are unavailable on wasm");
+#endif
     const auto root = std::filesystem::path{aurora::testing::isolation::temp_dir()} / "asset_prefix_poll";
     std::filesystem::create_directories(root);
     const auto old_bytes = bytes_of("old");

@@ -15,6 +15,7 @@
 
 #include "aurora/asset/sha256.h"
 #include "aurora/asset/source.h"
+#include "aurora/core/platform.h"
 #include "framework/aurora_test.h"
 
 namespace aurora::test_cases::utest_asset_source {
@@ -113,6 +114,12 @@ auto write_u64(std::vector<std::byte> &bytes, std::size_t offset, std::uint64_t 
 }  // namespace
 
 AURORA_TEST_CASE(directory_source_reads_and_writes_manifest_assets) {
+#ifdef AURORA_PLATFORM_WASM
+    auto unavailable = aurora::asset::DirectorySource::create(".");
+    AURORA_TEST_CHECK(!unavailable.ok());
+    AURORA_TEST_CHECK_EQ(unavailable.error().code_enum, aurora::ErrorCode::AssetSourceUnavailable);
+    return;
+#endif
     TempDir temp;
     const auto payload = bytes_of("hello");
     const auto hash = hash_of(payload);

@@ -84,9 +84,13 @@ auto emit_text_or_json(const aurora::json::Value &value, bool as_json) -> void {
     }
 }
 
-[[nodiscard]] auto invalid_argument(std::string message) -> Error {
-    return aurora::make_error(ErrorCode::GeneralInvalidArgument, std::move(message));
+[[nodiscard]] auto invalid_argument(const std::string &message) -> Error {
+    return aurora::make_error(ErrorCode::GeneralInvalidArgument, message);
 }
+
+[[nodiscard]] auto is_ascii_alpha(char c) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+[[nodiscard]] auto is_ascii_digit(char c) -> bool { return c >= '0' && c <= '9'; }
 
 [[nodiscard]] auto is_ascii(std::string_view text) -> bool {
     return std::all_of(text.begin(), text.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80U; });
@@ -281,7 +285,7 @@ auto emit_text_or_json(const aurora::json::Value &value, bool as_json) -> void {
         return false;
     }
     for (const char c : first) {
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+        if (!is_ascii_alpha(c)) {
             return false;
         }
     }
@@ -296,7 +300,7 @@ auto emit_text_or_json(const aurora::json::Value &value, bool as_json) -> void {
             return false;
         }
         for (const char c : part) {
-            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+            if (!is_ascii_alpha(c) && !is_ascii_digit(c)) {
                 return false;
             }
         }
@@ -332,6 +336,7 @@ struct ScannedFile {
     std::uint64_t size = 0;
 };
 
+// NOLINTNEXTLINE(bugprone-exception-escape): MSVC unordered_map move constructor is not noexcept
 struct ScanResult {
     std::vector<ScannedFile> files;
     std::vector<asset::AssetEntry> entries;
@@ -817,7 +822,7 @@ struct PackBuildResult {
         return manifest_json.error();
     }
     const auto &manifest_bytes_text = manifest_json.value();
-    const std::uint64_t manifest_size = static_cast<std::uint64_t>(manifest_bytes_text.size());
+    const auto manifest_size = static_cast<std::uint64_t>(manifest_bytes_text.size());
     const std::uint64_t aligned_offset = (AURORA_AUPK_MANIFEST_OFFSET + manifest_size + 15U) / 16U * 16U;
     const std::uint64_t blob_size = offset;
 
@@ -972,16 +977,16 @@ auto cmd_embed(const cli::Arguments &args) -> int {
     text += "#include <cstdint>\n\n";
     text += "namespace aurora::asset::generated {\n\n";
     text += "inline constexpr std::uint8_t " + symbol_arg.value() + "[] = {\n";
-    constexpr std::size_t AURORA_EMBED_COLUMNS = 12;
+    constexpr std::size_t embed_columns = 12;
     for (std::size_t i = 0; i < bytes.value().size(); ++i) {
-        if (i % AURORA_EMBED_COLUMNS == 0) {
+        if (i % embed_columns == 0) {
             text += "    ";
         }
         text += std::to_string(std::to_integer<unsigned int>(bytes.value()[i]));
         if (i + 1 < bytes.value().size()) {
             text += ",";
         }
-        text += (i % AURORA_EMBED_COLUMNS) + 1 == AURORA_EMBED_COLUMNS || i + 1 == bytes.value().size() ? "\n" : " ";
+        text += (i % embed_columns) + 1 == embed_columns || i + 1 == bytes.value().size() ? "\n" : " ";
     }
     if (bytes.value().empty()) {
         text += "    0\n";
@@ -1304,7 +1309,7 @@ auto cmd_extract(const cli::Arguments &args) -> int {
     std::vector<std::byte> bytes;
     const auto total = reader.value()->size();
     bytes.reserve(static_cast<std::size_t>(total));
-    std::vector<std::byte> chunk(64U * 1024U);
+    std::vector<std::byte> chunk(std::size_t{64} * 1024U);
     while (true) {
         auto read = reader.value()->read(chunk);
         if (!read) {

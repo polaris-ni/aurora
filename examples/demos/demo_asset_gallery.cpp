@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,11 +20,11 @@
 
 namespace {
 
-auto bytes_of(const std::uint8_t *data, std::size_t size) -> std::vector<std::byte> {
+auto bytes_of(std::span<const std::uint8_t> data) -> std::vector<std::byte> {
     std::vector<std::byte> out;
-    out.reserve(size);
-    for (std::size_t i = 0; i < size; ++i) {
-        out.push_back(static_cast<std::byte>(data[i]));
+    out.reserve(data.size());
+    for (const std::uint8_t value : data) {
+        out.push_back(static_cast<std::byte>(value));
     }
     return out;
 }
@@ -51,8 +52,8 @@ auto main() -> int {
         source = dev.value();
         mode = "directory (development tree)";
     } else {
-        auto embedded = au::asset::EmbeddedSource::from_memory(
-            bytes_of(au::asset::generated::asset_gallery_pack, au::asset::generated::asset_gallery_pack_size));
+        auto embedded = au::asset::EmbeddedSource::from_memory(bytes_of(std::span<const std::uint8_t>{
+            au::asset::generated::asset_gallery_pack, au::asset::generated::asset_gallery_pack_size}));
         if (embedded.ok()) {
             source = embedded.value();
         }
