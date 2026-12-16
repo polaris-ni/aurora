@@ -541,4 +541,14 @@ class AssetManager {
     std::shared_ptr<Impl> impl_;
 };
 
+/// @brief Process-wide default asset manager with no mounted sources.
+///
+/// Applications inject it through `Environment::with<AssetManager*>(&manager)`
+/// and callers read it back with `environment().get<AssetManager*>()`.
+///
+/// @return Stable singleton reference; mount/unmount on the main thread.
+/// @note Thread: main-thread for mount/poll/manifest
+/// @note Side-effects: first call constructs the singleton
+[[nodiscard]] auto default_asset_manager() -> AssetManager &;
+
 }  // namespace aurora::asset

@@ -5,7 +5,7 @@
 | 变更编号 | CHG-171 |
 | 提出日期 | 2026-12-15 |
 | 当前状态 | 实施中 |
-| 关联需求 | 无 |
+| 关联需求 | SPEC.FEAT.ASSET.PIPELINE.001 |
 | 影响面 | 新增公共模块 asset/（命名空间 `aurora::asset`；5 个公共头 asset.h / path.h / manifest.h / source.h / loader.h + `src/aurora/asset/` 实现）；新增 `AssetManager`、`AssetSource`、`AssetManifest`、loader registry、内部值缓存与四类生命周期；新增 tools/asset CLI 与 cmake/AuroraAssets.cmake；render/、i18n/、icon/ 各增一个资产适配器；`Environment` 经 `with<AssetManager*>` 注入；`ImageView` 增 `from_asset` 静态工厂；`codespec/errors.toml` 新增 `asset` 组；aurora_api.json 与 tools/check/umbrella_manifest.txt 同步。**不改** `Image::load` / `load_svg`、`register_font_memory` / `register_font_file`、`IconRegistry`、`MessageCatalog::load_binary` 的既有语义；不内置任何图标/字体/主题资产；不做加密、签名、DRM；包格式 v1 只做 store，不做压缩。 |
 
 ## 动机
@@ -161,7 +161,7 @@
 
 ### 收束批次：文档、数据与治理
 
-1. 新增子系统规格 codespec/specification/10-asset.md（计划/待建）：清单 schema、包格式、变体打分表、四类生命周期、热重载时序、工具与 CMake 用法、路径命名规范。
+1. 新增子系统规格 codespec/specification/10-asset.md（已落地）：清单 schema、包格式、变体打分表、四类生命周期、热重载时序、工具与 CMake 用法、路径命名规范。
 2. `codespec/ARCHITECTURE.md` §4 增 `asset/` 模块行，§11 增一条设计不变量：资产身份是逻辑路径；内容哈希只做完整性与去重；变体解析必须确定性；租约与文档不得进入值缓存，租约另有独立上限。
 3. `codespec/SPECIFICATIONS.md` §5 增 `SPEC.FEAT.ASSET.PIPELINE.001`，§8.1 文档地图增 10-asset.md；`codespec/CODING_STANDARDS.md` §2 增资产路径命名条目（ASCII、小写、表达含义、变体段保留）。
 4. `codespec/errors.toml` 新增 `asset` 组，重建 error_codes.gen.h、ERROR_CATALOG.md 与 aurora_api.json 的 error_codes 段；aurora_api.json 重建；tools/check/umbrella_manifest.txt 把 5 个新公共头登记进 `[direct]`；CHANGELOG.md 记 Added。

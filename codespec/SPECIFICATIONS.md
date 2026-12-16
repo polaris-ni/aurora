@@ -75,7 +75,7 @@ Aurora 本质上是一个**把 UI 开发变成「结构化数据描述」问题*
 
 ---
 
-## 5 特性清单（需求 ID 体系，50 条）
+## 5 特性清单（需求 ID 体系，51 条）
 
 需求 ID 形如 `SPEC.<类目>.<域>.[<子域>…]<语义短名>.<数字尾>`：全大写、点分割、层级不限，短名多词用连字符。
 类目封闭 6 类（`API` 语言与接口设计原则 / `FEAT` 面向使用者的功能能力 / `QUALITY` 质量不变量与保证 /
@@ -138,6 +138,7 @@ Aurora 本质上是一个**把 UI 开发变成「结构化数据描述」问题*
 | SPEC.TEST.NET.OFFLINE-FIXTURE.001 | 可注入假引擎与离线网络夹具（`FakeEngine` + 条件等待辅助） | 超时、取消、半关闭、TLS 失败等故障可在禁网 CI 内逐值断言，网络行为可验证性不退化 | [`06-app-platform.md`](specification/06-app-platform.md) §8.8、[`ARCHITECTURE.md`](ARCHITECTURE.md) §14 |
 | SPEC.PERF.RUNTIME.FRAME-BUDGET.001 | 量化运行时性能需求（帧预算与分位数口径、按测试环境分桶的结构化读数与同机交错对照） | 跨提交趋势可比对且性能退化可检出，不承诺跨机器绝对数值 | [`08-tooling.md`](specification/08-tooling.md) §7.4、[`GUIDELINE.md`](GUIDELINE.md) §14 |
 | SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001 | 材质效果原语与可回放效果命令（`effects.h` 参数契约：背景滤镜 / 折射 / 颜色矩阵 / 噪声 / 形状阴影（含内阴影与 `spread`）/ 渐变描边 / 椭圆；`PaintKind` 11–16 与 `CmdKind` 效果命令追加不改既有值；`RhiCapabilities` 四个效果能力位，软件后端恒为 `true` 且八枚原语全部落像素，其余后端未实现时逐条计入 `FrameStats::skipped_cmds` 并按命令种类各记一次 `Warn`） | 效果参数以「一份 spec、一条命令、双端同源解释」进入命令流：软件路径是唯一像素基准，`replay(Painter &)` 与 `replay(rhi::RhiBackend &)` 逐位一致；GPU 路径按能力位降级不静默出错；色彩矩阵为首个全量实现的参考效果（sRGB 归一化域计算、恒等矩阵逐位不变快路、强度混合与 `blend_region` 同式），其余七枚原语的像素语义、退化档与既有原语的逐位等价判据见 §11.4 | [`03-layout-render.md`](specification/03-layout-render.md) §11（效果命令与参数契约）、[`04-widget.md`](specification/04-widget.md) 修饰链效果属性、[`07-environment-modifier.md`](specification/07-environment-modifier.md) 效果节点链序、[`ARCHITECTURE.md`](ARCHITECTURE.md) 设计不变量 |
+| SPEC.FEAT.ASSET.PIPELINE.001 | 统一资产管理（`AssetPath` 逻辑路径唯一身份、JSON 清单 schema 1、`AUPK` v1 确定性包、变体打分解析、四类生命周期 `AssetValue`/`AssetReader`/`AssetLease`/`AssetDocument`、目录 / 内存 / 包 / 内嵌来源、热重载、`aurora_assets` 工具与 CMake 助手、`Environment` 经 `with<AssetManager*>` 注入） | AI 能按逻辑路径枚举与加载资产，同一请求在单源 / 多源 / 打包 / 内嵌形态下解析结果一致；路径、清单、包哈希与变体打分全部确定性可校验，热重载走显式 `poll()` 且旧值快照继续有效 | [`10-asset.md`](specification/10-asset.md) §10.1–§10.12（逻辑路径 / 清单 schema / 变体打分 / AUPK v1 / 来源 / 生命周期 / 热重载 / 工具 / CMake） |
 
 ---
 
@@ -215,6 +216,7 @@ Aurora 本质上是一个**把 UI 开发变成「结构化数据描述」问题*
 | [`07-environment-modifier.md`](specification/07-environment-modifier.md) | `environment/` + `theming/` + `i18n/` + `modifier/`：环境注入、媒体查询、窗口装饰、主题、国际化、Modifier；需求 SPEC.FEAT.TOOLING.API-SCHEMA.001 |
 | [`08-tooling.md`](specification/08-tooling.md) | 序列化 / 代码生成 / YAML、控件树检查、Inspector 面板与远程服务、自描述发现、MCP / CLI / LSP、测试原语、日志通道；需求 SPEC.QUALITY.CORE.STRUCTURED-ERROR.001 / SPEC.FEAT.TOOLING.UI-INSPECTOR.001 / SPEC.FEAT.TOOLING.API-SCHEMA.001 / SPEC.FEAT.TOOLING.UI-SERIALIZATION.001 / SPEC.FEAT.TOOLING.RECIPE-DOCS.001 / SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001 / SPEC.FEAT.TOOLING.UI-TO-CODE.001 / SPEC.PERF.RUNTIME.FRAME-BUDGET.001 |
 | [`09-cli.md`](specification/09-cli.md) | `cli/`：argv → 强类型值的声明表驱动解析（GNU/POSIX 语法全集、`cli-*` 错误码、usage / help / schema 派生视图），工具链与 demo 的共用底座；需求 SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001 |
+| [`10-asset.md`](specification/10-asset.md) | `asset/`：逻辑路径、清单 schema 1、变体打分、AUPK v1 包、来源与挂载、四类生命周期与缓存、热重载、适配器、`aurora_assets` 工具与 CMake 助手；需求 SPEC.FEAT.ASSET.PIPELINE.001 |
 
 ### 8.2 顶层文档（`codespec/`）
 
@@ -246,7 +248,7 @@ Aurora 本质上是一个**把 UI 开发变成「结构化数据描述」问题*
 | 完整命名空间 | `aurora::Button` |
 | 推荐别名 | `namespace au = aurora;` → `au::Button` |
 | 头文件 | `#include "aurora/aurora.h"` |
-| CLI 工具 | `aurora components / describe / search / validate / snapshot / render / preview / to-code / to-yaml / schema` |
+| CLI 工具 | `aurora components / describe / search / validate / snapshot / render / preview / to-code / to-yaml / schema`；`aurora_assets scan / pack / embed / verify / list / extract / watch` |
 | MCP 服务 | `aurora_mcp` |
 | LSP 服务 | `aurora_lsp` |
 | API Schema 文件 | `aurora_api.json` |

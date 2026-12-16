@@ -61,6 +61,24 @@ if (AURORA_BUILD_DEMOS)
     # demo_i18n 的外部词表走构建期生成（cmake/AuroraI18n.cmake 的唯一 in-tree 消费 leg，
     # 亦为其用法示范）：强类型 Id / 具名形参构造函数出自 examples/demos/i18n/*.json，
     # 译文不落源码（check_no_cjk_literals 口径：demo 词条全走外部数据）。
+    # demo_asset_gallery 走完整资产管线：scan 产物作为目录源，构建期 pack + embed
+    # 生成的头供发布形态 EmbeddedSource 消费（两者共用同一套加载代码）。
+    if (TARGET demo_asset_gallery AND TARGET aurora_assets)
+        aurora_add_asset_pack(demo_asset_gallery_pack
+                EXCLUDE_FROM_ALL
+                ROOT "${CMAKE_CURRENT_SOURCE_DIR}/examples/demos/assets/asset_gallery")
+        aurora_embed_asset_pack(demo_asset_gallery_embed
+                EXCLUDE_FROM_ALL
+                PACK "${demo_asset_gallery_pack_OUTPUT}"
+                OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/asset_gallery_pack.hpp"
+                SYMBOL "asset_gallery_pack")
+        add_dependencies(demo_asset_gallery_embed demo_asset_gallery_pack)
+        add_dependencies(demo_asset_gallery demo_asset_gallery_embed)
+        target_include_directories(demo_asset_gallery PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+        target_compile_definitions(demo_asset_gallery PRIVATE
+                "AURORA_DEMO_ASSET_GALLERY_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}/examples/demos/assets/asset_gallery\"")
+    endif ()
+
     if (TARGET demo_i18n)
         aurora_i18n_generate(TARGET demo_i18n
                 NAMESPACE demo_i18n::msg

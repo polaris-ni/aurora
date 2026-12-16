@@ -15,6 +15,7 @@
 #include "aurora/asset/asset.h"
 #include "aurora/asset/sha256.h"
 #include "aurora/asset/source.h"
+#include "aurora/environment/environment.h"
 #include "framework/aurora_test.h"
 
 namespace aurora::test_cases::utest_asset_manager {
@@ -259,6 +260,19 @@ AURORA_TEST_CASE(poll_reports_logical_path_for_prefixed_mount) {
     write_text(root / "doc.txt", "new");
     AURORA_TEST_CHECK(manager->poll().ok());
     AURORA_TEST_CHECK(std::find(seen.begin(), seen.end(), "ui/doc.txt") != seen.end());
+}
+
+AURORA_TEST_CASE(default_asset_manager_round_trips_through_environment) {
+    auto &first = aurora::asset::default_asset_manager();
+    auto &second = aurora::asset::default_asset_manager();
+    AURORA_TEST_CHECK(&first == &second);
+
+    const aurora::Environment root;
+    AURORA_TEST_CHECK(root.get<aurora::asset::AssetManager *>() == nullptr);
+    const auto child = root.with<aurora::asset::AssetManager *>(&first);
+    const auto *found = child.get<aurora::asset::AssetManager *>();
+    AURORA_TEST_CHECK(found != nullptr);
+    AURORA_TEST_CHECK(*found == &first);
 }
 
 }  // namespace aurora::test_cases::utest_asset_manager

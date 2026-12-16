@@ -274,6 +274,8 @@ include(AuroraPCHTargets)
 
 # ---- 工具/基准 + 测试 ----
 include(AuroraTools)
+# ---- 资产管理 CLI 与构建下游助手（AuroraAssets.cmake 定义 aurora_assets 目标）----
+include(AuroraAssets)
 include(AuroraTests)
 # ---- i18n 词表生成下游助手（须在 AuroraTools 之后：AURORA_GEN_I18N_EXE 由该模块按工具链落定）----
 include(AuroraI18n)

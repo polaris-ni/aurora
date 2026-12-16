@@ -937,4 +937,9 @@ auto AssetManager::make_erased_reader() const -> ErasedReader {
 
 auto AssetManager::lease_budget() const -> std::shared_ptr<AssetLeaseBudget> { return impl_->lease_budget; }
 
+auto default_asset_manager() -> AssetManager & {
+    static auto manager = AssetManager::create();
+    return *manager;
+}
+
 }  // namespace aurora::asset

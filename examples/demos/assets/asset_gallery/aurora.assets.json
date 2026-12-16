@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "generator": "aurora.asset.manifest/1",
+  "blobs": {
+    "217850912206b2e7b76664c77238b9c72139d407a6dbe2a3eb1b6fa0d774ef3d": {
+      "size": 241,
+      "offset": 0,
+      "codec": "store"
+    },
+    "89854ab31a098175f29c91a121beb3aa800b9ef5fba8562df67216a3dae287a6": {
+      "size": 32,
+      "offset": 0,
+      "codec": "store"
+    }
+  },
+  "assets": [
+    {
+      "path": "images/gallery_icon.svg",
+      "kind": "svg",
+      "media_type": "image/svg+xml",
+      "variants": [
+        {
+          "scale": 1.0,
+          "appearance": "any",
+          "locale": "",
+          "platform": "any",
+          "hash": "217850912206b2e7b76664c77238b9c72139d407a6dbe2a3eb1b6fa0d774ef3d",
+          "source": "images/gallery_icon.svg"
+        }
+      ]
+    },
+    {
+      "path": "text/hello.txt",
+      "kind": "binary",
+      "media_type": "text/plain",
+      "variants": [
+        {
+          "scale": 1.0,
+          "appearance": "any",
+          "locale": "",
+          "platform": "any",
+          "hash": "89854ab31a098175f29c91a121beb3aa800b9ef5fba8562df67216a3dae287a6",
+          "source": "text/hello.txt"
+        }
+      ]
+    }
+  ]
+}
