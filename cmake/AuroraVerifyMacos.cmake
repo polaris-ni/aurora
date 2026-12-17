@@ -189,4 +189,17 @@
                 OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
         target_compile_options(aurora_verify_macos_double_click PRIVATE -fobjc-arc)
         list(APPEND _aurora_verify_targets aurora_verify_macos_double_click)
+
+        # ---- macOS wgpu GPU 栅格（真实 AppKit 窗口 + Metal 离屏直驱）----
+        # 与 Win32/X11/Wayland 三端 wgpu 探针同段结构，宿主动态类型为 WgpuMacOSSurface：
+        # 离屏段经 read_pixels 核对流式纹理逐版本像素与层缓存持久性；窗口段核对多帧
+        # present_root、resize 后继续上屏、gpu_active 保持与软件路径 0 帧（无白闪）。
+        # macOS 无窗口抓屏读回（capture_window 取视图缓存看不到专用 Metal 子层），故 data()
+        # 在 GPU 生效期恒为 nullptr、capture 只验调用可返回，物证由离屏读回 + 帧计数承担。
+        if (AURORA_BACKEND_GPU_WGPU)
+            aurora_add_verify_probe(aurora_verify_macos_wgpu "${_aurora_verify_dir}/macos_wgpu_live_probe.mm"
+                    OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+            target_compile_options(aurora_verify_macos_wgpu PRIVATE -fobjc-arc)
+            list(APPEND _aurora_verify_targets aurora_verify_macos_wgpu)
+        endif ()
     endif ()

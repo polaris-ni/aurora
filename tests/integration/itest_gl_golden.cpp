@@ -24,6 +24,9 @@ namespace au = aurora;
 #ifdef AURORA_BACKEND_GLFW
 
 #include <GLFW/glfw3.h>
+#ifdef AURORA_PLATFORM_MACOS
+#include <CoreGraphics/CoreGraphics.h>
+#endif
 
 #include "aurora/render/rhi/gpu_gl_rhi.h"
 #include "framework/golden.h"
@@ -54,24 +57,53 @@ constexpr std::size_t AURORA_SHADOW_SDF_BUDGET = 320;  // 模糊外环 + 内阴�
 constexpr std::size_t AURORA_BORDER_GRAD_BUDGET = 256;  // 环带羽化与 LUT 半像素对齐残差
 constexpr std::size_t AURORA_ELLIPSE_BUDGET = 256;  // 归一化半径近似 SDF 的边缘覆盖度残差
 
+/// @brief 当前进程是否有可用的显示会话。
+///
+/// macOS 无人值守 / 无 WindowServer 的 CI 会话里，GLFW 的 AppKit 初始化或建窗可能在
+/// 窗口服务器握手处无限阻塞（2026-12-17 `backends (macos-appkit-glfw)` 即在
+/// `itest_gl_golden` 卡住 2 小时后被作业超时取消）。故在触碰 GLFW 之前先用 CoreGraphics
+/// 判断主显示器是否存在；不存在即按无显示环境 SKIP，不再进入 GLFW 初始化。
+[[nodiscard]] auto display_session_available() -> bool {
+#ifdef AURORA_PLATFORM_MACOS
+    const CGDirectDisplayID main_display = CGMainDisplayID();
+    if (main_display == 0U) {
+        return false;
+    }
+    const CGRect bounds = CGDisplayBounds(main_display);
+    return bounds.size.width > 0.0 && bounds.size.height > 0.0;
+#else
+    return true;
+#endif
+}
+
 /// @brief 隐形 3.3 core 上下文宿主：只为 `load_gl` 提供 current 上下文；本 TU 不走 present
 ///        路径（帧缓冲与读回全在 `GpuGlRhi` 自持 FBO 内完成），窗口尺寸取场景上界以免
 ///        `end_frame` 的默认帧缓冲 blit 越界。
 class HiddenGlContext {
   public:
     HiddenGlContext() {
+        if (!display_session_available()) {
+            return;
+        }
         // 无显示环境的失败由 GLFW 写 stderr；本 TU 以 SKIP 如实申报，无需重复播报。
         glfwSetErrorCallback([](int, const char *) {});
         if (glfwInit() == GLFW_FALSE) {
             return;
         }
         inited_ = true;
+        if (glfwGetPrimaryMonitor() == nullptr) {
+            // glfwInit 成功但没有输出设备（无窗口会话的另一种形态）：不进入 glfwCreateWindow。
+            glfwTerminate();
+            inited_ = false;
+            return;
+        }
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
         glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
         glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
         glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-        glfwWindowHint(GLFW_SAMPLES, 4);
+        // 不设置 GLFW_SAMPLES：窗口默认帧缓冲不参与任何绘制/读回，GpuGlRhi 自持 MSAA FBO；
+        // 在无显示会话的虚拟 GPU 上请求 4× MSAA 像素格式只会拖慢/卡住建窗。
         window_ = glfwCreateWindow(320, 200, "itest_gl_golden", nullptr, nullptr);
         if (window_ == nullptr) {
             glfwTerminate();
@@ -118,6 +150,9 @@ class HiddenGlContext {
 // constexpr 模板函数复刻不了，宏形态是本测试框架下的唯一拼写（与 death_test.h 的 skip 宏同口径）。
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define AURORA_ITEST_GL_GPU_OR_SKIP(ctx, gpu)                                                             \
+    if (!display_session_available()) {                                                                   \
+        AURORA_TEST_SKIP("no WindowServer display session (headless/unattended), skipping GL golden");    \
+    }                                                                                                     \
     HiddenGlContext ctx;                                                                                  \
     if (!(ctx).ok()) {                                                                                    \
         AURORA_TEST_SKIP("no display environment (hidden window open failed), skipping GL golden");       \

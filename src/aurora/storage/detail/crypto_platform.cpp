@@ -1,12 +1,12 @@
 // ============================================================================
 // crypto_platform.cpp — 存储加密的平台密码学原语实现
 // ----------------------------------------------------------------------------
-// 四分支：Windows（CNG + DPAPI）/ 非 macOS unix（dlopen libcrypto）/ macOS（如实
-// 报告缺失）/ 其余（如实报告缺失）。POSIX 采用 dlopen 而非链接时依赖：libcrypto 在
-// Linux 发行版里几乎恒在，但把它写进构建依赖会让「一个可选的存储加密」反向拖进一整
-// 套密码学库；同时 macOS 上它并非系统库，且 macOS 26 的 dyld 对第三方签名的 libcrypto
-// 强制 abort（见下方 AURORA_STORAGE_LIBCRYPTO 注释），故 macOS 不走该路径。
-// EVP_* 全部以不透明句柄交互，故自声明原型不会与库内结构布局耦合。
+// 四分支：Windows（CNG + DPAPI）/ 非 macOS unix（dlopen libcrypto）/ macOS（CommonCrypto
+// AES-256-ECB 单块原语 + 仓内 GHASH 组合的 AES-256-GCM，密钥库走 Keychain）/ 其余（如实
+// 报告缺失）。POSIX 采用 dlopen 而非链接时依赖：libcrypto 在 Linux 发行版里几乎恒在，但把
+// 它写进构建依赖会让「一个可选的存储加密」反向拖进一整套密码学库；同时 macOS 上它并非系统
+// 库，且 macOS 26 的 dyld 对第三方签名的 libcrypto 强制 abort（见下方 AURORA_STORAGE_LIBCRYPTO
+// 注释），故 macOS 不走该路径。EVP_* 全部以不透明句柄交互，故自声明原型不会与库内结构布局耦合。
 // ============================================================================
 
 #include "aurora/storage/detail/crypto_platform.h"
@@ -27,10 +27,10 @@
 
 // libcrypto dlopen 路径只启用非 macOS 的 unix：macOS 26 的 dyld 把第三方签名的
 // libcrypto 判为「unsafe way」加载并强制 abort 整个进程（CI runner 实证，进程级
-// 不可捕获，本地无此环境），故 macOS 对 cipher 如实报告缺失；真实现（CommonCrypto
-// / Keychain）按 ARCHITECTURE.md §4.8 待另行落地。random_bytes / secure_zero 的 POSIX
+// 不可捕获，本地无此环境），故 macOS 密码学原语改走系统 CommonCrypto（见下方 macOS
+// 分支），密钥库走 Keychain（Security.framework）。random_bytes / secure_zero 的 POSIX
 // 实现不涉及 dlopen，macOS 照常使用；Linux 密钥库另行 dlopen libsecret（见下方
-// AURORA_STORAGE_LIBSECRET），macOS 无对应分支。
+// AURORA_STORAGE_LIBSECRET）。
 #if defined(AURORA_PLATFORM_UNIX) && !defined(AURORA_PLATFORM_WASM) && !defined(AURORA_PLATFORM_MACOS)
 #define AURORA_STORAGE_LIBCRYPTO
 #endif
@@ -55,6 +55,12 @@
 // clang-format on
 #elif defined(AURORA_STORAGE_LIBCRYPTO) || defined(AURORA_STORAGE_LIBSECRET)
 #include <dlfcn.h>
+#endif
+
+#ifdef AURORA_PLATFORM_MACOS
+#include <CommonCrypto/CommonCryptor.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <Security/Security.h>
 #endif
 
 namespace aurora::storage::detail {
@@ -220,6 +226,207 @@ class EvpCtx {
     const LibCrypto *lib_ = nullptr;
     void *ctx_ = nullptr;
 };
+
+#elif defined(AURORA_PLATFORM_MACOS)
+
+// CommonCrypto 的公开头只有 ECB/CBC/CTR 等分组模式，没有 GCM 模式（`CCCryptorGCM*` 不在公开
+// SDK 头里）。这里用 AES-256-ECB 单块原语构造 GCTR 计数器流，并按 NIST SP 800-38D 的位反射
+// 乘法实现 GHASH，二者组合成标准 AES-256-GCM（96 位 nonce / 128 位标签 / AAD 参与认证），
+// 产物与 Windows CNG / OpenSSL 腿逐字节一致。
+constexpr std::size_t AURORA_AES_BLOCK_BYTES = 16;
+// GHASH 约简常量 R = 11100001 || 0^120 在位反射表示下的高 64 位。
+constexpr std::uint64_t AURORA_GHASH_R_HI = 0xE100000000000000ULL;
+
+/// @brief CommonCrypto AES-ECB 单块加密上下文（RAII，可复用同一上下文逐块加密）。
+class AesEcbCipher {
+  public:
+    explicit AesEcbCipher(std::span<const std::uint8_t, AURORA_GCM_KEY_BYTES> key) {
+        const CCCryptorStatus status =
+            CCCryptorCreateWithMode(kCCEncrypt, kCCModeECB, kCCAlgorithmAES, ccNoPadding, nullptr, key.data(),
+                                    key.size(), nullptr, 0, 0, 0, &cryptor_);
+        ok_ = status == kCCSuccess && cryptor_ != nullptr;
+    }
+    ~AesEcbCipher() {
+        if (cryptor_ != nullptr) {
+            CCCryptorRelease(cryptor_);
+        }
+    }
+    AesEcbCipher(const AesEcbCipher &) = delete;
+    auto operator=(const AesEcbCipher &) -> AesEcbCipher & = delete;
+    AesEcbCipher(AesEcbCipher &&) = delete;
+    auto operator=(AesEcbCipher &&) -> AesEcbCipher & = delete;
+
+    [[nodiscard]] auto ok() const -> bool { return ok_; }
+
+    /// @brief 加密一个 16 字节块（ECB 单块原语）。
+    [[nodiscard]] auto encrypt_block(const std::uint8_t *in, std::uint8_t *out) const -> bool {
+        if (!ok_) {
+            return false;
+        }
+        std::size_t moved = 0;
+        const CCCryptorStatus status =
+            CCCryptorUpdate(cryptor_, in, AURORA_AES_BLOCK_BYTES, out, AURORA_AES_BLOCK_BYTES, &moved);
+        return status == kCCSuccess && moved == AURORA_AES_BLOCK_BYTES;
+    }
+
+  private:
+    mutable CCCryptorRef cryptor_ = nullptr;
+    bool ok_ = false;
+};
+
+/// @brief 读大端 64 位整数。
+[[nodiscard]] auto read_be64(std::span<const std::uint8_t> bytes) -> std::uint64_t {
+    std::uint64_t value = 0;
+    for (std::size_t i = 0; i < 8U; ++i) {
+        value = (value << 8U) | static_cast<std::uint64_t>(bytes[i]);
+    }
+    return value;
+}
+
+/// @brief 写大端 64 位整数。
+void write_be64(std::span<std::uint8_t> bytes, std::uint64_t value) {
+    for (std::size_t i = 8U; i-- > 0U;) {
+        bytes[i] = static_cast<std::uint8_t>(value & 0xFFU);
+        value >>= 8U;
+    }
+}
+
+/// @brief GF(2^128) 乘法（NIST SP 800-38D Algorithm 1，位反射表示）：`x <- x * y`。
+void ghash_multiply(std::uint64_t &x_hi, std::uint64_t &x_lo, std::uint64_t y_hi, std::uint64_t y_lo) {
+    std::uint64_t z_hi = 0;
+    std::uint64_t z_lo = 0;
+    std::uint64_t v_hi = y_hi;
+    std::uint64_t v_lo = y_lo;
+    for (std::size_t bit_index = 0; bit_index < 128U; ++bit_index) {
+        const std::uint64_t word = bit_index < 64U ? x_hi : x_lo;
+        const auto shift = static_cast<unsigned>(63U - (bit_index < 64U ? bit_index : bit_index - 64U));
+        const std::uint64_t bit_mask = 0ULL - ((word >> shift) & 1ULL);
+        z_hi ^= v_hi & bit_mask;
+        z_lo ^= v_lo & bit_mask;
+        const std::uint64_t lsb_mask = 0ULL - (v_lo & 1ULL);
+        const std::uint64_t next_lo = (v_lo >> 1U) | (v_hi << 63U);
+        v_hi = (v_hi >> 1U) ^ (AURORA_GHASH_R_HI & lsb_mask);
+        v_lo = next_lo;
+    }
+    x_hi = z_hi;
+    x_lo = z_lo;
+}
+
+/// @brief GHASH 累加器：吸收 AAD / 密文块并产出 16 字节认证摘要。
+class Ghash {
+  public:
+    explicit Ghash(std::span<const std::uint8_t, AURORA_AES_BLOCK_BYTES> h)
+        : h_hi_(read_be64(h.first<8>())), h_lo_(read_be64(h.subspan<8, 8>())) {}
+
+    void update_block(std::span<const std::uint8_t, AURORA_AES_BLOCK_BYTES> block) {
+        hi_ ^= read_be64(block.first<8>());
+        lo_ ^= read_be64(block.subspan<8, 8>());
+        ghash_multiply(hi_, lo_, h_hi_, h_lo_);
+    }
+
+    void update_bytes(std::span<const std::uint8_t> bytes) {
+        while (bytes.size() >= AURORA_AES_BLOCK_BYTES) {
+            update_block(bytes.first<AURORA_AES_BLOCK_BYTES>());
+            bytes = bytes.subspan(AURORA_AES_BLOCK_BYTES);
+        }
+        if (!bytes.empty()) {
+            std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> tail{};
+            std::memcpy(tail.data(), bytes.data(), bytes.size());
+            update_block(tail);
+        }
+    }
+
+    void update_lengths(std::size_t aad_bytes, std::size_t cipher_bytes) {
+        std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> lengths{};
+        std::span<std::uint8_t, AURORA_AES_BLOCK_BYTES> length_bytes{lengths};
+        write_be64(length_bytes.first<8>(), static_cast<std::uint64_t>(aad_bytes) * 8U);
+        write_be64(length_bytes.subspan<8, 8>(), static_cast<std::uint64_t>(cipher_bytes) * 8U);
+        update_block(lengths);
+    }
+
+    [[nodiscard]] auto finish() const -> std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> {
+        std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> out{};
+        std::span<std::uint8_t, AURORA_AES_BLOCK_BYTES> out_bytes{out};
+        write_be64(out_bytes.first<8>(), hi_);
+        write_be64(out_bytes.subspan<8, 8>(), lo_);
+        return out;
+    }
+
+  private:
+    std::uint64_t hi_ = 0;
+    std::uint64_t lo_ = 0;
+    std::uint64_t h_hi_ = 0;
+    std::uint64_t h_lo_ = 0;
+};
+
+/// @brief 只读字节视图转换（`std::byte` → `uint8_t`，两者布局同构）。
+[[nodiscard]] auto as_u8(std::span<const std::byte> bytes) -> std::span<const std::uint8_t> {
+    return {reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size()};  // NOLINT(*-reinterpret-cast)
+}
+
+/// @brief 计算 GCM 标签：GHASH_H(AAD || C || len) XOR E_K(J0)。
+[[nodiscard]] auto gcm_tag(const AesEcbCipher &aes, std::span<const std::uint8_t, AURORA_GCM_NONCE_BYTES> nonce,
+                           std::span<const std::uint8_t> aad, std::span<const std::byte> cipher,
+                           std::array<std::uint8_t, AURORA_GCM_TAG_BYTES> &tag) -> bool {
+    std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> zero{};
+    std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> h{};
+    if (!aes.encrypt_block(zero.data(), h.data())) {
+        return false;
+    }
+    Ghash ghash(h);
+    ghash.update_bytes(aad);
+    ghash.update_bytes(as_u8(cipher));
+    ghash.update_lengths(aad.size(), cipher.size());
+    const auto digest = ghash.finish();
+
+    std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> j0{};
+    std::memcpy(j0.data(), nonce.data(), nonce.size());
+    j0[AURORA_AES_BLOCK_BYTES - 1] = 1U;  // 96 位 nonce：J0 = nonce || 0^31 || 1
+    std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> mask{};
+    if (!aes.encrypt_block(j0.data(), mask.data())) {
+        return false;
+    }
+    std::transform(digest.begin(), digest.end(), mask.begin(), tag.begin(),
+                   [](std::uint8_t left, std::uint8_t right) { return static_cast<std::uint8_t>(left ^ right); });
+    return true;
+}
+
+/// @brief GCTR：以 inc32(J0)=2 为起始计数器做 AES-CTR 加解密（异或同一密钥流）。
+[[nodiscard]] auto gcm_ctr_xor(const AesEcbCipher &aes, std::span<const std::uint8_t, AURORA_GCM_NONCE_BYTES> nonce,
+                               std::span<const std::byte> in, std::span<std::byte> out) -> bool {
+    if (out.size() != in.size()) {
+        return false;
+    }
+    // 32 位计数器回绕上限（约 64 GiB 量级），存储载荷远达不到，超过即如实失败。
+    constexpr std::size_t max_gctr_bytes = (0xFFFFFFFFULL - 1ULL) * AURORA_AES_BLOCK_BYTES;
+    if (in.size() > max_gctr_bytes) {
+        return false;
+    }
+    std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> counter{};
+    std::span<std::uint8_t, AURORA_AES_BLOCK_BYTES> counter_bytes{counter};
+    std::memcpy(counter.data(), nonce.data(), nonce.size());
+    counter_bytes[AURORA_AES_BLOCK_BYTES - 1] = 2U;  // nonce || 00000002
+    std::size_t offset = 0;
+    while (offset < in.size()) {
+        std::array<std::uint8_t, AURORA_AES_BLOCK_BYTES> stream{};
+        std::span<const std::uint8_t, AURORA_AES_BLOCK_BYTES> stream_bytes{stream};
+        if (!aes.encrypt_block(counter.data(), stream.data())) {
+            return false;
+        }
+        const std::size_t chunk = std::min(in.size() - offset, AURORA_AES_BLOCK_BYTES);
+        for (std::size_t i = 0; i < chunk; ++i) {
+            out[offset + i] = in[offset + i] ^ std::byte{stream_bytes[i]};
+        }
+        offset += chunk;
+        for (std::size_t i = AURORA_AES_BLOCK_BYTES; i-- > AURORA_GCM_NONCE_BYTES;) {
+            counter_bytes[i] = static_cast<std::uint8_t>(counter_bytes[i] + 1U);
+            if (counter_bytes[i] != 0U) {
+                break;
+            }
+        }
+    }
+    return true;
+}
 
 #else
 
@@ -408,6 +615,162 @@ void release_gerror(const SecretServiceApi &api, GError **error) {
 
 #endif
 
+#ifdef AURORA_PLATFORM_MACOS
+
+constexpr const char *AURORA_KEYCHAIN_SERVICE = "org.aurora.StorageMasterKey";
+constexpr const char *AURORA_KEYCHAIN_PROBE_ACCOUNT = "org.aurora.StorageMasterKey.probe";
+
+/// @brief CoreFoundation 对象所有权包装（move-only，析构 CFRelease）。
+template <typename T>
+class CfOwned {
+  public:
+    explicit CfOwned(T ref = nullptr) : ref_(ref) {}
+    ~CfOwned() {
+        if (ref_ != nullptr) {
+            CFRelease(ref_);
+        }
+    }
+    CfOwned(const CfOwned &) = delete;
+    auto operator=(const CfOwned &) -> CfOwned & = delete;
+    CfOwned(CfOwned &&other) noexcept : ref_(other.ref_) { other.ref_ = nullptr; }
+    auto operator=(CfOwned &&other) noexcept -> CfOwned & {
+        if (this != &other) {
+            if (ref_ != nullptr) {
+                CFRelease(ref_);
+            }
+            ref_ = other.ref_;
+            other.ref_ = nullptr;
+        }
+        return *this;
+    }
+
+    [[nodiscard]] auto get() const -> T { return ref_; }
+
+  private:
+    T ref_ = nullptr;
+};
+
+/// @brief UTF-8 字符串 → CFStringRef（失败回空引用）。
+[[nodiscard]] auto make_cf_string(const std::string &text) -> CfOwned<CFStringRef> {
+    const auto *bytes = reinterpret_cast<const UInt8 *>(text.data());  // NOLINT(*-reinterpret-cast)
+    CFStringRef ref = CFStringCreateWithBytes(kCFAllocatorDefault, bytes, static_cast<CFIndex>(text.size()),
+                                              kCFStringEncodingUTF8, static_cast<Boolean>(0));
+    return CfOwned<CFStringRef>{ref};
+}
+
+/// @brief 构造 Keychain generic password 查询字典（class + service + account）。
+[[nodiscard]] auto make_keychain_query(const std::string &account) -> CfOwned<CFMutableDictionaryRef> {
+    CFMutableDictionaryRef dict = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks,
+                                                            &kCFTypeDictionaryValueCallBacks);
+    if (dict == nullptr) {
+        return CfOwned<CFMutableDictionaryRef>{nullptr};
+    }
+    CfOwned<CFMutableDictionaryRef> query{dict};
+    auto service = make_cf_string(AURORA_KEYCHAIN_SERVICE);
+    auto account_ref = make_cf_string(account);
+    if (service.get() == nullptr || account_ref.get() == nullptr) {
+        return CfOwned<CFMutableDictionaryRef>{nullptr};
+    }
+    CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
+    CFDictionarySetValue(query.get(), kSecAttrService, service.get());
+    CFDictionarySetValue(query.get(), kSecAttrAccount, account_ref.get());
+    return query;
+}
+
+/// @brief 串行化 Keychain 的「首用创建」路径，避免同进程多线程同时写条目。
+[[nodiscard]] auto macos_keychain_mutex() -> std::mutex & {
+    static std::mutex mutex;
+    return mutex;
+}
+
+/// @brief 默认 Keychain 当前是否可用（查询一条探针账号：不存在也算可用，锁死 / 无默认 Keychain / 交互被拒
+///        则如实不可用）。
+[[nodiscard]] auto keychain_available() -> bool {
+    static const bool AVAILABLE = []() -> bool {
+        auto query = make_keychain_query(AURORA_KEYCHAIN_PROBE_ACCOUNT);
+        if (query.get() == nullptr) {
+            return false;
+        }
+        CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
+        CFDictionarySetValue(query.get(), kSecMatchLimit, kSecMatchLimitOne);
+        CFTypeRef result = nullptr;
+        const OSStatus status = SecItemCopyMatching(query.get(), &result);
+        CfOwned<CFTypeRef> owned{result};
+        return status == errSecSuccess || status == errSecItemNotFound;
+    }();
+    return AVAILABLE;
+}
+
+/// @brief 按 account 从默认 Keychain 取回主密钥。
+[[nodiscard]] auto macos_keystore_load(const std::string &path, std::span<std::uint8_t, AURORA_GCM_KEY_BYTES> key)
+    -> KeyFileStatus {
+    auto query = make_keychain_query(path);
+    if (query.get() == nullptr) {
+        return KeyFileStatus::Corrupt;
+    }
+    CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
+    CFDictionarySetValue(query.get(), kSecMatchLimit, kSecMatchLimitOne);
+    CFTypeRef raw = nullptr;
+    const OSStatus status = SecItemCopyMatching(query.get(), &raw);
+    CfOwned<CFTypeRef> result{raw};
+    if (status == errSecItemNotFound) {
+        return KeyFileStatus::Missing;
+    }
+    if (status != errSecSuccess || raw == nullptr || CFGetTypeID(raw) != CFDataGetTypeID()) {
+        return KeyFileStatus::Corrupt;
+    }
+    const auto *const data = static_cast<CFDataRef>(raw);
+    const CFIndex length = CFDataGetLength(data);
+    if (length < 0 || static_cast<std::size_t>(length) != key.size()) {
+        return KeyFileStatus::Corrupt;
+    }
+    CFDataGetBytes(data, CFRangeMake(0, length), key.data());
+    return KeyFileStatus::Ok;
+}
+
+/// @brief 生成主密钥并写入默认 Keychain；并发首用撞上重名条目时取回既有密钥而不是覆盖。
+[[nodiscard]] auto macos_keystore_create(const std::string &path, std::span<std::uint8_t, AURORA_GCM_KEY_BYTES> key)
+    -> KeyFileStatus {
+    std::array<std::uint8_t, AURORA_GCM_KEY_BYTES> fresh{};
+    if (!random_bytes(fresh)) {
+        return KeyFileStatus::Corrupt;
+    }
+    auto attributes = make_keychain_query(path);
+    CfOwned<CFDataRef> value{CFDataCreate(kCFAllocatorDefault, fresh.data(), static_cast<CFIndex>(fresh.size()))};
+    if (attributes.get() == nullptr || value.get() == nullptr) {
+        secure_zero(fresh);
+        return KeyFileStatus::Corrupt;
+    }
+    CFDictionarySetValue(attributes.get(), kSecValueData, value.get());
+    CFDictionarySetValue(attributes.get(), kSecAttrLabel, CFSTR("Aurora storage master key"));
+
+    const std::scoped_lock lock(macos_keychain_mutex());
+    const OSStatus status = SecItemAdd(attributes.get(), nullptr);
+    if (status == errSecDuplicateItem) {
+        secure_zero(fresh);
+        const KeyFileStatus existing = macos_keystore_load(path, key);
+        return existing == KeyFileStatus::Ok ? KeyFileStatus::Ok : KeyFileStatus::Corrupt;
+    }
+    if (status != errSecSuccess) {
+        secure_zero(fresh);
+        return KeyFileStatus::Corrupt;
+    }
+    std::memcpy(key.data(), fresh.data(), fresh.size());
+    secure_zero(fresh);
+    return KeyFileStatus::Ok;
+}
+
+/// @brief 删除指定 account 的 Keychain 条目。
+void macos_keystore_delete(const std::string &path) {
+    auto query = make_keychain_query(path);
+    if (query.get() == nullptr) {
+        return;
+    }
+    (void)SecItemDelete(query.get());
+}
+
+#endif  // AURORA_PLATFORM_MACOS
+
 // DPAPI 的密钥封装产物仍落盘，文件读写只在 Windows 分支使用；其它平台由 Secret Service
 // 或「缺位」承担，故这里按平台剔除，避免未使用函数告警。
 #ifdef AURORA_PLATFORM_WINDOWS
@@ -470,6 +833,8 @@ auto cipher_backend_name() -> const char * {
     return "bcrypt";
 #elif defined(AURORA_STORAGE_LIBCRYPTO)
     return "libcrypto";
+#elif defined(AURORA_PLATFORM_MACOS)
+    return "commoncrypto";
 #else
     return "none";
 #endif
@@ -481,6 +846,9 @@ auto keystore_backend_name() -> const char * {
 #elif defined(AURORA_STORAGE_LIBSECRET)
     // 名字与可用位保持一致：libsecret 未装载或会话总线缺失时如实回 `none`。
     return keystore_available() ? "secret-service" : "none";
+#elif defined(AURORA_PLATFORM_MACOS)
+    // 名字与可用位保持一致：默认 Keychain 不可达（无默认 Keychain / 锁死 / 交互被拒）时如实回 `none`。
+    return keystore_available() ? "keychain" : "none";
 #else
     return "none";
 #endif
@@ -491,6 +859,13 @@ auto cipher_available() -> bool {
     return aes_gcm_algorithm() != nullptr;
 #elif defined(AURORA_STORAGE_LIBCRYPTO)
     return lib_crypto() != nullptr;
+#elif defined(AURORA_PLATFORM_MACOS)
+    static const bool AVAILABLE = []() -> bool {
+        constexpr std::array<std::uint8_t, AURORA_GCM_KEY_BYTES> probe_key{};
+        AesEcbCipher probe(probe_key);
+        return probe.ok();
+    }();
+    return AVAILABLE;
 #else
     return false;
 #endif
@@ -502,8 +877,10 @@ auto keystore_available() -> bool {
 #elif defined(AURORA_STORAGE_LIBSECRET)
     // 只看「能不能预期找到 Secret Service」：libsecret 可解析且会话总线在。
     return secret_service_api() != nullptr && secret_service_environment_ready();
+#elif defined(AURORA_PLATFORM_MACOS)
+    return keychain_available();
 #else
-    return false;  // macOS Keychain：待建（见 ARCHITECTURE.md §4.8）
+    return false;
 #endif
 }
 
@@ -595,6 +972,20 @@ auto gcm_seal(std::span<const std::uint8_t, AURORA_GCM_KEY_BYTES> key,
         return false;
     }
     return lib->ctx_ctrl(ctx.get(), AURORA_EVP_CTRL_GCM_GET_TAG, static_cast<int>(tag.size()), tag.data()) == 1;
+#elif defined(AURORA_PLATFORM_MACOS)
+    AesEcbCipher aes(key);
+    if (!aes.ok()) {
+        return false;
+    }
+    if (!gcm_ctr_xor(aes, nonce, pt, ct)) {
+        return false;
+    }
+    std::array<std::uint8_t, AURORA_GCM_TAG_BYTES> computed{};
+    if (!gcm_tag(aes, nonce, aad, ct, computed)) {
+        return false;
+    }
+    std::copy(computed.begin(), computed.end(), tag.begin());
+    return true;
 #else
     (void)key;
     (void)nonce;
@@ -666,6 +1057,27 @@ auto gcm_open(std::span<const std::uint8_t, AURORA_GCM_KEY_BYTES> key,
     }
     // GCM 的认证在 final 里做：只有它返回 1 才说明标签匹配。
     return lib->decrypt_final(ctx.get(), nullptr, &len) == 1;
+#elif defined(AURORA_PLATFORM_MACOS)
+    AesEcbCipher aes(key);
+    if (!aes.ok()) {
+        return false;
+    }
+    std::array<std::uint8_t, AURORA_GCM_TAG_BYTES> expected{};
+    if (!gcm_tag(aes, nonce, aad, ct, expected)) {
+        return false;
+    }
+    // 先验标签再解密：标签不匹配时不向输出缓冲写入任何明文。
+    std::uint8_t diff = 0;
+    std::span<const std::uint8_t> expected_bytes{expected};
+    std::span<const std::uint8_t> tag_bytes{tag};
+    for (std::size_t i = 0; i < tag_bytes.size(); ++i) {
+        diff = static_cast<std::uint8_t>(static_cast<unsigned>(diff) | (static_cast<unsigned>(expected_bytes[i]) ^
+                                                                        static_cast<unsigned>(tag_bytes[i])));
+    }
+    if (diff != 0) {
+        return false;
+    }
+    return gcm_ctr_xor(aes, nonce, ct, pt);
 #else
     (void)key;
     (void)nonce;
@@ -700,6 +1112,11 @@ auto keystore_load(const std::string &path, std::span<std::uint8_t, AURORA_GCM_K
     return ok ? KeyFileStatus::Ok : KeyFileStatus::Corrupt;
 #elif defined(AURORA_STORAGE_LIBSECRET)
     return secret_keystore_load(path, key);
+#elif defined(AURORA_PLATFORM_MACOS)
+    if (!keychain_available()) {
+        return KeyFileStatus::Unavailable;
+    }
+    return macos_keystore_load(path, key);
 #else
     (void)path;
     (void)key;
@@ -725,10 +1142,27 @@ auto keystore_create(const std::string &path, std::span<std::uint8_t, AURORA_GCM
     return written ? KeyFileStatus::Ok : KeyFileStatus::Corrupt;
 #elif defined(AURORA_STORAGE_LIBSECRET)
     return secret_keystore_create(path, key);
+#elif defined(AURORA_PLATFORM_MACOS)
+    if (!keychain_available()) {
+        return KeyFileStatus::Unavailable;
+    }
+    return macos_keystore_create(path, key);
 #else
     (void)path;
     (void)key;
     return KeyFileStatus::Unavailable;
+#endif
+}
+
+auto keystore_delete(const std::string &path) -> void {
+#ifdef AURORA_PLATFORM_WINDOWS
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+#elif defined(AURORA_PLATFORM_MACOS)
+    macos_keystore_delete(path);
+#else
+    // Linux Secret Service 条目由会话密钥环生命周期管理；其余平台无密钥库，无需处理。
+    (void)path;
 #endif
 }
 

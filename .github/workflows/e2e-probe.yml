@@ -12,14 +12,15 @@
 #                    WGL 通用驱动无法建 GPU 上下文
 #   ubuntu-latest  : X11 ✓（35ms）、GLFW ✓（1245ms，llvmpipe 软件 GL；GLFW 源码构建
 #                    需补 wayland-scanner 等 Wayland 依赖）
-#   macos-latest   : GLFW ✗——无人值守会话无窗口系统；AppKit 后端从未在该 runner 上
-#                    跑过一次，本轮起本 job 把 AppKit 编进来一并探（结论待本次实测）
+#   macos-latest   : GLFW ✗——无人值守会话无窗口系统；AppKit 后端现由 backends 作业的
+#                    tools/verify/run_macos_probes.sh 在每次 CI 实测（无窗口会话时探针如实记
+#                    SKIP），本 job 保留手动触发以复测窗口会话能力漂移
 #
 # 平台 × 后端矩阵（沿用实测口径）：
 #   windows-latest : Win32（GDI）+ D3D11 + GLFW，Hidden 档
 #   ubuntu-latest  : X11 + GLFW（xvfb-run 虚拟显示）
 #   macos-latest   : AppKit + GLFW（macOS runner 无人值守会话，验证结果供回归对照；
-#                    期望集仍为空，AppKit 是否可用以本 job 日志为准再决定是否进取望集）
+#                    期望集仍为空，AppKit 真实建窗结果以 backends 探针与本 job 日志为准）
 #
 # 构建配置显式 -DAURORA_ENABLE_DEBUG=ON：Surface::data() 读回在 Win32 家族 / X11 /
 # Wayland / wgpu 回退帧 / GLFW-GPU 上受该宏门控（Release AUTO 不注入即不可读回，
@@ -131,10 +132,10 @@ jobs:
       - name: Build runner
         run: cmake --build build --target aurora_test_runner
 
-      # macOS runner 的 GLFW 无人值守建窗实测不可用（无窗口系统会话），AppKit 侧此前从未在该 runner 上
-      # 试过一次。期望集仍置空（不声明 AURORA_E2E_EXPECT）：后端兑现不了就走 skip 分支、本 job 只作
-      # 回归对照；一旦日志显示 AppKit 真实建窗 + 读回成功，再把 `macos` 写进期望集，让「兑现不了」
-      # 从静默跳过变成失败——判据必须来自实测，不来自猜测。
+      # macOS runner 的 GLFW 无人值守建窗实测不可用（无窗口系统会话）；AppKit 侧的自动探针现由
+      # backends 作业的 run_macos_probes.sh 覆盖（无窗口会话时如实记 SKIP）。期望集仍置空（不声明
+      # AURORA_E2E_EXPECT）：后端兑现不了就走 skip 分支、本 job 保留手动触发作回归对照；一旦日志
+      # 显示 AppKit 真实建窗 + 读回成功，再把 `macos` 写进期望集——判据来自实测，不来自猜测。
       - name: Probe real-window render + readback (Hidden)
         run: ./build/aurora_test_runner --run=etest_smoke_render --verbose
 

@@ -37,6 +37,7 @@
 | `tools/verify/macos_surface_live_probe.mm` | `aurora_verify_macos_surface` | **macOS AppKit** Surface 真机判据：软件上屏与帧缓冲、逻辑/物理尺寸、几何与显示器 id、OS 明暗跟随、运行期显隐与置顶、`capture_window` 内容视图缓存截图，以及**装饰档位映射**（`Borderless` 保住原生边缘缩放、`Frameless` 无缩放）——本模块只在 TC-WINDOW-025 就装饰档位段立判据，其余段由 `specification/08-tooling.md` §7.5 登记（探针，非 demo） |
 | `tools/verify/macos_ax_live_probe.mm` | `aurora_verify_macos_ax` | **macOS AppKit** 的无障碍桥投影读回（协议面 `accessibilityChildren` / `accessibilityHitTest:` / `accessibilityPerformPress` + 已授权 `AXUIElement` 客户端加强腿），见 TC-WINDOW-023（探针，非 demo） |
 | `tools/verify/macos_os_input_live_probe.mm` | `aurora_verify_macos_os_input` | **macOS** 的 OS 级输入注入判据：同进程 AppKit 事件队列（`[NSApp postEvent:]`）驱动指针点击与键盘字符两条通道，判据取控件语义状态 + 语义盒区域像素；已授予辅助功能授权时追加 `CGEvent` 全局注入加强腿，未授权时如实申报不可用并复核「静默无效」形态（探针，非 demo），见 TC-WINDOW-024 |
+| `tools/verify/macos_wgpu_live_probe.mm` | `aurora_verify_macos_wgpu` | **macOS AppKit + Metal** 的 wgpu 宿主接线判据：`create_window(MacOSOptions{renderer=GpuWgpu})` 后动态类型为 `WgpuMacOSSurface`、`gpu_backend()` 名称与能力位契约、离屏 `WgpuRhi` 流式纹理逐版本与层缓存冷 / 暖帧 `read_pixels` 像素核对、真窗口多帧 `present_root` 后 `frame_count()` 递增且 `gpu_active()` 保持、`software_present_count()==0`、`data()==nullptr`、`set_size(640×480)` 后继续上屏（GPU 模式无 CPU 帧读回为 wgpu 家族共性边界，`capture_window` 只验调用可返回）；`--interactive` 人工目视旋转色块（探针，非 demo） |
 
 **第三个载体的构建口径与前两个不同，须单独构建目录**（探针受两个开关门控，二者在本模块的默认
 `build/` 里都不满足，故前两个载体的构建步骤不能覆盖它）：

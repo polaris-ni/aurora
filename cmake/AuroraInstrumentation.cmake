@@ -78,7 +78,9 @@ if (AURORA_ENABLE_COVERAGE)
 
     # 覆盖率终端摘要：Linux/macOS 走 gcov + tools/coverage/coverage_report.sh；
     # Windows 走 tools/coverage/coverage_report.ps1；Clang 走 LLVM 原生
-    # source-based（llvm-profdata merge + llvm-cov report，tools/coverage/coverage_report_llvm.ps1）。
+    # source-based（llvm-profdata merge + llvm-cov report/export，Windows 用
+    # tools/coverage/coverage_report_llvm.ps1，POSIX 用 coverage_report_llvm.sh 产
+    # CSV + HTML）。
     # 用法：cmake -S . -B build -DAURORA_ENABLE_COVERAGE=ON ... && cmake --build build --target coverage
     # coverage target 必须先构建被测对象（runner + 静态校验所需的生成器/JSON 聚合），
     # 否则全新构建目录下 ctest 全部 Not Run（runner 不存在）、registry/校验类用例假红。
@@ -87,16 +89,28 @@ if (AURORA_ENABLE_COVERAGE)
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         # LLVM_PROFILE_FILE 用 %p（pid）模板：ctest 并行多进程各写独立 .profraw，不互相覆盖。
         get_filename_component(_aurora_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-        add_custom_target(coverage
-                COMMAND ${CMAKE_COMMAND} -E env "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/aurora-%p.profraw"
-                ${CMAKE_CTEST_COMMAND} --output-on-failure -LE e2e
-                COMMAND powershell -NoProfile -ExecutionPolicy Bypass
-                -File "${AURORA_SOURCE_DIR}/tools/coverage/coverage_report_llvm.ps1"
-                -BuildDir "${CMAKE_BINARY_DIR}"
-                -SrcRoot "${AURORA_SOURCE_DIR}"
-                -LlvmBin "${_aurora_llvm_bin}"
-                WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-                COMMENT "Running ctest then aggregating llvm-cov line coverage (terminal summary, no HTML)")
+        if (WIN32)
+            add_custom_target(coverage
+                    COMMAND ${CMAKE_COMMAND} -E env "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/aurora-%p.profraw"
+                    ${CMAKE_CTEST_COMMAND} --output-on-failure -LE e2e
+                    COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+                    -File "${AURORA_SOURCE_DIR}/tools/coverage/coverage_report_llvm.ps1"
+                    -BuildDir "${CMAKE_BINARY_DIR}"
+                    -SrcRoot "${AURORA_SOURCE_DIR}"
+                    -LlvmBin "${_aurora_llvm_bin}"
+                    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+                    COMMENT "Running ctest then aggregating llvm-cov line coverage (terminal summary, no HTML)")
+        else ()
+            # macOS / Linux Clang：脚本自行按 LlvmBin → PATH → xcrun 解析工具链
+            # （macOS 的 /usr/bin/c++ 旁边没有 llvm-profdata，须回落 CommandLineTools）。
+            add_custom_target(coverage
+                    COMMAND ${CMAKE_COMMAND} -E env "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/aurora-%p.profraw"
+                    ${CMAKE_CTEST_COMMAND} --output-on-failure -LE e2e
+                    COMMAND bash "${AURORA_SOURCE_DIR}/tools/coverage/coverage_report_llvm.sh"
+                    "${CMAKE_BINARY_DIR}" "${AURORA_SOURCE_DIR}" "${_aurora_llvm_bin}"
+                    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+                    COMMENT "Running ctest then aggregating llvm-cov line coverage (terminal + CSV + HTML)")
+        endif ()
     else ()
         if (WIN32)
             add_custom_target(coverage

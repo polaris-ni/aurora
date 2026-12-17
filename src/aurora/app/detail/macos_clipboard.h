@@ -22,6 +22,8 @@
 //    `clear()` 仍走 `pbcopy` 空输入重写（门面既有实现）。
 //
 // 门控与 `macos_recent_documents.h` 同款：macOS 平台宏 ∧ 后端宏；其它平台本文件编译为空 TU。
+#include <cstdint>
+
 #include "aurora/core/platform.h"
 
 #if defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)

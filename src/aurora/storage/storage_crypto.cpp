@@ -91,8 +91,8 @@ auto AesGcmSealer::from_keystore(const std::filesystem::path &key_file) -> Resul
         zeroize(key);
         const char *why =
             status == detail::KeyFileStatus::Unavailable
-                ? "no platform keystore available (macOS Keychain is not wired yet; on Linux the Secret Service "
-                  "session or libsecret is unavailable)"
+                ? "no platform keystore available (on Linux the Secret Service session or libsecret is "
+                  "unavailable; on macOS the default keychain is unavailable or locked)"
                 : "the master key entry exists but cannot be unsealed (another user's entry, or the keystore "
                   "state was reset)";
         return Result<std::shared_ptr<AesGcmSealer>>{make_error(

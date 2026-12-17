@@ -99,6 +99,9 @@ class WgpuMacOSSurface final : public Surface {
     /// @brief 窗口当前逻辑尺寸（转发内嵌宿主）。
     /// @return 窗口尺寸（设备无关像素）。
     [[nodiscard]] auto size() const -> Size override { return host_->size(); }
+    /// @brief 设置窗口逻辑尺寸（转发内嵌宿主；含尺寸缓存同步与 swapchain 下一帧重建）。
+    /// @param s 目标逻辑尺寸（设备无关像素）。
+    auto set_size(Size s) -> void override { host_->set_size(s); }
     /// @brief 窗口当前 DPI 缩放因子（转发内嵌宿主，Retina 下为 2.0）。
     /// @return 缩放因子，1.0 表示无缩放。
     [[nodiscard]] auto scale_factor() const -> float override { return host_->scale_factor(); }

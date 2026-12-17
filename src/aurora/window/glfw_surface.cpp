@@ -17,6 +17,7 @@
 // `macro-usage` 建议换 constexpr，但 GLFW 判的是「该宏是否已定义」，常量无法满足，故同厂商命名
 // 一并豁免。
 #define GL_SILENCE_DEPRECATION 1  // NOLINT(*-identifier-naming,*-macro-usage)
+#include <CoreGraphics/CoreGraphics.h>
 #include <OpenGL/gl.h>
 #else
 #include <GL/gl.h>
@@ -113,11 +114,31 @@ auto glfw_live_surfaces() -> int & {
     return count;
 }
 
+/// @brief macOS 当前会话是否有可用的主显示器。
+///
+/// 无人值守 / 无 WindowServer 的 macOS CI 会话里，GLFW 的 AppKit 初始化或建窗可能在
+/// 窗口服务器握手处无限阻塞（实测 `backends (macos-appkit-glfw)` 的 GL golden 用例因此
+/// 卡死至作业超时）。没有主显示器即没有可建窗的图形会话，提前按无显示环境失败返回。
+[[nodiscard]] auto macos_display_session_available() -> bool {
+#ifdef AURORA_PLATFORM_MACOS
+    const CGDirectDisplayID main_display = CGMainDisplayID();
+    if (main_display == 0U) {
+        return false;
+    }
+    const CGRect bounds = CGDisplayBounds(main_display);
+    return bounds.size.width > 0.0 && bounds.size.height > 0.0;
+#else
+    return true;
+#endif
+}
+
 /// @brief 取得一个 GLFW 使用期：计数由 0 起跳时才真正 `glfwInit`。
 /// @throw std::runtime_error GLFW 初始化失败（无显示环境 / 无可用 GL 驱动）。
 auto glfw_acquire() -> void {
-    if (glfw_live_surfaces() == 0 && glfwInit() == 0) {
-        throw std::runtime_error("GlfwSurface: glfwInit failed");
+    if (glfw_live_surfaces() == 0) {
+        if (!macos_display_session_available() || glfwInit() == 0) {
+            throw std::runtime_error("GlfwSurface: glfwInit failed");
+        }
     }
     ++glfw_live_surfaces();
 }

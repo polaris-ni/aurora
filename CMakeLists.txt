@@ -234,8 +234,11 @@ if (WIN32)
 endif ()
 # SystemConfiguration / CoreFoundation：同一采集腿的 macOS 分支读动态存储里的系统代理，
 # 与后端无关（AURORA_BACKEND_MACOS 关闭时该腿照样编译），故挂在顶层。
+# Security：存储静态加密的 Keychain 密钥库腿（src/aurora/storage/detail/crypto_platform.cpp）
+# 与 TLS 系统栈都会引用，与后端无关，故同样挂在顶层（CommonCrypto 属 libSystem，无需额外链接）。
 if (APPLE)
-    target_link_libraries(aurora PUBLIC "-framework SystemConfiguration" "-framework CoreFoundation")
+    target_link_libraries(aurora PUBLIC "-framework Security" "-framework SystemConfiguration"
+            "-framework CoreFoundation")
 endif ()
 
 # ---- 图片编解码器外部库（libjpeg-turbo / libwebp / wuffs）----

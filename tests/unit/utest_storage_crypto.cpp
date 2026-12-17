@@ -3,6 +3,7 @@
 /// 测试说明: 存储静态加密——能力查询与后端命名、内置 AES-256-GCM 封存器（宿主密钥与密钥库两路）、
 ///           随机 nonce、明文不落盘、篡改与跨记录挪用被拒、错误主密钥的显式报错、自定义封存器接管
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "aurora/core/result.h"
+#include "aurora/storage/detail/crypto_platform.h"
 #include "aurora/storage/fs_backend.h"
 #include "aurora/storage/storage.h"
 #include "aurora/storage/storage_crypto.h"
@@ -124,6 +126,56 @@ class XorTestSealer final : public aus::StorageSealer {
     }
 };
 
+/// @brief 十六进制文本 → 字节数组（NIST 已知答案向量用；奇数长度或非法字符回空）。
+[[nodiscard]] auto hex_bytes(std::string_view hex) -> std::vector<std::uint8_t> {
+    auto nibble = [](char c) -> int {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        }
+        if (c >= 'A' && c <= 'F') {
+            return c - 'A' + 10;
+        }
+        return -1;
+    };
+    std::vector<std::uint8_t> out;
+    if (hex.size() % 2U != 0U) {
+        return out;
+    }
+    out.reserve(hex.size() / 2U);
+    for (std::size_t i = 0; i < hex.size(); i += 2U) {
+        const int hi = nibble(hex[i]);
+        const int lo = nibble(hex[i + 1U]);
+        if (hi < 0 || lo < 0) {
+            return {};
+        }
+        out.push_back(static_cast<std::uint8_t>((static_cast<unsigned>(hi) << 4U) | static_cast<unsigned>(lo)));
+    }
+    return out;
+}
+
+/// @brief 把字节向量拷进定长 std::array（长度不符时由调用方先行断言）。
+template <std::size_t N>
+[[nodiscard]] auto fixed_bytes(const std::vector<std::uint8_t> &bytes) -> std::array<std::uint8_t, N> {
+    std::array<std::uint8_t, N> out{};
+    if (bytes.size() == N) {
+        std::memcpy(out.data(), bytes.data(), N);
+    }
+    return out;
+}
+
+/// @brief 把字节向量拷进定长 std::array<std::byte>（长度不符时由调用方先行断言）。
+template <std::size_t N>
+[[nodiscard]] auto fixed_byte_bytes(const std::vector<std::uint8_t> &bytes) -> std::array<std::byte, N> {
+    const auto raw = fixed_bytes<N>(bytes);
+    std::array<std::byte, N> out{};
+    std::transform(raw.begin(), raw.end(), out.begin(),
+                   [](std::uint8_t value) { return static_cast<std::byte>(value); });
+    return out;
+}
+
 /// @brief 带静态加密的临时存储选项（宿主给定密钥，故不依赖平台密钥库）。
 [[nodiscard]] auto sealed_options(const std::filesystem::path &root, std::uint8_t seed) -> aus::FilesystemOptions {
     aus::FilesystemOptions opts;
@@ -148,7 +200,88 @@ AURORA_TEST_CASE(capabilities_name_their_backends) {
     AURORA_TEST_REQUIRE_TRUE(caps.keystore_backend != nullptr);
     AURORA_TEST_CHECK_EQ(caps.cipher, std::string_view{caps.cipher_backend} != "none");
     AURORA_TEST_CHECK_EQ(caps.keystore, std::string_view{caps.keystore_backend} != "none");
+#ifdef AURORA_PLATFORM_MACOS
+    // macOS 走系统 CommonCrypto，密钥库在默认 Keychain 可用时必须是 keychain（不可用时名字与可用位一致为 none）。
+    AURORA_TEST_CHECK_EQ(std::string_view{caps.cipher_backend}, std::string_view{"commoncrypto"});
+    if (caps.keystore) {
+        AURORA_TEST_CHECK_EQ(std::string_view{caps.keystore_backend}, std::string_view{"keychain"});
+    }
+#endif
     AURORA_TEST_PRINTF_ERR("caps: done");
+}
+
+AURORA_TEST_CASE(aes_gcm_matches_nist_sp800_38d_known_answer_vectors) {
+    if (!aus::storage_crypto_capabilities().cipher) {
+        AURORA_TEST_SKIP("no AES-256-GCM backend on this platform");
+    }
+    namespace detail = aurora::storage::detail;
+
+    // NIST GCM Test Case 13（AES-256，96 位 IV，空明文 / 空 AAD）：标签必须逐字节一致。
+    {
+        const auto key = fixed_bytes<32>(hex_bytes("0000000000000000000000000000000000000000000000000000000000000000"));
+        const auto nonce = fixed_bytes<12>(hex_bytes("000000000000000000000000"));
+        std::array<std::uint8_t, 16> tag{};
+        AURORA_TEST_REQUIRE_TRUE(detail::gcm_seal(key, nonce, {}, {}, {}, tag));
+        const auto expected = fixed_bytes<16>(hex_bytes("530f8afbc74536b9a963b4f1c4cb738b"));
+        AURORA_TEST_CHECK_TRUE(tag == expected);
+    }
+
+    // NIST GCM Test Case 14（AES-256，单块 16 字节零明文）：密文与标签都必须一致。
+    {
+        const auto key = fixed_bytes<32>(hex_bytes("0000000000000000000000000000000000000000000000000000000000000000"));
+        const auto nonce = fixed_bytes<12>(hex_bytes("000000000000000000000000"));
+        std::array<std::byte, 16> pt{};
+        std::array<std::byte, 16> ct{};
+        std::array<std::uint8_t, 16> tag{};
+        AURORA_TEST_REQUIRE_TRUE(detail::gcm_seal(key, nonce, {}, pt, ct, tag));
+        const auto expected_ct = fixed_byte_bytes<16>(hex_bytes("cea7403d4d606b6e074ec5d3baf39d18"));
+        const auto expected_tag = fixed_bytes<16>(hex_bytes("d0d1c8a799996bf0265b98b5d48ab919"));
+        AURORA_TEST_CHECK_TRUE(ct == expected_ct);
+        AURORA_TEST_CHECK_TRUE(tag == expected_tag);
+        std::array<std::byte, 16> opened{};
+        AURORA_TEST_REQUIRE_TRUE(detail::gcm_open(key, nonce, {}, ct, tag, opened));
+        AURORA_TEST_CHECK_TRUE(opened == std::array<std::byte, 16>{});
+        auto bad_tag = tag;
+        bad_tag[0] ^= 1U;
+        AURORA_TEST_CHECK_FALSE(detail::gcm_open(key, nonce, {}, ct, bad_tag, opened));
+    }
+
+    // NIST GCM Test Case 15（AES-256，60 字节明文 + 20 字节 AAD，96 位 IV）：多块 GCTR 与 GHASH 同时受检。
+    {
+        const auto key = fixed_bytes<32>(hex_bytes("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308"));
+        const auto nonce = fixed_bytes<12>(hex_bytes("cafebabefacedbaddecaf888"));
+        const auto pt_bytes = hex_bytes(
+            "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b"
+            "525b16aedf5aa0de657ba637b39");
+        const auto aad = hex_bytes("feedfacedeadbeeffeedfacedeadbeefabaddad2");
+        const auto expected_ct = hex_bytes(
+            "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828"
+            "838c5f61e6393ba7a0abcc9f662");
+        const auto expected_tag = hex_bytes("76fc6ece0f4e1768cddf8853bb2d551b");
+        AURORA_TEST_REQUIRE_EQ(pt_bytes.size(), static_cast<std::size_t>(60));
+        AURORA_TEST_REQUIRE_EQ(aad.size(), static_cast<std::size_t>(20));
+        AURORA_TEST_REQUIRE_EQ(expected_ct.size(), pt_bytes.size());
+        AURORA_TEST_REQUIRE_EQ(expected_tag.size(), static_cast<std::size_t>(16));
+
+        const auto pt_array = fixed_byte_bytes<60>(pt_bytes);
+        const auto expected_ct_array = fixed_byte_bytes<60>(expected_ct);
+        const auto expected_tag_array = fixed_bytes<16>(expected_tag);
+        std::array<std::byte, 60> pt{};
+        std::memcpy(pt.data(), pt_bytes.data(), pt.size());
+        std::array<std::byte, 60> ct{};
+        std::array<std::uint8_t, 16> tag{};
+        AURORA_TEST_REQUIRE_TRUE(detail::gcm_seal(key, nonce, aad, pt, ct, tag));
+        AURORA_TEST_CHECK_TRUE(pt == pt_array);
+        AURORA_TEST_CHECK_TRUE(ct == expected_ct_array);
+        AURORA_TEST_CHECK_TRUE(tag == expected_tag_array);
+        std::array<std::byte, 60> opened{};
+        AURORA_TEST_REQUIRE_TRUE(detail::gcm_open(key, nonce, aad, ct, tag, opened));
+        AURORA_TEST_CHECK_TRUE(opened == pt);
+        // AAD 改动一位也必须拒绝（AAD 参与 GHASH）。
+        std::vector<std::uint8_t> bad_aad = aad;
+        bad_aad[0] ^= 0xFFU;
+        AURORA_TEST_CHECK_FALSE(detail::gcm_open(key, nonce, bad_aad, ct, tag, opened));
+    }
 }
 
 AURORA_TEST_CASE(host_key_seals_and_unseals_with_marker) {
@@ -227,9 +360,10 @@ AURORA_TEST_CASE(keystore_master_key_persists_across_instances) {
     const auto dir = make_case_dir("keystore");
     const auto key_file = dir / "master.key";
     const auto caps = aus::storage_crypto_capabilities();
+    aus::detail::keystore_delete(key_file.string());
     auto first = aus::AesGcmSealer::from_keystore(key_file);
     AURORA_TEST_REQUIRE_TRUE(first.ok());
-    // 只有落盘型密钥库（Windows DPAPI）才会产生密钥文件；Linux Secret Service 的标识不落盘。
+    // 只有落盘型密钥库（Windows DPAPI）才会产生密钥文件；Linux Secret Service 与 macOS Keychain 的标识不落盘。
     if (std::string_view{caps.keystore_backend} == "dpapi") {
         AURORA_TEST_CHECK_TRUE(std::filesystem::exists(key_file));
     }
@@ -246,6 +380,8 @@ AURORA_TEST_CASE(keystore_master_key_persists_across_instances) {
     auto unsealed_marker = std::uint8_t{0U};
     (void)second.value()->unseal(sealed.value(), "rec", &unsealed_marker);
     AURORA_TEST_CHECK_EQ(unsealed_marker, static_cast<std::uint8_t>(1));
+    // macOS 清理本次用例写入 Keychain 的条目；其它平台该调用为空操作或删除密钥文件。
+    aus::detail::keystore_delete(key_file.string());
 }
 
 AURORA_TEST_CASE(keystore_source_seals_store_and_reopens) {
@@ -257,6 +393,8 @@ AURORA_TEST_CASE(keystore_source_seals_store_and_reopens) {
         AURORA_TEST_SKIP("no AES-256-GCM backend on this platform");
     }
     const auto dir = make_case_dir("keystore-store");
+    const auto key_file = dir / ".aurora_master.key";
+    aus::detail::keystore_delete(key_file.string());
     aus::FilesystemOptions opts;
     opts.root = dir;
     opts.encryption.enabled = true;
@@ -275,6 +413,7 @@ AURORA_TEST_CASE(keystore_source_seals_store_and_reopens) {
     auto again = reopened.value().get("greeting");
     AURORA_TEST_REQUIRE_TRUE(again.ok());
     AURORA_TEST_CHECK_EQ(again.value().at("secret")->as_or<std::string>(""), std::string{AURORA_SECRET});
+    aus::detail::keystore_delete(key_file.string());
 }
 
 AURORA_TEST_CASE(sealed_store_hides_plaintext_on_disk_and_reopens) {
