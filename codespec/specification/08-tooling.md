@@ -1121,6 +1121,13 @@ Emscripten 下仍强制排除 `tests/e2e/`）；install-consumer 作业只验证
   控件翻转并落进新帧像素。该腿与 Win32 的 `post_click` 同侧（投递侧绕过 OS 输入流，管线后半段
   单独取证）；`os_input.h` 是纯 C++ 编译面，ObjC++ 消息发送语法与 ARC 落不进去，故这一腿只在
   `.mm` 探针里——与 a11y 通道的「协议面探针 + 已授权客户端加强腿」完全同构。
+- **已授权不等于可注入：加强腿另有一道前台态门**（CI 实测口径）：无人值守会话里
+  `AXIsProcessTrusted()` 可以为真、`cg_click` 也返回成功，但 `kCGHIDEventTap` 全局注入没有前台
+  接收方，事件被静默丢弃、控件状态纹丝不动。故 `aurora_verify_macos_os_input` 在 `raise()` +
+  `focus_window()` 之后读 `[NSApp isActive]` 与 `isKeyWindow`：任一为假即带原因记 `SKIP`，并打印
+  `app_active` / `window_key` / `visible` 三枚状态供取证；两者皆真后仍不翻转才判 `FAIL`。这是
+  「环境性静默丢弃」与「管线断裂」的分界，不是把失败冒充通过。该门只约束全局注入腿，上面的
+  AppKit 队列腿按事件自带的 `windowNumber:` 派发，其 `state` 行仍只供判读、不立判据。
 - **macOS 队列注入须先落一枚 priming 点击**（实测前提，非优化）：`NSView` 默认
   `acceptsFirstMouse:` 为 NO，窗口未取得激活态时 AppKit 把落在本进程的第一次 `mouseDown:` 用作
   「点击获焦」而**不转发给视图**——无铺垫时同一份判据十轮里两三次首点丢失，失败集合恒为「首点

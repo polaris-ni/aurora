@@ -507,7 +507,9 @@ struct X11Api {
 /// `Surface::focus_window()`，对应 Win32 侧的 `BringWindowToTop` / `SetForegroundWindow`）——
 /// 本腿**没有** Win32 那样的落点复核守卫：从纯 C++ 侧读不到 AppKit 的窗口框，
 /// `CGWindowListCopyWindowInfo` 又需要屏幕录制授权（另一枚独立 TCC 权限）。因此该腿只在
-/// 已授权、且调用方确认自己刚抬升过目标时成立；环境竞争（别的窗口压在落点上）会以「状态未
+/// 已授权、且调用方确认自己刚抬升过目标并取得前台态时成立；无人值守会话下投递虽返回成功
+/// 却没有前台接收方，这类环境性静默丢弃由探针在 raise/focus 后加前台态门带原因记 SKIP
+/// （见 `aurora_verify_macos_os_input`），其余环境竞争（别的窗口压在落点上）仍以「状态未
 /// 翻转」的真实失败暴露，不静默跳过。
 /// @param global_px 屏幕全局物理像素点（左上原点；由语义盒中心 × scale 加窗口原点得出）
 [[nodiscard]] inline auto cg_click(Point global_px) -> Result<void> {
