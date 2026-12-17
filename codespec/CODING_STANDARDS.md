@@ -357,7 +357,8 @@
 - **动机**：① 头依赖收敛——消费者 TU 不因「某后端被开启」而被拉入数万行平台头；② 宏污染隔离——`<windows.h>` 的 `min` / `max` / `ERROR`、Xlib 的 `None` / `Bool` / `Status` 不再泄漏到用户命名空间；③ 增量编译——改后端实现只重编 1 个 TU。
 - **句柄暴露**：确需向外暴露原生句柄时，返回 **`void*`** 而非平台类型（如 `hwnd() -> void*`），调用方在自身已含平台头的 TU 内 `static_cast<HWND>(...)` 还原。此类访问器属「平台逃生舱」，其静态类型不计入 API 稳定性承诺。
 - **回调归属**：平台 C 回调（GLFW callback、Win32 `WNDPROC`）声明为 `Impl` 的**静态成员**而非文件级自由函数，以便直接访问私有 `Impl`；用户指针（`glfwSetWindowUserPointer` / `GWLP_USERDATA`）存 `Impl*`。
-- **现状**：`Win32Host`、`GlfwSurface`、`X11Surface`、`WaylandSurface` 均已合规；新增后端须遵循同一形态。
+- **现状**：`Win32Host`、`Win32Surface`、`D3D11Surface`、`GlfwSurface`、`X11Surface`、`WaylandSurface`、`MacOSSurface`、`TuiSurface` 均已合规；新增后端须遵循同一形态。`WasmSurface` 为登记例外：平台头被 `AURORA_PLATFORM_WASM && AURORA_BACKEND_WASM` 守卫，非 wasm 消费者不受污染，热路径 `EM_ASM` 外置另案处理。
+- **机械判据**：`check_pimpl_isolation` 扫描 `include/aurora/window/` 下全部 `*_surface.h` / `*_host.h`，判重型平台头 include（P1）、非注释区原生类型（P2）、内联 SDK 调用（P3）；例外须在脚本 `EXEMPTIONS` 逐文件登记理由，登记失效或扫描集异常一律判红。
 
 ### 6.8 SIMD 双实现同步修改（硬规则）
 

@@ -108,7 +108,7 @@ Aurora 是一个 C++20 跨平台 GUI 库，以**声明式 + 响应式**为核心
 
 `Surface` 为可扩展边界：自定义 Surface 经 `Application(Scene, unique_ptr<Surface>)` 注入，不随内置 Surface 增长；各后端由 feature 宏 `AURORA_BACKEND_*` 控制代码剪裁（该宏组覆盖内置 `Surface` 图形后端；音频设备后端开关归 `AURORA_ENABLE_AUDIO` / `AURORA_ENABLE_AUDIO_WASAPI` / `AURORA_ENABLE_AUDIO_ALSA` / `AURORA_ENABLE_AUDIO_COREAUDIO` / `AURORA_ENABLE_AUDIO_WEBAUDIO`，见 `BUILD_OPTIONS.md` §1/§3/§4）。
 
-`win32_host.h` 与 `glfw_surface.h` 均 **pimpl 隔离**，公共头零 `<windows.h>` / GLFW / OpenGL 依赖。全部真实后端（`Win32Host` / `GlfwSurface` / `X11Surface` / `WaylandSurface`）的公共头均已收敛为 pimpl 句柄，即便后端开启，消费者编译单元也不会被拉入重型平台头，连带避免 `min` / `max`、`None` / `Bool` / `Status` 等宏污染。
+`win32_host.h`、`win32_surface.h` 与 `d3d11_surface.h` 均 **pimpl 隔离**，公共头零 `<windows.h>` / `<d3d11.h>` 依赖——GDI 上屏资源（`HDC` / `HBITMAP` / DIB section）、D3D11 COM 接口（device / context / swapchain 等）与拖拽、最大化判档等 SDK 调用连同 `win32_media_query` 的 `GetSystemMetrics` 一并收进实现侧，原生句柄仍以 `void*` 对外。全部真实后端（`Win32Host` / `Win32Surface` / `D3D11Surface` / `GlfwSurface` / `X11Surface` / `WaylandSurface`）的公共头均已收敛为 pimpl 句柄，即便后端开启，消费者编译单元也不会被拉入重型平台头，连带避免 `min` / `max`、`None` / `Bool` / `Status` 等宏污染。`WasmSurface` 是登记例外（守卫已限污染面）；`check_pimpl_isolation` 机械守住这条边界。
 
 ### 4.4 组件层、修饰与控制流
 

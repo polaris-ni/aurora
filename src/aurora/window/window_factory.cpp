@@ -11,9 +11,19 @@
 #ifdef AURORA_BACKEND_WIN32
 #include "aurora/window/win32_surface.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+/// @brief Windows SDK 精简包含宏：阻断 Winsock/DDE 等旧子系统头文件，缩减 windows.h 包含面。
+/// @param naming 非真实形参：门禁解析把本宏行尾行内豁免标记中的括号误当参数表；宏本身无参数。
+#define WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+#endif
+#include <windows.h>
+
 // DPI 感知常量（兼容较旧 Windows SDK，避免版本宏依赖）。
 // 注：原定义位于 win32_host.h；pimpl 重构后该头不再包含 <windows.h>，
-// 故把兼容性垫片移至此文件（本文件使用这些常量且已间接包含 <windows.h>）。
+// 故把兼容性垫片移至此文件（本文件使用这些常量，平台头显式包含）。
 #ifndef PROCESS_PER_MONITOR_DPI_AWARE
 // Windows SDK 版本旋钮，不可改名
 // NOLINTNEXTLINE(*-macro-usage, *-identifier-naming)

@@ -2,7 +2,17 @@
 
 #ifdef AURORA_BACKEND_D3D11
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+/// @brief Windows SDK 精简包含宏：阻断 Winsock/DDE 等旧子系统头文件，缩减 windows.h 包含面。
+/// @param naming 非真实形参：门禁解析把本宏行尾行内豁免标记中的括号误当参数表；宏本身无参数。
+#define WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+#endif
+#include <d3d11.h>
 #include <d3dcompiler.h>
+#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -16,6 +26,22 @@
 #include "aurora/window/win32_cursor.h"
 
 namespace aurora {
+
+struct D3D11Surface::Impl {
+    ID3D11Device *device = nullptr;
+    ID3D11DeviceContext *ctx = nullptr;
+    // 由 D3D11CreateDeviceAndSwapChain 创建，返回的是 IDXGISwapChain（非 1 版本）接口；
+    // 本类只用到其 GetBuffer/Present 等 IDXGISwapChain 方法，故按该类型持有，避免向下转换。
+    IDXGISwapChain *swap = nullptr;
+    ID3D11RenderTargetView *rtv = nullptr;
+    ID3D11Texture2D *src = nullptr;  ///< 源纹理（CPU 上传目标，与 painter 同尺寸）
+    ID3D11ShaderResourceView *src_srv = nullptr;
+    ID3D11VertexShader *vs = nullptr;
+    ID3D11PixelShader *ps = nullptr;
+    ID3D11SamplerState *samp = nullptr;
+    ID3D11InputLayout *layout = nullptr;
+    ID3D11BlendState *bs = nullptr;
+};
 
 namespace {
 
@@ -103,7 +129,8 @@ auto make_blend_desc() -> D3D11_BLEND_DESC {
 }  // namespace
 
 D3D11Surface::D3D11Surface(int width, int height, const std::string &title, const WindowStyleOptions &style,
-                           WindowVisibility visibility) {
+                           WindowVisibility visibility)
+    : impl_(std::make_unique<Impl>()) {
     win_ = std::make_unique<Win32Host>(width, height, title, style, visibility);
     if (win_->hwnd() == nullptr) {
         AURORA_LOG_ERROR("d3d11", "Win32Host creation failed");
@@ -116,6 +143,11 @@ D3D11Surface::D3D11Surface(int width, int height, const std::string &title, cons
 }
 
 D3D11Surface::~D3D11Surface() { release_device(); }
+
+auto D3D11Surface::toggle_maximize() -> void {
+    const bool zoomed = IsZoomed(static_cast<HWND>(win_->hwnd())) != FALSE;
+    win_->set_window_mode(zoomed ? WindowMode::Normal : WindowMode::Maximized);
+}
 
 auto D3D11Surface::set_cursor(CursorShape shape) -> void { detail::set_win32_cursor(shape); }
 
@@ -132,17 +164,17 @@ auto D3D11Surface::capture_window(const std::string &path) -> Result<bool> {
 }
 
 auto D3D11Surface::release_device() -> void {
-    safe_release(bs_);
-    safe_release(layout_);
-    safe_release(samp_);
-    safe_release(ps_);
-    safe_release(vs_);
-    safe_release(src_srv_);
-    safe_release(src_);
-    safe_release(rtv_);
-    safe_release(swap_);
-    safe_release(ctx_);
-    safe_release(device_);
+    safe_release(impl_->bs);
+    safe_release(impl_->layout);
+    safe_release(impl_->samp);
+    safe_release(impl_->ps);
+    safe_release(impl_->vs);
+    safe_release(impl_->src_srv);
+    safe_release(impl_->src);
+    safe_release(impl_->rtv);
+    safe_release(impl_->swap);
+    safe_release(impl_->ctx);
+    safe_release(impl_->device);
     swap_w_ = 0;
     swap_h_ = 0;
 }
@@ -193,23 +225,23 @@ auto D3D11Surface::init_device(int width, int height) -> bool {
     IDXGISwapChain *swap_raw = nullptr;
     HRESULT hr = D3D11CreateDeviceAndSwapChain(
         nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels.data(),
-        static_cast<UINT>(levels.size()), D3D11_SDK_VERSION, &scd, &swap_raw, &device_, nullptr, &ctx_);
+        static_cast<UINT>(levels.size()), D3D11_SDK_VERSION, &scd, &swap_raw, &impl_->device, nullptr, &impl_->ctx);
     if (FAILED(hr)) {
         AURORA_LOG_INFO("d3d11", "Hardware adapter failed, trying WARP...");
         hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                            levels.data(), static_cast<UINT>(levels.size()), D3D11_SDK_VERSION, &scd,
-                                           &swap_raw, &device_, nullptr, &ctx_);
+                                           &swap_raw, &impl_->device, nullptr, &impl_->ctx);
         if (FAILED(hr)) {
             AURORA_LOG_ERROR("d3d11", "Both hardware and WARP adapters failed, hr=", hr);
             return false;
         }
     }
-    if (device_ == nullptr || ctx_ == nullptr || swap_raw == nullptr) {
+    if (impl_->device == nullptr || impl_->ctx == nullptr || swap_raw == nullptr) {
         AURORA_LOG_ERROR("d3d11", "Device, context or swapchain is null");
         safe_release(swap_raw);
         return false;
     }
-    swap_ = swap_raw;
+    impl_->swap = swap_raw;
 
     // 编译着色器。
     ID3DBlob *vs_blob = nullptr;
@@ -227,9 +259,9 @@ auto D3D11Surface::init_device(int width, int height) -> bool {
         return false;
     }
     const HRESULT vs_hr =
-        device_->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), nullptr, &vs_);
+        impl_->device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), nullptr, &impl_->vs);
     const HRESULT ps_hr =
-        device_->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), nullptr, &ps_);
+        impl_->device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), nullptr, &impl_->ps);
     // VS 仅用 SV_VertexID，无真实顶点输入；提供一个虚拟输入元素以满足 CreateInputLayout 的 E_INVALIDARG 检查。
     constexpr D3D11_INPUT_ELEMENT_DESC dummy_desc = {.SemanticName = "POSITION",
                                                      .SemanticIndex = 0,
@@ -238,34 +270,34 @@ auto D3D11Surface::init_device(int width, int height) -> bool {
                                                      .AlignedByteOffset = 0,
                                                      .InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA,
                                                      .InstanceDataStepRate = 0};
-    const HRESULT layout_hr =
-        device_->CreateInputLayout(&dummy_desc, 1, vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), &layout_);
+    const HRESULT layout_hr = impl_->device->CreateInputLayout(&dummy_desc, 1, vs_blob->GetBufferPointer(),
+                                                               vs_blob->GetBufferSize(), &impl_->layout);
     safe_release(vs_blob);
     safe_release(ps_blob);
-    if (FAILED(vs_hr) || (vs_ == nullptr)) {
+    if (FAILED(vs_hr) || (impl_->vs == nullptr)) {
         AURORA_LOG_ERROR("d3d11", "CreateVertexShader failed, hr=", vs_hr);
         return false;
     }
-    if (FAILED(ps_hr) || (ps_ == nullptr)) {
+    if (FAILED(ps_hr) || (impl_->ps == nullptr)) {
         AURORA_LOG_ERROR("d3d11", "CreatePixelShader failed, hr=", ps_hr);
         return false;
     }
-    if (FAILED(layout_hr) || (layout_ == nullptr)) {
+    if (FAILED(layout_hr) || (impl_->layout == nullptr)) {
         AURORA_LOG_ERROR("d3d11", "CreateInputLayout failed, hr=", layout_hr);
         return false;
     }
 
     // 线性采样器（GPU 缩放）+ 不透明混合。
     const D3D11_SAMPLER_DESC sd = make_sampler_desc();
-    const HRESULT samp_hr = device_->CreateSamplerState(&sd, &samp_);
-    if (FAILED(samp_hr) || (samp_ == nullptr)) {
+    const HRESULT samp_hr = impl_->device->CreateSamplerState(&sd, &impl_->samp);
+    if (FAILED(samp_hr) || (impl_->samp == nullptr)) {
         AURORA_LOG_ERROR("d3d11", "CreateSamplerState failed, hr=", samp_hr);
         return false;
     }
 
     const D3D11_BLEND_DESC bd = make_blend_desc();
-    const HRESULT blend_hr = device_->CreateBlendState(&bd, &bs_);
-    if (FAILED(blend_hr) || (bs_ == nullptr)) {
+    const HRESULT blend_hr = impl_->device->CreateBlendState(&bd, &impl_->bs);
+    if (FAILED(blend_hr) || (impl_->bs == nullptr)) {
         AURORA_LOG_ERROR("d3d11", "CreateBlendState failed, hr=", blend_hr);
         return false;
     }
@@ -276,7 +308,7 @@ auto D3D11Surface::init_device(int width, int height) -> bool {
 }
 
 auto D3D11Surface::ensure_swap_chain(int w, int h) -> bool {
-    if (swap_ == nullptr) {
+    if (impl_->swap == nullptr) {
         AURORA_LOG_ERROR("d3d11", "ensure_swap_chain: swapchain is null");
         return false;
     }
@@ -287,12 +319,12 @@ auto D3D11Surface::ensure_swap_chain(int w, int h) -> bool {
     // 尺寸变化：先 ResizeBuffers 重建交换链后缓冲至新尺寸，再重建 RTV 与源纹理。
     // ResizeBuffers 前须释放所有对后缓冲的引用（RTV），否则返回 DXGI_ERROR_INVALID_CALL。
     if (swap_w_ != w || swap_h_ != h) {
-        safe_release(rtv_);
-        safe_release(src_srv_);
-        safe_release(src_);
+        safe_release(impl_->rtv);
+        safe_release(impl_->src_srv);
+        safe_release(impl_->src);
         // BufferCount=0 保留原缓冲数；Width/Height=0 自动取窗口客户区尺寸；
         // NewFormat=DXGI_FORMAT_UNKNOWN 保留创建时格式。
-        const HRESULT rb_hr = swap_->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0);
+        const HRESULT rb_hr = impl_->swap->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0);
         if (FAILED(rb_hr)) {
             AURORA_LOG_ERROR("d3d11", "ensure_swap_chain: ResizeBuffers failed, hr=", rb_hr);
             return false;
@@ -301,7 +333,7 @@ auto D3D11Surface::ensure_swap_chain(int w, int h) -> bool {
         swap_h_ = h;
     }
     // RTV 须在 ResizeBuffers 后（或首次）重建。
-    if (rtv_ == nullptr) {
+    if (impl_->rtv == nullptr) {
         ID3D11Texture2D *back = nullptr;
         // 显式 IID（等价于 IID_ID3D11Texture2D），避免 IID_PPV_ARGS 展开出的 __uuidof 扩展 token 警告。
         static constexpr IID IID_TEX2_D = {.Data1 = 0x6f15aaf2,
@@ -309,21 +341,21 @@ auto D3D11Surface::ensure_swap_chain(int w, int h) -> bool {
                                            .Data3 = 0x4e89,
                                            .Data4 = {0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}};
         void *back_tmp = nullptr;
-        const HRESULT get_hr = swap_->GetBuffer(0, IID_TEX2_D, &back_tmp);
+        const HRESULT get_hr = impl_->swap->GetBuffer(0, IID_TEX2_D, &back_tmp);
         if (FAILED(get_hr)) {
             AURORA_LOG_ERROR("d3d11", "ensure_swap_chain: GetBuffer failed, hr=", get_hr);
             return false;
         }
         back = static_cast<ID3D11Texture2D *>(back_tmp);
-        const HRESULT rtv_hr = device_->CreateRenderTargetView(back, nullptr, &rtv_);
+        const HRESULT rtv_hr = impl_->device->CreateRenderTargetView(back, nullptr, &impl_->rtv);
         safe_release(back);
         if (FAILED(rtv_hr)) {
             AURORA_LOG_ERROR("d3d11", "ensure_swap_chain: CreateRenderTargetView failed, hr=", rtv_hr);
             return false;
         }
     }
-    // 源纹理与 painter 同尺寸，尺寸变化后（src_ 已释放）重建。
-    if (src_ == nullptr) {
+    // 源纹理与 painter 同尺寸，尺寸变化后（impl_->src 已释放）重建。
+    if (impl_->src == nullptr) {
         D3D11_TEXTURE2D_DESC td{};
         td.Width = static_cast<UINT>(w);
         td.Height = static_cast<UINT>(h);
@@ -333,12 +365,12 @@ auto D3D11Surface::ensure_swap_chain(int w, int h) -> bool {
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_DEFAULT;
         td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        const HRESULT tex_hr = device_->CreateTexture2D(&td, nullptr, &src_);
+        const HRESULT tex_hr = impl_->device->CreateTexture2D(&td, nullptr, &impl_->src);
         if (FAILED(tex_hr)) {
             AURORA_LOG_ERROR("d3d11", "ensure_swap_chain: CreateTexture2D failed, hr=", tex_hr);
             return false;
         }
-        const HRESULT srv_hr = device_->CreateShaderResourceView(src_, nullptr, &src_srv_);
+        const HRESULT srv_hr = impl_->device->CreateShaderResourceView(impl_->src, nullptr, &impl_->src_srv);
         if (FAILED(srv_hr)) {
             AURORA_LOG_ERROR("d3d11", "ensure_swap_chain: CreateShaderResourceView failed, hr=", srv_hr);
             return false;
@@ -372,8 +404,8 @@ auto D3D11Surface::begin_frame(int width, int height) -> Result<bool> {
 }
 
 auto D3D11Surface::upload_region(int x, int y, int w, int h) const -> bool {
-    if (src_ == nullptr) {
-        AURORA_LOG_ERROR("d3d11", "upload_region: src_ is null");
+    if (impl_->src == nullptr) {
+        AURORA_LOG_ERROR("d3d11", "upload_region: impl_->src is null");
         return false;
     }
     x = std::clamp(x, 0, dev_w_);
@@ -412,16 +444,17 @@ auto D3D11Surface::upload_region(int x, int y, int w, int h) const -> bool {
     box.right = static_cast<UINT>(x + w);
     box.bottom = static_cast<UINT>(y + h);
     box.back = 1;
-    ctx_->UpdateSubresource(src_, 0, &box, buf.data(), static_cast<UINT>(w * 4), static_cast<UINT>(w * h * 4));
+    impl_->ctx->UpdateSubresource(impl_->src, 0, &box, buf.data(), static_cast<UINT>(w * 4),
+                                  static_cast<UINT>(w * h * 4));
     return true;
 }
 
 auto D3D11Surface::present() -> Result<bool> {
-    if (!ok_ || (swap_ == nullptr)) {
+    if (!ok_ || (impl_->swap == nullptr)) {
         return make_error(ErrorCode::PlatformUnavailable, "D3D11Surface::present: device unavailable.",
                           "No D3D11 adapter; use Win32Surface or HeadlessSurface.", "aurora/window/d3d11_surface.h");
     }
-    if ((rtv_ == nullptr) || (src_srv_ == nullptr)) {
+    if ((impl_->rtv == nullptr) || (impl_->src_srv == nullptr)) {
         return make_error(ErrorCode::PlatformUnavailable, "D3D11Surface::present: swap chain not ready.", "",
                           "aurora/window/d3d11_surface.h");
     }
@@ -462,31 +495,31 @@ auto D3D11Surface::present() -> Result<bool> {
     dirty_.clear();
 
     // 清屏后绘制全屏三角形（GPU 缩放采样源纹理）。
-    // 先清 RTV，再上传纹理（避免 GPU 还在读 src_ 时写入导致 stall）。
-    ctx_->OMSetRenderTargets(1, &rtv_, nullptr);
+    // 先清 RTV，再上传纹理（避免 GPU 还在读 impl_->src 时写入导致 stall）。
+    impl_->ctx->OMSetRenderTargets(1, &impl_->rtv, nullptr);
     // 设置视口（D3D11 默认 viewport 宽高为 0，不设则光栅化全部裁剪 → 白屏）。
     D3D11_VIEWPORT vp{};
     vp.Width = static_cast<float>(dev_w_);
     vp.Height = static_cast<float>(dev_h_);
     vp.MinDepth = 0.0F;
     vp.MaxDepth = 1.0F;
-    ctx_->RSSetViewports(1, &vp);
+    impl_->ctx->RSSetViewports(1, &vp);
     constexpr std::array clear = {0.96F, 0.96F, 0.96F, 1.0F};
-    ctx_->ClearRenderTargetView(rtv_, clear.data());
+    impl_->ctx->ClearRenderTargetView(impl_->rtv, clear.data());
     // 上传纹理数据（清屏后执行）。
     if (!upload_ok) {
         AURORA_LOG_ERROR("d3d11", "present upload FAILED, skipping draw");
     }
-    ctx_->IASetInputLayout(layout_);
-    ctx_->VSSetShader(vs_, nullptr, 0);
-    ctx_->PSSetShader(ps_, nullptr, 0);
-    ctx_->PSSetShaderResources(0, 1, &src_srv_);
-    ctx_->PSSetSamplers(0, 1, &samp_);
-    ctx_->OMSetBlendState(bs_, nullptr, 0xFFFFFFFFU);
-    ctx_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    ctx_->Draw(3, 0);
+    impl_->ctx->IASetInputLayout(impl_->layout);
+    impl_->ctx->VSSetShader(impl_->vs, nullptr, 0);
+    impl_->ctx->PSSetShader(impl_->ps, nullptr, 0);
+    impl_->ctx->PSSetShaderResources(0, 1, &impl_->src_srv);
+    impl_->ctx->PSSetSamplers(0, 1, &impl_->samp);
+    impl_->ctx->OMSetBlendState(impl_->bs, nullptr, 0xFFFFFFFFU);
+    impl_->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    impl_->ctx->Draw(3, 0);
 
-    const HRESULT hr = swap_->Present(vsync_ ? 1 : 0, 0);
+    const HRESULT hr = impl_->swap->Present(vsync_ ? 1 : 0, 0);
     if (FAILED(hr)) {
         // device-lost 恢复：标记不可用 + 置重建标志，下次 poll_platform_events
         // 重建 device/swapchain 并触发全量重渲染；request_wake 确保睡眠中的帧循环即刻处理。

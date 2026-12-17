@@ -110,6 +110,12 @@
         add_test(NAME check_platform_macros
                 COMMAND ${PYTHON3_EXE} "${_check_dir}/check_platform_macros.py"
                 WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
+        # 平台后端头隔离门禁（CODING_STANDARDS.md 6.7）：Surface / 窗口宿主公共头不得含重型平台头、
+        # 原生类型或内联 SDK 调用，细节收进 .cpp 的 std::unique_ptr<Impl>。WasmSurface 因守卫已限污染面
+        # 且热路径 EM_ASM 外置成本高，逐文件登记豁免；豁免陈旧与空扫描集一并判红。
+        add_test(NAME check_pimpl_isolation
+                COMMAND ${PYTHON3_EXE} "${_check_dir}/check_pimpl_isolation.py"
+                WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
         # 测试临时文件纪律：tests/ 内禁止绕过 isolation::temp_dir() 的
         # temp_directory_path() / 裸 /tmp / 写 cwd；合法例外须带 TEST_TEMP_EXEMPT 注释。
         add_test(NAME check_test_temp_hygiene
