@@ -342,14 +342,17 @@ AURORA_TEST_CASE(connected_socket_receives_only_from_its_peer) {
     DatagramOptions options;
     auto connected = DatagramTransport::connect(bind_pair_endpoint(peer), options);
     AURORA_TEST_REQUIRE(connected.ok());
+    // 日志与接收缓冲先于句柄声明：句柄析构取消挂起的接收时会回调写入它们，故其析构序更晚。
+    std::vector<char> inbox(32);
+    ReceiveLog from_peer;
+    std::vector<char> other(32);
+    ReceiveLog from_stranger;
     auto fixed = std::move(connected.value());
     AURORA_TEST_CHECK_TRUE(fixed.peer().is_valid());
     AURORA_TEST_CHECK_EQ(fixed.peer().port(), peer.local_port());
     AURORA_TEST_CHECK_NE(fixed.local_port(), std::uint16_t{0});
 
     // 固定对端的一方发的数据报正常送达（来源端点即该对端）。
-    std::vector<char> inbox(32);
-    ReceiveLog from_peer;
     fixed.receive(std::span<char>(inbox), receive_into(from_peer));
     send_and_pump(registry, peer, bind_pair_endpoint(fixed), "hello");
     AURORA_TEST_REQUIRE(pump_until(registry, [&]() { return from_peer.calls.load() == 1; }));
@@ -357,8 +360,6 @@ AURORA_TEST_CASE(connected_socket_receives_only_from_its_peer) {
     AURORA_TEST_CHECK_EQ(from_peer.source_port, peer.local_port());
 
     // 第三方朝这个端口发：内核不交付，槽位仍空着。
-    std::vector<char> other(32);
-    ReceiveLog from_stranger;
     fixed.receive(std::span<char>(other), receive_into(from_stranger));
     SendLog ignored;
     stranger.send_to(std::span<const char>("nope", 4), Endpoint::loopback(fixed.local_port()), send_into(ignored));

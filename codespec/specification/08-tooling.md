@@ -725,7 +725,7 @@ gen_i18n --import-xliff <in.xlf> <out.json>
 
 各探针的验收范围、逐项期望与退出码语义写在对应源文件头注释内（`tools/verify/*.cpp|.mm`）；真机验收须在**对应平台**手工执行。
 
-**静态分析可见性**：这些探针（含 `inspector/inspector_server.cpp`）此前只被 CI 的构建作业编译、不进任何静态分析口径。lint 门禁扩面后，`AURORA_BUILD_VERIFY_TOOLS=ON` 进了主 Linux 遍的 configure，平台专属探针（`tools/verify/{win32_*,wasapi_audio}_live_probe.cpp` 等）另由 `lint-windows` / `lint-macos` 在各自平台的编译库里覆盖：Windows 按平台 token 定向选集，macOS 改为全量编译库两遍（`DEBUG=OFF` / `ON`）——覆盖面与边界见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4.5。
+**静态分析可见性**：这些探针（含 `inspector/inspector_server.cpp`）此前只被 CI 的构建作业编译、不进任何静态分析口径。lint 门禁扩面后，`AURORA_BUILD_VERIFY_TOOLS=ON` 进了主 Linux 遍的 configure，平台专属探针（`tools/verify/{win32_*,wasapi_audio}_live_probe.cpp` 等）另由 `lint-windows` 与统一 `macos` 作业的 lint 阶段在各自平台的编译库里覆盖：Windows 按平台 token 定向选集，macOS 改为全量编译库两遍（`DEBUG=OFF` / `ON`）——覆盖面与边界见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4.5。
 
 **探针与 E2E 驱动内核（§8.2）的分工**：探针手写的「建窗 / 帧推进 / 像素读回」与内核能力**行为重叠**时，建窗升级为经内核 `e2e::open`（统一 RAII 与失败翻译），探针只保留平台专属判据、断言与退出码；手写段本身即判据本体的保持原样。已升级：`win32_wgpu` / `x11_wgpu`（建窗经 `e2e::open(Backend::Wgpu)`，`WindowSpec` 显式 `Normal` 可见性保持探针窗口可见；WgpuRhi 离屏直驱段是探针核心目的——验证 wgpu 光栅化路径本身，且其读回基底是 RHI 离屏 FBO 而非内核的 `Surface::data()`，保留手写）、`glfw_gpu_features`（建窗经 `open(Backend::Glfw, gpu=true)`；`max_fps=0` 不再显式设置——该字段只作用于 `Application::run` 帧预算，不影响直驱 `present_root` 循环）、`win32_cursor`（Win32/D3D11/Wgpu 三路宿主建窗统一经内核，设备不可用判定由 `open` 失败翻译 + 具体类型 `is_available()` 承担）、`macos_ax`（建窗经 `e2e::open(Backend::MacOS)`，`NoActivate` 可见性使探针窗口不夺前台；无窗口会话由 `open` 失败翻译为退出码 2）、`macos_os_input`（建窗经 `e2e::open(Backend::MacOS)`，`Normal` 可见性是本层硬前提——OS 输入不打进隐藏窗口；无窗口会话同样由 `open` 失败翻译为退出码 2）。保持原样（逐项裁定）：`wayland_wgpu`——内核 `WindowSpec` 无法表达「`WaylandOptions` + `RendererPreference::GpuWgpu` 直达」宿主路由组合；`glfw_cursor`——窗口是裸 `GLFWwindow`，建窗方式与映射镜像同为判据本体（验证 GLFW 环境能力而非 aurora 接线）；`win32_ime`——走正规 `Application` 路径（真实消息泵与焦点序是判据前提），内核 `Session` 无 `Application` 语义；`win32_ua`——建窗带 `RendererPreference::GpuD3D11` 路由，内核无法表达；`wasm_*`——内核 `Backend` 枚举无 Wasm 后端；`wasapi_audio` / `alsa_audio` / `wasm_audio` 为纯音频设备探针、`macos_cursor` 无 aurora 建窗段，天然无重叠；`x11_cursor` / `wayland_cursor` / `x11_ime` / `wayland_ime` / `atspi` 的手写建窗仅为具体类型 `Surface` 的 2–3 行构造（探针自带的不可用判定与降级语义与之等价，平台判据——XFIXES 读回 / 提交事实读回 / IME 状态机 / DBus 协议面——才是本体），经内核建窗后仍须向下转型回具体类型，无行为收益。
 
@@ -817,8 +817,8 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 E2E 的 CI 期望集（`AURORA_E2E_EXPECT`）须按平台声明：`windows-latest` 上 Win32 与 D3D11 可用，
 GLFW 不可用（VM 无 OpenGL 3.3，WGL 通用驱动无法建 GPU 上下文）；`ubuntu-latest` + `xvfb-run` 上
 X11 与 GLFW 可用（llvmpipe 软件 GL 可建 3.3 上下文；GLFW 源码构建需 `wayland-scanner` 等
-Wayland 依赖）；`macos-latest` 无人值守会话无窗口系统，GLFW 腿不可用；AppKit 腿由 `backends` 作业的
-`tools/verify/run_macos_probes.sh` 自动探针实测取证（无窗口会话时探针如实记 SKIP，具体窗口能力
+Wayland 依赖）；`macos-latest` 无人值守会话无窗口系统，GLFW 腿不可用；AppKit 腿由统一 `macos` 作业的
+unified 构建阶段以 `tools/verify/run_macos_probes.sh` 自动探针实测取证（无窗口会话时探针如实记 SKIP，具体窗口能力
 以日志为准），E2E 期望集仍按「不声明未实测后端」留空（期望集留空 = 全部 skipped by policy，
 编译与注册面仍被覆盖）。Wayland（CI 无 compositor）与 wgpu（默认不编译）不进
 CI 默认范围，由真机或本地会话 opt-in。另有两点硬约束：CI 的 E2E 步骤必须以
@@ -834,13 +834,12 @@ CI 默认范围，由真机或本地会话 opt-in。另有两点硬约束：CI �
 |:---|:---|:---|:---|
 | core 的 linux ×3 与 windows Release ×2（`windows-msvc` / `windows-mingw`） | 纯 Headless（X11/GLFW/D3D11 等默认 OFF） | 空 | 无真实后端编译进来，E2E 全部 skipped by policy（编译与注册面由内核自测覆盖）；空集是声明的事实而非疏漏 |
 | core 的 windows Debug（`windows-msvc-debug` / `windows-llvm`） | Win32 默认编译，Debug 下 DEBUG 宏生效 | `win32` | Win32 读回受 `AURORA_ENABLE_DEBUG` 门控——Release 型作业（DEBUG=AUTO→OFF）若声明期望必误红，win32 的 E2E 运行覆盖由 Debug 型作业承担；`windows-msvc-debug` 与 `windows-msvc` 同为 VS 多配置生成器、各自声明期望集 |
-| backends 的 macos（单遍：真实后端，DEBUG + VERIFY_TOOLS） | MacOS/GLFW 编译，能力开关开满（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing + wgpu 宿主） | 空 | 该腿已用 `tools/verify/run_macos_probes.sh` 串跑全部 macOS 自动探针（含 `aurora_verify_macos_wgpu`，0 PASS / 2 或 3 SKIP / 1 FAIL）；无人值守会话无窗口系统，窗口类探针如实记 SKIP，故 E2E 期望集仍留空——全部 skipped by policy，编译与注册面仍被覆盖 |
-| core 的 `macos-clang`（默认装配 + 能力全开） | 同上一行的能力串，但 DEBUG 走 AUTO→OFF、`-G Ninja`；构建含 `demos-smoke` 与全量 ctest | 空 | 与 backends 的 macOS 腿原为串行两遍（该腿 76.9 min 是全矩阵最长腿），拆成两条并行腿后各自 ~38 min；期望集与上一条同源（无人值守会话无窗口系统） |
+| 统一 `macos` 作业 · unified 构建阶段（一次配置：默认装配 + 真实后端 + TLS provider 共存） | MacOS/GLFW/WGPU 编译，DEBUG=ON，能力开关开满（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing + wgpu 宿主）+ VERIFY_TOOLS；含 `demos-smoke` 与全量 ctest（含 SecureTransport 系统栈与 Homebrew OpenSSL provider 共存套件） | 空 | 合并原 core 默认装配、backends 真实后端/探针与 TLS provider 两遍，只付一次配置/构建与一套全量 ctest；以 `tools/verify/run_macos_probes.sh` 串跑全部 macOS 自动探针（含 `aurora_verify_macos_wgpu`，0 PASS / 2 或 3 SKIP / 1 FAIL）；无人值守会话无窗口系统，窗口类探针如实记 SKIP，故 E2E 期望集留空——全部 skipped by policy，编译与注册面仍被覆盖 |
 | backends `linux-x11-wayland-glfw` | X11+GLFW+Wayland + 显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw` | Release 作业须显式 DEBUG=ON 使 X11 读回可用；xvfb + llvmpipe 实测可建 GLX 3.3 上下文（GLFW 可跑）；Wayland 无 compositor 不期望 |
 | backends `windows-d3d11-glfw` | D3D11+GLFW + 显式 DEBUG=ON（Win32 随平台默认编译） | `win32,d3d11` | DEBUG=ON 使 Win32 读回可用；D3D11 读回无条件可用；GLFW 在该 runner 无 GL 环境实测不可建窗，不期望 |
 | asan / coverage | 纯 Headless 默认面 | —（ctest 带 `-LE e2e` 排除） | 无真实后端可跑、全 skip 无信息量，排除以省 ctest 时间；coverage 聚合目标内置的 ctest 同口径排除 |
-| asan-macos / coverage-macos | macOS 腿，能力开关按各自作业 configure；`-LE e2e` 排除 | —（`-LE e2e`） | 与 Linux 同口径的 macOS ASan+UBSan / LLVM 覆盖率覆盖；coverage-macos 经 `tools/coverage/coverage_report_llvm.sh` 汇总 profraw 产 CSV/HTML artifact |
-| tsan-macos | macOS 腿，头文件注入 `-fsanitize=thread -O1 -g` | —（`tsan_gate.sh` 定点四例） | 与 `tsan` 同触发口径与同一判据脚本，补 macOS 平台竞态覆盖 |
+| 统一 `macos` 作业 · asan / coverage 阶段（仅非分支 push 全量事件运行） | macOS 腿，能力开关按各阶段 configure；`-LE e2e` 排除 | —（`-LE e2e`） | 与 Linux 同口径的 macOS ASan+UBSan / LLVM 覆盖率覆盖；coverage 阶段经 `tools/coverage/coverage_report_llvm.sh` 汇总 profraw 产 CSV/HTML artifact |
+| 统一 `macos` 作业 · tsan 阶段（仅 PR / master(+main) 推送运行） | macOS 腿，头文件注入 `-fsanitize=thread -O1 -g` | —（`tsan_gate.sh` 定点四例） | 与 `tsan` 同触发口径与同一判据脚本，补 macOS 平台竞态覆盖 |
 | asan-graphics | X11+GLFW 编入且 `AURORA_ENABLE_ASAN=ON`，显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw`（只跑 `-L e2e`） | 真实图形栈 × 插桩的专用通道：平台 TU（X11Surface 建窗/上屏/输入、GlfwSurface 的 GLX 上下文）只在这里被 ASan+UBSan 覆盖。期望集与 backends `linux-x11-wayland-glfw` 同镜像同依赖，故照抄；`ASAN_OPTIONS=detect_leaks=0` 仅限本作业——GLX/llvmpipe 与 Xlib 未被插桩，其退出期分配属噪声，泄漏检测仍由纯 Headless 的 asan 作业承担；触发口径同 tsan，只在 PR 与 master(+main) 推送跑（插桩冷构建比常规作业贵一个量级） |
 | tsan | 纯 Headless 默认面，C/C++ 全量插入 `-fsanitize=thread` | —（`-R` 定点四例，不跑 E2E） | 竞态定点红线，只跑四个网络用例；不装配网络能力公共前缀，避免扩大插桩面与第三方噪声 |
 
@@ -850,7 +849,7 @@ CI 默认范围，由真机或本地会话 opt-in。另有两点硬约束：CI �
 |:---|:---|:---|
 | `core` 的 `linux-gcc-release` | `demos`（全量） | 唯一每 push 全量腿；每周 `schedule` 亦由它兜底，其余腿只编选集 |
 | `core` 的 `windows-llvm` | `demos-smoke` | clang 侧全量 demo 编译面由「每次」降为「每周一次」 |
-| `backends` 的 macOS 第二遍 | `demos-smoke` | 第一遍（真实后端 + 探针）不建 demo |
+| 统一 `macos` 作业 · unified 构建阶段 | `demos-smoke` | 原 core 与 backends 两条 macOS 编译面的 demo 编译统一并入一次 unified 构建阶段 |
 | 其余全部作业 | 不建 | demo 验的是「公开 API 写得出的程序能编能链」，不承担后端覆盖；后端覆盖由 `backends` 矩阵与探针承担 |
 
 smoke 十枚代表：`demo_button` / `demo_text` / `demo_form` / `demo_line_chart` / `demo_animation` / `demo_i18n` / `demo_image_view` / `demo_multi_window` / `demo_command_palette` / `demo_inspector`——控件族（基础控件 / 图表 / 动画）、能力面（i18n 外部词表 / 图像解码 / Inspector）、装配面（多窗口 / 锚定浮层）各有代表。选集判据与改名报错口径见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §2.1。

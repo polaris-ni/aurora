@@ -515,10 +515,11 @@ AURORA_TEST_CASE(racing_first_success_wins_and_the_later_candidate_is_never_star
     HostDriven driven;
     auto &registry = aurora::app::EventSourceRegistry::instance();
 
-    auto first = bind_loopback();
-    auto second = bind_loopback();
+    // accept 计数先于监听句柄声明：句柄析构会取消挂起的 accept 并回调写入计数。
     std::atomic<int> first_accepted{0};
     std::atomic<int> second_accepted{0};
+    auto first = bind_loopback();
+    auto second = bind_loopback();
     StreamTransport first_server;
     arm_accept(first, first_server, first_accepted);
     second.accept([&second_accepted](auto) { ++second_accepted; });

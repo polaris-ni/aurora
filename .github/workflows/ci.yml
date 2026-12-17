@@ -7,42 +7,47 @@
 #                    下的可编译性；Release（AUTO=OFF）+ Debug（AUTO=ON 分支，linux/gcc 与
 #                    windows/clang-cl 各一份；windows/msvc 走 VS 多配置，一次 configure 同出
 #                    Release/Debug 两套构建边，Debug 遍由追加步骤承载）。macOS 的「默认装配 +
-#                    能力全开」判据并入 backends 的 macOS 腿（第二遍），不在 core 单列。
+#                    能力全开」腿不在此单列，已并入 2m. macos 统一作业的 unified 构建阶段。
 #                    linux-gcc-release 另承载 format-check 与 AUTO 极性 configure-only 断言两道
 #                    平台无关门禁（原独立 job fmt 与 toggles 的 debug-auto-polarity 腿）；
 #                    linux 与 windows/clang-cl 额外构建 demos 聚合目标（EXCLUDE_FROM_ALL）。
 #   2. backends    — 非 HEADLESS 后端各自至少编译一次：X11/Wayland/GLFW（linux）、
-#                    D3D11/GLFW（win32）、macOS/GLFW（darwin）；ctest 下无显示环境，
-#                    create_native_window 回退 HeadlessSurface，编译与注册逻辑仍被覆盖。
-#                    Linux 腿额外打开 GLFW GL 3.3 栅格（随 GLFW 后端恒编入）与
-#                    内置音频（ALSA）；三腿均打开 AURORA_BUILD_VERIFY_TOOLS 并把本平台
+#                    D3D11/GLFW（win32）；macOS/GLFW 与 AppKit 真后端已并入 2m. macos 统一作业的
+#                    unified 构建阶段（与 core 默认装配及 TLS provider 共存面共用一次配置与构建）。Linux 腿额外打开 GLFW GL 3.3 栅格（随 GLFW 后端恒编入）与
+#                    内置音频（ALSA）；各腿均打开 AURORA_BUILD_VERIFY_TOOLS 并把本平台
 #                    全部真机验收探针显式编出（此前仅 lint 静态分析），覆盖探针编译面。
-#                    三腿均打开 AURORA_BACKEND_GPU_WGPU：wgpu-native 经 cargo 源码构建（需
+#                    各腿均打开 AURORA_BACKEND_GPU_WGPU：wgpu-native 经 cargo 源码构建（需
 #                    Rust 工具链 + libclang，见各腿 Setup 步骤），wgpu_native 静态库与 WgpuRhi
 #                    C++ 后端在 linux/win32/macOS 各编一次。测试侧按运行期 adapter 分化：win32
 #                    腿（D3D12）与 macOS 腿（Metal）runner 有 adapter，utest_wgpu_rhi 整套真跑
 #                    像素断言；Linux 腿无 GPU adapter 整套 SKIP（该腿只验编译与注册逻辑）。
-#                    macOS 腿另串第二遍「默认装配 + 能力全开」（原 core(macos-clang) 判据，含
-#                    demos），两遍串行同一台 runner，省一个 macOS 并发位（账户级上限 5）。
-#   3. toggles     — feature 宏极性收口（ubuntu/gcc）：可选子系统全开（图像编解码 + Inspector Server
+#                    2m. macos — macOS 唯一作业：unified 构建阶段一次性打开 AppKit + GLFW + WGPU、
+#                    DEBUG、能力开关、VERIFY_TOOLS 与 SecureTransport + Homebrew OpenSSL provider
+#                    共存，跑 demos-smoke、全量 ctest 与 macOS 探针；随后按事件条件运行 ASan+UBSan
+#                    与 coverage（非分支 push 全量事件）、TSan 定点四例（PR/master 推送）与全量
+#                    clang-tidy 两遍（非分支 push 全量事件）。阶段独立判定、末尾汇总，任一阶段红则
+#                    整 job 红；避免 macOS runner 容量不足时多腿排队或被取消。
+#   3. toggles     — feature 宏极性收口（ubuntu/gcc 单 job 顺序四阶段）：可选子系统全开（图像编解码 + Inspector Server
 #                    + WebView 控件 + 内置音频 + SQLite 存储后端，真编译 + 跑单测）、
 #                    PROFILING/TRACING/DEBUG 强制开（Release 下 FORCE=ON 分支）、TLS 反极性
 #                    （公共串的内置 mbedTLS 之外追加 OpenSSL provider）、构建加速旋钮组合
 #                    （unity + 测试 -O1）。DEBUG 的 AUTO 解析 configure-only 断言不在本矩阵——
 #                    已并入 core(linux-gcc-release) 末步（分钟级判据不另占 runner）。
-#  3b. tls-providers — TLS 后端装配腿（Windows 动态 OpenSSL(vcpkg) 与系统栈 Schannel 并存、
-#                    macOS 单腿两遍：系统栈 SecureTransport → 系统栈 + 动态 OpenSSL(homebrew) 并存）：
+#  3b. tls-providers — TLS 后端装配腿（Windows 动态 OpenSSL(vcpkg) 与系统栈 Schannel 并存）：
 #                    验证 `AURORA_NET_TLS_PROVIDERS` 的逐项探测→引擎宏推导→导入目标链接，以及
 #                    「系统栈 + provider 在同一次装配里同时成立」这条共存关系（单腿矩阵证明不了它）。
 #                    OpenSSL provider 的两种安装根形态（vcpkg 三元组根 / homebrew keg-only 根）与
-#                    两个平台（Windows / darwin）各被推一遍。Linux 的双引擎（内置源码 mbedTLS +
+#                    两个平台（Windows / darwin）各被推一遍；macOS 的 SecureTransport 系统栈 +
+#                    Homebrew OpenSSL provider 共存已并入 2m. macos 统一作业的 unified 构建阶段
+#                    （随全量 ctest 跑 utest_net_tls_backend / utest_net_tls），不再单列 TLS 两遍。
+#                    Linux 的双引擎（内置源码 mbedTLS +
 #                    OpenSSL provider）不单列腿：与 toggles 的 TLS 反极性腿同一份 cache 值，由那条
 #                    腿的全量 ctest 承担，单列只会把同一个库重编一遍。
 #  3c. 网络能力面（Inspector HTTP 服务器 + TLS provider）不是某一个作业的职责，而是**流水线的
 #                    公共前缀**：`setup-net-capability-flags` 复合动作按 runner OS 装配开关串
 #                    （Linux 侧用内置源码 mbedTLS，不安装任何依赖），core / backends / toggles /
-#                    tls-providers / asan / asan-macos / coverage / coverage-macos / tsan-macos /
-#                    install-consumer 全部引用同一份，wasm 用
+#                    tls-providers / asan / coverage / macos（含原 asan-macos / coverage-macos /
+#                    tsan-macos 的 macOS 判定）/ install-consumer 全部引用同一份，wasm 用
 #                    `wasm` flavor 只取 Inspector（Emscripten 侧没有 provider 安装根）。为什么不能有
 #                    作业偷偷不开：
 #                    `utest_inspector_server` 按 `AURORA_BUILD_INSPECTOR_SERVER` 整文件降级 SKIP、
@@ -51,8 +56,7 @@
 #                    4t 的 tsan 定点作业是唯一例外：只跑四个纯网络竞态用例，实证基线就在
 #                    不含该前缀的配置下取得，装配它会扩大插桩面与第三方噪声，削弱判据信噪比。
 #   4. asan        — AURORA_ENABLE_ASAN=ON（AddressSanitizer + UBSan）跑全量 ctest（纯 Headless 面）。
-#   4m. asan-macos — macOS Clang 上的 AddressSanitizer + UBSan（-LE e2e 全量单测）：此前插桩面
-#                    只在 ubuntu-26.04，macOS 专属 TU（AppKit/CoreAudio/Security.framework）未过消毒器。
+#                    macOS Clang 的 ASan+UBSan 是 2m. macos 统一作业的 ASan 阶段。
 #   4g. asan-graphics — AURORA_ENABLE_ASAN=ON 且编入 X11+GLFW 两个真实后端，xvfb 下**只跑 E2E**：
 #                    把平台 TU（X11Surface 建窗/上屏/输入回投、GlfwSurface 的 GLX 上下文）第一次
 #                    送进插桩面。与 4 分工：4 兜内核/网络/Inspector/TLS 的全量用例，本作业兜真实
@@ -61,20 +65,18 @@
 #  4t. tsan        — 全局编译标志注入 -fsanitize=thread，只跑四个网络用例的竞态定点红线
 #                    （判定看 TSan 落盘报告 + ctest 退出码）。只在 PR 与 master(+main)
 #                    推送跑，普通分支 push / 每周定时 / 手动触发都不跑——全量插桩冷构建
-#                    约二十分钟，不该每次分支推送都付一遍。
-#  4tm.tsan-macos  — 同一 TSan 定点红线在 macOS Clang 上的对照腿（同一脚本 tsan_gate.sh，
-#                    并发路数按 sysctl 回落）；此前 TSan 只在 ubuntu-gcc。
+#                    约二十分钟，不该每次分支推送都付一遍。macOS 对照腿是 2m. macos 的 TSan 阶段。
 #   5. coverage    — AURORA_ENABLE_COVERAGE=ON 的 `coverage` 聚合目标（内含 ctest + gcov 摘要）。
-#   5m. coverage-macos — macOS Clang 的 LLVM source-based 覆盖率：`coverage` 目标走
-#                    tools/coverage/coverage_report_llvm.sh（xcrun llvm-profdata/llvm-cov 产
-#                    终端摘要 + coverage.csv + coverage.html）；此前 macOS 从未有覆盖率作业。
+#                    macOS Clang 的 LLVM source-based 覆盖率（`coverage` 目标走
+#                    tools/coverage/coverage_report_llvm.sh，产终端摘要 + coverage.csv + coverage.html）
+#                    是 2m. macos 统一作业的 coverage 阶段。
 #   6. wasm        — emcmake + AURORA_BACKEND_WASM=ON，构建库与测试 runner 并跑 ctest
 #                    （Emscripten 无线程/子进程的能力用例以 SKIP 计入，见 tests/framework/assertions.h）。
 #                    单 job 两遍（共享 emsdk 安装）：默认单线程 与 -pthread 真并行
 #                    （AURORA_ENABLE_WASM_PTHREADS=ON），覆盖该宏的 `-pthread` 链接标志与
 #                    ThreadPool 行为分支。
-#  7. install     — cmake --install + 工作流内联最小消费端端到端验证
-#                    （find_package(Aurora) + 静态链接 + feature 宏导出一致性）。
+#  7. install     — cmake --install + 工作流内联最小消费端端到端验证（单 job 顺序两阶段：
+#                    默认配置与 Release 下强制 DEBUG=ON 的非默认宏一致性）
 #  8. lint        — clang-tidy **主遍**：一份编译数据库、6 个 TU 分片作业，去重后 0 finding 才通过。
 #                    口径是「开尽可能多的宏、扫尽可能多的代码」：DEBUG=ON（`AURORA_ENABLE_SIMD` /
 #                    `AURORA_ENABLE_TEST_HOOKS` 两枚开关已退役，见 `BUILD_OPTIONS.md` §2）、
@@ -88,18 +90,21 @@
 #                    select_lint_tus.py --changed-only 保留本身是 TU 的文件，与 8win/8mac 的平台
 #                    定向选集同构；不分片、不扫全仓。主遍已全量扫过同一批 TU 的 ON 极性，辅助遍
 #                    只需补上 OFF 那一面（幂等极性只有 DEBUG 一枚：SIMD / TEST_HOOKS 两枚开关已退役）。
-#  8w. lint-wasm  — **辅助浏览器口径遍**（1 个单 job）：`lint` 目标在 Emscripten 配置下自动加
-#                    --emscripten（见 job 8 与 BUILD_OPTIONS.md §4.5），只 configure 不构建，同样
-#                    按 EMSCRIPTEN / AURORA_PLATFORM_WASM / AURORA_BACKEND_WASM token 定向选集，
-#                    只补 native 编译库里根本不存在的那批 TU。
+#  8w. lint-aux   — **辅助浏览器口径遍 + 分支推送增量遍**（1 个单 job，两套互斥事件分支）：
+#                    `lint` 目标在 Emscripten 配置下自动加 --emscripten（见 job 8 与
+#                    BUILD_OPTIONS.md §4.5），全量事件下只 configure 不构建，按
+#                    EMSCRIPTEN / AURORA_PLATFORM_WASM / AURORA_BACKEND_WASM token 定向选集，
+#                    只补 native 编译库里根本不存在的那批 TU；分支推送事件下同一 job 内顺序跑
+#                    native(DEBUG OFF/ON) 与 wasm 三套编译库的增量遍。
 #                    ⚠️ 辅助遍的覆盖率口径与旧「三份编译库各自全量」不同：token 选集可能漏掉
 #                    「宏经公共头间接生效」的 TU，故 **8p / 8w 在每周定时事件下改跑全量**（与
-#                    8win 的每周全量同款兜底），把系统性漏选补回来。判据是「8 个作业全绿」：
-#                    主遍 6 片 + 8p 一遍 + 8w 一遍，任一红即整门红。
+#                    8win 的每周全量同款兜底），把系统性漏选补回来。判据是「全量事件下 9 个
+#                    GitHub job（主遍 6 片 + 8p + 8w + 8win）与统一 macos 作业 lint 阶段全绿」，
+#                    任一红即整门红。
 #                    ⚠️ 主遍口径是 **native**：Windows / macOS 特有宏下的代码各由 8win / 8mac
 #                    子作业定向补齐（只扫平台相关 TU）。
 #                    全量 / 增量分流：主遍与辅助遍只在 PR、master(+main) 推送、每周定时与手动
-#                    触发时跑；分支推送由作业 8i「单 job 增量」覆盖——只 lint「本次改动牵动的
+#                    触发时跑；分支推送走 `lint-aux` 的增量分支——只 lint「本次改动牵动的
 #                    TU」（由 tools/check/select_lint_tus.py 按编译库 include 闭包挑出，详见
 #                    BUILD_OPTIONS.md §4.5）。增量省的是 job 数与墙钟；诊断只可能来自 TU 自身
 #                    与它读到的头，没被挑中的 TU 本轮不可能产生新告警。
@@ -109,7 +114,8 @@
 #                    先物化生成头）：Windows 平时按 `git grep` 平台 token 定向选集、每周定时额外
 #                    跑全量；macOS 已改为**全量编译库**两遍（DEBUG=OFF / DEBUG=ON，不再按 token
 #                    只扫 79 文件/48 平台 TU），clang-tidy 钉同一大版本 22（官方 LLVM 22 tarball），
-#                    使检查集与主遍可比。
+#                    使检查集与主遍可比；macOS 两遍现在是 2m. macos 统一作业的条件 lint 阶段
+#                    （非分支 push 才跑，口径与原 lint-macos 作业一致）。
 #   9. fmt         — clang-format 排版门禁（`format-check` 聚合目标，任一文件与
 #                    `.clang-format` 有差异即红）已并入 core(linux-gcc-release) 的「Check
 #                    formatting」步（Configure 后、Build 前），不再单列 job。版本钉 apt.llvm.org
@@ -122,17 +128,17 @@
 #   `aurora_find_clang_format` 因此可能一个候选都挑不中，`format` / `format-check` 目标不生成、
 #   `generate_error_codes` 换不到可用格式化器，只留一行 warning 静默降级。处置：凡跑 configure 的 Linux 作业
 #   都引用该复合动作（core / backends 的 Linux 矩阵项、toggles、asan、tsan、coverage、wasm 及其
-#   lint-wasm、install-consumer），动作里装完立刻用与探针同形态的
+#   lint-aux、install-consumer），动作里装完立刻用与探针同形态的
 #   `--dump-config --style=file:<仓库根绝对路径>` 自证；job 8 / 8w 的 clang-tidy 步骤在同一次 apt 里多带
 #   clang-format-22，不重复 `apt-get update`。Windows / macOS 未纳入：无 apt，且这两侧从未因
 #   该探测红过。
 #
-# 编译缓存（ccache-action）：core（Linux/MinGW/clang-cl）、backends（Linux/macOS）、
-#   toggles、asan、tsan、coverage、install、wasm 各 job 接入，key 按 job/矩阵名分桶；
-#   口径（SLOPPINESS / BASEDIR / NOHASHDIR / 压缩）统一由 cmake/AuroraCcache.cmake
-#   经编译器启动器注入，与本地构建共享同一缓存语义。每次保存都以带时间戳的新 key
-#   落一份、旧代不自动清理，故 ci.yml 尾部有 cache-prune 作业按 key 家族保留最新 1 代
-#   （否则堆满 10 GB 配额后 LRU 会挤掉体积小的 macOS 腿）。windows-msvc 走默认 VS
+# 编译缓存（ccache-action）：core（Linux/MinGW/clang-cl）、backends（Linux/Windows）、
+#   2m. macos（统一一个 key 家族，4G）、toggles、asan、tsan、coverage、install、wasm 各 job 接入，
+#   key 按 job/矩阵名分桶；口径（SLOPPINESS / BASEDIR / NOHASHDIR / 压缩）统一由
+#   cmake/AuroraCcache.cmake 经编译器启动器注入，与本地构建共享同一缓存语义。每次保存
+#   都以带时间戳的新 key 落一份、旧代不自动清理，故 ci.yml 尾部有 housekeeping 作业按 key
+#   家族保留最新 1 代（否则堆满 10 GB 配额后 LRU 会挤掉体积小的 macOS 腿）。windows-msvc 走默认 VS
 #   生成器——VS 生成器不实现编译器启动器，sccache/ccache 均挂不上；试过切 Ninja
 #   Multi-Config 接 sccache，实测负收益（PCH 边不可缓存却仍付包装成本），已回退，见该
 #   矩阵项注释。windows-msvc 的 Release / Debug 拆成两个并行矩阵项，见 core 矩阵注释。
@@ -141,7 +147,7 @@
 # 触发去重（作业 0 gate）：`push: "**"` 与 `pull_request` 对同一分支推送会双跑全家桶。
 #   gate 在 push 事件秒级查询「本次 sha 是否已是某个 open PR 的 head」，是则下游重作业全部
 #   跳过（该 PR 的 pull_request run 与本次 push 由同一投递创建，覆盖面重合）；没有 open PR
-#   的分支推送照旧全量，master/main 与查询失败一律不跳（fail-open）。8i 增量 lint 同吃该
+#   的分支推送照旧全量，master/main 与查询失败一律不跳（fail-open）。`lint-aux` 的增量分支同吃该
 #   输出：有 PR 跑全量矩阵时，增量入口是纯重复。
 #
 # 编译并行（cmake --build --parallel）：所有库/工具/demos/consumer/format-check 构建行统一
@@ -197,8 +203,8 @@ env:
   # sccache 只把请求计为 miss 并照常调用编译器，不会让构建失败。
   SCCACHE_GHA_ENABLED: "true"
   # lint 家族共用的「全能力开关集」，两份口径各自一串（折叠标量 >- 按空格并成单行 shell 参数）：
-  #   LINT_CAPABILITY_FLAGS       — job 8 主遍、8p 辅助极性遍与 8i 的 native 编译库；
-  #   LINT_CAPABILITY_FLAGS_WASM  — job 8w 辅助浏览器遍与 8i 的 build-wasm-lint（无 PROFILING/VERIFY）。
+  #   LINT_CAPABILITY_FLAGS       — job 8 主遍、8p 辅助极性遍与 8w 增量分支的 native 编译库；
+  #   LINT_CAPABILITY_FLAGS_WASM  — job 8w 的 wasm 全量/增量编译库（无 PROFILING/VERIFY）。
   # 集中一处维护，改这里即全部 lint 腿同步，消除四处粘贴漂移。
   # WEBVIEW 宏是 PRIVATE：开启即让 webview 收口代码进入分析面；Linux 上 WebKitGTK 引擎由
   # WEBVIEW ^ LINUX 推导编入（dlopen 实现，不含 GTK/WebKit 头，无额外构建依赖）。
@@ -251,7 +257,7 @@ jobs:
   #    push run 由同一次 webhook 投递同时创建，覆盖面完全重合。本作业把这条重合判成
   #    `dup=true`，下游重作业据此跳过；而**没有** PR 的分支推送照旧全量跑——分支 CI
   #    不因挂不挂 PR 而缺席。判据宁松勿紧：查询出错、PR 列表读不到、master/main 推送
-  #    一律 dup=false（fail-open，宁可多跑一场也不漏覆盖）。8i 增量 lint 同样吃这个
+  #    一律 dup=false（fail-open，宁可多跑一场也不漏覆盖）。`lint-aux` 增量分支同样吃这个
   #    输出：有 PR 在跑全量矩阵时，增量入口是纯重复。
   # ---------------------------------------------------------------------------
   gate:
@@ -363,19 +369,8 @@ jobs:
             build-demos: smoke
             ccache: true # clang-cl 的 compiler id 为 Clang（非 MSVC），AuroraCcache.cmake 会自动接管启动器；PCH 已关（见 cmake-flags）
             e2e-expect: "win32"
-          # macOS「默认装配 + 能力全开」：此前是 backends(macos) 的第二遍，串行付两遍
-          # 构建（实测 33.8 + 34.1 min，整腿 76.9 min，全矩阵最长）。拆回独立腿后两遍
-          # 并行，墙钟 ≈ 单遍 38 min；macOS 并发位（账户级上限 5）现有 4 个 macOS 作业，
-          # 仍在限内。不开 GLFW/wgpu/Win32/D3D11/X11/Wayland/WASM（跨平台即 FATAL），
-          # DEBUG 走 AUTO→OFF（Release）；CoreAudio、三枚图片解码、SQLite、Tracing 与
-          # WebView（WKWebView 由 ENABLE_WEBVIEW ^ APPLE 推导）一并打开，demos 走 smoke。
-          - name: macos-clang
-            os: macos-latest
-            build-type: Release
-            cmake-flags: -G Ninja -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_WEBVIEW=ON
-            build-demos: smoke
-            # 无人值守会话无窗口系统（探针实测，见 08-tooling §8.2），E2E 全部 skipped by policy
-            e2e-expect: ""
+          # macOS「默认装配 + 能力全开」腿已并入 2m. macos 统一作业（受 macOS runner
+          # 容量约束，全部 macOS 腿共用一个 job，见该作业注释）。
 
     steps:
       - uses: actions/checkout@v7
@@ -474,7 +469,7 @@ jobs:
         run: cmake --build build --config ${{ matrix.build-type }} --target demos-smoke --parallel
 
       # Linux headless runner 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 并用 xvfb-run
-      # 包裹 ctest，让依赖系统剪贴板的用例真正执行而非 SKIP；Windows/macOS 剪贴板原生可用，直跑 ctest。
+      # 包裹 ctest，让依赖系统剪贴板的用例真正执行而非 SKIP；Windows 剪贴板原生可用，直跑 ctest。
       - name: Install virtual display + clipboard tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -y && sudo apt-get install -y xvfb xclip xsel gsettings-desktop-schemas
@@ -586,8 +581,7 @@ jobs:
   backends:
     name: backends (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    # macOS 腿现承载两遍（真实后端 + 默认装配全能力），墙钟约翻倍，上限由 120 抬到 180；
-    # linux / windows 腿仍单遍，180 只是更宽的上限、不改其实际耗时。
+    # Linux / Windows 两腿单遍；180 上限覆盖 Windows D3D11 等长腿，macOS 侧已并入 2m. macos。
     timeout-minutes: 180
     needs: gate
     if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' }}
@@ -618,22 +612,7 @@ jobs:
             cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
             sccache: true
             e2e-expect: "win32,d3d11"
-          - name: macos-appkit-glfw
-            os: macos-latest
-            # 后端矩阵里 Apple 这条腿把能力开关开满，并补齐与 linux / windows 两腿同口径的
-            # `AURORA_ENABLE_DEBUG=ON`：`Surface::data()` 读回随它生效，macOS 的 etest 期望集仍为空
-            # （无人值守会话无窗口系统），但读回链路与 AppKit 后端的 DEBUG 分支进入编译面。
-            # GLFW_GPU_GL 随 GLFW 打开（GPU 特性探针的 TU 只在双门控下存在）。VERIFY_TOOLS 打开后由
-            # 下方「Build verify probes」步骤编出本平台全部探针，并由「Run macOS verify probes」步骤
-            # 用 tools/verify/run_macos_probes.sh 串跑（0 PASS / 2或3 SKIP / 1 FAIL）：Apple 的
-            # ObjC++ 探针（窗口壳、拖放、菜单栏、最近文档、剪贴板、通知、托盘、热键、光标、双击、
-            # AX、OS 输入、wgpu 宿主）与 CoreAudio 探针随之进入 CI 运行面——探针里的 AppKit 调用
-            # 写错过去只有本机能发现；无人值守无窗口系统时窗口类探针如实记 SKIP（退出码 2/3）。
-            # 第二遍「默认装配 + 能力全开」已拆回 core(macos-clang) 独立腿
-            # （两遍并行，实测把 76.9 min 的最长腿压到单遍量级）。
-            cmake-flags: -G Ninja -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
-            # 无人值守会话无窗口系统（探针实测，见 08-tooling §8.2），E2E 全部 skipped by policy
-            e2e-expect: ""
+          # macOS 的 AppKit/GLFW/WGPU 真实后端腿已并入 2m. macos 统一作业。
 
     steps:
       - uses: actions/checkout@v7
@@ -660,12 +639,11 @@ jobs:
           sudo apt-get install -y ${{ matrix.apt-deps }}
 
       - name: Setup ccache
-        if: runner.os == 'Linux' || runner.os == 'macOS'
+        if: runner.os == 'Linux'
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: backends-${{ matrix.name }}
-          # macOS 这条腿的缓存内容约 1.2 GB，动作默认 500M 会把它压在阈值上反复清理
-          # （实测 1.3 GB / 0.5 GB，413 命中 / 720 miss）。容量按内容给足。
+          # 动作默认 500M 会把普通腿的缓存压在阈值上反复清理。容量按内容给足。
           max-size: 2G
 
       # 与 core 的 MSVC 腿同口径：sccache + msvc-dev-cmd（Ninja 多配置生成器需要 cl 在 PATH）。
@@ -716,10 +694,10 @@ jobs:
           restore-keys: |
             cargo-wgpu-${{ runner.os }}-${{ env.RUST_VER }}-
 
-      # Windows / macOS 运行器无 libclang（bindgen 构建期硬依赖）；Linux 经上方 apt.llvm.org 的
+      # Windows 运行器无 libclang（bindgen 构建期硬依赖）；Linux 经上方 apt.llvm.org 的
       # libclang1-22 满足。此处下载 LLVM 官方 tarball 取 libclang，并把其 bin 入 PATH——cmake
-      # 探测到 clang 在 PATH 即定位同目录 libclang（见 AuroraBackends.cmake）。与 lint 作业 8w/8mac
-      # 同口径，仅此处用于构建而非 clang-tidy。
+      # 探测到 clang 在 PATH 即定位同目录 libclang（见 AuroraBackends.cmake）。仅此处用于构建，
+      # 不用于 clang-tidy（macOS 侧的同类安装已随该腿并入 2m. macos 统一作业）。
       - name: Install LLVM 22 (libclang for wgpu bindgen)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -733,43 +711,13 @@ jobs:
           & $sevenZip x (Join-Path $dest "llvm.tar") "-o$dest" -y | Out-Null
           $bin = (Get-ChildItem -Path $dest -Recurse -Filter "clang.exe" | Select-Object -First 1).DirectoryName
           if (-not $bin) { throw "clang.exe not found after extracting $url" }
-          # libclang 共享库位置随平台而异（Windows 在 bin/）；bindgen 经 LIBCLANG_PATH 定位，
+          # libclang 共享库在 Windows 的 bin/；bindgen 经 LIBCLANG_PATH 定位，
           # 直接指到 libclang 实际所在目录，避免 clang 在 PATH 误导探针指向无 libclang 的目录。
           $libpath = (Get-ChildItem -Path $dest -Recurse -Filter "libclang.dll" | Select-Object -First 1).DirectoryName
           if (-not $libpath) { throw "libclang.dll not found after extracting $url" }
           Add-Content -Path $env:GITHUB_ENV -Value "LIBCLANG_PATH=$libpath"
           Add-Content -Path $env:GITHUB_PATH -Value $bin
           & (Join-Path $bin "clang.exe") --version
-
-      - name: Install LLVM 22 (libclang for wgpu bindgen)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          url="https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-macOS-ARM64.tar.xz"
-          curl -fsSL "$url" -o "$RUNNER_TEMP/llvm.tar.xz"
-          tar -xJf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP"
-          # LLVM 官方包装的 bin/clang 是指向 clang-22 的符号链接（真实二进制带版本后缀），
-          # 故 find 不得加 -type f；落到 -x 复核可执行性（跟随符号链接判定）。
-          bindir="$(dirname "$(find "$RUNNER_TEMP" \( -type f -o -type l \) -name clang -path '*/bin/*' | head -1)")"
-          if [ -z "$bindir" ] || [ "$bindir" = "." ] || [ ! -x "$bindir/clang" ]; then
-            echo "::error::clang not found after extracting $url"
-            exit 1
-          fi
-          # macOS 上 libclang.dylib 在 <extract>/lib（不在 bin），bindgen 经 LIBCLANG_PATH 定位，
-          # 故直接指到 libclang 实际所在目录；否则 clang 在 PATH 会把探针带向无 libclang 的目录。
-          # 文件名必须精确匹配 `libclang.dylib`：`libclang*.dylib` 会先命中
-          # lib/clang/*/lib/darwin/ 下的编译器运行时（libclang_rt.asan_osx_dynamic.dylib 等），
-          # 那目录里没有 bindgen 要的共享库（实测：LIBCLANG_PATH 被指成 darwin 子目录即
-          # "Unable to find libclang"）。
-          libdir="$(dirname "$(find "$RUNNER_TEMP" \( -type f -o -type l \) \( -name 'libclang.dylib' -o -name 'libclang.so*' -o -name 'libclang.dll' \) | head -1)")"
-          if [ -z "$libdir" ] || [ ! -e "$libdir/libclang.dylib" ]; then
-            echo "::error::libclang.dylib not found after extracting $url"
-            exit 1
-          fi
-          echo "LIBCLANG_PATH=$libdir" >> "$GITHUB_ENV"
-          echo "$bindir" >> "$GITHUB_PATH"
-          "$bindir/clang" --version
 
       - name: Configure
         shell: bash
@@ -797,19 +745,14 @@ jobs:
 
       # 真机验收探针（EXCLUDE_FROM_ALL，默认构建不含）：VERIFY_TOOLS 打开后本平台所有可用探针
       # 在此显式编出，证明它们对当前 API/平台的编译面——此前仅 lint 静态分析、从不编二进制。
-      # 探针不进 ctest、需真实设备/窗口；Linux/Windows 腿只编不跑（运行期判据由人工验收），
-      # macOS 腿在下一步由 tools/verify/run_macos_probes.sh 串跑（0 PASS / 2或3 SKIP / 其它 FAIL），
-      # 无人值守会话下窗口类探针如实记 SKIP，任何自动段断言失败都会让本腿红。
+      # 探针不进 ctest、需真实设备/窗口；Linux/Windows 腿只编不跑（运行期判据由人工验收）；
+      # macOS 腿的探针编译与串跑（run_macos_probes.sh）已移入 2m. macos 统一作业。
       - name: Build verify probes
         if: contains(matrix.cmake-flags, 'AURORA_BUILD_VERIFY_TOOLS')
         run: cmake --build build --config Release --target aurora_verify --parallel
 
-      - name: Run macOS verify probes (non-interactive)
-        if: matrix.os == 'macos-latest' && contains(matrix.cmake-flags, 'AURORA_BUILD_VERIFY_TOOLS')
-        run: bash tools/verify/run_macos_probes.sh build
-
       - name: ccache stats
-        if: runner.os == 'Linux' || runner.os == 'macOS'
+        if: runner.os == 'Linux'
         run: ccache --show-stats --verbose || ccache --show-stats
 
       # MSVC 腿的缓存读数（与 core 同款；ccache 段在 Windows 上不适用）。
@@ -818,7 +761,7 @@ jobs:
         run: sccache --show-stats
 
       # Linux headless runner 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 并用 xvfb-run
-      # 包裹 ctest，让依赖系统剪贴板的用例真正执行而非 SKIP；Windows/macOS 剪贴板原生可用，直跑 ctest。
+      # 包裹 ctest，让依赖系统剪贴板的用例真正执行而非 SKIP；Windows 剪贴板原生可用，直跑 ctest。
       - name: Install virtual display + clipboard tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -y && sudo apt-get install -y xvfb xclip xsel gsettings-desktop-schemas
@@ -874,50 +817,365 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
+  # 2m. macOS 统一作业：一个 runner 顺序跑完全部 macOS 判定
+  # ---------------------------------------------------------------------------
+  # macOS 托管 runner 容量稀缺（排队未获取即被 GitHub 取消，见 run 50049578379），
+  # 把原 core(macos-clang) / backends(macos-appkit-glfw) / tls(macOS) / asan-macos /
+  # coverage-macos / tsan-macos / lint-macos 七个 macOS job 合并成 1 个 job：只占一个
+  # macOS 并发位，也只付一遍 checkout / 工具链安装 / LLVM 下载。
+  # 阶段顺序：unified 构建/测试（core + backends + TLS 共存）→ ASan（全量事件）→
+  # coverage（全量事件）→ TSan（PR/master 条件）→ lint（全量事件条件）。
+  # 每阶段独立 continue-on-error，末尾「Enforce macOS stage results」汇总判定：
+  # 任一阶段失败整 job 红，但后续阶段仍会执行、失败归因不丢。阶段间删除 build 目录
+  # 控制磁盘占用。LLVM 22 只装一次（wgpu libclang 与 clang-tidy 共用），只在末尾
+  # lint 阶段把其 bin 前置到 PATH，避免改变前面各腿原来的默认编译器解析。
+  macos:
+    name: macos (clang, unified)
+    runs-on: macos-latest
+    # 单 job 串行覆盖原先 7 个 macOS 作业；上限按 GitHub 托管 runner 最大值 360 预留。
+    timeout-minutes: 360
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' }}
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup network capability flags (Inspector + TLS provider)
+        id: net-flags
+        uses: ./.github/actions/setup-net-capability-flags
+
+      # 所有阶段共用一个 ccache 目录（key 家族 macos-unified）：原先 5 个 macOS 构建 job
+      # 各自保存 1.5–2G 缓存挤占 10G 配额；合并后只有一个 key 家族，由 housekeeping 清理。
+      # 各阶段统一 -DAURORA_CCACHE_MAX_SIZE=4G，避免不同上限在共享目录上互相裁剪。
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: macos-unified
+          max-size: 4G
+
+      - name: Setup Rust toolchain (wgpu backend)
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Export resolved Rust version
+        shell: bash
+        run: echo "RUST_VER=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_ENV"
+
+      - name: Cache cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ hashFiles('third_party/wgpu-native/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-
+
+      - name: Cache wgpu-native build
+        uses: actions/cache@v6
+        with:
+          path: third_party/wgpu-native/target
+          key: cargo-wgpu-${{ runner.os }}-${{ env.RUST_VER }}-${{ hashFiles('third_party/wgpu-native/Cargo.lock') }}
+          restore-keys: |
+            cargo-wgpu-${{ runner.os }}-${{ env.RUST_VER }}-
+
+      # LLVM 22 官方 tarball：libclang 供 wgpu bindgen，clang-tidy 供末尾 macOS 全量 lint。
+      # 只导出 LIBCLANG_PATH / LLVM22_BIN 到环境，不写入 GITHUB_PATH（前序各腿保持原编译器）。
+      - name: Install LLVM 22 (libclang + clang-tidy)
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-macOS-ARM64.tar.xz"
+          curl -fsSL "$url" -o "$RUNNER_TEMP/llvm.tar.xz"
+          tar -xJf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP"
+          # LLVM 官方包装的 bin/clang 是指向 clang-22 的符号链接（真实二进制带版本后缀），
+          # 故 find 不限定 -type f；落到 -x 复核可执行性（跟随符号链接判定）。
+          bindir="$(dirname "$(find "$RUNNER_TEMP" \( -type f -o -type l \) -name clang -path '*/bin/*' | head -1)")"
+          if [ -z "$bindir" ] || [ "$bindir" = "." ] || [ ! -x "$bindir/clang" ] \
+            || [ ! -x "$bindir/clang++" ] || [ ! -x "$bindir/clang-tidy" ]; then
+            echo "::error::clang / clang++ / clang-tidy not found after extracting $url"
+            exit 1
+          fi
+          # macOS 上 libclang.dylib 在 <extract>/lib（不在 bin）；文件名精确匹配
+          # libclang.dylib，避免命中 lib/clang/*/lib/darwin 下的编译器运行时。
+          libdir="$(dirname "$(find "$RUNNER_TEMP" \( -type f -o -type l \) -name 'libclang.dylib' | head -1)")"
+          if [ -z "$libdir" ] || [ ! -e "$libdir/libclang.dylib" ]; then
+            echo "::error::libclang.dylib not found after extracting $url"
+            exit 1
+          fi
+          echo "LIBCLANG_PATH=$libdir" >> "$GITHUB_ENV"
+          echo "LLVM22_BIN=$bindir" >> "$GITHUB_ENV"
+          "$bindir/clang" --version
+          "$bindir/clang-tidy" --version
+
+      - name: Install Homebrew OpenSSL 3 (TLS provider)
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install openssl@3
+          prefix="$(brew --prefix openssl@3)"
+          test -f "$prefix/include/openssl/ssl.h"
+          ls "$prefix/lib"/libssl.*.dylib
+          echo "OPENSSL_PREFIX=$prefix" >> "$GITHUB_ENV"
+
+      # 统一构建与测试：把原 core（默认装配 + 能力全开）、原 backends（AppKit + GLFW + WGPU +
+      # DEBUG + VERIFY_TOOLS + 探针）与原 TLS 两遍中的 provider 共存面合并为一次配置 / 构建 /
+      # 全量 ctest / 探针运行：
+      #   - SecureTransport 系统栈与 Homebrew OpenSSL provider 同时编译，utest_net_tls_backend /
+      #     utest_net_tls 在完整 ctest 中一次覆盖共存形态；系统栈单栈的编译面由末尾 lint 阶段
+      #     （无 provider）与 Release 打包腿兜底。
+      #   - DEBUG=ON 纳入统一构建（与旧 backends 一致）；DEBUG=OFF 的编译面由末尾 clang-tidy
+      #     的 DEBUG OFF 遍与 Linux / Windows Release 腿覆盖，不再单独付一遍 macOS 构建。
+      #   - demos-smoke 与 aurora_verify 探针各构建一次并真实运行。
+      - name: Unified build/test - AppKit + GLFW + WGPU + capabilities + TLS providers, probes, full ctest
+        id: unified_stage
+        continue-on-error: true
+        shell: bash
+        env:
+          AURORA_E2E_EXPECT: ""
+        run: |
+          set -euo pipefail
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release -G Ninja \
+            -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON \
+            -DAURORA_ENABLE_DEBUG=ON \
+            -DAURORA_ENABLE_AUDIO=ON \
+            -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON \
+            -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_WEBVIEW=ON \
+            -DAURORA_BUILD_VERIFY_TOOLS=ON \
+            -DAURORA_ENABLE_NET_TLS_SYSTEM=ON -DAURORA_NET_TLS_PROVIDERS="shared:$OPENSSL_PREFIX" \
+            -DAURORA_CCACHE_MAX_SIZE=4G \
+            ${{ steps.net-flags.outputs.flags }}
+          time cmake --build build --config Release --parallel
+          cmake --build build --config Release --target demos-smoke --parallel
+          cmake --build build --config Release --target aurora_verify --parallel
+          export DYLD_LIBRARY_PATH="${OPENSSL_PREFIX}/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+          ctest --test-dir build --output-on-failure -C Release -j "$(sysctl -n hw.ncpu)"
+          bash tools/verify/run_macos_probes.sh build
+
+      - name: Build/test timing baseline (unified)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          python3 tools/check/build_baseline.py --build-dir build --json build/build-baseline.json --top 20
+          {
+            echo "### Build/Test timing baseline (macos-unified)"
+            echo '```json'
+            cat build/build-baseline.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload timing artifacts (unified)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-timing-macos-unified
+          path: |
+            build/.ninja_log
+            build/Testing/Temporary/LastTest.log
+            build/build-baseline.json
+          include-hidden-files: true
+          if-no-files-found: warn
+
+      - name: Clean build directory after unified stage
+        if: always()
+        shell: bash
+        run: rm -rf build
+
+      # 原 backends（AppKit + GLFW + WGPU + VERIFY_TOOLS）与原 TLS provider 两遍已合并进
+      # 上方 unified_stage：一次配置同时打开全部后端、DEBUG、能力开关与 SecureTransport +
+      # Homebrew OpenSSL provider 共存，不再重复构建与重复跑 ctest。
+
+      # AddressSanitizer + UBSan（原 asan-macos；仅在非分支 push 的全量事件运行）。
+      - name: ASan + UBSan - unit tests, no e2e
+        id: asan_stage
+        if: ${{ !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DAURORA_ENABLE_ASAN=ON -DAURORA_ENABLE_DEBUG=ON \
+            -DAURORA_BUILD_DEMOS=OFF -DAURORA_BUILD_DOCS=OFF \
+            -DAURORA_CCACHE_MAX_SIZE=4G \
+            ${{ steps.net-flags.outputs.flags }}
+          # 只建 runner + ctest -LE e2e 会调用的生成器（静态校验类用例直接调用真实构建产物）。
+          cmake --build build --config Release --parallel \
+            --target aurora_test_runner aurora_api_json gen_error_codes gen_debug_api gen_i18n gen_contrast_tools
+          ctest --test-dir build --output-on-failure -C Release -LE e2e -j "$(sysctl -n hw.ncpu)"
+
+      - name: Clean build directory after ASan stage
+        if: always()
+        shell: bash
+        run: rm -rf build
+
+      # LLVM source-based 覆盖率（原 coverage-macos；仅在非分支 push 的全量事件运行）。
+      - name: LLVM source-based coverage - coverage target
+        id: coverage_stage
+        if: ${{ !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DAURORA_ENABLE_COVERAGE=ON -DAURORA_CCACHE_MAX_SIZE=4G \
+            ${{ steps.net-flags.outputs.flags }}
+          cmake --build build --target coverage --parallel
+
+      - name: Upload coverage report (CSV + HTML)
+        if: ${{ always() && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report-macos
+          path: |
+            build/coverage.csv
+            build/coverage.html
+          if-no-files-found: ignore
+
+      - name: Clean build directory after coverage stage
+        if: always()
+        shell: bash
+        run: rm -rf build
+
+      # TSan 定点四例（原 tsan-macos，只在 PR 与 master(+main) 推送跑）。
+      - name: TSan targeted race gates - PR and main pushes only
+        id: tsan_stage
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'))) }}
+        continue-on-error: true
+        shell: bash
+        env:
+          AURORA_TSAN_REPORT_DIR: ${{ runner.temp }}/aurora-tsan
+        run: |
+          set -euo pipefail
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS='-fsanitize=thread -fno-omit-frame-pointer -g' \
+            -DCMAKE_CXX_FLAGS='-fsanitize=thread -fno-omit-frame-pointer -g' \
+            -DCMAKE_C_FLAGS_RELEASE='-O1 -g -DNDEBUG' \
+            -DCMAKE_CXX_FLAGS_RELEASE='-O1 -g -DNDEBUG' \
+            -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread' \
+            -DCMAKE_SHARED_LINKER_FLAGS='-fsanitize=thread' \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DAURORA_BUILD_DEMOS=OFF -DAURORA_BUILD_DOCS=OFF \
+            -DAURORA_CCACHE_MAX_SIZE=4G \
+            -DAURORA_ENABLE_ASAN=OFF -DAURORA_ENABLE_COVERAGE=OFF
+          cmake --build build --target aurora_test_runner --parallel
+          bash tools/check/tsan_gate.sh build
+
+      - name: Clean build directory after TSan stage
+        if: always()
+        shell: bash
+        run: rm -rf build
+
+      # macOS 全量 clang-tidy 两遍 DEBUG=OFF / ON（原 lint-macos，非分支 push 才跑）。
+      # 到本阶段才把 LLVM 22 bin 前置到 PATH，使 `clang`/`clang++`/`clang-tidy` 解析一致；
+      # 此前的阶段保持各自原来的编译器解析。
+      - name: Full macOS clang-tidy - DEBUG OFF / ON passes
+        id: lint_stage
+        if: ${{ !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$LLVM22_BIN:$PATH"
+          # 只 configure 不 build 业务目标；clang-tidy 需要无 PCH 的编译库（同原 lint-macos）。
+          # 显式关 ccache，保持编译库里的 clang 命令行形态与原 lint-macos（无 ccache 动作）一致。
+          cmake -S . -B build-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DAURORA_ENABLE_CCACHE=OFF -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF \
+            -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON \
+            -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON \
+            -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON \
+            -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON \
+            -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON \
+            -DAURORA_BUILD_VERIFY_TOOLS=ON
+          cmake --build build-lint --target lint-prereq
+          cmake --build build-lint --target lint
+          # 第二遍只换 AURORA_ENABLE_DEBUG=ON（真实后端调试能力全部在宏门后）。
+          cmake -S . -B build-lint-dbg ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DAURORA_ENABLE_CCACHE=OFF -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON \
+            -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON \
+            -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON \
+            -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON \
+            -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON \
+            -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON \
+            -DAURORA_BUILD_VERIFY_TOOLS=ON
+          cmake --build build-lint-dbg --target lint
+
+      - name: Upload tidy findings (macOS)
+        if: ${{ always() && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tidy-findings-macos
+          path: |
+            build-lint/lint-findings.json
+            build-lint-dbg/lint-findings.json
+          if-no-files-found: warn
+
+      - name: Clean build directories after lint stage
+        if: always()
+        shell: bash
+        run: rm -rf build-lint build-lint-dbg
+
+      - name: ccache stats
+        if: always()
+        shell: bash
+        run: ccache --show-stats --verbose || ccache --show-stats
+
+      # 收尾同步裁剪到统一预算：保存进仓库配额的体积由这一步决定。
+      - name: Trim ccache to unified budget
+        if: always()
+        shell: bash
+        run: ccache --max-size=4G && ccache --cleanup
+
+      - name: Enforce macOS stage results
+        if: always()
+        shell: bash
+        env:
+          UNIFIED_OUTCOME: ${{ steps.unified_stage.outcome }}
+          ASAN_OUTCOME: ${{ steps.asan_stage.outcome }}
+          COVERAGE_OUTCOME: ${{ steps.coverage_stage.outcome }}
+          TSAN_OUTCOME: ${{ steps.tsan_stage.outcome }}
+          LINT_OUTCOME: ${{ steps.lint_stage.outcome }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for name in UNIFIED_OUTCOME ASAN_OUTCOME COVERAGE_OUTCOME TSAN_OUTCOME LINT_OUTCOME; do
+            outcome="${!name}"
+            case "$outcome" in
+              success|skipped) ;;
+              *) echo "::error::macOS stage $name ended with $outcome"; failed=1 ;;
+            esac
+          done
+          exit "$failed"
+
+  # ---------------------------------------------------------------------------
   # 3. feature 宏极性矩阵（ubuntu/gcc，Release）：
   #    Release 下 PROFILING 走 AUTO=OFF，须显式收口「强制开」这一极端分支。DEBUG 的强制关
   #    分支不建腿：它产生的编译边与 core 的 Release 腿逐条相同；`AUTO` 解析本身的 configure-only
   #    断言也不在本矩阵——已并入 core(linux-gcc-release) 的末步（分钟级判据不另占 runner）。
   # ---------------------------------------------------------------------------
   toggles:
-    name: toggles (${{ matrix.name }})
+    name: toggles (four feature polarity stages)
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    # 四个原本独立的 feature 极性腿合并在一个 job 内顺序执行（共享一次 checkout、网络能力探测与
+    # ccache 目录），既减少 runner 排队位又让各腿只差少数开关时复用同一份缓存。每阶段独立
+    # continue-on-error，末尾汇总判定：任一阶段失败整 job 红，但后续阶段仍执行、失败归因不丢。
+    timeout-minutes: 360
     needs: gate
     if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # 可选子系统全开：图像编解码（libjpeg-turbo / libwebp / wuffs）+ Inspector HTTP 服务器
-          # + 内置音频设备后端 + SQLite 存储后端 + WebView 控件（Linux 上 WebKitGTK 引擎随
-          # WEBVIEW 推导编入；dlopen 实现，无 GTK dev 包依赖）。
-          # AUDIO / STORAGE_SQLITE 此前仅 lint 静态分析（不编二进制、不跑测试），现与编解码一并
-          # 真正编译并跑单测（utest_audio / utest_audio_alsa / utest_sqlite_backend），
-          # 覆盖链接与运行期守卫分支。
-          # Linux 上 AUDIO=ON 自动带 ALSA（运行期 dlopen，无 dev 包依赖）。
-          - name: optional-subsystems-on
-            cmake-flags: -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_WEBVIEW=ON
-            run-tests: true
-          # 插桩强制开（TRACING 隐含 PROFILING）：AURORA_PROFILE_* 宏活跃分支 + DEBUG=ON
-          - name: profiling-tracing-debug-on
-            cmake-flags: -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_DEBUG=ON
-            run-tests: true
-          # TLS 反极性腿：本 job 各腿的公共网络串（NET_CAPABILITY_FLAGS_LINUX）给的是内置 mbedTLS
-          # （`AURORA_ENABLE_NET_TLS_MBEDTLS=ON`），本腿追加一条 OpenSSL provider（`shared:/usr` 就是它的
-          # 安装根），使 `AURORA_ENABLE_NET_TLS_OPENSSL` 与 `AURORA_ENABLE_NET_TLS_MBEDTLS` 两枚引擎宏
-          # 各拿到一次运行期验证（cmake 命令行取同名变量最后一次出现的值，故追加即生效；两枚宏本就并存）。
-          - name: tls-openssl-shared
-            apt-pkgs: libssl-dev
-            cmake-flags: -DAURORA_NET_TLS_PROVIDERS=shared:/usr
-            run-tests: true
-          # 构建提速旋钮锁点：unity 批处理 + 测试用例 -O1（见 codespec/BUILD_OPTIONS.md §4.8）。
-          # 与 core/backends 的 gcc 单配置腿同源，但作为独立选项曲面腿——任一旋钮的 CMake 装配
-          # 逻辑回归都会在本腿单独红，不污染主矩阵；同时让 CI 持续验证快构建路径可用。
-          - name: fast-build
-            cmake-flags: -DAURORA_UNITY_BUILD=ON -DAURORA_TEST_OPT_LEVEL=1
-            run-tests: true
-
+    env:
+      # toggles 只验证 feature 宏极性，编译面是纯 Headless——期望集显式声明为空
+      # （「零覆盖」是声明的事实而非疏漏，口径见 08-tooling §8.2「CI 作业口径」）
+      AURORA_E2E_EXPECT: ""
     steps:
       - uses: actions/checkout@v7
 
@@ -927,9 +1185,9 @@ jobs:
       - name: Setup clang-format (repo-parseable)
         uses: ./.github/actions/setup-clang-format
 
-      # 网络能力串在本 job 是**公共前缀**：全部腿都开 Inspector 与静态 mbedTLS provider——本 job 考察
-      # 的是各条极性腿自己的开关，而不是「有没有 TLS」这一层；个别腿再在 matrix.cmake-flags 里追加
-      # 同名 provider 值做反极性（cmake 命令行取最后一次出现的 -D）。
+      # 网络能力串在本 job 是**公共前缀**：全部阶段都开 Inspector 与静态 mbedTLS provider——本 job 考察
+      # 的是各条极性腿自己的开关，而不是「有没有 TLS」这一层；个别阶段再追加同名 provider 值做反极性
+      # （cmake 命令行取最后一次出现的 -D）。
       - name: Setup network capability flags (Inspector + TLS provider)
         id: net-flags
         uses: ./.github/actions/setup-net-capability-flags
@@ -937,35 +1195,120 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
-          key: toggles-${{ matrix.name }}
-          max-size: 2G
+          key: toggles
+          max-size: 4G
 
-      - name: Configure
-        # 顺序要紧：同名缓存变量 cmake 取**最后一次**出现的值，故公共网络串在前、matrix.cmake-flags
-        # 在后——`tls-openssl-shared` 腿才能用它自己的 provider 覆盖掉公共串的 mbedTLS。
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release ${{ steps.net-flags.outputs.flags }} ${{ matrix.cmake-flags }}
+      # 四阶段共用一次依赖安装：xvfb/xclip/xsel/gsettings 供 ctest 剪贴板与虚拟显示，libssl-dev 供
+      # tls-openssl-shared 阶段的 OpenSSL provider（其余阶段不会因此改变构建面）。
+      - name: Install virtual display + clipboard tools + OpenSSL dev headers
+        run: sudo apt-get update -y && sudo apt-get install -y xvfb xclip xsel gsettings-desktop-schemas libssl-dev
 
-      - name: Build (library + tools + tests)
-        run: cmake --build build --config Release --parallel
+      # 可选子系统全开：图像编解码（libjpeg-turbo / libwebp / wuffs）+ Inspector HTTP 服务器
+      # + 内置音频设备后端 + SQLite 存储后端 + WebView 控件（Linux 上 WebKitGTK 引擎随
+      # WEBVIEW 推导编入；dlopen 实现，无 GTK dev 包依赖）。
+      # AUDIO / STORAGE_SQLITE 此前仅 lint 静态分析（不编二进制、不跑测试），现与编解码一并
+      # 真正编译并跑单测（utest_audio / utest_audio_alsa / utest_sqlite_backend），
+      # 覆盖链接与运行期守卫分支。
+      # Linux 上 AUDIO=ON 自动带 ALSA（运行期 dlopen，无 dev 包依赖）。
+      - name: optional-subsystems-on
+        id: optional_subsystems
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -rf build' EXIT
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_BUILD_TYPE=Release -DAURORA_CCACHE_MAX_SIZE=4G \
+            ${{ steps.net-flags.outputs.flags }} \
+            -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON \
+            -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_ENABLE_AUDIO=ON \
+            -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_WEBVIEW=ON
+          cmake --build build --config Release --parallel
+          xvfb-run -a ctest --test-dir build --output-on-failure -C Release -j "$(nproc)"
+
+      # 插桩强制开（TRACING 隐含 PROFILING）：AURORA_PROFILE_* 宏活跃分支 + DEBUG=ON
+      - name: profiling-tracing-debug-on
+        id: profiling_tracing_debug_on
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -rf build' EXIT
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_BUILD_TYPE=Release -DAURORA_CCACHE_MAX_SIZE=4G \
+            ${{ steps.net-flags.outputs.flags }} \
+            -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_DEBUG=ON
+          cmake --build build --config Release --parallel
+          xvfb-run -a ctest --test-dir build --output-on-failure -C Release -j "$(nproc)"
+
+      # TLS 反极性阶段：公共网络串（NET_CAPABILITY_FLAGS_LINUX）给的是内置 mbedTLS
+      # （`AURORA_ENABLE_NET_TLS_MBEDTLS=ON`），本阶段追加一条 OpenSSL provider（`shared:/usr` 就是它的
+      # 安装根），使 `AURORA_ENABLE_NET_TLS_OPENSSL` 与 `AURORA_ENABLE_NET_TLS_MBEDTLS` 两枚引擎宏
+      # 各拿到一次运行期验证（cmake 命令行取同名变量最后一次出现的值，故追加即生效；两枚宏本就并存）。
+      - name: tls-openssl-shared
+        id: tls_openssl_shared
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -rf build' EXIT
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_BUILD_TYPE=Release -DAURORA_CCACHE_MAX_SIZE=4G \
+            ${{ steps.net-flags.outputs.flags }} \
+            -DAURORA_NET_TLS_PROVIDERS=shared:/usr
+          cmake --build build --config Release --parallel
+          xvfb-run -a ctest --test-dir build --output-on-failure -C Release -j "$(nproc)"
+
+      # 构建提速旋钮锁点：unity 批处理 + 测试用例 -O1（见 codespec/BUILD_OPTIONS.md §4.8）。
+      # 与 core/backends 的 gcc 单配置腿同源，但作为独立选项曲面腿——任一旋钮的 CMake 装配
+      # 逻辑回归都会在本阶段单独红，不污染主矩阵；同时让 CI 持续验证快构建路径可用。
+      - name: fast-build
+        id: fast_build
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -rf build' EXIT
+          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_BUILD_TYPE=Release -DAURORA_CCACHE_MAX_SIZE=4G \
+            ${{ steps.net-flags.outputs.flags }} \
+            -DAURORA_UNITY_BUILD=ON -DAURORA_TEST_OPT_LEVEL=1
+          cmake --build build --config Release --parallel
+          xvfb-run -a ctest --test-dir build --output-on-failure -C Release -j "$(nproc)"
 
       - name: ccache stats
+        if: always()
+        shell: bash
         run: ccache --show-stats --verbose || ccache --show-stats
 
-      # headless ubuntu 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 并用 xvfb-run 包裹
-      # ctest，让依赖系统剪贴板的用例真正执行而非「剪贴板不可用」永久 SKIP。
-      - name: Install virtual display + clipboard tools
-        if: matrix.run-tests
-        # matrix.apt-pkgs：个别腿需要额外开发包（tls-openssl-shared 腿要 OpenSSL 的头与动态库），
-        # 其余腿未定义该字段时展开为空串，安装列表退化为公共部分。
-        run: sudo apt-get update -y && sudo apt-get install -y xvfb xclip xsel gsettings-desktop-schemas ${{ matrix.apt-pkgs }}
+      - name: Trim ccache to job budget
+        if: always()
+        shell: bash
+        run: ccache --max-size=4G && ccache --cleanup
 
-      - name: Test (under virtual X display)
-        if: matrix.run-tests
+      - name: Enforce toggles stage results
+        if: always()
+        shell: bash
         env:
-          # toggles 只验证 feature 宏极性，编译面是纯 Headless——期望集显式声明为空
-          # （「零覆盖」是声明的事实而非疏漏，口径见 08-tooling §8.2「CI 作业口径」）
-          AURORA_E2E_EXPECT: ""
-        run: xvfb-run -a ctest --test-dir build --output-on-failure -C Release -j "$(nproc)"
+          OPTIONAL_SUBSYSTEMS_OUTCOME: ${{ steps.optional_subsystems.outcome }}
+          PROFILING_TRACING_DEBUG_ON_OUTCOME: ${{ steps.profiling_tracing_debug_on.outcome }}
+          TLS_OPENSSL_SHARED_OUTCOME: ${{ steps.tls_openssl_shared.outcome }}
+          FAST_BUILD_OUTCOME: ${{ steps.fast_build.outcome }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for name in OPTIONAL_SUBSYSTEMS_OUTCOME PROFILING_TRACING_DEBUG_ON_OUTCOME TLS_OPENSSL_SHARED_OUTCOME FAST_BUILD_OUTCOME; do
+            outcome="${!name}"
+            case "$outcome" in
+              success|skipped) ;;
+              *) echo "::error::toggles stage $name ended with $outcome"; failed=1 ;;
+            esac
+          done
+          exit "$failed"
 
   # ---------------------------------------------------------------------------
   # 3b. TLS 后端装配腿：`AURORA_NET_TLS_PROVIDERS` 的逐项探测与链接（后端矩阵）
@@ -975,11 +1318,8 @@ jobs:
   #     `utest_net_tls_backend` 两套件取，前者在共存装配下逐枚指名后端各完成一次真握手。
   #     Windows 腿带 `AURORA_BUILD_TESTS=OFF`：动态 OpenSSL 的 DLL 不在测试可执行的检索路径上，
   #     运行测试会红成加载失败而不是构建失败——链接面由库与工具目标证明即可。
-  #     macOS 单腿两遍（「只有系统栈」→「系统栈 + homebrew provider」）：第一遍验证不给 provider
-  #     时 SecureTransport（SYSTEM ^ macOS）+ `-framework Security` 能否在真 SDK 上编出来，第二遍把
-  #     `AURORA_ENABLE_NET_TLS_OPENSSL` 这条适配链推到 darwin 上并同时保住系统栈（provider 宏的
-  #     OS 组合至此齐了：mbedTLS-linux、OpenSSL-win32、OpenSSL-darwin）。两遍串行同一台 runner，
-  #     省一个 macOS 并发位；判据一条不丢。
+  #     macOS（SecureTransport 系统栈 + Homebrew OpenSSL provider 一次配置共存）已并入
+  #     2m. macos 统一作业的 unified 构建阶段并随全量 ctest 跑两套件；判据一条不丢。
   #     Linux 的双引擎共存**不在这里单列腿**：它与 toggles 的 `tls-openssl-shared` 腿是同一份
   #     cache 值（内置 mbedTLS + `shared:/usr`），而后者跑全量 ctest（含上面两套件），单列只会把
   #     同一个库重编一遍。mbedTLS-linux 这条组合由公共网络串与那条腿承担，本作业只留下
@@ -1005,21 +1345,9 @@ jobs:
             os: windows-latest
             vcpkg: true
             cmake-flags: -DAURORA_BUILD_TESTS=OFF -DAURORA_ENABLE_NET_TLS_SYSTEM=ON
-          # macOS 单腿两遍（原 macos-securetransport-system / macos-securetransport-plus-openssl
-          # 两个矩阵项）：同一台 macOS runner 顺序跑「只有系统栈」与「系统栈 + homebrew provider」
-          # 两种装配，省一个 macOS 并发位（账户级上限 5）与一遍 setup。两遍判据都保留：
-          # 第一遍不给 provider，证明缺省装配（SecureTransport + `-framework Security`）在真 SDK
-          # 上编得出来（运行期判据取决于镜像里有无 `openssl` 命令行，缺失时 TLS 套件按
-          # `AURORA_TEST_SKIP` 退避而不是红）；第二遍给 homebrew 的 OpenSSL 安装根
-          # （`$(brew --prefix openssl@3)` = keg-only 的 `/opt/homebrew/opt/openssl@3`，含
-          # `include/openssl/ssl.h` 与 `lib/libssl.dylib`）并同时保住系统栈——不用 macOS 自带
-          # LibreSSL 那一份：后者既没有 `include/openssl/ssl.h`，`/usr/lib` 下的 `libssl.dylib`
-          # 也只是 SDK 占位 shim（链接能过、符号语义不对），provider 校验会直接 FATAL。
-          # 第二遍是共存形态唯一的运行期实证：`securetransport` 与 `openssl` 各被指名完成一次真握手。
-          # OpenSSL 引擎宏是目标级 PRIVATE 注入，第二遍整库冷编（无 ccache 复用），墙钟约翻倍。
-          - name: macos-system-then-openssl
-            os: macos-latest
-            homebrew-openssl: true
+          # macOS（SecureTransport 系统栈 + Homebrew OpenSSL provider 一次配置共存）已并入
+          # 2m. macos 统一作业的 unified 构建阶段。
+
     steps:
       - uses: actions/checkout@v7
 
@@ -1039,20 +1367,6 @@ jobs:
           # Git Bash 不做无扩展名补全，Windows 下引导产物是 `vcpkg.exe`，POSIX 下是 `vcpkg`。
           cli="$root/vcpkg"; [ -f "$cli.exe" ] && cli="$cli.exe"
           "$cli" install openssl --triplet x64-windows --x-install-root="$root/installed"
-
-      # provider 只要「安装根」：homebrew 的 keg-only 前缀本身就是合格的安装根，
-      # 不做拷贝也不建符号链接，避免「同一环境下有两个位置声称自己是 provider」。
-      # 写进 GITHUB_ENV 是因为同一 prefix 稍后还要给 Configure（`-D…=shared:<prefix>`）与
-      # Test（`DYLD_LIBRARY_PATH`）用，重复跑 brew 会让两处口径漂移。
-      - name: Install OpenSSL via Homebrew (macOS provider root)
-        if: matrix.homebrew-openssl
-        shell: bash
-        run: |
-          brew install openssl@3
-          prefix="$(brew --prefix openssl@3)"
-          test -f "$prefix/include/openssl/ssl.h"
-          ls "$prefix/lib"/libssl.*.dylib
-          echo "OPENSSL_PREFIX=$prefix" >> "$GITHUB_ENV"
 
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2.24
@@ -1077,48 +1391,6 @@ jobs:
       - name: Build (Windows, library + tools)
         if: matrix.os == 'windows-latest'
         run: cmake --build build --config Release --parallel
-
-      # macOS 第一遍：只有系统栈（不给 provider），build-sys 目录。
-      - name: Configure (macOS, system stack only)
-        if: matrix.os == 'macos-latest'
-        shell: bash
-        run: cmake -S . -B build-sys ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release ${{ steps.net-flags.outputs.flags }} -G Ninja
-
-      - name: Build (macOS, system stack only)
-        if: matrix.os == 'macos-latest'
-        run: cmake --build build-sys --config Release --parallel
-
-      - name: Test TLS suite (macOS, system stack only)
-        if: matrix.os == 'macos-latest'
-        shell: bash
-        run: |
-          # 两套件各跑一次进程：注册表是进程级状态，把「真实握手」与「改写注册表」分开在
-          # 两个进程里跑，才是共存形态运行期判据的干净读法。系统栈走框架，无需布置动态库。
-          ./build-sys/aurora_test_runner --run utest_net_tls_backend
-          ./build-sys/aurora_test_runner --run utest_net_tls
-
-      # macOS 第二遍：系统栈 + homebrew OpenSSL provider 共存，build 目录。
-      - name: Configure (macOS, system + OpenSSL provider)
-        if: matrix.homebrew-openssl
-        shell: bash
-        run: >-
-          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release
-          ${{ steps.net-flags.outputs.flags }} -G Ninja
-          -DAURORA_ENABLE_NET_TLS_SYSTEM=ON -DAURORA_NET_TLS_PROVIDERS=shared:$OPENSSL_PREFIX
-
-      - name: Build (macOS, system + OpenSSL provider)
-        if: matrix.homebrew-openssl
-        run: cmake --build build --config Release --parallel
-
-      - name: Test TLS suite (macOS, system + OpenSSL provider)
-        if: matrix.homebrew-openssl
-        shell: bash
-        run: |
-          # provider 的 dylib 是 dyld 按安装名寻址，显式补一条搜索路径
-          # （homebrew keg-only 不在默认 dyld 缓存路径上）。
-          export DYLD_LIBRARY_PATH="${OPENSSL_PREFIX}/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-          ./build/aurora_test_runner --run utest_net_tls_backend
-          ./build/aurora_test_runner --run utest_net_tls
 
       - name: ccache stats
         run: ccache --show-stats --verbose || ccache --show-stats
@@ -1186,57 +1458,6 @@ jobs:
         # 全部 skipped by policy，排除以省 ctest 时间；真实图形栈×ASan 由下方 3g 作业单独承担。
         # 内核自测 utest_e2e_harness 只用 HeadlessSurface，随全量用例照常执行。
         run: xvfb-run -a ctest --test-dir build --output-on-failure -C Release -LE e2e -j "$(nproc)"
-
-  # ---------------------------------------------------------------------------
-  # 4m. AddressSanitizer + UndefinedBehaviorSanitizer × macOS（全量单测，-LE e2e）
-  # ---------------------------------------------------------------------------
-  # 与 4. asan 同口径（Headless 默认后端面），换到 macos-latest / Apple Clang：macOS 专属 TU
-  # （AppKit 宿主、CoreAudio、Security.framework 的 SecureTransport/PEM 身份与 Keychain 存储
-  # 密钥库）此前从未进入任何消毒器插桩面。只扫单测（-LE e2e）——macOS runner 无窗口系统，
-  # e2e 一律按策略跳过；构建关掉 demos/docs 以免把无关产物拖进插桩构建。
-  asan-macos:
-    name: asan (macos-clang)
-    runs-on: macos-latest
-    timeout-minutes: 180
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
-        with:
-          key: asan-macos
-          max-size: 1.5G
-
-      - name: Setup network capability flags (Inspector + TLS provider)
-        id: net-flags
-        uses: ./.github/actions/setup-net-capability-flags
-
-      - name: Configure
-        run: >
-          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja
-          -DCMAKE_BUILD_TYPE=Release
-          -DAURORA_ENABLE_ASAN=ON
-          -DAURORA_ENABLE_DEBUG=ON
-          -DAURORA_BUILD_DEMOS=OFF -DAURORA_BUILD_DOCS=OFF
-          -DAURORA_CCACHE_MAX_SIZE=1.5G
-          ${{ steps.net-flags.outputs.flags }}
-
-      # 只建 runner + ctest -LE e2e 会调用的生成器（静态校验类用例直接调用真实构建产物）。
-      - name: Build
-        run: >
-          cmake --build build --config Release --parallel
-          --target aurora_test_runner aurora_api_json gen_error_codes gen_debug_api gen_i18n gen_contrast_tools
-
-      - name: ccache stats
-        run: ccache --show-stats --verbose || ccache --show-stats
-
-      - name: Trim ccache to per-leg budget
-        run: ccache --max-size=1.5G && ccache --cleanup
-
-      - name: Test (unit + static gates, no e2e)
-        run: ctest --test-dir build --output-on-failure -C Release -LE e2e -j "$(sysctl -n hw.ncpu)"
 
   # ---------------------------------------------------------------------------
   # 3g. AddressSanitizer × 真实图形栈（X11 + GLFW，xvfb 虚拟显示）
@@ -1376,58 +1597,6 @@ jobs:
         run: bash tools/check/tsan_gate.sh build-tsan
 
   # ---------------------------------------------------------------------------
-  # 4tm. ThreadSanitizer 定点竞态红线 × macOS Clang（同一脚本/同一四例）
-  # ---------------------------------------------------------------------------
-  # 与 4t. tsan 同判据（tsan_gate.sh：ctest 退出码 + log_path 落盘竞态报告，绝不洗红），
-  # 换 Apple Clang 与 macOS 平台 TU 面；并发路数由 tsan_gate.sh 在无 nproc 时回落 hw.ncpu。
-  tsan-macos:
-    name: tsan (macos-clang, targeted)
-    runs-on: macos-latest
-    timeout-minutes: 180
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' && (github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'))) }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
-        with:
-          key: tsan-macos
-          max-size: 1.5G
-
-      # 与 4t 同形态：C/C++ 两侧注入 -fsanitize=thread，RELEASE 旗标覆盖 -O3 为 -O1 -g，
-      # 关 PCH 防止预编译头成为未插桩漏网面；本腿不装配网络能力前缀（四例纯网络套件基线同 4t）。
-      - name: Configure
-        run: >-
-          cmake -S . -B build-tsan ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja
-          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-          -DCMAKE_BUILD_TYPE=Release
-          -DCMAKE_C_FLAGS='-fsanitize=thread -fno-omit-frame-pointer -g'
-          -DCMAKE_CXX_FLAGS='-fsanitize=thread -fno-omit-frame-pointer -g'
-          -DCMAKE_C_FLAGS_RELEASE='-O1 -g -DNDEBUG'
-          -DCMAKE_CXX_FLAGS_RELEASE='-O1 -g -DNDEBUG'
-          -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread'
-          -DCMAKE_SHARED_LINKER_FLAGS='-fsanitize=thread'
-          -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
-          -DAURORA_BUILD_DEMOS=OFF -DAURORA_BUILD_DOCS=OFF
-          -DAURORA_CCACHE_MAX_SIZE=1.5G
-          -DAURORA_ENABLE_ASAN=OFF -DAURORA_ENABLE_COVERAGE=OFF
-
-      - name: Build
-        run: cmake --build build-tsan --target aurora_test_runner --parallel
-
-      - name: ccache stats
-        run: ccache --show-stats --verbose || ccache --show-stats
-
-      - name: Trim ccache to per-leg budget
-        run: ccache --max-size=1.5G && ccache --cleanup
-
-      - name: Test (targeted race gates)
-        env:
-          AURORA_TSAN_REPORT_DIR: ${{ runner.temp }}/aurora-tsan
-        run: bash tools/check/tsan_gate.sh build-tsan
-
-  # ---------------------------------------------------------------------------
   # 5. 行覆盖率：coverage 聚合目标自带 ctest + gcov 终端摘要
   # ---------------------------------------------------------------------------
   coverage:
@@ -1489,54 +1658,6 @@ jobs:
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
-  # 5m. 行覆盖率 × macOS Clang：LLVM source-based（coverage 目标 + POSIX 汇总脚本）
-  # ---------------------------------------------------------------------------
-  # 与 5. coverage 同结构，换 macOS / Apple Clang：Clang 分支注入
-  # -fprofile-instr-generate -fcoverage-mapping，coverage 目标先跑 ctest -LE e2e 再调用
-  # tools/coverage/coverage_report_llvm.sh（xcrun llvm-profdata merge + llvm-cov report/export/show
-  # → 终端摘要 + build/coverage.csv + build/coverage.html）。
-  coverage-macos:
-    name: coverage (macos-clang)
-    runs-on: macos-latest
-    timeout-minutes: 180
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
-        with:
-          key: coverage-macos
-          max-size: 1.5G
-
-      - name: Setup network capability flags (Inspector + TLS provider)
-        id: net-flags
-        uses: ./.github/actions/setup-net-capability-flags
-
-      - name: Configure
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_COVERAGE=ON -DAURORA_CCACHE_MAX_SIZE=1.5G ${{ steps.net-flags.outputs.flags }}
-
-      - name: Build + ctest + llvm-cov summary (coverage target)
-        run: cmake --build build --target coverage --parallel
-
-      - name: ccache stats
-        run: ccache --show-stats --verbose || ccache --show-stats
-
-      - name: Trim ccache to per-leg budget
-        run: ccache --max-size=1.5G && ccache --cleanup
-
-      - name: Upload coverage report (CSV + HTML)
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-report-macos
-          path: |
-            build/coverage.csv
-            build/coverage.html
-          if-no-files-found: ignore
-
-  # ---------------------------------------------------------------------------
   # 6. WebAssembly：Emscripten 工具链 + WASM 后端（库 + 测试 runner + ctest）
   # ---------------------------------------------------------------------------
   wasm:
@@ -1587,7 +1708,7 @@ jobs:
           flavor: wasm
 
       # AUDIO=ON 在 Emscripten 自动推导 AUDIO_WEBAUDIO=ON：Web Audio 设备后端此前只有
-      # lint-wasm 静态分析、无编译覆盖，本命令使其在两遍各真编一次，utest_audio 亦在
+      # lint-aux 的 wasm 分支静态分析、无编译覆盖，本命令使其在两遍各真编一次，utest_audio 亦在
       # wasm runner 下运行（无设备线程语义、推式环缓冲分支）。
       # ---- 第一遍：默认单线程 ----
       - name: Configure (default, single-thread)
@@ -1641,23 +1762,13 @@ jobs:
   # 7. 安装 + find_package 消费端端到端验证
   # ---------------------------------------------------------------------------
   install-consumer:
-    name: install + find_package (${{ matrix.name }})
+    name: install + find_package (default + debug-forced-on)
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    # 两条安装消费腿合并为单 job 顺序阶段：共享 checkout、clang-format 探测与网络能力串，各阶段
+    # 使用独立 build / install-prefix / consumer 目录并独立 continue-on-error，末尾汇总判定。
+    timeout-minutes: 300
     needs: gate
     if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # 默认配置：安装产物按发布态语义（AURORA_ENABLE_DEBUG=AUTO → 关）
-          - name: default
-            configure-flags: ""
-          # 非默认宏一致性守护：Release 下强制 DEBUG=ON。该宏在 Widget 下新增数据成员、
-          # **改变类内存布局**，消费端必须仅凭 find_package 导入的宏达成与库一致的 ABI；
-          # 一旦安装导出面漏掉它即 ODR 违规 → 实测表现为渲染时段错误（SIGSEGV）。
-          - name: debug-forced-on
-            configure-flags: -DAURORA_ENABLE_DEBUG=ON
     steps:
       - uses: actions/checkout@v7
 
@@ -1670,8 +1781,8 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
-          key: install-${{ matrix.name }}
-          max-size: 2G
+          key: install-consumer
+          max-size: 4G
 
       # 安装态也开网络能力：Inspector Server 与 mbedTLS provider 都会改变 aurora 目标的链接面，
       # 而 `cmake --install` 只安装主库（`cmake/AuroraInstall.cmake` 不装 `aurora_inspector_server`），
@@ -1680,19 +1791,8 @@ jobs:
         id: net-flags
         uses: ./.github/actions/setup-net-capability-flags
 
-      - name: Configure + Build
-        run: |
-          cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure-flags }} ${{ steps.net-flags.outputs.flags }}
-          cmake --build build --config Release --parallel
-
-      - name: ccache stats
-        run: ccache --show-stats --verbose || ccache --show-stats
-
-      - name: Install
-        run: cmake --install build --config Release --prefix "${{ github.workspace }}/install-prefix"
-
-      # 端到端冒烟：find_package(Aurora) + 静态链接 + 伞头可编译（GUIDELINE §1 最小配方）
-      - name: Consumer smoke (find_package + static link)
+      # 端到端冒烟源码只写一次，两阶段各自用独立目录配置/构建。
+      - name: Prepare consumer smoke sources
         shell: bash
         run: |
           mkdir -p consumer
@@ -1714,10 +1814,74 @@ jobs:
               [[maybe_unused]] const au::Result<bool> written = scene.render_to_png("hello.png", 200, 60);
           }
           EOF
-          cmake -S consumer -B consumer/build -G Ninja -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install-prefix"
-          cmake --build consumer/build --parallel
-          ./consumer/build/consumer
+
+      # 默认配置：安装产物按发布态语义（AURORA_ENABLE_DEBUG=AUTO → 关）
+      - name: default
+        id: install_default
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-default ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release \
+            -DAURORA_CCACHE_MAX_SIZE=4G ${{ steps.net-flags.outputs.flags }}
+          cmake --build build-default --config Release --parallel
+          cmake --install build-default --config Release --prefix "${{ github.workspace }}/install-prefix-default"
+          cmake -S consumer -B consumer/build-default -G Ninja \
+            -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install-prefix-default"
+          cmake --build consumer/build-default --parallel
+          rm -f hello.png
+          ./consumer/build-default/consumer
           test -f hello.png
+
+      # 非默认宏一致性守护：Release 下强制 DEBUG=ON。该宏在 Widget 下新增数据成员、
+      # **改变类内存布局**，消费端必须仅凭 find_package 导入的宏达成与库一致的 ABI；
+      # 一旦安装导出面漏掉它即 ODR 违规 → 实测表现为渲染时段错误（SIGSEGV）。
+      - name: debug-forced-on
+        id: install_debug_forced_on
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-debug ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release \
+            -DAURORA_CCACHE_MAX_SIZE=4G -DAURORA_ENABLE_DEBUG=ON ${{ steps.net-flags.outputs.flags }}
+          cmake --build build-debug --config Release --parallel
+          cmake --install build-debug --config Release --prefix "${{ github.workspace }}/install-prefix-debug"
+          cmake -S consumer -B consumer/build-debug -G Ninja \
+            -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install-prefix-debug"
+          cmake --build consumer/build-debug --parallel
+          rm -f hello.png
+          ./consumer/build-debug/consumer
+          test -f hello.png
+
+      - name: ccache stats
+        if: always()
+        shell: bash
+        run: ccache --show-stats --verbose || ccache --show-stats
+
+      - name: Trim ccache to job budget
+        if: always()
+        shell: bash
+        run: ccache --max-size=4G && ccache --cleanup
+
+      - name: Enforce install-consumer stage results
+        if: always()
+        shell: bash
+        env:
+          INSTALL_DEFAULT_OUTCOME: ${{ steps.install_default.outcome }}
+          INSTALL_DEBUG_FORCED_ON_OUTCOME: ${{ steps.install_debug_forced_on.outcome }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for name in INSTALL_DEFAULT_OUTCOME INSTALL_DEBUG_FORCED_ON_OUTCOME; do
+            outcome="${!name}"
+            case "$outcome" in
+              success|skipped) ;;
+              *) echo "::error::install-consumer stage $name ended with $outcome"; failed=1 ;;
+            esac
+          done
+          exit "$failed"
 
   # ---------------------------------------------------------------------------
   # 8. 静态检查门禁：clang-tidy 全量 lint（非 third_party 翻译单元，去重后 0 finding 才通过）
@@ -1760,8 +1924,8 @@ jobs:
     # 实时输出，lint 目标另用 USES_TERMINAL 绕开 Ninja 的 stdout 缓冲，超时也能从日志定位卡在哪个 TU。
     # 退出码进进度行是为了事后对账：被杀 / OOM 的子进程一行诊断都不产出，判据只能是退出码
     # （干净 TU 在 --quiet 下输出本来就为空），收尾的 `completeness` 行会把五格相加与总数比一次。
-    # 主遍只跑 PR / master(+main) / 每周定时 / 手动触发；分支推送改由下方 lint-incremental
-    # 单 job 增量覆盖（见作业 8i）。
+    # 主遍只跑 PR / master(+main) / 每周定时 / 手动触发；分支推送改由 `lint-aux`
+    # 增量分支覆盖（见作业 8w）。
     needs: gate
     if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
     timeout-minutes: 60
@@ -1876,7 +2040,7 @@ jobs:
 
       # 选集必须在 configure 之后：它读的就是这份编译库。全量时跳过（那份清单只有增量用得上）。
       # ⚠️ 本分支在生产中不可达——本作业的 `if:` 已排除「非 master 分支 push」，故 steps.scope 恒为
-      #    full=true；唯一的分支推送增量入口是作业 8i。这里保留 `--changed-only` 只为万一被改回可达时
+      #    full=true；唯一的分支推送增量入口是 `lint-aux` 的增量分支。这里保留 `--changed-only` 只为万一被改回可达时
       #    不误跑闭包全量（闭包展开会把一次小改动放大成近整库）。
       - name: Select affected translation units
         if: steps.scope.outputs.full != 'true'
@@ -1960,13 +2124,14 @@ jobs:
   #        broken_tus，届时要么把生成物提交进源码树，要么补一步 configure 期生成目标。
   #     ⚠️ token 选集可能漏掉「宏经公共头间接生效」的 TU：每周定时事件下改跑全量兜底。
   # ---------------------------------------------------------------------------
-  lint-wasm:
-    name: clang-tidy (wasm, targeted TUs)
+  lint-aux:
+    name: clang-tidy (aux - wasm full / incremental push)
     runs-on: ubuntu-26.04
-    # 120：定向选集约数分钟；每周定时走全量（~471 TU ≈ 86 分钟）才需要这个上限。
+    # 120：全量事件下 wasm 定向选集约数分钟、每周定时走全量（~471 TU ≈ 86 分钟）需要这个上限；
+    # 分支推送下只跑增量三遍（子集小时约 5–15 分钟），两套互斥事件分支合并在一个 job 内。
     timeout-minutes: 120
     needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
+    if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -1987,7 +2152,7 @@ jobs:
       # ⚠️ 安装必须在 Configure **之前**：AuroraLint.cmake 在 configure 阶段 find_program(clang-tidy)，
       #    找不到就直接 return——`lint` 目标根本不会被定义。钉版本 22：不同 clang 大版本的检查集会
       #    漂移，两种口径的清单必须可比。
-      - name: Install clang-tidy-22
+      - name: Install clang-tidy-22 + desktop backend dev dependencies
         run: |
           sudo wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
           # http 为 apt.llvm.org 官方源格式：包完整性由上方 GPG 签名验证，非 TLS
@@ -1995,19 +2160,36 @@ jobs:
           sudo apt-get update -y
           # clang-format-22 一并装上：aurora_find_clang_format 在 configure 期要找一个读得懂
           # 本仓 .clang-format 的版本，缺它则 format 目标与生成链静默降级。
-          sudo apt-get install -y clang-tidy-22 clang-format-22
+          # 后端开发包与 libclang1-22 共享给增量分支（native 全后端 configure 需要）。
+          sudo apt-get install -y clang-tidy-22 clang-format-22 libclang1-22 \
+            libx11-dev libxfixes-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+            libgl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev
           sudo ln -sf /usr/bin/clang-tidy-22 /usr/local/bin/clang-tidy
           sudo ln -sf /usr/bin/clang-format-22 /usr/local/bin/clang-format
 
+      # 与作业 8 同口径：wgpu 后端的 configure 期硬探测 cargo / rustc；镜像预装则跳过。
+      - name: Ensure Rust toolchain (wgpu backend configure probe)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+        run: |
+          if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          cargo --version || true
+          rustc -vV || true
+
+      # 全量事件（PR / master(+main) 推送 / 每周定时 / 手动）：只扫浏览器口径差集。
       # 能力开关与作业 8 对齐（音频 / SQLite / 图像编解码 / WebView / Inspector Server），
       # 只去掉 native 后端（X11/Wayland/GLFW 在 wasm 下无意义）——开关串维护在顶层 env。
       # 不分片：本作业只跑定向选集（或每周全量），故不传 AURORA_LINT_SHARD。
       - name: Configure (emcmake, export compile_commands.json)
+        if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
         run: emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
 
       # 定向选集：按浏览器口径 token 从第一方源码里挑出 wasm 相关文件，再交由选集脚本保留
       # 其中「本身就是 TU」的那些（--changed-only）。不扫全仓，也不做分片。
       - name: Select wasm-specific TUs
+        if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -2017,6 +2199,7 @@ jobs:
           cat build-wasm-lint/sel/selection.json
 
       - name: Restore tidy result cache
+        if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
         uses: actions/cache@v6
         with:
           path: .tidy-cache
@@ -2025,6 +2208,7 @@ jobs:
             aurora-tidy-wasm-${{ runner.os }}-
 
       - name: Lint wasm-specific TUs
+        if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -2042,11 +2226,110 @@ jobs:
             --json-out build-wasm-lint/findings.json --jobs 4
 
       - name: Upload tidy findings
-        if: always()
+        if: ${{ always() && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
         uses: actions/upload-artifact@v7
         with:
           name: tidy-findings-wasm
           path: build-wasm-lint/findings.json
+          if-no-files-found: warn
+
+      # 分支推送（非 master/main）：单 job 内顺序覆盖 native(DEBUG OFF/ON) 与 wasm 三套编译库上
+      # 「本次改动牵动的 TU」。改动面来源：正常 push 取 `before..sha`；首推 / 强推导致 before
+      # 不可用时回落到「相对 origin/master 的差异」，仍是有界子集。
+      - name: Compute changed files (push scope)
+        id: changed
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          zero="0000000000000000000000000000000000000000"
+          before="${{ github.event.before }}"
+          if [ -n "$before" ] && [ "$before" != "$zero" ]; then
+            git -c core.quotepath=off fetch --depth=1 origin "$before" 2>/dev/null || true
+          fi
+          if [ -n "$before" ] && [ "$before" != "$zero" ] && git cat-file -e "${before}^{commit}" 2>/dev/null; then
+            git -c core.quotepath=off diff --name-only "$before" "${{ github.sha }}" > changed.txt
+            echo "scope=push" >> "$GITHUB_OUTPUT"
+          else
+            # 首推 / 强推：回落到「相对 origin/master 的净改动」，仍是有界子集
+            git -c core.quotepath=off fetch --depth=1 origin master 2>/dev/null || true
+            git -c core.quotepath=off diff --name-only origin/master "${{ github.sha }}" > changed.txt
+            echo "scope=fork" >> "$GITHUB_OUTPUT"
+          fi
+          echo "incremental scope: $(wc -l < changed.txt) changed files"
+
+      - name: Lint native (DEBUG=OFF)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-lint-off ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF \
+            ${{ env.LINT_CAPABILITY_FLAGS }}
+          cmake --build build-lint-off --target lint-prereq
+          python3 tools/check/select_lint_tus.py --build-dir build-lint-off --changed changed.txt --changed-only --out-dir build-lint-off/sel --shards 1
+          list=build-lint-off/sel/tus_0.txt
+          if [ ! -s "$list" ]; then
+            printf '{"idle":true,"mode":"incremental","pass":"DEBUG=OFF","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-lint-off/findings.json
+          else
+            python3 tools/check/run_clang_tidy.py --build-dir build-lint-off --tu-list "$list" --deps build-lint-off/sel/deps.json --cache-dir .tidy-cache-off --json-out build-lint-off/findings.json --jobs 4
+          fi
+          python3 - <<'PY'
+          import json
+          p="build-lint-off/findings.json"
+          d=json.load(open(p, encoding="utf-8"))
+          d.setdefault("pass", "DEBUG=OFF"); d["mode"] = "incremental"
+          json.dump(d, open(p, "w", encoding="utf-8"), indent=1)
+          PY
+
+      - name: Lint native (DEBUG=ON)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-lint-on ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON \
+            ${{ env.LINT_CAPABILITY_FLAGS }}
+          cmake --build build-lint-on --target lint-prereq
+          python3 tools/check/select_lint_tus.py --build-dir build-lint-on --changed changed.txt --changed-only --out-dir build-lint-on/sel --shards 1
+          list=build-lint-on/sel/tus_0.txt
+          if [ ! -s "$list" ]; then
+            printf '{"idle":true,"mode":"incremental","pass":"DEBUG=ON","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-lint-on/findings.json
+          else
+            python3 tools/check/run_clang_tidy.py --build-dir build-lint-on --tu-list "$list" --deps build-lint-on/sel/deps.json --cache-dir .tidy-cache-on --json-out build-lint-on/findings.json --jobs 4
+          fi
+          python3 - <<'PY'
+          import json
+          p="build-lint-on/findings.json"
+          d=json.load(open(p, encoding="utf-8"))
+          d.setdefault("pass", "DEBUG=ON"); d["mode"] = "incremental"
+          json.dump(d, open(p, "w", encoding="utf-8"), indent=1)
+          PY
+
+      - name: Lint wasm (incremental)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
+          python3 tools/check/select_lint_tus.py --build-dir build-wasm-lint --changed changed.txt --changed-only --out-dir build-wasm-lint/sel --shards 1
+          list=build-wasm-lint/sel/tus_0.txt
+          if [ ! -s "$list" ]; then
+            printf '{"idle":true,"mode":"incremental","pass":"wasm","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-wasm-lint/findings.json
+          else
+            python3 tools/check/run_clang_tidy.py --build-dir build-wasm-lint --emscripten --tu-list "$list" --deps build-wasm-lint/sel/deps.json --cache-dir .tidy-cache-wasm --json-out build-wasm-lint/findings.json --jobs 4
+          fi
+          python3 - <<'PY'
+          import json
+          p="build-wasm-lint/findings.json"
+          d=json.load(open(p, encoding="utf-8"))
+          d.setdefault("pass", "wasm"); d["mode"] = "incremental"
+          json.dump(d, open(p, "w", encoding="utf-8"), indent=1)
+          PY
+
+      - name: Upload tidy findings (incremental)
+        if: ${{ always() && github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tidy-findings-incremental
+          path: |
+            build-lint-off/findings.json
+            build-lint-on/findings.json
+            build-wasm-lint/findings.json
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
@@ -2151,160 +2434,10 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
-  # 8i. 增量 lint（分支推送专用）：单 job 内顺序覆盖 native(DEBUG OFF/ON) 与 wasm 三套
-  # 编译库上「本次改动牵动的 TU」。只在 push 到非 master/main 分支时跑；PR 与 master 推送
-  # 走上方主遍全量分片（作业 8）与辅助定向遍（8p / 8w）。
-  # 为什么是单 job 而非矩阵：分支推送改动通常很小，单 job 内对受牵动子集跑三遍足矣，不必为
-  # 每个分片各发一个 runner；分片矩阵是给主遍全量（~498 TU）降墙钟用的。三套编译库的子集
-  # 各自独立计算，不能互用（EMSCRIPTEN 门后 TU 只在 wasm 库存在）。
-  # 改动面来源：正常 push 取 `before..sha` 两点差异；首推 / 强推导致 `before` 不可用
-  # 时回落到「相对 origin/master 的差异」，仍是有界子集（分支相对 master 的净改动）而非全量。
-  # 输入清单与作业 8p / 8w **不同**：本 job 把 `git diff` 的改动清单喂给
-  # `select_lint_tus.py --changed-only`，只跑改动集里本身就是 TU 的文件（不展开 include
-  # 闭包），求快；8p / 8w 喂的是宏 token 命中清单，主遍则是整份编译库全量。故改一个公共头
-  # 不会在本 job 顺带重跑它的包含者——那部分告警由主遍全量与每周定时全量兜底。
+  # 8i. 增量 lint（分支推送专用）已并入 8w. lint-aux：同一 Ubuntu job 内按事件分支执行
+  #     wasm 全量定向遍或 native(DEBUG OFF/ON) + wasm 三套增量遍；两分支事件互斥，
+  #     合并后不增加单次运行墙钟，只减少一个 job 槽位。
   # ---------------------------------------------------------------------------
-  lint-incremental:
-    name: clang-tidy (incremental, push)
-    runs-on: ubuntu-26.04
-    # 单 job 串三遍：子集小时约 5–15 分钟；回落 origin/master 差异或触发全局全量时可能放大，
-    # 留一倍余量。
-    timeout-minutes: 90
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' && github.event_name == 'push' && github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup clang-format (repo-parseable)
-        uses: ./.github/actions/setup-clang-format
-
-      - name: Install clang-tidy-22 + desktop backend dev dependencies
-        run: |
-          sudo wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
-          echo "deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs)-22 main" | sudo tee /etc/apt/sources.list.d/llvm22.list
-          sudo apt-get update -y
-          # clang-format-22 与扩面所需的后端开发包（X11/Wayland/GLFW 的 configure 依赖）一并装上，
-          # 与作业 8 同口径。ALSA 走运行期 dlopen，无 dev 包依赖。libclang1-22 见作业 8 同名步骤说明。
-          # mbedTLS 现由仓库内置源码构建（AURORA_ENABLE_NET_TLS_MBEDTLS，源码随 checkout 就位）：无需
-          # libmbedtls-dev，也不再搭 /opt provider 根。
-          sudo apt-get install -y clang-tidy-22 clang-format-22 libclang1-22 \
-            libx11-dev libxfixes-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
-            libgl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev
-          sudo ln -sf /usr/bin/clang-tidy-22 /usr/local/bin/clang-tidy
-          sudo ln -sf /usr/bin/clang-format-22 /usr/local/bin/clang-format
-
-      # 与作业 8 同口径：wgpu 后端的 configure 期硬探测 cargo / rustc；镜像预装则跳过。
-      - name: Ensure Rust toolchain (wgpu backend configure probe)
-        run: |
-          if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          fi
-          cargo --version || true
-          rustc -vV || true
-
-      - name: Compute changed files (push scope)
-        id: changed
-        run: |
-          set -euo pipefail
-          zero="0000000000000000000000000000000000000000"
-          before="${{ github.event.before }}"
-          if [ -n "$before" ] && [ "$before" != "$zero" ]; then
-            git -c core.quotepath=off fetch --depth=1 origin "$before" 2>/dev/null || true
-          fi
-          if [ -n "$before" ] && [ "$before" != "$zero" ] && git cat-file -e "${before}^{commit}" 2>/dev/null; then
-            git -c core.quotepath=off diff --name-only "$before" "${{ github.sha }}" > changed.txt
-            echo "scope=push" >> "$GITHUB_OUTPUT"
-          else
-            # 首推 / 强推：回落到「相对 origin/master 的净改动」，仍是有界子集
-            git -c core.quotepath=off fetch --depth=1 origin master 2>/dev/null || true
-            git -c core.quotepath=off diff --name-only origin/master "${{ github.sha }}" > changed.txt
-            echo "scope=fork" >> "$GITHUB_OUTPUT"
-          fi
-          echo "incremental scope: $(wc -l < changed.txt) changed files"
-
-      - name: Lint native (DEBUG=OFF)
-        run: |
-          set -euo pipefail
-          cmake -S . -B build-lint-off ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF \
-            ${{ env.LINT_CAPABILITY_FLAGS }}
-          cmake --build build-lint-off --target lint-prereq
-          python3 tools/check/select_lint_tus.py --build-dir build-lint-off --changed changed.txt --changed-only --out-dir build-lint-off/sel --shards 1
-          list=build-lint-off/sel/tus_0.txt
-          if [ ! -s "$list" ]; then
-            printf '{"idle":true,"mode":"incremental","pass":"DEBUG=OFF","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-lint-off/findings.json
-          else
-            python3 tools/check/run_clang_tidy.py --build-dir build-lint-off --tu-list "$list" --deps build-lint-off/sel/deps.json --cache-dir .tidy-cache-off --json-out build-lint-off/findings.json --jobs 4
-          fi
-          python3 - <<'PY'
-          import json
-          p="build-lint-off/findings.json"
-          d=json.load(open(p, encoding="utf-8"))
-          d.setdefault("pass", "DEBUG=OFF"); d["mode"] = "incremental"
-          json.dump(d, open(p, "w", encoding="utf-8"), indent=1)
-          PY
-
-      - name: Lint native (DEBUG=ON)
-        run: |
-          set -euo pipefail
-          cmake -S . -B build-lint-on ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON \
-            ${{ env.LINT_CAPABILITY_FLAGS }}
-          cmake --build build-lint-on --target lint-prereq
-          python3 tools/check/select_lint_tus.py --build-dir build-lint-on --changed changed.txt --changed-only --out-dir build-lint-on/sel --shards 1
-          list=build-lint-on/sel/tus_0.txt
-          if [ ! -s "$list" ]; then
-            printf '{"idle":true,"mode":"incremental","pass":"DEBUG=ON","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-lint-on/findings.json
-          else
-            python3 tools/check/run_clang_tidy.py --build-dir build-lint-on --tu-list "$list" --deps build-lint-on/sel/deps.json --cache-dir .tidy-cache-on --json-out build-lint-on/findings.json --jobs 4
-          fi
-          python3 - <<'PY'
-          import json
-          p="build-lint-on/findings.json"
-          d=json.load(open(p, encoding="utf-8"))
-          d.setdefault("pass", "DEBUG=ON"); d["mode"] = "incremental"
-          json.dump(d, open(p, "w", encoding="utf-8"), indent=1)
-          PY
-
-      - name: Setup Emscripten
-        uses: emscripten-core/setup-emsdk@v16
-        with:
-          # 钉死版本，不用 latest：latest 浮动到 emscripten 6.0.13 后，在 wasm-pthreads
-          # 运行时（共享内存 + 其捆绑的 node/V8）下对 C++20 协程代码生成/运行出现
-          # memory access out of bounds 崩溃（utest_net_http_await.the_backoff_wakes_at_the_timer），
-          # 本地 6.0.9/6.0.13 源码+同开关均不复现，原生 ASAN+UBSan 对同一用例全绿，
-          # 判定为工具链/运行时层缺陷而非 aurora 源码问题。6.0.9 为本仓历史上 CI 验证良好
-          # 且当前 HEAD 仍能正常构建 wasm 的版本；其捆绑的 node/V8 不含该回归。
-          version: 6.0.9
-
-      - name: Lint wasm
-        run: |
-          set -euo pipefail
-          emcmake cmake -S . -B build-wasm-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DAURORA_ENABLE_CLANG_TIDY=ON ${{ env.LINT_CAPABILITY_FLAGS_WASM }}
-          python3 tools/check/select_lint_tus.py --build-dir build-wasm-lint --changed changed.txt --changed-only --out-dir build-wasm-lint/sel --shards 1
-          list=build-wasm-lint/sel/tus_0.txt
-          if [ ! -s "$list" ]; then
-            printf '{"idle":true,"mode":"incremental","pass":"wasm","tu_count":0,"unique_findings":0,"broken_tus":[],"crashed_tus":[],"findings":[]}\n' > build-wasm-lint/findings.json
-          else
-            python3 tools/check/run_clang_tidy.py --build-dir build-wasm-lint --emscripten --tu-list "$list" --deps build-wasm-lint/sel/deps.json --cache-dir .tidy-cache-wasm --json-out build-wasm-lint/findings.json --jobs 4
-          fi
-          python3 - <<'PY'
-          import json
-          p="build-wasm-lint/findings.json"
-          d=json.load(open(p, encoding="utf-8"))
-          d.setdefault("pass", "wasm"); d["mode"] = "incremental"
-          json.dump(d, open(p, "w", encoding="utf-8"), indent=1)
-          PY
-
-      - name: Upload tidy findings
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: tidy-findings-incremental
-          path: |
-            build-lint-off/findings.json
-            build-lint-on/findings.json
-            build-wasm-lint/findings.json
-          if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
   # 8win. Windows 平台 lint 子作业：主 Linux 遍开不了 Windows 特有编译选项
@@ -2391,110 +2524,6 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
-  # 8mac. macOS 平台 lint 子作业：主 Linux 遍开不了 macOS 特有选项（AURORA_BACKEND_MACOS 与
-  #   `__APPLE__` 分支只在 Apple 平台存在）。不再按平台 token 只扫平台相关 TU（原口径
-  #   79 文件 / 48 TU，会漏掉公共 TU 在 macOS 宏极性下才展开的分支），而是直接跑 `lint`
-  #   目标对 macOS 全量编译库扫两遍（DEBUG=OFF / DEBUG=ON）：`lint` 先经 lint-prereq 物化
-  #   生成头，再对 compile_commands.json 中全部非 third_party TU 去重分析。LLVM 22 tarball
-  #   （macOS 官方资产仅 ARM64，与 macos-latest runner 架构一致）。
-  # ---------------------------------------------------------------------------
-  lint-macos:
-    name: clang-tidy (macos, full library)
-    runs-on: macos-latest
-    # 两遍（DEBUG=OFF / DEBUG=ON）各扫全量编译库（约 450+ TU / 4 vCPU），上限放宽到 240。
-    timeout-minutes: 240
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.dup != 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install LLVM 22 (clang-tidy)
-        shell: bash
-        run: |
-          set -euo pipefail
-          url="https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-macOS-ARM64.tar.xz"
-          curl -fsSL "$url" -o "$RUNNER_TEMP/llvm.tar.xz"
-          tar -xJf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP"
-          # 不写死解包目录名：tarball 顶层目录随 LLVM 发行形态变化，按二进制实际位置定位更稳。
-          bin="$(dirname "$(find "$RUNNER_TEMP" -type f -name clang-tidy -path '*/bin/*' | head -1)")"
-          if [ -z "$bin" ] || [ "$bin" = "." ]; then
-            echo "::error::clang-tidy not found after extracting $url"
-            exit 1
-          fi
-          echo "$bin" >> "$GITHUB_PATH"
-          "$bin/clang-tidy" --version
-          # AURORA_BACKEND_GPU_WGPU=ON 在 configure 期硬探测 libclang 共享库（wgpu-native 的
-          # bindgen 需要，见 cmake/AuroraBackends.cmake）。LLVM macOS tarball 的 bin/ 旁没有
-          # libclang*.dylib，类 Unix 默认位又只查 /usr/lib/llvm-*，探测因此落空并让整个
-          # configure 失败。优先取同一份 LLVM 的 lib/，回落到 Xcode toolchain 自带的真实
-          # libclang；两处都没有就当场报错，不用关掉 WGPU 或跳过探测来糊过去（关掉会让
-          # wgpu 宿主那批 TU 退出 Apple 侧分析面）。
-          lib_dir=""
-          llvm_lib="$(dirname "$bin")/lib"
-          xcode_lib="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
-          if ls "$llvm_lib"/libclang*.dylib >/dev/null 2>&1; then
-            lib_dir="$llvm_lib"
-          elif ls "$xcode_lib"/libclang*.dylib >/dev/null 2>&1; then
-            lib_dir="$xcode_lib"
-          fi
-          if [ -z "$lib_dir" ]; then
-            echo "::error::no libclang shared library found for the wgpu configure probe"
-            exit 1
-          fi
-          echo "LIBCLANG_PATH=$lib_dir" >> "$GITHUB_ENV"
-
-      # 与作业 8 / 8i 同口径：wgpu 后端的 configure 期硬探测 cargo / rustc；镜像预装则跳过。
-      # 本作业只 configure 不 build，故 Rust 侧只付探测与 CMake 配置，不编 wgpu-native。
-      - name: Ensure Rust toolchain (wgpu backend configure probe)
-        run: |
-          if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          fi
-          cargo --version || true
-          rustc -vV || true
-
-      - name: Configure (DEBUG=OFF pass, export compile_commands.json)
-        # 本作业**只 configure 不构建业务目标**，故 PCH 产物不存在；而 clang 侧 AURORA_PCH_ENABLED
-        # 默认 ON，clang-tidy 会因 `PCH file ... cmake_pch.hxx.pch not found` 把每个 TU 判为
-        # broken。此处为「仅 lint」的 configure 关掉 PCH，使 compile_commands.json 不带 -include-pch
-        #（基于 GCC 的 lint 作业本就是 PCH-off，不受影响）。
-        # 能力开关串对齐顶层 env 的 `LINT_CAPABILITY_FLAGS`（native 遍），补齐 Apple 侧此前缺的腿：
-        # GLFW 与其 GPU 特性、wgpu 宿主、Profiling + Tracing、内置 mbedTLS（与系统栈 SecureTransport
-        # 并存装配）。这些门下的 TU 过去在 macOS 分析面上根本不存在，AppKit 代码里的开关组合错误
-        #（漏 `#ifdef`、跨宏引用、只在另一极性下才编译的分支）无人核对。
-        run: cmake -S . -B build-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
-
-      - name: Build lint prerequisites (DEBUG=OFF pass)
-        run: cmake --build build-lint --target lint-prereq
-
-      # 全量编译库：`lint` 目标经 run_clang_tidy.py 对编译库里全部非 third_party TU 去重分析，
-      # 不再经 select_lint_tus.py 按平台 token 选集；findings 写入 build-lint/lint-findings.json。
-      - name: Lint full macOS library (DEBUG=OFF pass)
-        shell: bash
-        run: cmake --build build-lint --target lint
-
-      # 第二遍只换 `AURORA_ENABLE_DEBUG=ON`：真实后端的调试能力（截图 / 控件树 / 性能快照 / 可视化叠层）
-      # 全在宏门后，macOS 腿的 `Surface::data()` 读回与调试叠层实现过去从未被 clang-tidy 看过一眼。
-      # 同样扫全量编译库（DEBUG=ON 极性），构建目录另起以免覆盖 compile_commands.json。
-      - name: Configure (DEBUG=ON pass)
-        run: cmake -S . -B build-lint-dbg ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON -DAURORA_BUILD_VERIFY_TOOLS=ON
-
-      - name: Lint full macOS library (DEBUG=ON pass)
-        shell: bash
-        run: cmake --build build-lint-dbg --target lint
-
-      - name: Upload tidy findings
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: tidy-findings-macos
-          path: |
-            build-lint/lint-findings.json
-            build-lint-dbg/lint-findings.json
-          if-no-files-found: warn
-
-  # ---------------------------------------------------------------------------
   # 9. 排版门禁（clang-format 全量校验）已并入 core(linux-gcc-release) 的「Check formatting」
   #    步（Configure 后、Build 前）：该腿本就装好 repo-parseable clang-format、公共串里
   #    AURORA_ENABLE_CLANG_FORMAT=ON，format-check 目标现成，判据不变（任一一处与根
@@ -2504,18 +2533,28 @@ jobs:
   # ---------------------------------------------------------------------------
 
   # ---------------------------------------------------------------------------
-  # 10. 编译耗时汇总（纯观测、恒退出 0）：把各构建腿的 build-timing-* 工件汇总成
-  #     「腿 / 墙钟 / 编译边总秒 / p95 / 缓存命中率」一张表写进 run summary。
-  #     不进门禁、不进分支保护——runner 抖动（同一腿 24.4 ↔ 48.0 min）会让硬门禁长期假红；
-  #     预算口径见 codespec/ARCHITECTURE.md §14.4（单腿 ≤ 35 min / 矩阵 p50 ≤ 40 min）。
+  # 10. 收尾 housekeeping（同 job 合并）：
+  #     a) 编译耗时汇总（纯观测、恒退出 0）：把各构建腿的 build-timing-* 工件汇总成
+  #        「腿 / 墙钟 / 编译边总秒 / p95 / 缓存命中率」一张表写进 run summary。
+  #        不进门禁、不进分支保护——runner 抖动（同一腿 24.4 ↔ 48.0 min）会让硬门禁长期假红；
+  #        预算口径见 codespec/ARCHITECTURE.md §14.4（单腿 ≤ 35 min / 矩阵 p50 ≤ 40 min）。
+  #     b) ccache 代际清理（缓存治理）：ccache-action 每轮以带时间戳的新 key 存一份缓存，
+  #        旧代不会自动消失；它们堆到仓库 10 GB 缓存配额后，LRU 会先挤掉体积小的腿（实测
+  #        macOS 腿 128–151 MB，次轮直接 No cache found 冷编）。本作业在各 ccache 腿跑完后
+  #        只保留每个 key 家族最新 1 代，删除更早的项；只动带 ISO 时间戳后缀的 ccache-* key，
+  #        cargo-wgpu / sccache 不碰。恒不阻断：清理失败（API 抖动）只留在日志里，不影响流水线结论。
+  #     两件事同为收尾观测/治理、都幂等且恒不阻断，合并后少占一个 job 槽位。
   # ---------------------------------------------------------------------------
-  timing-report:
-    name: timing report (observability)
+  housekeeping:
+    name: timing report + cache prune (housekeeping)
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    needs: [core, backends]
-    # 任一上游失败/跳过都要出表（always），但整次运行被取消时不再起。
+    timeout-minutes: 15
+    needs: [core, backends, toggles, tls-providers, asan, asan-graphics, tsan, coverage, macos, wasm, install-consumer]
+    # 任一上游失败/跳过都要出表与清理（always），但整次运行被取消时不再起。
     if: ${{ always() && !cancelled() }}
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v7
 
@@ -2529,26 +2568,6 @@ jobs:
       - name: Summarise per-leg timing
         continue-on-error: true
         run: python3 tools/check/ci_time_report.py --dir timing --summary "$GITHUB_STEP_SUMMARY"
-
-  # ---------------------------------------------------------------------------
-  # 11. ccache 代际清理（缓存治理）：ccache-action 每轮以带时间戳的新 key 存一份
-  #     缓存，旧代不会自动消失；它们堆到仓库 10 GB 缓存配额后，LRU 会先挤掉体积小
-  #     的 macOS 腿（实测 macOS 两腿 128–151 MB，次轮直接 No cache found 冷编）。
-  #     本作业在各 ccache 腿跑完后只保留每个 key 家族最新 1 代，删除更早的项；
-  #     只动带 ISO 时间戳后缀的 ccache-* key，cargo-wgpu / sccache 不碰。
-  #     恒不阻断：清理失败（API 抖动）只留在日志里，不影响流水线结论。
-  # ---------------------------------------------------------------------------
-  cache-prune:
-    name: cache prune (housekeeping)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    needs: [core, backends, toggles, tls-providers, asan, asan-macos, asan-graphics, tsan, tsan-macos, coverage, coverage-macos, wasm, install-consumer]
-    if: ${{ always() && !cancelled() }}
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@v7
 
       - name: Prune superseded ccache generations
         continue-on-error: true
