@@ -3,7 +3,8 @@
 /// 测试说明: 内置 SVG 子集光栅化与 Image::load / load_svg 集成——viewBox/固有尺寸、rect/circle/
 ///           ellipse/line/polygon 光栅化、fill 与 stroke 分层（描边居中、压在填充之上，polyline
 ///           开链而 polygon 闭链）、颜色解析、目标尺寸缩放、内容嗅探、不支持标签降级、
-///           viewBox 回退、尺寸/形状数量防御、边缘超采样抗锯齿（覆盖率部分 alpha）
+///           viewBox 回退、尺寸/形状数量防御、边缘超采样抗锯齿（覆盖率部分 alpha）、
+///           A/a 真椭圆弧展平、rect rx/ry 椭圆圆角
 
 #include <array>
 #include <cstdint>
@@ -350,7 +351,7 @@ AURORA_TEST_CASE(svg_line_stroke_unchanged_and_default_black) {
 
 AURORA_TEST_CASE(svg_edges_are_antialiased) {
     // 抗锯齿回归：边缘像素按子采样覆盖率取部分 alpha，内部全不透明、外部全透明。
-    // 直边半覆盖：rect 右边界 x=2.5 落在像素 [2,3] 正中 → 覆盖率恰 1/2（4×4 网格 8/16）。
+    // 直边半覆盖：rect 右边界 x=2.5 落在像素 [2,3] 正中 → 覆盖率恰 1/2（8×8 网格 32/64）。
     const std::string half = write_file(
         "svg_aa_half.svg", R"(<svg viewBox="0 0 4 4"><rect x="0" y="0" width="2.5" height="4" fill="black"/></svg>)");
     const auto rh = aurora::Image::load(half);
@@ -369,6 +370,46 @@ AURORA_TEST_CASE(svg_edges_are_antialiased) {
     AURORA_TEST_CHECK(edge[3] > 0 && edge[3] < 255);
     AURORA_TEST_CHECK_EQ(px(cimg, 4, 4)[3], 255);  // 圆心全覆盖
     AURORA_TEST_CHECK_EQ(px(cimg, 0, 0)[3], 0);  // 远角零覆盖
+}
+
+AURORA_TEST_CASE(svg_arc_command_renders_true_arc) {
+    // A/a 真弧回归：上半圆（端点 (2,8)→(14,8)，r=6，sweep=1 经 (8,2)）。
+    // 旧「直线到终点」降级下该 path 退化为一条线，拱内 (8,4) 不会有填充。
+    const std::string path = write_file(
+        "svg_arc_semicircle.svg", R"(<svg viewBox="0 0 16 16"><path d="M2 8 A6 6 0 0 1 14 8 Z" fill="black"/></svg>)");
+    const auto r = aurora::Image::load(path);
+    AURORA_TEST_REQUIRE_TRUE(r.ok());
+    const Image &img = r.value();
+    AURORA_TEST_CHECK_EQ(px(img, 8, 4)[3], 255);  // 拱内：真弧填充
+    AURORA_TEST_CHECK_EQ(px(img, 8, 12)[3], 0);  // 弦下方：弧外
+    AURORA_TEST_CHECK_EQ(px(img, 8, 1)[3], 0);  // 弧顶之上
+    // flags 无分隔符写法（"0112" = large 0 / sweep 1 / x 12）与相对命令 a 同口径。
+    const std::string compact = write_file(
+        "svg_arc_compact.svg", R"(<svg viewBox="0 0 16 16"><path d="M2 8a6 6 0 0112 0Z" fill="black"/></svg>)");
+    const auto rc = aurora::Image::load(compact);
+    AURORA_TEST_REQUIRE_TRUE(rc.ok());
+    AURORA_TEST_CHECK_EQ(px(rc.value(), 8, 4)[3], 255);
+}
+
+AURORA_TEST_CASE(svg_rect_ry_elliptical_corners) {
+    // rx≠ry 的椭圆圆角：20×10 全圆角（rx=10, ry=5）即整枚椭圆。
+    const std::string path =
+        write_file("svg_rect_ry.svg",
+                   R"(<svg viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" rx="10" ry="5"/></svg>)");
+    const auto r = aurora::Image::load(path);
+    AURORA_TEST_REQUIRE_TRUE(r.ok());
+    const Image &img = r.value();
+    // (1.5,1.5)：归一化 (0.85,0.7) → 1.21 > 1，椭圆外（旧 rx-only 圆角口径会误判为内）。
+    AURORA_TEST_CHECK_EQ(px(img, 1, 1)[3], 0);
+    AURORA_TEST_CHECK_EQ(px(img, 10, 5)[3], 255);  // 中心
+    AURORA_TEST_CHECK_EQ(px(img, 10, 0)[3], 255);  // 顶边中点（ry 方向边界内）
+    // 只给 ry：rx 互补取同值（SVG 口径）。
+    const std::string ry_only = write_file(
+        "svg_rect_ry_only.svg", R"(<svg viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10" ry="5"/></svg>)");
+    const auto rr = aurora::Image::load(ry_only);
+    AURORA_TEST_REQUIRE_TRUE(rr.ok());
+    AURORA_TEST_CHECK_EQ(px(rr.value(), 5, 5)[3], 255);
+    AURORA_TEST_CHECK_EQ(px(rr.value(), 0, 0)[3], 0);
 }
 
 }  // namespace aurora::test_cases::itest_svg_image

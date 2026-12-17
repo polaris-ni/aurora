@@ -1092,12 +1092,12 @@ class RhiBackend {
 | 维度 | 契约 |
 |:---|:---|
 | 固有尺寸 | `viewBox` 优先（不足 4 个非负可解析数则回退），否则取根标签 `width`/`height`，皆缺为 64×64；文档单位 1:1 映射输出像素，故共享 `viewBox` 时只改 `width`/`height` 不改变光栅尺寸 |
-| 形状 | `rect`（含 `rx` 圆角，半径夹到 `min(w,h)/2`）、`circle`、`ellipse`、`line`、`polygon`、`polyline`、`path`；`path` 支持 `M/L/H/V/C/S/Q/T/A/Z`（`A` 按直线到终点降级，曲线按固定段数展平）；渐变、滤镜、`defs`、`text`、外部引用跳过而不报错，文档序即绘制序 |
-| 分组 | `<g>` 上的 `fill` / `stroke` / `stroke-width` 向子元素继承（子元素缺省时取父链最近的表态值，`fill` 未在任何层级表态才回落黑）；`transform`（`translate` / `scale` / `rotate` / `matrix` / `skewX` / `skewY`）在 `<g>` 与叶子标签上均生效，按父链从左到右复合后再作用于形状；非单位矩阵下 `rect` / `circle` / `ellipse` 折成 32 边形（保留填充/描边，圆角与椭圆精确性让位于变换） |
+| 形状 | `rect`（含 `rx`/`ry` 椭圆圆角，`rx` 夹到 `w/2`、`ry` 夹到 `h/2`，只给其一时另一轴取同值）、`circle`、`ellipse`、`line`、`polygon`、`polyline`、`path`；`path` 支持 `M/L/H/V/C/S/Q/T/A/Z`（`A`/`a` 按端点→中心参数化真椭圆弧展平，含半径越界修正与无分隔符 flags；曲线/弧段数随设备尺寸自适应，钳 [8,128]）；渐变、滤镜、`defs`、`text`、外部引用跳过而不报错，文档序即绘制序 |
+| 分组 | `<g>` 上的 `fill` / `stroke` / `stroke-width` 向子元素继承（子元素缺省时取父链最近的表态值，`fill` 未在任何层级表态才回落黑）；`transform`（`translate` / `scale` / `rotate` / `matrix` / `skewX` / `skewY`）在 `<g>` 与叶子标签上均生效，按父链从左到右复合后再作用于形状；非单位矩阵下 `rect` / `circle` / `ellipse` 折成段数随设备尺寸自适应的多边形（圆角矩形保留圆角，四角各取四分之一椭圆；保留填充/描边，椭圆精确性让位于变换） |
 | 填充与描边 | 六种形状的 `fill` 与 `stroke` 均生效，**描边压在填充之上**；`stroke-width` 缺省 1，描边以轮廓为中心、法向半宽 `max(0.5, stroke-width/2)`；`fill` 缺省黑（`line` 除外，它只由描边承载，缺省黑）；颜色取 `#rgb` / `#rrggbb` / 命名色 / `none` |
 | 闭合语义 | `polygon` 的填充与描边都按闭合链；`polyline` 的填充按 SVG 规范视作闭合区域、描边只走**开链**（不绘首末点间的收口边） |
-| 防御上限 | 单边输出尺寸 ≤ 8192、形状数 ≤ 4096，越界返回结构化错误而非降级（SVG 属不可信输入） |
-| 边缘质量 | 光栅化自带自适应超采样抗锯齿：形状先经包围盒（含描边半宽外扩）快速拒绝，命中像素做中心 + 四角五点探针，一致即整像素取该类，分歧才细分 4×4 子采样，覆盖率按命中占比以 source-over（直 alpha）混合；显示链路（`Painter::draw_image` 双线性采样）在此基础上进一步平滑缩放 |
+| 防御上限 | 单边输出尺寸 ≤ 8192、形状数 ≤ 4096（越界返回结构化错误）；单 path 展平点数 ≤ 65536（超出截断降级，不失败）——SVG 属不可信输入 |
+| 边缘质量 | 光栅化自带自适应超采样抗锯齿：形状先经包围盒（含描边半宽外扩）快速拒绝，命中像素做中心 + 四角五点探针，一致即整像素取该类，分歧才细分 8×8 子采样（64 级覆盖率），覆盖率按命中占比以 source-over（直 alpha）混合；显示链路（`Painter::draw_image` 双线性采样）在此基础上进一步平滑缩放 |
 
 `Painter::draw_image(const Image&, const Rect&)` 采用双线性采样，在 **premultiplied-alpha 空间插值**，避免半透明边缘暗边与光晕。
 

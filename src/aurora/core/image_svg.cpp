@@ -1,13 +1,13 @@
 // 内置 SVG 子集光栅化（集成到 Image::load / ImageView）。
 //
 // 支持子集（图标级 SVG）：
-// - 形状：<rect>(含 rx 圆角近似)、<circle>、<ellipse>、<line>、<polygon>、<polyline>、<path>
-// - path 命令：M/L/H/V/C/S/Q/T/A/Z（A 按直线到终点降级；曲线按固定段数展平）
+// - 形状：<rect>(含 rx/ry 椭圆圆角)、<circle>、<ellipse>、<line>、<polygon>、<polyline>、<path>
+// - path 命令：M/L/H/V/C/S/Q/T/A/Z（A 按端点→中心参数化真弧展平；曲线/弧段数随设备尺寸自适应）
 // - 分组：<g> 上的 fill / stroke / stroke-width 向子元素继承，`transform` 复合到子元素
 // - 颜色：#rgb / #rrggbb / 常用命名色 / none；fill 与 stroke(+stroke-width) 分层绘制（描边盖填充）
 // - 描边：line/polygon/polyline 逐边距离精确；rect/circle 居中带精确；ellipse 沿射线近似
 // - 画布：viewBox 或 width/height 推导固有尺寸（缺省 64x64）；目标尺寸缩放光栅化
-// - 抗锯齿：自适应超采样——像素中心 + 四角探针一致即整像素取该类，分歧才细分 4×4 子采样，
+// - 抗锯齿：自适应超采样——像素中心 + 四角探针一致即整像素取该类，分歧才细分 8×8 子采样，
 //   覆盖率按命中占比以 source-over（直 alpha）混合；形状先经包围盒（含描边半宽）快速拒绝
 // - 不支持：渐变、滤镜（遇到未知元素跳过，降级不失败）
 //
@@ -35,6 +35,10 @@ namespace {
 constexpr float AURORA_SVG_DEG_TO_RAD = std::numbers::pi_v<float> / 180.0F;
 /// @brief 一整圈弧度（椭圆采样用）。
 constexpr float AURORA_SVG_TAU = 2.0F * std::numbers::pi_v<float>;
+/// @brief 防御上限：单 path 展平点数（超出截断降级，不失败；自适应段数下恶意文档的点数防线）。
+constexpr std::size_t AURORA_MAX_PATH_POINTS = 65536;
+/// @brief 自适应展平段数上限（封顶防超大设备尺寸拖死点内测试）。
+constexpr int AURORA_SVG_MAX_SEGMENTS = 128;
 
 struct SvgColor {
     std::uint8_t r = 0, g = 0, b = 0, a = 255;
@@ -161,11 +165,11 @@ struct Shape {
     float y = 0;
     float w = 0;
     float h = 0;
-    float rx = 0;
+    float rx = 0;  // rect 圆角横半径（解析期已做 rx/ry 互补）
     float cx = 0;  // circle/ellipse
     float cy = 0;
     float r = 0;
-    float ry = 0;
+    float ry = 0;  // ellipse 纵半径 / rect 圆角纵半径
     float x1 = 0;  // line
     float y1 = 0;
     float x2 = 0;
@@ -176,31 +180,32 @@ struct Shape {
     SvgColor stroke;
 };
 
-/// @brief 点内测试：<rect>（含 rx 圆角近似）。
+/// @brief 点内测试：<rect>（含 rx/ry 椭圆圆角；rx 钳到 w/2、ry 钳到 h/2，与 SVG 口径一致）。
 [[nodiscard]] auto hit_rect(const Shape &s, float px, float py) -> bool {
     if (px < s.x || px > s.x + s.w || py < s.y || py > s.y + s.h) {
         return false;
     }
-    if (s.rx > 0.0F) {
-        // 圆角：四角区域做圆内测试
-        const float rx = std::min(s.rx, std::min(s.w, s.h) * 0.5F);
+    if (s.rx > 0.0F && s.ry > 0.0F) {
+        // 圆角：四角区域做椭圆内测试（rx==ry 时退化为圆）
+        const float rx = std::min(s.rx, s.w * 0.5F);
+        const float ry = std::min(s.ry, s.h * 0.5F);
         const float lx = s.x + rx;
         const float rxx = s.x + s.w - rx;
-        const float ty = s.y + rx;
-        const float by = s.y + s.h - rx;
+        const float ty = s.y + ry;
+        const float by = s.y + s.h - ry;
         float dx = 0.0F;
         float dy = 0.0F;
         if (px < lx) {
-            dx = lx - px;
+            dx = (lx - px) / rx;
         } else if (px > rxx) {
-            dx = px - rxx;
+            dx = (px - rxx) / rx;
         }
         if (py < ty) {
-            dy = ty - py;
+            dy = (ty - py) / ry;
         } else if (py > by) {
-            dy = py - by;
+            dy = (py - by) / ry;
         }
-        return ((dx * dx) + (dy * dy)) <= (rx * rx);
+        return ((dx * dx) + (dy * dy)) <= 1.0F;
     }
     return true;
 }
@@ -575,12 +580,22 @@ struct SubPath {
     bool closed = false;  ///< Z 收口
 };
 
-/// @brief 把三次贝塞尔展平为折线（固定段数；图标尺寸下足够）。
-auto flatten_cubic(SubPath &sub, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3)
-    -> void {
-    constexpr int cubic_segments = 12;
-    for (int k = 1; k <= cubic_segments; ++k) {
-        const float t = static_cast<float>(k) / static_cast<float>(cubic_segments);
+/// @brief 按设备空间展平长度自适应段数：段数 ≈ 3·√extent（弦高随尺寸平方收敛），钳 [8,128]。
+/// @param extent_px 曲线/弧在输出像素下的展平长度估计。
+/// @return 展平段数。
+[[nodiscard]] auto segments_for_extent(float extent_px) -> int {
+    const auto n = static_cast<int>(std::ceil(std::sqrt(std::max(extent_px, 0.0F)) * 3.0F));
+    return std::clamp(n, 8, AURORA_SVG_MAX_SEGMENTS);
+}
+
+/// @brief 把三次贝塞尔展平为折线（段数随设备尺寸自适应：控制多边形长 × 缩放）。
+auto flatten_cubic(SubPath &sub, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
+                   float scale) -> void {
+    const float extent =
+        (std::hypot(x1 - x0, y1 - y0) + std::hypot(x2 - x1, y2 - y1) + std::hypot(x3 - x2, y3 - y2)) * scale;
+    const int segments = segments_for_extent(extent);
+    for (int k = 1; k <= segments; ++k) {
+        const float t = static_cast<float>(k) / static_cast<float>(segments);
         const float u = 1.0F - t;
         const float b0 = u * u * u;
         const float b1 = 3.0F * u * u * t;
@@ -591,23 +606,109 @@ auto flatten_cubic(SubPath &sub, float x0, float y0, float x1, float y1, float x
     }
 }
 
-/// @brief 把二次贝塞尔展平为折线。
-auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2, float y2) -> void {
-    constexpr int quad_segments = 8;
-    for (int k = 1; k <= quad_segments; ++k) {
-        const float t = static_cast<float>(k) / static_cast<float>(quad_segments);
+/// @brief 把二次贝塞尔展平为折线（段数随设备尺寸自适应）。
+auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2, float y2, float scale) -> void {
+    const float extent = (std::hypot(x1 - x0, y1 - y0) + std::hypot(x2 - x1, y2 - y1)) * scale;
+    const int segments = segments_for_extent(extent);
+    for (int k = 1; k <= segments; ++k) {
+        const float t = static_cast<float>(k) / static_cast<float>(segments);
         const float u = 1.0F - t;
         sub.pts.push_back((u * u * x0) + (2.0F * u * t * x1) + (t * t * x2));
         sub.pts.push_back((u * u * y0) + (2.0F * u * t * y1) + (t * t * y2));
     }
 }
 
-/// @brief 解析 `d` 属性为若干子路径（M/L/H/V/C/S/Q/T/A/Z；A 按直线到终点降级）。
+/// @brief 把椭圆弧展平为折线（SVG 附录 F.6.5/F.6.6：端点 → 中心参数化，含半径越界修正）。
+/// @param sub 目标子路径（追加点列，末点精确落在终点上）。
+/// @param x0 起点 x（用户坐标）。
+/// @param y0 起点 y。
+/// @param rx 弧横半径（取绝对值；0 退化为直线）。
+/// @param ry 弧纵半径。
+/// @param rot_deg x 轴旋转角（度）。
+/// @param large 大弧标志（large-arc-flag）。
+/// @param sweep 扫描方向标志（sweep-flag，true = 角度递增方向）。
+/// @param x1 终点 x。
+/// @param y1 终点 y。
+/// @param scale 设备像素 / 用户单位（段数自适应用）。
+auto flatten_arc(SubPath &sub, float x0, float y0, float rx, float ry, float rot_deg, bool large, bool sweep, float x1,
+                 float y1, float scale) -> void {
+    const auto line_to_end = [&]() {
+        sub.pts.push_back(x1);
+        sub.pts.push_back(y1);
+    };
+    if ((x0 == x1 && y0 == y1) || rx == 0.0F || ry == 0.0F) {
+        if (x0 != x1 || y0 != y1) {
+            line_to_end();  // 半径为 0：按 SVG 规范退化为直线
+        }
+        return;
+    }
+    rx = std::abs(rx);
+    ry = std::abs(ry);
+    const float phi = rot_deg * AURORA_SVG_DEG_TO_RAD;
+    const float cs = std::cos(phi);
+    const float sn = std::sin(phi);
+    // F.6.5.1：起点/终点差旋到弧自身坐标系。
+    const float dx2 = (x0 - x1) * 0.5F;
+    const float dy2 = (y0 - y1) * 0.5F;
+    const float x1p = (cs * dx2) + (sn * dy2);
+    const float y1p = (-sn * dx2) + (cs * dy2);
+    // F.6.6.2：半径不足以跨接两端点时按比例放大。
+    const float lambda = ((x1p * x1p) / (rx * rx)) + ((y1p * y1p) / (ry * ry));
+    if (lambda > 1.0F) {
+        const float k = std::sqrt(lambda);
+        rx *= k;
+        ry *= k;
+    }
+    // F.6.5.2：弧坐标系下的圆心。
+    const float rx2 = rx * rx;
+    const float ry2 = ry * ry;
+    const float num = (rx2 * ry2) - (rx2 * y1p * y1p) - (ry2 * x1p * x1p);
+    const float den = (rx2 * y1p * y1p) + (ry2 * x1p * x1p);
+    float co = den > 0.0F ? std::sqrt(std::max(0.0F, num / den)) : 0.0F;
+    if (large == sweep) {
+        co = -co;
+    }
+    const float cxp = co * ((rx * y1p) / ry);
+    const float cyp = -co * ((ry * x1p) / rx);
+    // F.6.5.3：圆心旋回用户坐标系。
+    const float ccx = (cs * cxp) - (sn * cyp) + ((x0 + x1) * 0.5F);
+    const float ccy = (sn * cxp) + (cs * cyp) + ((y0 + y1) * 0.5F);
+    // F.6.5.5/F.6.5.6：起始角与扫过角。
+    const auto angle_between = [](float ux, float uy, float vx, float vy) -> float {
+        const float len = std::sqrt(((ux * ux) + (uy * uy)) * ((vx * vx) + (vy * vy)));
+        const float a = len > 0.0F ? std::acos(std::clamp(((ux * vx) + (uy * vy)) / len, -1.0F, 1.0F)) : 0.0F;
+        return ((ux * vy) - (uy * vx)) < 0.0F ? -a : a;
+    };
+    const float ux = (x1p - cxp) / rx;
+    const float uy = (y1p - cyp) / ry;
+    const float vx = (-x1p - cxp) / rx;
+    const float vy = (-y1p - cyp) / ry;
+    const float theta1 = angle_between(1.0F, 0.0F, ux, uy);
+    float dtheta = angle_between(ux, uy, vx, vy);
+    if (!sweep && dtheta > 0.0F) {
+        dtheta -= AURORA_SVG_TAU;
+    } else if (sweep && dtheta < 0.0F) {
+        dtheta += AURORA_SVG_TAU;
+    }
+    const int segments = segments_for_extent(std::max(rx, ry) * std::abs(dtheta) * scale);
+    for (int k = 1; k < segments; ++k) {
+        const float t = theta1 + (dtheta * (static_cast<float>(k) / static_cast<float>(segments)));
+        const float ex = rx * std::cos(t);
+        const float ey = ry * std::sin(t);
+        sub.pts.push_back(ccx + (cs * ex) - (sn * ey));
+        sub.pts.push_back(ccy + (sn * ex) + (cs * ey));
+    }
+    line_to_end();  // 末点精确落终点，避免三角累积误差
+}
+
+/// @brief 解析 `d` 属性为若干子路径（M/L/H/V/C/S/Q/T/A/Z；A 为真椭圆弧展平，段数随设备尺寸自适应）。
 /// @param d path 数据。
-/// @return 展平后的子路径表。
-[[nodiscard]] auto flatten_path(const std::string &d) -> std::vector<SubPath> {
+/// @param scale 设备像素 / 用户单位（曲线/弧展平段数自适应用）。
+/// @return 展平后的子路径表（总点数超防御上限时截断降级）。
+[[nodiscard]] auto flatten_path(const std::string &d, float scale) -> std::vector<SubPath> {
     std::vector<SubPath> subs;
     SubPath cur;
+    std::size_t total_pts = 0;  // 已收口子路径的点数（防御上限对账用）
     float cx = 0.0F;
     float cy = 0.0F;
     float startx = 0.0F;
@@ -623,7 +724,19 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
         cx = x;
         cy = y;
     };
+    const auto read_flag = [&](bool &flag) -> bool {
+        skip_separators(d, i);
+        if (i >= d.size() || (d.at(i) != '0' && d.at(i) != '1')) {
+            return false;
+        }
+        flag = d.at(i) == '1';
+        ++i;
+        return true;
+    };
     while (true) {
+        if ((total_pts + (cur.pts.size() / 2)) >= AURORA_MAX_PATH_POINTS) {
+            break;  // 点数防线：截断降级（SVG 属不可信输入）
+        }
         skip_separators(d, i);
         if (i >= d.size()) {
             break;
@@ -639,6 +752,7 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
                         cur.pts.push_back(startx);
                         cur.pts.push_back(starty);
                     }
+                    total_pts += cur.pts.size() / 2;
                     subs.push_back(std::move(cur));
                     cur = SubPath{};
                 }
@@ -650,6 +764,7 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
             if (cmd == 'M' || cmd == 'm') {
                 // 新的子路径起点
                 if (!cur.pts.empty()) {
+                    total_pts += cur.pts.size() / 2;
                     subs.push_back(std::move(cur));
                     cur = SubPath{};
                 }
@@ -717,7 +832,7 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
                     x2 += cx;
                     y2 += cy;
                 }
-                flatten_cubic(cur, cx, cy, c1x, c1y, x1, y1, x2, y2);
+                flatten_cubic(cur, cx, cy, c1x, c1y, x1, y1, x2, y2, scale);
                 last_ctrl_x = x1;
                 last_ctrl_y = y1;
                 cx = x2;
@@ -742,7 +857,7 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
                     x2 += cx;
                     y2 += cy;
                 }
-                flatten_cubic(cur, cx, cy, c1x, c1y, x1, y1, x2, y2);
+                flatten_cubic(cur, cx, cy, c1x, c1y, x1, y1, x2, y2, scale);
                 last_ctrl_x = x1;
                 last_ctrl_y = y1;
                 cx = x2;
@@ -761,7 +876,7 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
                     x2 += cx;
                     y2 += cy;
                 }
-                flatten_quad(cur, cx, cy, x1, y1, x2, y2);
+                flatten_quad(cur, cx, cy, x1, y1, x2, y2, scale);
                 last_ctrl_x = x1;
                 last_ctrl_y = y1;
                 cx = x2;
@@ -783,7 +898,7 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
                     x1 += cx;
                     y1 += cy;
                 }
-                flatten_quad(cur, cx, cy, qx, qy, x1, y1);
+                flatten_quad(cur, cx, cy, qx, qy, x1, y1, scale);
                 last_ctrl_x = qx;
                 last_ctrl_y = qy;
                 cx = x1;
@@ -792,18 +907,21 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
             }
             case 'A':
             case 'a': {
-                // 椭圆弧按「直线到终点」降级（不做弧长细分；图标素材以折线/曲线为主）。
+                // 椭圆弧：端点 → 中心参数化真弧展平（flags 按单字符读，容忍无分隔符写法）。
                 float rx = 0.0F;
                 float ry = 0.0F;
                 float rot = 0.0F;
-                float large = 0.0F;
-                float sweep = 0.0F;
-                if (!read_number(d, i, rx) || !read_number(d, i, ry) || !read_number(d, i, rot) ||
-                    !read_number(d, i, large) || !read_number(d, i, sweep) || !read_number(d, i, x1) ||
-                    !read_number(d, i, y1)) {
+                bool large = false;
+                bool sweep = false;
+                if (!read_number(d, i, rx) || !read_number(d, i, ry) || !read_number(d, i, rot) || !read_flag(large) ||
+                    !read_flag(sweep) || !read_number(d, i, x1) || !read_number(d, i, y1)) {
                     return subs;
                 }
-                push(cmd == 'a' ? cx + x1 : x1, cmd == 'a' ? cy + y1 : y1);
+                const float ex = cmd == 'a' ? cx + x1 : x1;
+                const float ey = cmd == 'a' ? cy + y1 : y1;
+                flatten_arc(cur, cx, cy, rx, ry, rot, large, sweep, ex, ey, scale);
+                cx = ex;
+                cy = ey;
                 break;
             }
             default:
@@ -826,12 +944,15 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
 /// @param style 生效样式。
 /// @param m 变换矩阵。
 /// @param out 输出形状表。
-auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape> &out) -> void {
+/// @param scale 设备像素 / 用户单位（折线段数自适应用）。
+auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape> &out, float scale) -> void {
     apply_style(style, s);
     if (matrix_identity(m)) {
         out.push_back(std::move(s));
         return;
     }
+    // 矩阵的最大奇异值估计（行列缩放上限）：与 viewBox 缩放相乘得设备像素密度。
+    const float mscale = std::sqrt(std::max((m.a * m.a) + (m.b * m.b), (m.c * m.c) + (m.d * m.d)));
     auto polygon_from = [&](std::vector<float> pts) {
         Shape p;
         p.kind = Shape::Kind::Polygon;
@@ -848,7 +969,28 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
     };
     switch (s.kind) {
         case Shape::Kind::Rect: {
-            std::vector<float> pts = {s.x, s.y, s.x + s.w, s.y, s.x + s.w, s.y + s.h, s.x, s.y + s.h};
+            std::vector<float> pts;
+            if (s.rx > 0.0F && s.ry > 0.0F && s.w > 0.0F && s.h > 0.0F) {
+                // 圆角矩形折线化保留圆角：四角各取四分之一椭圆（段数随设备尺寸自适应）。
+                const float rx = std::min(s.rx, s.w * 0.5F);
+                const float ry = std::min(s.ry, s.h * 0.5F);
+                const int corner =
+                    std::max(2, segments_for_extent(AURORA_SVG_TAU * std::max(rx, ry) * mscale * scale) / 4);
+                const auto corner_pts = [&](float ccx, float ccy, float a0) {
+                    for (int k = 0; k <= corner; ++k) {
+                        const float ang =
+                            a0 + ((AURORA_SVG_TAU * 0.25F) * (static_cast<float>(k) / static_cast<float>(corner)));
+                        pts.push_back(ccx + (rx * std::cos(ang)));
+                        pts.push_back(ccy + (ry * std::sin(ang)));
+                    }
+                };
+                corner_pts(s.x + s.w - rx, s.y + ry, -AURORA_SVG_TAU * 0.25F);  // 右上
+                corner_pts(s.x + s.w - rx, s.y + s.h - ry, 0.0F);  // 右下
+                corner_pts(s.x + rx, s.y + s.h - ry, AURORA_SVG_TAU * 0.25F);  // 左下
+                corner_pts(s.x + rx, s.y + ry, AURORA_SVG_TAU * 0.5F);  // 左上
+            } else {
+                pts = {s.x, s.y, s.x + s.w, s.y, s.x + s.w, s.y + s.h, s.x, s.y + s.h};
+            }
             polygon_from(std::move(pts));
             break;
         }
@@ -856,11 +998,11 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
         case Shape::Kind::Ellipse: {
             const float rx = s.r;
             const float ry = s.kind == Shape::Kind::Circle ? s.r : s.ry;
-            constexpr int ellipse_segments = 32;
+            const int segments = segments_for_extent(AURORA_SVG_TAU * std::max(rx, ry) * mscale * scale);
             std::vector<float> pts;
-            pts.reserve(static_cast<std::size_t>(ellipse_segments) * 2U);
-            for (int k = 0; k < ellipse_segments; ++k) {
-                const float ang = (AURORA_SVG_TAU * static_cast<float>(k)) / static_cast<float>(ellipse_segments);
+            pts.reserve(static_cast<std::size_t>(segments) * 2U);
+            for (int k = 0; k < segments; ++k) {
+                const float ang = (AURORA_SVG_TAU * static_cast<float>(k)) / static_cast<float>(segments);
                 pts.push_back(s.cx + (rx * std::cos(ang)));
                 pts.push_back(s.cy + (ry * std::sin(ang)));
             }
@@ -894,8 +1036,9 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
 /// @param tag 标签文本。
 /// @param style 继承样式（分组链合并结果）。
 /// @param parent 分组链复合矩阵（叶子自身 `transform` 在本函数内再复合）。
+/// @param scale 设备像素 / 用户单位（曲线/弧/折线段数自适应用）。
 /// @return 本标签产出的形状表（path 可产出多条子路径）。
-[[nodiscard]] auto parse_one_tag(const std::string &tag, const Style &style, const Matrix &parent)
+[[nodiscard]] auto parse_one_tag(const std::string &tag, const Style &style, const Matrix &parent, float scale)
     -> std::vector<Shape> {
     std::vector<Shape> out;
     const Style eff = style_of(tag, style);
@@ -912,41 +1055,49 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
         s.w = attr_f(tag, "width");
         s.h = attr_f(tag, "height");
         s.rx = attr_f(tag, "rx");
-        emit_shape(std::move(s), eff, m, out);
+        s.ry = attr_f(tag, "ry");
+        // SVG 口径：只给其一时另一轴取同值（rx/ry 互补）。
+        if (s.rx <= 0.0F) {
+            s.rx = s.ry;
+        }
+        if (s.ry <= 0.0F) {
+            s.ry = s.rx;
+        }
+        emit_shape(std::move(s), eff, m, out, scale);
     } else if (tag.starts_with("<circle")) {
         s.kind = Shape::Kind::Circle;
         s.cx = attr_f(tag, "cx");
         s.cy = attr_f(tag, "cy");
         s.r = attr_f(tag, "r");
-        emit_shape(std::move(s), eff, m, out);
+        emit_shape(std::move(s), eff, m, out, scale);
     } else if (tag.starts_with("<ellipse")) {
         s.kind = Shape::Kind::Ellipse;
         s.cx = attr_f(tag, "cx");
         s.cy = attr_f(tag, "cy");
         s.r = attr_f(tag, "rx");
         s.ry = attr_f(tag, "ry");
-        emit_shape(std::move(s), eff, m, out);
+        emit_shape(std::move(s), eff, m, out, scale);
     } else if (tag.starts_with("<line")) {
         s.kind = Shape::Kind::Line;
         s.x1 = attr_f(tag, "x1");
         s.y1 = attr_f(tag, "y1");
         s.x2 = attr_f(tag, "x2");
         s.y2 = attr_f(tag, "y2");
-        emit_shape(std::move(s), eff, m, out);
+        emit_shape(std::move(s), eff, m, out, scale);
     } else if (tag.starts_with("<polyline")) {
         s.kind = Shape::Kind::Polyline;
         s.pts = parse_points(attr_of(tag, "points"));
-        emit_shape(std::move(s), eff, m, out);
+        emit_shape(std::move(s), eff, m, out, scale);
     } else if (tag.starts_with("<polygon")) {
         s.kind = Shape::Kind::Polygon;
         s.pts = parse_points(attr_of(tag, "points"));
-        emit_shape(std::move(s), eff, m, out);
+        emit_shape(std::move(s), eff, m, out, scale);
     } else if (tag.starts_with("<path")) {
-        for (SubPath &sub : flatten_path(attr_of(tag, "d"))) {
+        for (SubPath &sub : flatten_path(attr_of(tag, "d"), scale)) {
             Shape p;
             p.kind = (sub.closed && sub.pts.size() >= 6) ? Shape::Kind::Polygon : Shape::Kind::Polyline;
             p.pts = std::move(sub.pts);
-            emit_shape(std::move(p), eff, m, out);
+            emit_shape(std::move(p), eff, m, out, scale);
         }
     } else {
         return out;  // 未知/不支持标签（含渐变、defs）：跳过降级
@@ -954,8 +1105,8 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
     return out;
 }
 
-/// @brief 抗锯齿子采样网格边长：每像素 4×4 = 16 个采样点，覆盖率 = 命中占比（16 级灰阶）。
-constexpr int AURORA_SVG_AA_GRID = 4;
+/// @brief 抗锯齿子采样网格边长：每像素 8×8 = 64 个采样点，覆盖率 = 命中占比（64 级灰阶）。
+constexpr int AURORA_SVG_AA_GRID = 8;
 
 /// @brief 形状包围盒（用户坐标，含描边半宽外扩）：逐像素快速拒绝，外部像素不付采样成本。
 struct Bounds {
@@ -1039,7 +1190,7 @@ auto blend_pixel(std::vector<std::uint8_t> &px, std::size_t off, const SvgColor 
 /// @brief 光栅化：逐像素映射回 SVG 用户坐标，后画的形状覆盖先画的；边缘像素超采样抗锯齿。
 ///
 /// 每个形状先经包围盒快速拒绝；命中盒的像素做「中心 + 四角」五点探针：同类（全外 / 全填充 /
-/// 全描边）即整像素取该类，探针分歧才细分 4×4 子采样按命中占比混合——内部与外部像素只付
+/// 全描边）即整像素取该类，探针分歧才细分 8×8 子采样按命中占比混合——内部与外部像素只付
 /// 探针成本，超采样开销集中在边缘。细于探针间距的几何可能与旧单点采样一样被漏采（不回归）。
 [[nodiscard]] auto rasterize(const std::vector<Shape> &shapes, int out_w, int out_h, float vb_x, float vb_y, float vb_w,
                              float vb_h) -> Image {
@@ -1176,6 +1327,8 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
     Matrix matrix;  // 当前分组复合矩阵
     std::vector<Style> style_stack;
     std::vector<Matrix> matrix_stack;
+    // 设备像素 / 用户单位：曲线/弧/折线的展平段数按此自适应（大图多段、小图少段）。
+    const float dev_scale = std::max(static_cast<float>(out_w) / vb_w, static_cast<float>(out_h) / vb_h);
     std::size_t cursor = svg_end == std::string::npos ? svg_pos : svg_end;
     while (true) {
         const auto lt = doc.find('<', cursor);
@@ -1216,7 +1369,7 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
             continue;
         }
 
-        std::vector<Shape> produced = parse_one_tag(tag, style, matrix);
+        std::vector<Shape> produced = parse_one_tag(tag, style, matrix, dev_scale);
         for (Shape &shape : produced) {
             shapes.push_back(std::move(shape));
             if (shapes.size() > AURORA_MAX_SVG_SHAPES) {
