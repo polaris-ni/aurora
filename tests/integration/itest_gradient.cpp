@@ -10,22 +10,22 @@
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
 
+namespace aurora::test_cases::itest_gradient {
+
+namespace {
+
 using au::Color;
 using au::GradientBackground;
 using au::Json;
 using au::Modifier;
 using au::Node;
 using au::Painter;
-// macOS SDK 的 MacTypes.h 在全局命名空间定义 Point / Rect；全局 using 会在 unity
-// 合并 TU 内与之冲突，故收进匿名命名空间。
-namespace {
 using au::Point;
 using au::Rect;
-}  // namespace
 using au::Size;
 using au::Text;
 
-namespace aurora::test_cases::itest_gradient {
+}  // namespace
 using aurora::testing::require_child;
 using aurora::testing::require_field;
 

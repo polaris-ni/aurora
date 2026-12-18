@@ -12,6 +12,10 @@
 #include "aurora/aurora.h"
 #include "framework/aurora_test.h"
 
+namespace aurora::test_cases::itest_shader_mask {
+
+namespace {
+
 using au::BuildContext;
 using au::Color;
 using au::Constraints;
@@ -19,18 +23,14 @@ using au::LeafWidget;
 using au::Modifier;
 using au::Node;
 using au::Painter;
-// macOS SDK 的 MacTypes.h 在全局命名空间定义 Point / Rect；全局 using 会在 unity
-// 合并 TU 内与之冲突，故收进匿名命名空间。
-namespace {
 using au::Point;
 using au::Rect;
-}  // namespace
 using au::ShaderMaskKind;
 using au::Size;
 using au::Stack;
 using au::Widget;
 
-namespace aurora::test_cases::itest_shader_mask {
+}  // namespace
 
 namespace {
 

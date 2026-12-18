@@ -17,6 +17,10 @@
 #include "aurora/render/rhi/rhi_backend.h"
 #include "framework/aurora_test.h"
 
+namespace aurora::test_cases::itest_gpu_layer_cache {
+
+namespace {
+
 using au::BuildContext;
 using au::CmdKind;
 using au::Color;
@@ -27,16 +31,12 @@ using au::LeafWidget;
 using au::Matrix2D;
 using au::Node;
 using au::Painter;
-// macOS SDK 的 MacTypes.h 在全局命名空间定义 Point / Rect；全局 using 会在 unity
-// 合并 TU 内与之冲突，故收进匿名命名空间。
-namespace {
 using au::Point;
 using au::Rect;
-}  // namespace
 using au::Size;
 using au::Stack;
 
-namespace aurora::test_cases::itest_gpu_layer_cache {
+}  // namespace
 
 namespace {
 

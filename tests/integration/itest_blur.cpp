@@ -9,6 +9,10 @@
 #include "aurora/aurora.h"
 #include "framework/aurora_test.h"
 
+namespace aurora::test_cases::itest_blur {
+
+namespace {
+
 using au::BlurNode;
 using au::BuildContext;
 using au::Color;
@@ -16,16 +20,12 @@ using au::Constraints;
 using au::LocalizedString;
 using au::Modifier;
 using au::Painter;
-// macOS SDK 的 MacTypes.h 在全局命名空间定义 Point / Rect；全局 using 会在 unity
-// 合并 TU 内与之冲突，故收进匿名命名空间。
-namespace {
 using au::Point;
 using au::Rect;
-}  // namespace
 using au::Size;
 using au::Text;
 
-namespace aurora::test_cases::itest_blur {
+}  // namespace
 
 AURORA_TEST_CASE(blur_node_construction_degrades_negative_radius) {
     const BlurNode b1{4.0F};
