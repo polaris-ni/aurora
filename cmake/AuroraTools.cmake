@@ -32,16 +32,20 @@ function(aurora_add_tool _name _src)
     target_include_directories(${_name} PRIVATE "${AURORA_SOURCE_DIR}/tools/include")
 endfunction()
 
-# 自研 JSON 容器实现 + 其 UTF-8 依赖的独立静态库：供「不链接 aurora」的宿主生成器
-# （gen_error_codes / gen_debug_api）复用。仅含 core 层零依赖 TU（json + utf8）；
-# 与 aurora 库不会被同一目标同时链接，不存在符号重叠冲突场景。
+# 自研 JSON 容器实现 + 其 UTF-8 / Error 依赖的独立静态库：供「不链接 aurora」的宿主生成器
+# （gen_error_codes / gen_debug_api）复用。含 core 层零外部依赖 TU（json + utf8 + result）与
+# log / string_util：Debug 构建下头文件内联的 AURORA_ASSERT（format_message / Result::error）
+# 会展开到 Logger，需要一并提供符号；与 aurora 库不会被同一目标同时链接，无符号重叠。
 add_library(aurora_json STATIC
         src/aurora/core/json/value.cpp
         src/aurora/core/json/sax.cpp
         src/aurora/core/json/parse.cpp
         src/aurora/core/json/dump.cpp
         src/aurora/core/json/pointer.cpp
-        src/aurora/core/utf8.cpp)
+        src/aurora/core/result.cpp
+        src/aurora/core/utf8.cpp
+        src/aurora/core/log.cpp
+        src/aurora/core/string_util.cpp)
 target_include_directories(aurora_json PUBLIC ${AURORA_SOURCE_DIR}/include)
 set_target_properties(aurora_json PROPERTIES CXX_STANDARD 20)
 # 项目统一告警（含 -Werror）：本目标此前无告警旗标，补接共享函数与库目标同口径

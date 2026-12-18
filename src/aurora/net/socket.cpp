@@ -175,7 +175,7 @@ auto native_is_invalid(NativeSocket s) -> bool {
 /// @return `Error`，message 形如 "op failed (os_error=N)"。
 auto net_error(ErrorCode code, const std::string &op) -> Error {
     const int os_error = native_last_error();
-    return make_error(code, op + " failed (os_error=" + std::to_string(os_error) + ")");
+    return make_error_raw(code, op + " failed (os_error=" + std::to_string(os_error) + ")");
 }
 
 /// @brief `getpeername`/`getsockname` 的 addrlen 出参在两平台的声明类型（Windows `int`、
@@ -199,12 +199,12 @@ auto zone_to_scope_id(std::string_view zone) -> Result<std::uint32_t> {
     std::uint64_t value = 0;
     for (const char digit : zone) {
         if (digit < '0' || digit > '9') {
-            return make_error(ErrorCode::NetEndpointInvalid,
-                              "IPv6 zone must be a decimal scope id (interface names are not resolved)");
+            return make_error_raw(ErrorCode::NetEndpointInvalid,
+                                  "IPv6 zone must be a decimal scope id (interface names are not resolved)");
         }
         value = (value * 10U) + static_cast<std::uint64_t>(digit - '0');
         if (value > std::numeric_limits<std::uint32_t>::max()) {
-            return make_error(ErrorCode::NetEndpointInvalid, "IPv6 zone scope id is out of range");
+            return make_error_raw(ErrorCode::NetEndpointInvalid, "IPv6 zone scope id is out of range");
         }
     }
     return static_cast<std::uint32_t>(value);
@@ -274,7 +274,7 @@ auto make_unix_address(const Endpoint &endpoint, sockaddr_storage &storage) -> R
 /// @return 成功为 `sockaddr` 的有效长度；端点不合用或路径过长为 `net-endpoint-invalid`。
 auto make_address(const Endpoint &endpoint, sockaddr_storage &storage) -> Result<AddrLen> {
     if (!endpoint.is_valid()) {
-        return make_error(ErrorCode::NetEndpointInvalid, "endpoint carries no address");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "endpoint carries no address");
     }
     if (endpoint.is_local_path()) {
         return make_unix_address(endpoint, storage);
@@ -332,10 +332,10 @@ auto endpoint_from_address(const sockaddr_storage &storage) -> Result<Endpoint> 
     if (storage.ss_family == AF_UNIX) {
         // 本机 IPC 连接没有「对端 IP 地址」可还原：这一族的 `getpeername` 只回报地址族，路径段是空的
         // （内核不在双向流上登记命名键）。公共面据此把问题答成 `net-option-conflict`，此处只作兜底。
-        return make_error(ErrorCode::NetSocketFailed, "a local IPC handle has no IP address form");
+        return make_error_raw(ErrorCode::NetSocketFailed, "a local IPC handle has no IP address form");
     }
-    return make_error(ErrorCode::NetSocketFailed, "unknown address family in socket address (family=" +
-                                                      std::to_string(static_cast<int>(storage.ss_family)) + ")");
+    return make_error_raw(ErrorCode::NetSocketFailed, "unknown address family in socket address (family=" +
+                                                          std::to_string(static_cast<int>(storage.ss_family)) + ")");
 }
 
 // ---- 平台运行时（Windows 的 Winsock 引用计数；POSIX 无此概念）---------------------------------
@@ -392,7 +392,7 @@ auto open_socket(int family) -> Result<NativeSocket> {
     if (!runtime_pinned()) {
         // 先报「运行时没起来」而不是让 `socket()` 以 `WSAENETDOWN` 形态报成句柄表故障：两者排查方向
         // 完全不同（winsock DLL / 版本请求 vs 地址族与资源上限）。
-        return make_error(ErrorCode::NetRuntimeFailed, "socket runtime unavailable");
+        return make_error_raw(ErrorCode::NetRuntimeFailed, "socket runtime unavailable");
     }
     // AF_UNIX 没有传输协议号：填 `IPPROTO_TCP` 在 Linux 上直接 EINVAL，而两族的流式语义一致，
     // 故这里只换协议号而不换出口。
@@ -403,12 +403,12 @@ auto open_socket(int family) -> Result<NativeSocket> {
         if (family == AF_UNIX && native_family_unsupported(os_error)) {
             // 「本机 IPC 这条路不存在」与「socket 调用失败」是两件事：前者由 `Capabilities` 提前回答，
             // 落在这一分支才不会被当成句柄表故障去查。
-            return make_error(
+            return make_error_raw(
                 ErrorCode::NetPlatformUnavailable,
                 "local IPC needs a socket runtime that provides AF_UNIX (os_error=" + std::to_string(os_error) + ")");
         }
-        return make_error(ErrorCode::NetSocketFailed,
-                          "socket(SOCK_STREAM) failed (os_error=" + std::to_string(os_error) + ")");
+        return make_error_raw(ErrorCode::NetSocketFailed,
+                              "socket(SOCK_STREAM) failed (os_error=" + std::to_string(os_error) + ")");
     }
     return s;
 }
@@ -421,12 +421,13 @@ auto open_socket(int family) -> Result<NativeSocket> {
 /// @return 成功为 `AF_INET` / `AF_INET6` / `AF_UNIX`；不合用为 `net-endpoint-invalid`。
 auto stream_family_of(const Endpoint &endpoint, bool allow_local) -> Result<int> {
     if (!endpoint.is_valid()) {
-        return make_error(ErrorCode::NetEndpointInvalid, "stream sockets need an IPv4 or IPv6 endpoint");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "stream sockets need an IPv4 or IPv6 endpoint");
     }
     if (endpoint.is_local_path()) {
         if (!allow_local) {
-            return make_error(ErrorCode::NetEndpointInvalid,
-                              "the blocking socket face carries TCP streams only; use StreamTransport for local IPC");
+            return make_error_raw(
+                ErrorCode::NetEndpointInvalid,
+                "the blocking socket face carries TCP streams only; use StreamTransport for local IPC");
         }
         return AF_UNIX;
     }
@@ -536,7 +537,7 @@ auto StreamSocket::connect_loopback(std::uint16_t port) -> Result<StreamSocket> 
 
 auto StreamSocket::connect(const Endpoint &endpoint) -> Result<StreamSocket> {
     if (endpoint.port() == 0) {
-        return make_error(ErrorCode::NetEndpointInvalid, "connect needs a non-zero port");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "connect needs a non-zero port");
     }
     auto opened = open_socket_for(endpoint);
     if (!opened) {
@@ -632,7 +633,7 @@ auto StreamSocket::write_all(std::span<const char> data) const -> Result<void> {
 
 auto StreamSocket::peer_endpoint() const -> Result<Endpoint> {
     if (!is_valid()) {
-        return make_error(ErrorCode::NetSocketFailed, "getpeername on an invalid handle");
+        return make_error_raw(ErrorCode::NetSocketFailed, "getpeername on an invalid handle");
     }
     sockaddr_storage peer{};
     AddrLen name_len = sizeof(peer);
@@ -856,7 +857,8 @@ namespace {
 /// @param code 平台回报码。
 /// @return `net-dns-failed` 错误。
 auto dns_failed(std::string_view host, int code) -> Error {
-    return make_error(ErrorCode::NetDnsFailed, "host=" + std::string{host} + ", resolver code=" + std::to_string(code));
+    return make_error_raw(ErrorCode::NetDnsFailed,
+                          "host=" + std::string{host} + ", resolver code=" + std::to_string(code));
 }
 
 }  // namespace
@@ -864,7 +866,8 @@ auto dns_failed(std::string_view host, int code) -> Error {
 auto detail::platform_lookup(std::string_view host, std::uint16_t port) -> Result<std::vector<Endpoint>> {
     const detail::Session session;  // Windows：`getaddrinfo` 要求已初始化的 Winsock 运行时
     if (!session.ok()) {
-        return make_error(ErrorCode::NetPlatformUnavailable, "socket runtime could not be started for name resolution");
+        return make_error_raw(ErrorCode::NetPlatformUnavailable,
+                              "socket runtime could not be started for name resolution");
     }
     const std::string name(host);
     const std::string service = std::to_string(port);
@@ -899,7 +902,7 @@ auto detail::platform_lookup(std::string_view host, std::uint16_t port) -> Resul
     ::freeaddrinfo(records);
     if (out.empty()) {
         // 「查表成功但零条可用记录」等同不可用：空列表会让调用方去猜这是 DNS 空段还是本库筛掉了。
-        return make_error(ErrorCode::NetDnsFailed, "host=" + name + ", resolver returned no usable address record");
+        return make_error_raw(ErrorCode::NetDnsFailed, "host=" + name + ", resolver returned no usable address record");
     }
     return out;
 }
@@ -1225,7 +1228,7 @@ auto apply_socket_options(NativeSocket s, AddressFamily family, const NativeOpti
             return option_conflict("a local IPC stream has no IP source address to bind");
         }
         if (!options.source->is_valid() || options.source->is_local_path()) {
-            return make_error(ErrorCode::NetEndpointInvalid, "a source address needs an IPv4 or IPv6 endpoint");
+            return make_error_raw(ErrorCode::NetEndpointInvalid, "a source address needs an IPv4 or IPv6 endpoint");
         }
         if (options.source->family() != family) {
             return option_conflict("source address family differs from the connection address family");
@@ -1257,7 +1260,7 @@ auto open_configured_stream(const Endpoint &endpoint, const NativeOptions &optio
         return family.error();
     }
     if (needs_port && !endpoint.is_local_path() && endpoint.port() == 0) {
-        return make_error(ErrorCode::NetEndpointInvalid, "a stream client endpoint needs a non-zero port");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "a stream client endpoint needs a non-zero port");
     }
     auto opened = open_socket(family.value());
     if (!opened) {
@@ -1340,8 +1343,8 @@ auto detail::handle_family(std::intptr_t handle) -> Result<AddressFamily> {
     if (local.ss_family == AF_INET6) {
         return AddressFamily::IPv6;
     }
-    return make_error(ErrorCode::NetSocketFailed, "unknown address family on this handle (family=" +
-                                                      std::to_string(static_cast<int>(local.ss_family)) + ")");
+    return make_error_raw(ErrorCode::NetSocketFailed, "unknown address family on this handle (family=" +
+                                                          std::to_string(static_cast<int>(local.ss_family)) + ")");
 }
 
 auto detail::peer_identity(std::intptr_t handle) -> Result<PeerCredentials> {
@@ -1412,8 +1415,8 @@ auto detail::start_connect(std::intptr_t handle, const Endpoint &endpoint) -> Re
     if (native_connect_in_progress(os_error) || native_already_connected(os_error)) {
         return Result<void>{};  // 进行中与「已连接」都由可写就绪后的取错口裁决
     }
-    return make_error(ErrorCode::NetConnectFailed,
-                      "connect(" + endpoint.to_string() + ") failed (os_error=" + std::to_string(os_error) + ")");
+    return make_error_raw(ErrorCode::NetConnectFailed,
+                          "connect(" + endpoint.to_string() + ") failed (os_error=" + std::to_string(os_error) + ")");
 }
 
 auto detail::take_connect_error(std::intptr_t handle) -> Result<void> {
@@ -1430,7 +1433,7 @@ auto detail::take_connect_error(std::intptr_t handle) -> Result<void> {
     }
     // 可写就绪却仍带错误码：`EALREADY`/`WSAEALREADY` 一类的「还在进行」在这一刻已是平台缺陷，
     // 报同一枚 connect 失败码而不新造码——调用方的动作（换候选地址）在两种情形下完全一致。
-    return make_error(ErrorCode::NetConnectFailed, "connect completed with os_error=" + std::to_string(option));
+    return make_error_raw(ErrorCode::NetConnectFailed, "connect completed with os_error=" + std::to_string(option));
 }
 
 auto detail::try_read(std::intptr_t handle, std::span<char> buffer) -> IoAttempt {
@@ -1559,7 +1562,7 @@ namespace {
 /// @return 成功为原生句柄；失败为 `net-runtime-failed`（运行时起不来）/ `net-socket-failed`（含 OS 码）。
 auto open_datagram_socket(int family) -> Result<NativeSocket> {
     if (!runtime_pinned()) {
-        return make_error(ErrorCode::NetRuntimeFailed, "socket runtime unavailable");
+        return make_error_raw(ErrorCode::NetRuntimeFailed, "socket runtime unavailable");
     }
     const NativeSocket s = ::socket(family, SOCK_DGRAM, IPPROTO_UDP);
     if (native_is_invalid(s)) {
@@ -1574,7 +1577,7 @@ auto open_datagram_socket(int family) -> Result<NativeSocket> {
 /// @return 成功为 `AF_INET` / `AF_INET6`；不合用为 `net-endpoint-invalid`。
 auto datagram_family_of(const Endpoint &endpoint) -> Result<int> {
     if (!endpoint.is_valid() || endpoint.is_local_path()) {
-        return make_error(ErrorCode::NetEndpointInvalid, "datagram sockets need an IPv4 or IPv6 endpoint");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "datagram sockets need an IPv4 or IPv6 endpoint");
     }
     return endpoint.family() == AddressFamily::IPv4 ? AF_INET : AF_INET6;
 }
@@ -1691,7 +1694,7 @@ auto detail::open_nonblocking_datagram(const Endpoint &local) -> Result<std::int
 
 auto detail::associate_datagram_peer(std::intptr_t handle, const Endpoint &peer) -> Result<void> {
     if (peer.port() == 0) {
-        return make_error(ErrorCode::NetEndpointInvalid, "a datagram peer endpoint needs a non-zero port");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "a datagram peer endpoint needs a non-zero port");
     }
     auto family = datagram_family_of(peer);
     if (!family) {
@@ -1786,15 +1789,15 @@ auto detail::try_receive_datagram(std::intptr_t handle, std::span<char> buffer) 
 
 auto detail::set_multicast_membership(std::intptr_t handle, const Endpoint &group, bool joining) -> Result<void> {
     if (!group.is_multicast()) {
-        return make_error(ErrorCode::NetEndpointInvalid,
-                          "multicast membership needs a group address (got " + group.to_string() + ")");
+        return make_error_raw(ErrorCode::NetEndpointInvalid,
+                              "multicast membership needs a group address (got " + group.to_string() + ")");
     }
     auto family = socket_family_of(handle);
     if (!family) {
         return family.error();
     }
     if (group.family() != family.value()) {
-        return make_error(ErrorCode::NetEndpointInvalid, "multicast group family differs from the socket family");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "multicast group family differs from the socket family");
     }
     const NativeSocket s = from_handle(handle);
     // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)

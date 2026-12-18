@@ -119,7 +119,7 @@ struct LegLog {
         std::scoped_lock lock(log.mutex);
         if (!result) {
             log.failed = true;
-            log.code = std::string{result.error().code};
+            log.code = std::string{result.error().code()};
             log.detail = result.error().message;
         } else {
             log.stream = std::move(result.value());
@@ -290,8 +290,8 @@ AURORA_TEST_CASE(refusing_posts_answers_with_the_no_engine_leg_code) {
     AURORA_TEST_CHECK_FALSE(posted.ok());
     AURORA_TEST_CHECK_FALSE(timed.ok());
     // 与真实「无引擎腿」同一条码：上层「排队失败要把原因带进回调而不静默悬挂」的判据据此可测。
-    AURORA_TEST_CHECK_STREQ(std::string{posted.error().code}, "net-platform-unavailable");
-    AURORA_TEST_CHECK_STREQ(std::string{timed.error().code}, "net-platform-unavailable");
+    AURORA_TEST_CHECK_STREQ(std::string{posted.error().code()}, "net-platform-unavailable");
+    AURORA_TEST_CHECK_STREQ(std::string{timed.error().code()}, "net-platform-unavailable");
     AURORA_TEST_CHECK_EQ(fake.posts_refused(), 2);
     AURORA_TEST_CHECK_EQ(fake.pending(), std::size_t{0});
 
@@ -518,7 +518,7 @@ AURORA_TEST_CASE(a_flooded_peer_overruns_the_frame_limit_deterministically) {
             }
             const auto fed = framer.feed(std::span<const char>{chunk}, sink);
             if (!fed.ok()) {
-                code = std::string{fed.error().code};
+                code = std::string{fed.error().code()};
             }
         }
     }
@@ -526,7 +526,7 @@ AURORA_TEST_CASE(a_flooded_peer_overruns_the_frame_limit_deterministically) {
     AURORA_TEST_CHECK_STREQ(code, "net-framer-overflow");
     const auto again = framer.feed(std::span<const char>{}, sink);
     AURORA_TEST_CHECK_FALSE(again.ok());
-    AURORA_TEST_CHECK_STREQ(std::string{again.error().code}, "net-framer-overflow");
+    AURORA_TEST_CHECK_STREQ(std::string{again.error().code()}, "net-framer-overflow");
     AURORA_TEST_CHECK_EQ(fake.tasks_run(), 0);  // 全程没用到脚本时钟：字节类故障与时间类故障各归其位
 #endif
 }
@@ -632,7 +632,7 @@ AURORA_TEST_CASE(a_peer_fatal_alert_settles_the_handshake_exactly_once) {
                                          [&verdict](auto result) {
                                              verdict.opened = result.ok();
                                              if (!result) {
-                                                 verdict.code = std::string{result.error().code};
+                                                 verdict.code = std::string{result.error().code()};
                                                  verdict.detail = result.error().message;
                                              }
                                              ++verdict.calls;

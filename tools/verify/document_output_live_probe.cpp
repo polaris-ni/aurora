@@ -272,14 +272,14 @@ auto run_auto_stage(const std::string &exe, std::string &pdf_path) -> int {
                 note("[print] target: " + target.name + (target.is_default ? " (default)" : ""));
             }
         } else {
-            note("[print] error: " + targets.error().code + " / " + targets.error().message);
+            note("[print] error: " + std::string{targets.error().code()} + " / " + targets.error().message);
         }
     } else {
         const bool unsupported =
             !targets.ok() && targets.error().code_enum == aurora::ErrorCode::PrintSessionUnsupported;
         check(unsupported, "[print] print_targets() reports print-session-unsupported without a native bridge");
         if (!targets.ok()) {
-            note("[print] error: " + targets.error().code + " / " + targets.error().message);
+            note("[print] error: " + std::string{targets.error().code()} + " / " + targets.error().message);
         }
     }
 
@@ -319,7 +319,7 @@ auto run_auto_stage(const std::string &exe, std::string &pdf_path) -> int {
         });
     check(exported.ok(), "[pdf] export_pdf() writes a three-page document");
     if (!exported.ok()) {
-        note("[pdf] error: " + exported.error().code + " / " + exported.error().message);
+        note("[pdf] error: " + std::string{exported.error().code()} + " / " + exported.error().message);
         return 1;
     }
 

@@ -196,7 +196,7 @@ class Storage {
             return Result<T>{rec.error()};
         }
         if (rec.value().type != storage_type_name(static_cast<const T *>(nullptr)) && rec.value().type != "__raw__") {
-            return Result<T>{make_error(ErrorCode::StorageTypeMismatch, "Typed read type mismatch")};
+            return Result<T>{make_error_raw(ErrorCode::StorageTypeMismatch, "Typed read type mismatch")};
         }
         T out{};
         if (rec.value().encoding == StorageEncoding::Binary) {
@@ -225,7 +225,7 @@ class Storage {
                 }
             } else {
                 return Result<T>{
-                    make_error(ErrorCode::StorageEncodingMismatch, "Type T only supports JSON serialization")};
+                    make_error_raw(ErrorCode::StorageEncodingMismatch, "Type T only supports JSON serialization")};
             }
         } else {
             if constexpr (StorageSerializable<T>) {
@@ -250,7 +250,7 @@ class Storage {
                 }
             } else {
                 return Result<T>{
-                    make_error(ErrorCode::StorageEncodingMismatch, "Type T only supports binary serialization")};
+                    make_error_raw(ErrorCode::StorageEncodingMismatch, "Type T only supports binary serialization")};
             }
         }
         return Result<T>{std::move(out)};

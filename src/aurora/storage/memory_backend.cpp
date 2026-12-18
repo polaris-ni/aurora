@@ -22,7 +22,7 @@ auto MemoryBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     const auto it = store_.find(id);
     if (it == store_.end()) {
         return Result<StorageRecord>{
-            make_error(ErrorCode::StorageRecordNotFound, "In-memory record does not exist: " + id)};
+            make_error_raw(ErrorCode::StorageRecordNotFound, "In-memory record does not exist: " + id)};
     }
     return Result{it->second};
 }

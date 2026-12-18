@@ -78,8 +78,9 @@ AURORA_TEST_CASE(async_accepts_result_returning_fn) {
     std::promise<Result<int>> ok_box;
     std::promise<Result<int>> err_box;
     auto ok_task = async([]() -> Result<int> { return Result<int>{7}; });
-    auto err_task = async(
-        []() -> Result<int> { return Result<int>{make_error(ErrorCode::GeneralInvalidArgument, std::string{"bad"})}; });
+    auto err_task = async([]() -> Result<int> {
+        return Result<int>{make_error_raw(ErrorCode::GeneralInvalidArgument, std::string{"bad"})};
+    });
     ok_task.then([&ok_box](const Result<int> &r) -> void { ok_box.set_value(r); });
     err_task.then([&err_box](const Result<int> &r) -> void { err_box.set_value(r); });
 
@@ -113,7 +114,7 @@ AURORA_TEST_CASE(async_captures_fn_exception_as_error) {
     AURORA_TEST_REQUIRE_EQ(fut.wait_for(std::chrono::seconds{5}), std::future_status::ready);
     const Error e = fut.get();
     AURORA_TEST_CHECK(e.code_enum == ErrorCode::RuntimeAsyncException);
-    AURORA_TEST_CHECK_STREQ(e.code, "runtime-async-exception");
+    AURORA_TEST_CHECK_STREQ(e.code(), "runtime-async-exception");
     AURORA_TEST_CHECK_THAT(e.message, m::has_substr("async task threw"));
     AURORA_TEST_CHECK_THAT(e.message, m::has_substr("boom"));
 }
@@ -172,7 +173,7 @@ AURORA_TEST_CASE(async_with_timeout_delivers_timeout_error) {
     AURORA_TEST_REQUIRE_EQ(err_fut.wait_for(std::chrono::seconds{3}), std::future_status::ready);
     const Error e = err_fut.get();
     AURORA_TEST_CHECK(e.code_enum == ErrorCode::RuntimeAsyncTimeout);
-    AURORA_TEST_CHECK_STREQ(e.code, "async-timeout");
+    AURORA_TEST_CHECK_STREQ(e.code(), "async-timeout");
     AURORA_TEST_CHECK_THAT(e.message, m::has_substr("timed out"));
 
     // fn 仍会执行完毕（超时无法中断），等它收尾避免 worker 跨用例残留。

@@ -58,7 +58,7 @@ auto expect_invalid(const CommandSpec &candidate) -> void {
     const auto result = cli::validate(candidate);
     AURORA_TEST_REQUIRE_FALSE(result);
     AURORA_TEST_CHECK(result.error().code_enum == au::ErrorCode::CliSpecInvalid);
-    AURORA_TEST_CHECK(result.error().code == "cli-spec-invalid");
+    AURORA_TEST_CHECK(result.error().code() == "cli-spec-invalid");
 }
 
 /// @brief 断言声明表通过校验。
@@ -353,7 +353,7 @@ AURORA_TEST_CASE(validate_checks_subcommand_declarations_recursively) {
     }};
     const auto result = cli::validate(deep);
     AURORA_TEST_REQUIRE_FALSE(result);
-    AURORA_TEST_CHECK(result.error().code == "cli-spec-invalid");
+    AURORA_TEST_CHECK(result.error().code() == "cli-spec-invalid");
     // 错误带完整命令路径：既证明递归扫到了孙层，也让十来个子命令的树一眼定位到该改哪。
     AURORA_TEST_CHECK_THAT(result.error().message, m::has_substr("mid --wide"));
 
@@ -373,8 +373,8 @@ AURORA_TEST_CASE(spec_invalid_error_carries_the_reason) {
     AURORA_TEST_REQUIRE_FALSE(result);
     AURORA_TEST_CHECK(result.error().code_enum == au::ErrorCode::CliSpecInvalid);
     AURORA_TEST_CHECK_THAT(result.error().message, m::has_substr("long name"));
-    AURORA_TEST_CHECK(result.error().domain == au::ErrorDomain::Cli);
-    AURORA_TEST_CHECK(result.error().kind == au::ErrorKind::Invalid);
+    AURORA_TEST_CHECK(result.error().domain() == au::ErrorDomain::Cli);
+    AURORA_TEST_CHECK(result.error().kind() == au::ErrorKind::Invalid);
 }
 
 // ------------------------------------------------------------ 派生文本

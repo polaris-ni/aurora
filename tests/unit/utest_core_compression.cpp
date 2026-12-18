@@ -101,7 +101,8 @@ class StubCodec final : public CompressionCodec {
             ++*create_calls_;
         }
         if (!supports_decompress_) {
-            return make_error(ErrorCode::CompressionUnavailable, std::string(name_) + ": no streaming decompressor");
+            return make_error_raw(ErrorCode::CompressionUnavailable,
+                                  std::string(name_) + ": no streaming decompressor");
         }
         std::unique_ptr<Decompressor> decoder = std::make_unique<StubDecoder>(marker_, push_calls_);
         return decoder;

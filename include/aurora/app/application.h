@@ -172,9 +172,9 @@ class Application {
         // 经稳定入口把自定义 Surface 组装为 Window：失败即返回错误、不吞错，成功值供下方接管。
         auto res = create_window(std::move(surface), opts);
         if (!res) {
-            return make_error(
-                ErrorCode::PlatformUnavailable, std::string("open_window(Surface): ") + res.error().message,
-                "Pass a valid Surface, or use the Window-based open_window overload.", "aurora/app/application.h");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  std::string("open_window(Surface): ") + res.error().message,
+                                  {.hint = "Pass a valid Surface, or use the Window-based open_window overload."});
         }
         // 以组装结果里的 Window 实值回填画布尺寸与标题（void，直接改写成员）。
         adopt_window_metrics(res.value());

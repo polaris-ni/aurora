@@ -16,8 +16,9 @@ namespace {
     auto catalog = std::make_shared<MessageCatalog>();
     auto loaded = catalog->load_binary(context.bytes);
     if (!loaded) {
-        return make_error(ErrorCode::AssetDecodeFailed, loaded.error().message,
-                          ErrorParams{{"path", std::string(context.meta.path.str())}});
+        return make_error_raw(
+            ErrorCode::AssetDecodeFailed,
+            "Asset decode failed: '" + std::string(context.meta.path.str()) + "': " + loaded.error().message);
     }
     return std::static_pointer_cast<const void>(catalog);
 }

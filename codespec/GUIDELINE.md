@@ -224,7 +224,7 @@ au::async([]() -> int {            // 后台线程执行
 }).with_timeout(std::chrono::seconds(5))   // opt-in 超时
  .then([out](const au::Result<int> &r) {   // 装好主线程投递器后回 UI 线程
     if (r) out.set(r.value());      // 回写 State 触发刷新
-    else   au::Diagnostics::report(r.error().message, {}, r.error().code);
+    else   au::Diagnostics::report(r.error());
 });
 ```
 
@@ -1859,8 +1859,8 @@ auto main(int argc, char **argv) -> int {
     const auto parsed = au::cli::parse(root, argc, argv);  // 程序名取 argv[0] 的 basename
     if (!parsed) {
         std::string detail = parsed.error().message;  // 用法错误：回显 token + 命令名
-        if (!parsed.error().suggestion.empty()) {
-            detail += " — " + parsed.error().suggestion;  // 如 "Did you mean --width?"
+        if (!parsed.error().hint().empty()) {
+            detail += " — " + std::string{parsed.error().hint()};  // 如 "Did you mean --width?"
         }
         AURORA_LOG_ERROR("gallery", detail);
         return 2;  // 用法错误
@@ -2243,7 +2243,7 @@ struct Quote { std::string text; int seq; std::uint16_t status; };
 // bind_resource 只把传输 / 协议层失败走错误侧（见下方「要点」）。
 [[nodiscard]] auto project(const net_http::Response &response) -> au::Result<Quote> {
     if (response.status() / 100 != 2) {
-        return au::Result<Quote>{au::make_error(
+        return au::Result<Quote>{au::make_error_raw(
             au::ErrorCode::HttpRequestInvalid, "unexpected status " + std::to_string(response.status()))};
     }
     // 真实场景在此解析 response.body()（如 aurora::json::parse）→ Quote；解析失败同样 return 错误。

@@ -108,11 +108,11 @@ class XorTestSealer final : public aus::StorageSealer {
     [[nodiscard]] auto unseal(std::span<const std::byte> sealed, std::string_view context,
                               std::uint8_t *marker_out) const -> Result<aus::StorageBytes> override {
         if (sealed.size() < 4U || sealed[0] != std::byte{'X'} || sealed[1] != std::byte{'T'}) {
-            return Result<aus::StorageBytes>{make_error(ErrorCode::StorageDecryptFailed, "xor-test: bad prefix")};
+            return Result<aus::StorageBytes>{make_error_raw(ErrorCode::StorageDecryptFailed, "xor-test: bad prefix")};
         }
         if (std::to_integer<unsigned int>(sealed[3]) != (context.size() & 0xFFU)) {
             return Result<aus::StorageBytes>{
-                make_error(ErrorCode::StorageDecryptFailed, "xor-test: context length mismatch")};
+                make_error_raw(ErrorCode::StorageDecryptFailed, "xor-test: context length mismatch")};
         }
         if (marker_out != nullptr) {
             *marker_out = std::to_integer<std::uint8_t>(sealed[2]);

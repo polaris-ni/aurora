@@ -377,7 +377,7 @@ AURORA_TEST_CASE(button_tr_label_draws_catalog_text) {
     const auto key = AURORA_UTEST_TR_LABEL;
     const std::string key_name = "utest_button.tr_label";
     const std::string translated = "Persist changes";
-    table.add(Locale{}, key_name, translated);
+    AURORA_TEST_REQUIRE(table.add(Locale{}, key_name, translated).ok());
 
     // tr() 构造时 text 恒空、只带 key：修法前 paint_label 直读 label.text，画出来是空白。
     Button b;
@@ -420,7 +420,7 @@ AURORA_TEST_CASE(button_accessibility_label_equals_drawn_text) {
     auto &table = aurora::default_catalog();
     const auto key = AURORA_UTEST_A11Y;
     const std::string key_name = "utest_button.a11y";
-    table.add(Locale{}, key_name, "Apply changes");
+    AURORA_TEST_REQUIRE(table.add(Locale{}, key_name, "Apply changes").ok());
 
     Button b;
     b.set_label(LocalizedString::tr(key));
@@ -440,8 +440,8 @@ AURORA_TEST_CASE(button_natural_width_equals_resolved_label_width_plus_padding) 
     auto &table = aurora::default_catalog();
     const auto key = AURORA_UTEST_WIDTH;
     const std::string key_name = "utest_button.width";
-    table.add(Locale{}, key_name, "Short");
-    table.add(Locale{.language = "zz"}, key_name, "Considerably longer caption");
+    AURORA_TEST_REQUIRE(table.add(Locale{}, key_name, "Short").ok());
+    AURORA_TEST_REQUIRE(table.add(Locale{.language = "zz"}, key_name, "Considerably longer caption").ok());
 
     Button b;
     b.set_label(LocalizedString::tr(key));
@@ -479,7 +479,7 @@ AURORA_TEST_CASE(button_natural_width_covers_non_ascii_translation) {
     if (translated.empty()) {
         AURORA_TEST_SKIP("no non-ASCII candidate has real glyph coverage in this platform's font face");
     }
-    table.add(Locale{}, key_name, translated);
+    AURORA_TEST_REQUIRE(table.add(Locale{}, key_name, translated).ok());
     LayoutEngine::layout(b, bounded(400.0F, 80.0F));
     const float expected =
         render::FontEngine::measure_width(translated, f) + (aurora::Theme::light().spacing.large * 2.0F);
@@ -492,13 +492,13 @@ AURORA_TEST_CASE(button_paint_remeasures_when_display_text_changes_without_relay
     auto &table = aurora::default_catalog();
     const auto key = AURORA_UTEST_CACHE;
     const std::string key_name = "utest_button.cache";
-    table.add(Locale{}, key_name, "Old");
+    AURORA_TEST_REQUIRE(table.add(Locale{}, key_name, "Old").ok());
 
     Button b;
     b.set_label(LocalizedString::tr(key));
     LayoutEngine::layout(b, bounded(300.0F, 80.0F));  // 缓存落 "Old" 的量宽
 
-    table.add(Locale{}, key_name, "Substantially longer");  // 显示串变了，但刻意不重排
+    AURORA_TEST_REQUIRE(table.add(Locale{}, key_name, "Substantially longer").ok());  // 显示串变了，但刻意不重排
     const BuildContext ctx;
     const Rect box{.origin = Point{}, .size = b.size()};
     const auto entries = capture_draw_text(b, box, ctx);
@@ -517,7 +517,7 @@ AURORA_TEST_CASE(button_literal_label_output_is_unchanged) {
     auto &table = aurora::default_catalog();
     const auto key = AURORA_UTEST_LITERAL;
     const std::string key_name = "utest_button.literal";
-    table.add(Locale{}, key_name, "Save");  // 表值恰好等于字面串
+    AURORA_TEST_REQUIRE(table.add(Locale{}, key_name, "Save").ok());  // 表值恰好等于字面串
 
     Button literal("Save");
     Button via_table;

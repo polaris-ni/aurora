@@ -119,13 +119,14 @@ constexpr double AURORA_POINTS_PER_MM = 72.0 / 25.4;
     -> Result<std::string> {
     const auto actual = bundle_identifier();
     if (!actual.has_value()) {
-        return make_error(code, std::string(scope) +
-                                    ": the application is not running inside a .app bundle; macOS registers this "
-                                    "through bundle metadata and cannot do it for a bare executable");
+        return make_error_raw(code, std::string(scope) +
+                                        ": the application is not running inside a .app bundle; macOS registers this "
+                                        "through bundle metadata and cannot do it for a bare executable");
     }
     if (!identity.bundle_identifier.empty() && identity.bundle_identifier != *actual) {
-        return make_error(code, std::string(scope) + ": AppIdentity.bundle_identifier (" + identity.bundle_identifier +
-                                    ") does not match the running bundle (" + *actual + ")");
+        return make_error_raw(code, std::string(scope) + ": AppIdentity.bundle_identifier (" +
+                                        identity.bundle_identifier + ") does not match the running bundle (" + *actual +
+                                        ")");
     }
     return *actual;
 }
@@ -195,22 +196,22 @@ auto backend_register_scheme(std::string_view scheme, std::string_view display_n
     (void)display_name;  // macOS 的显示名来自包内 CFBundleName，运行期不改写
     NSString *scheme_text = ns_string(std::string(scheme));
     if (scheme_text == nil) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "url-scheme: scheme is not valid UTF-8");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "url-scheme: scheme is not valid UTF-8");
     }
     if (!bundle_declares_scheme(scheme_text)) {
-        return make_error(ErrorCode::UrlSchemeFailed,
-                          "url-scheme: '" + std::string(scheme) +
-                              "' is not declared in CFBundleURLTypes of the application's Info.plist; macOS cannot "
-                              "register a scheme at runtime without that static declaration");
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: '" + std::string(scheme) +
+                                  "' is not declared in CFBundleURLTypes of the application's Info.plist; macOS cannot "
+                                  "register a scheme at runtime without that static declaration");
     }
     // NOLINTBEGIN(cppcoreguidelines-pro-type-cstyle-cast): __bridge toll-free 转换
     const OSStatus status = LSSetDefaultHandlerForURLScheme((__bridge CFStringRef)scheme_text,
                                                             (__bridge CFStringRef)ns_string(bundle.value()));
     // NOLINTEND(cppcoreguidelines-pro-type-cstyle-cast)
     if (status != noErr) {
-        return make_error(ErrorCode::UrlSchemeFailed, "url-scheme: Launch Services rejected the registration for '" +
-                                                          std::string(scheme) + "' (OSStatus " +
-                                                          std::to_string(status) + ")");
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: Launch Services rejected the registration for '" + std::string(scheme) +
+                                  "' (OSStatus " + std::to_string(status) + ")");
     }
     return Result<void>{};
 }
@@ -237,13 +238,14 @@ auto backend_unregister_scheme(std::string_view scheme, const AppIdentity &ident
         return bundle.error();
     }
     if (owner.value() != bundle.value()) {
-        return make_error(ErrorCode::UrlSchemeFailed, "url-scheme: '" + std::string(scheme) +
-                                                          "' is registered by another application: " + owner.value());
+        return make_error_raw(
+            ErrorCode::UrlSchemeFailed,
+            "url-scheme: '" + std::string(scheme) + "' is registered by another application: " + owner.value());
     }
     // Launch Services 没有「按方案撤销」的公开 API：CFBundleURLTypes 是包内静态声明。
-    return make_error(ErrorCode::UrlSchemeUnsupported,
-                      "url-scheme: macOS has no runtime API to remove a URL scheme handler; remove the scheme from "
-                      "CFBundleURLTypes and rebuild the bundle");
+    return make_error_raw(ErrorCode::UrlSchemeUnsupported,
+                          "url-scheme: macOS has no runtime API to remove a URL scheme handler; remove the scheme from "
+                          "CFBundleURLTypes and rebuild the bundle");
 }
 
 auto backend_scheme_owner(std::string_view scheme) -> Result<std::string> {
@@ -291,26 +293,26 @@ auto backend_declare_association(const AssociationDeclaration &declaration, std:
     }
     const std::string uti = uti_for_extension(declaration.extension);
     if (!bundle_declares_extension(declaration.extension, uti)) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: '." + declaration.extension +
-                              "' is not declared in CFBundleDocumentTypes of the application's Info.plist; macOS "
-                              "cannot declare a document type at runtime without that static declaration");
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: '." + declaration.extension +
+                                  "' is not declared in CFBundleDocumentTypes of the application's Info.plist; macOS "
+                                  "cannot declare a document type at runtime without that static declaration");
     }
     (void)mime;  // macOS 的声明口径是 UTI，不是 MIME
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast): __bridge toll-free 转换
     if (LSRegisterURL((__bridge CFURLRef)[[NSBundle mainBundle] bundleURL], 1U) != noErr) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: Launch Services rejected the bundle registration");
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: Launch Services rejected the bundle registration");
     }
     return Result<void>{};
 }
 
 auto backend_undeclare_association(std::string_view extension, const AppIdentity &identity) -> Result<void> {
     (void)identity;
-    return make_error(ErrorCode::FileAssociationFailed,
-                      "file-association: macOS document types are declared statically in CFBundleDocumentTypes; "
-                      "remove the entry for '." +
-                          std::string(extension) + "' and rebuild the bundle");
+    return make_error_raw(ErrorCode::FileAssociationFailed,
+                          "file-association: macOS document types are declared statically in CFBundleDocumentTypes; "
+                          "remove the entry for '." +
+                              std::string(extension) + "' and rebuild the bundle");
 }
 
 // ---------- 登录项 ----------
@@ -351,8 +353,8 @@ auto backend_run_at_login_set(bool enabled, const AppIdentity &identity) -> Resu
         return bundle.error();
     }
     if (is_sandboxed()) {
-        return make_error(ErrorCode::RunAtLoginUnsupported,
-                          "run-at-login: sandboxed applications cannot register login items");
+        return make_error_raw(ErrorCode::RunAtLoginUnsupported,
+                              "run-at-login: sandboxed applications cannot register login items");
     }
     if (@available(macOS 13.0, *)) {
         NSError *error = nil;
@@ -360,12 +362,13 @@ auto backend_run_at_login_set(bool enabled, const AppIdentity &identity) -> Resu
         const BOOL ok = enabled ? [service registerAndReturnError:&error] : [service unregisterAndReturnError:&error];
         if (ok == NO) {
             const std::string detail = error_detail(error);
-            return make_error(ErrorCode::RunAtLoginFailed, "run-at-login: the login item service rejected the request" +
-                                                               (detail.empty() ? std::string() : ": " + detail));
+            return make_error_raw(ErrorCode::RunAtLoginFailed,
+                                  "run-at-login: the login item service rejected the request" +
+                                      (detail.empty() ? std::string() : ": " + detail));
         }
         return Result<void>{};
     }
-    return make_error(ErrorCode::RunAtLoginUnsupported, "run-at-login: SMAppService requires macOS 13 or newer");
+    return make_error_raw(ErrorCode::RunAtLoginUnsupported, "run-at-login: SMAppService requires macOS 13 or newer");
 }
 
 // ---------- 打印会话 ----------
@@ -382,11 +385,11 @@ class MacPrintSession final : public desktop_shell::PrintSessionBackend {
 
     [[nodiscard]] auto submit_page(const Image &page) -> Result<void> override {
         if (finished_) {
-            return make_error(ErrorCode::PrintSessionFailed, "print: session is no longer open");
+            return make_error_raw(ErrorCode::PrintSessionFailed, "print: session is no longer open");
         }
         if (page.width <= 0 || page.height <= 0 ||
             page.pixels.size() != static_cast<std::size_t>(page.width) * static_cast<std::size_t>(page.height) * 4U) {
-            return make_error(ErrorCode::GeneralInvalidArgument, "print: page image must be RGBA8");
+            return make_error_raw(ErrorCode::GeneralInvalidArgument, "print: page image must be RGBA8");
         }
         PrintPage entry;
         entry.image = page;  // 值拷贝：调用方提交后可立即复用缓冲
@@ -400,7 +403,7 @@ class MacPrintSession final : public desktop_shell::PrintSessionBackend {
         }
         finished_ = true;
         if (pages_.empty()) {
-            return make_error(ErrorCode::PrintSessionFailed, "print: no page was submitted");
+            return make_error_raw(ErrorCode::PrintSessionFailed, "print: no page was submitted");
         }
         @autoreleasepool {
             NSMutableArray *images = [NSMutableArray arrayWithCapacity:pages_.size()];
@@ -417,7 +420,8 @@ class MacPrintSession final : public desktop_shell::PrintSessionBackend {
                                                            bytesPerRow:static_cast<NSInteger>(page.image.width) * 4
                                                           bitsPerPixel:32];
                 if (rep == nil) {
-                    return make_error(ErrorCode::PrintSessionFailed, "print: cannot allocate a bitmap for the page");
+                    return make_error_raw(ErrorCode::PrintSessionFailed,
+                                          "print: cannot allocate a bitmap for the page");
                 }
                 unsigned char *destination = [rep bitmapData];
                 const NSUInteger stride = [rep bytesPerRow];
@@ -461,8 +465,8 @@ class MacPrintSession final : public desktop_shell::PrintSessionBackend {
                 NSPrinter *printer = [NSPrinter printerWithName:printer_name];
                 if (printer == nil) {
                     [view release];
-                    return make_error(ErrorCode::PrintSessionFailed,
-                                      "print: printer '" + printer_name_ + "' is no longer available");
+                    return make_error_raw(ErrorCode::PrintSessionFailed,
+                                          "print: printer '" + printer_name_ + "' is no longer available");
                 }
                 [info setPrinter:printer];
             }
@@ -472,7 +476,7 @@ class MacPrintSession final : public desktop_shell::PrintSessionBackend {
             const BOOL ok = [operation runOperation];
             [view release];
             if (ok == NO) {
-                return make_error(ErrorCode::PrintSessionFailed, "print: the print operation failed");
+                return make_error_raw(ErrorCode::PrintSessionFailed, "print: the print operation failed");
             }
         }
         return Result<void>{};
@@ -520,8 +524,8 @@ auto backend_open_print_session(std::string_view target_id, const PageSpec &spec
         }
         NSPrinter *printer = [NSPrinter printerWithName:printer_name];
         if (printer == nil) {
-            return make_error(ErrorCode::PrintSessionFailed,
-                              "print: printer '" + std::string(target_id) + "' is not available");
+            return make_error_raw(ErrorCode::PrintSessionFailed,
+                                  "print: printer '" + std::string(target_id) + "' is not available");
         }
     }
     auto session = std::make_unique<MacPrintSession>(spec);

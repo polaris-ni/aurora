@@ -316,8 +316,8 @@ auto Preferences::load_from_file() -> void {
     }
     std::ifstream in(file_, std::ios::binary);
     if (!in) {
-        load_error_ = make_error(ErrorCode::PrefsOpenFailed, "Failed to open config file: " + file_.string(),
-                                 "Check file path and read permission", "", file_.string());
+        load_error_ = make_error_raw(ErrorCode::PrefsOpenFailed, "Failed to open config file: " + file_.string(),
+                                     {.hint = "Check file path and read permission", .where = file_.string()});
         root_ = json::Value::object();
         return;
     }
@@ -325,9 +325,9 @@ auto Preferences::load_from_file() -> void {
     auto whole = json::parse(text);
     if (!whole.ok()) {
         // 解析失败语义不变：记入 last_load_error 并以空存储启动（异常改为显式判 Result）。
-        load_error_ = make_error(ErrorCode::PrefsParseFailed,
-                                 std::string("Config file JSON parse failed: ") + whole.error().message,
-                                 "Check whether file is valid JSON", "", file_.string());
+        load_error_ = make_error_raw(ErrorCode::PrefsParseFailed,
+                                     std::string("Config file JSON parse failed: ") + whole.error().message,
+                                     {.hint = "Check whether file is valid JSON", .where = file_.string()});
         root_ = json::Value::object();
         return;
     }
@@ -486,11 +486,10 @@ auto Preferences::clear_impl(const std::string &scope) -> void {
 
 auto Preferences::flush() -> Result<void> {
     if (file_.empty()) {
-        return make_error(
+        return make_error_raw(
             ErrorCode::PrefsNotPersistent, "Preferences is in memory mode, cannot flush",
-            "Specify file path at construction (Preferences(path) / at(path) / with_location(name)) or use "
-            "Preferences::instance(name)",
-            "", "");
+            {.hint = "Specify file path at construction (Preferences(path) / at(path) / with_location(name)) or use "
+                     "Preferences::instance(name)"});
     }
     std::unique_lock lock(mutex_);  // 线程安全：串行化与其他读写
     if (opts_.auto_create_dir) {
@@ -499,8 +498,8 @@ auto Preferences::flush() -> Result<void> {
     }
     FileLock flock(file_);  // 进程安全：跨进程互斥写
     if (!flock.lock(true)) {
-        return make_error(ErrorCode::IOFileNotFound, "Failed to acquire config file lock: " + file_.string(),
-                          "Another process may be writing, retry later", "", file_.string());
+        return make_error_raw(ErrorCode::IOFileNotFound, "Failed to acquire config file lock: " + file_.string(),
+                              {.hint = "Another process may be writing, retry later", .where = file_.string()});
     }
     // 读取磁盘现状（其他进程可能已写入或删除键）。
     json::Value on_disk = json::Value::object();
@@ -543,8 +542,9 @@ auto Preferences::flush() -> Result<void> {
     out.set(AURORA_PREFERENCE_META_KEY, std::move(meta));
     auto dumped = json::dump(out, {.indent = 2});  // 人类可读、UTF-8（无 BOM）
     if (!dumped.ok()) {
-        return make_error(ErrorCode::PrefsWriteFailed, "Failed to serialize preferences: " + dumped.error().message,
-                          "Check whether stored values contain non-finite numbers", "", file_.string());
+        return make_error_raw(
+            ErrorCode::PrefsWriteFailed, "Failed to serialize preferences: " + dumped.error().message,
+            {.hint = "Check whether stored values contain non-finite numbers", .where = file_.string()});
     }
     const std::string content = std::move(dumped.value());
 
@@ -559,35 +559,36 @@ auto Preferences::flush() -> Result<void> {
     {
         std::ofstream out_f(tmp, std::ios::binary | std::ios::trunc);
         if (!out_f) {
-            return make_error(ErrorCode::PrefsWriteFailed, "Failed to write temp file: " + tmp.string(),
-                              "Check whether directory exists and write permission", "", file_.string());
+            return make_error_raw(
+                ErrorCode::PrefsWriteFailed, "Failed to write temp file: " + tmp.string(),
+                {.hint = "Check whether directory exists and write permission", .where = file_.string()});
         }
         out_f << content;
         if (!out_f) {
-            return make_error(ErrorCode::PrefsWriteFailed, "Failed to write temp file: " + tmp.string(), "", "",
-                              file_.string());
+            return make_error_raw(ErrorCode::PrefsWriteFailed, "Failed to write temp file: " + tmp.string(),
+                                  {.where = file_.string()});
         }
     }
     // 原子替换：rename 在同文件系统上为原子操作，避免读到半写文件。
     std::error_code ec;
     std::filesystem::rename(tmp, file_, ec);
     if (ec) {
-        return make_error(ErrorCode::PrefsWriteFailed, "Failed to rename temp file: " + ec.message(),
-                          "Check disk space and target file permissions", "", file_.string());
+        return make_error_raw(ErrorCode::PrefsWriteFailed, "Failed to rename temp file: " + ec.message(),
+                              {.hint = "Check disk space and target file permissions", .where = file_.string()});
     }
     return {};
 }
 
 auto Preferences::reload() -> Result<void> {
     if (file_.empty()) {
-        return make_error(ErrorCode::PrefsNotPersistent, "Preferences is in memory mode, cannot reload",
-                          "Specify file path at construction or use Preferences::instance(name)", "", "");
+        return make_error_raw(ErrorCode::PrefsNotPersistent, "Preferences is in memory mode, cannot reload",
+                              {.hint = "Specify file path at construction or use Preferences::instance(name)"});
     }
     std::unique_lock lock(mutex_);  // 线程安全
     FileLock flock(file_);  // 进程安全：读时加共享锁，保证读到完整文件
     if (!flock.lock(false)) {
-        return make_error(ErrorCode::IOFileNotFound, "Failed to acquire config file lock: " + file_.string(),
-                          "Another process may be writing, retry later", "", file_.string());
+        return make_error_raw(ErrorCode::IOFileNotFound, "Failed to acquire config file lock: " + file_.string(),
+                              {.hint = "Another process may be writing, retry later", .where = file_.string()});
     }
     std::error_code ec;
     if (!std::filesystem::exists(file_, ec)) {
@@ -609,15 +610,15 @@ auto Preferences::reload() -> Result<void> {
     {
         std::ifstream in(file_, std::ios::binary);
         if (!in) {
-            return make_error(ErrorCode::PrefsOpenFailed, "Failed to open config file: " + file_.string(), "", "",
-                              file_.string());
+            return make_error_raw(ErrorCode::PrefsOpenFailed, "Failed to open config file: " + file_.string(),
+                                  {.where = file_.string()});
         }
         const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         auto parsed = json::parse(text);
         if (!parsed.ok()) {
-            return make_error(ErrorCode::PrefsParseFailed,
-                              std::string("Config file JSON parse failed: ") + parsed.error().message, "", "",
-                              file_.string());
+            return make_error_raw(ErrorCode::PrefsParseFailed,
+                                  std::string("Config file JSON parse failed: ") + parsed.error().message,
+                                  {.where = file_.string()});
         }
         whole = std::move(parsed.value());
     }

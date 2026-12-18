@@ -242,7 +242,7 @@ AURORA_TEST_CASE(concurrent_writers_final_consistency) {
         prefs::Preferences probe(file);
         const auto r = probe.reload();
         // De Morgan 等价改写：可解析（ok）或错误非解析失败均放行；短路顺序不变（ok 时不取 error）。
-        AURORA_TEST_CHECK_MSG(r.ok() || r.error().code != "prefs-parse-failed",
+        AURORA_TEST_CHECK_MSG(r.ok() || r.error().code() != "prefs-parse-failed",
                               "multiproc concurrent writes must not cause half-written corruption");
         running = false;
         for (const auto &c : children) {

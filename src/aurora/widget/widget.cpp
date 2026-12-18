@@ -1262,8 +1262,9 @@ auto Widget::begin_system_drag() -> Result<void> {
     const std::optional<DragOffer> offer = on_provide_drag();
     if (!offer.has_value()) {
         // 控件自称无要约：从未发起过会话，故不派发终态（无可收尾的拖出态）。
-        return make_error(ErrorCode::SystemDragNotSupported,
-                          "begin_system_drag: the widget provides no drag offer (on_provide_drag returned nullopt)");
+        return make_error_raw(
+            ErrorCode::SystemDragNotSupported,
+            "begin_system_drag: the widget provides no drag offer (on_provide_drag returned nullopt)");
     }
     // 双轨判活（与 HitNode 同款）：由 shared_ptr 持有的控件以 weak_from_this() 守卫，
     // 回收后跳过派发；栈 / 成员对象的控件其生命周期由持有者保证，靠「析构即取消」+

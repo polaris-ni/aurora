@@ -143,7 +143,7 @@ AURORA_TEST_CASE(repeater_truncates_and_reports_when_depth_exceeds_max_depth) {
                               "the truncation sentence must land in Diagnostic::message");
         AURORA_TEST_CHECK_MSG(diags.front().message.find("Repeater subtree depth") != std::string::npos,
                               "the truncation notice names the subsystem and the measured depth");
-        AURORA_TEST_CHECK_MSG(std::string(diags.front().where) == "Repeater",
+        AURORA_TEST_CHECK_MSG(std::string(diags.front().where()) == "Repeater",
                               "Diagnostic::where carries the widget type, not the sentence");
     }
 }

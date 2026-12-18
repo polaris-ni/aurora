@@ -133,28 +133,28 @@ constexpr auto coding_name(Coding coding) -> std::string_view {
 /// @param detail 现场细节。
 /// @return `http-protocol-error` 错误。
 auto protocol_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::HttpProtocolError, std::string{detail});
+    return make_error_raw(ErrorCode::HttpProtocolError, std::string{detail});
 }
 
 /// @brief 构造「编码名在支持集之外」错误。
 /// @param detail 现场细节（点名是哪一枚名）。
 /// @return `http-content-encoding-unsupported` 错误。
 auto unsupported_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::HttpContentEncodingUnsupported, std::string{detail});
+    return make_error_raw(ErrorCode::HttpContentEncodingUnsupported, std::string{detail});
 }
 
 /// @brief 构造「消息体过不了所声明的编码」错误。
 /// @param detail 现场细节。
 /// @return `http-body-corrupt` 错误。
 auto corrupt_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::HttpBodyCorrupt, std::string{detail});
+    return make_error_raw(ErrorCode::HttpBodyCorrupt, std::string{detail});
 }
 
 /// @brief 构造「解压产物越限」错误。
 /// @param detail 现场细节（点名越的是哪一枚旋钮）。
 /// @return `http-body-too-large` 错误。
 auto too_large_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::HttpBodyTooLarge, std::string{detail});
+    return make_error_raw(ErrorCode::HttpBodyTooLarge, std::string{detail});
 }
 
 /// @brief 把 core 层解压失败翻成 HTTP 出口码（三条固定映射 + 一条兜底）。
@@ -165,7 +165,7 @@ auto too_large_error(std::string_view detail) -> Error {
 /// @param coding 出错环节名（写进 detail 定位是哪一层）。
 /// @return 对应的 HTTP 出口错误。
 auto to_http_error(const Error &source, std::string_view coding) -> Error {
-    const std::string context = std::string{coding} + " [" + source.code + "]: " + source.message;
+    const std::string context = std::string{coding} + " [" + std::string{source.code()} + "]: " + source.message;
     switch (source.code_enum) {
         case ErrorCode::CompressionUnavailable:
             // 注册表里没有该编码的实现，或对端用了本构建没有的编码，是同一件事的两种说法。
@@ -209,10 +209,10 @@ auto decode_stage(Coding coding, std::span<const char> input, const DecompressOp
     if (raw.error().code_enum != ErrorCode::CompressionDataCorrupt) {
         return raw;
     }
-    return make_error(ErrorCode::CompressionDataCorrupt,
-                      "neither the zlib wrapper (RFC 1950) nor a raw DEFLATE stream (RFC 1951) accepted these "
-                      "bytes; the zlib attempt said: " +
-                          wrapped.error().message);
+    return make_error_raw(ErrorCode::CompressionDataCorrupt,
+                          "neither the zlib wrapper (RFC 1950) nor a raw DEFLATE stream (RFC 1951) accepted these "
+                          "bytes; the zlib attempt said: " +
+                              wrapped.error().message);
 }
 
 /// @brief 把编码链写成可读名单（建链失败时的文本要点名整条链，而不是只点最后一枚）。
@@ -305,8 +305,8 @@ auto decode_content_encoding(const std::vector<Coding> &chain, std::span<const c
 auto StreamingDecoder::create(const std::vector<Coding> &chain, std::optional<std::uint64_t> max_output_bytes,
                               StreamingEmit emit) -> Result<StreamingDecoder> {
     if (!emit) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "a streaming decoder was built with no emit sink: bytes would be decoded and dropped");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "a streaming decoder was built with no emit sink: bytes would be decoded and dropped");
     }
     StreamingDecoder built;
     built.emit_ = std::move(emit);

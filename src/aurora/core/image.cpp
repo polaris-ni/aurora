@@ -39,7 +39,7 @@ namespace detail {
 auto load_bmp(const std::vector<std::uint8_t> &b) -> Result<Image> {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
     if (b.size() < 54 || b[0] != 'B' || b[1] != 'M') {
-        return make_error(ErrorCode::IOParseFailed, "Image::load: not a BMP file");
+        return make_error_raw(ErrorCode::IOParseFailed, "Image::load: not a BMP file");
     }
     const std::uint32_t data_off = read_le32(b, 10);
     const std::uint32_t raw_w = read_le32(b, 18);
@@ -48,14 +48,14 @@ auto load_bmp(const std::vector<std::uint8_t> &b) -> Result<Image> {
     // 发生有符号溢出（UB），进而使 row_bytes 为负、转 size_t 后成为天文偏移量。
     if (raw_w == 0 || raw_h == 0 || raw_w > AURORA_BMP_MAX_DIMENSION || raw_h > AURORA_BMP_MAX_DIMENSION ||
         static_cast<std::size_t>(data_off) >= b.size()) {
-        return make_error(ErrorCode::LayoutInvalidConstraints, "Image::load: invalid BMP dimensions");
+        return make_error_raw(ErrorCode::LayoutInvalidConstraints, "Image::load: invalid BMP dimensions");
     }
     // 本解码器只实现「未压缩 24 位」一种形态（见头文件契约）。8/16/32 位与 RLE 变体的
     // 实际行距与此处假设的 w*3 不同，若不拒绝会按错误行距越界读取整幅像素区。
     const std::uint16_t bit_count = read_le16(b, 28);
     const std::uint32_t compression = read_le32(b, 30);
     if (bit_count != 24 || compression != 0) {
-        return make_error(ErrorCode::IOParseFailed, "Image::load: only uncompressed 24-bit BMP is supported");
+        return make_error_raw(ErrorCode::IOParseFailed, "Image::load: only uncompressed 24-bit BMP is supported");
     }
     const int w = static_cast<int>(raw_w);
     const int h = static_cast<int>(raw_h);
@@ -65,7 +65,7 @@ auto load_bmp(const std::vector<std::uint8_t> &b) -> Result<Image> {
     // 用 64 位算术求所需字节数，使 32 位目标上 row_bytes * h 也不会回绕而放行。
     const std::uint64_t need = static_cast<std::uint64_t>(row_bytes) * static_cast<std::uint64_t>(raw_h);
     if (need > static_cast<std::uint64_t>(b.size() - static_cast<std::size_t>(data_off))) {
-        return make_error(ErrorCode::IOParseFailed, "Image::load: BMP pixel data truncated");
+        return make_error_raw(ErrorCode::IOParseFailed, "Image::load: BMP pixel data truncated");
     }
     Image img;
     img.width = w;
@@ -90,7 +90,7 @@ auto load_bmp(const std::vector<std::uint8_t> &b) -> Result<Image> {
 auto load_dibv5(const std::vector<std::uint8_t> &b) -> Result<Image> {
     // BITMAPINFOHEADER 起步的 DIB 块至少 40 字节；更小的块连维度字段都读不出来。
     if (b.size() < 40) {
-        return make_error(ErrorCode::IOParseFailed, "Image::load: DIB header truncated");
+        return make_error_raw(ErrorCode::IOParseFailed, "Image::load: DIB header truncated");
     }
     const auto byte_at = [&b](std::size_t off) -> std::uint8_t {
         // 像素区完整性在下方用 64 位算术核过；头字段读取按有界访问兜底，越界即视为截断。
@@ -107,7 +107,7 @@ auto load_dibv5(const std::vector<std::uint8_t> &b) -> Result<Image> {
     };
     const std::uint32_t header_size = le32(0);
     if (header_size < 40 || header_size > b.size()) {
-        return make_error(ErrorCode::IOParseFailed, "Image::load: invalid DIB header size");
+        return make_error_raw(ErrorCode::IOParseFailed, "Image::load: invalid DIB header size");
     }
     const std::uint32_t raw_w = le32(4);
     // bV5Height 是有符号 LONG：负值表示自顶向下行序，绝对值才是行数。
@@ -118,7 +118,7 @@ auto load_dibv5(const std::vector<std::uint8_t> &b) -> Result<Image> {
     const std::uint32_t compression = le32(16);
     // 维度先设上限再参与算术：攻击者可控的 0x7FFFFFFF 会让行距/行数乘法在 32 位上回绕放行。
     if (raw_w == 0 || raw_h == 0 || raw_w > AURORA_BMP_MAX_DIMENSION || raw_h > AURORA_BMP_MAX_DIMENSION) {
-        return make_error(ErrorCode::IOParseFailed, "Image::load: invalid DIB dimensions");
+        return make_error_raw(ErrorCode::IOParseFailed, "Image::load: invalid DIB dimensions");
     }
     // 与 load_bmp 同一条「如实不为」纪律：行距与这里假设不符的变体（8/16 位调色板、RLE）一律
     // 拒绝，不按错误行距越界读整幅像素区。
@@ -126,7 +126,8 @@ auto load_dibv5(const std::vector<std::uint8_t> &b) -> Result<Image> {
     const bool is_32 =
         bit_count == 32 && (compression == 0 || compression == 3 || compression == 6);  // BI_RGB / BITFIELDS / ALPHA
     if (!is_24_rgb && !is_32) {
-        return make_error(ErrorCode::IOParseFailed, "Image::load: unsupported DIB variant (bit depth / compression)");
+        return make_error_raw(ErrorCode::IOParseFailed,
+                              "Image::load: unsupported DIB variant (bit depth / compression)");
     }
     // 通道掩码：BI_RGB 用隐含值；BITFIELDS 族从头部（bV5*Mask，偏移 40/44/48/52）或
     // 40 字节头后随的掩码 DWORD 取（Windows 对 40 字节头 + BITFIELDS 的历史布局）。
@@ -148,7 +149,7 @@ auto load_dibv5(const std::vector<std::uint8_t> &b) -> Result<Image> {
         } else {
             const std::size_t masks_bytes = mask_count * 4U;
             if (b.size() < header_size + masks_bytes) {
-                return make_error(ErrorCode::IOParseFailed, "Image::load: DIB mask table truncated");
+                return make_error_raw(ErrorCode::IOParseFailed, "Image::load: DIB mask table truncated");
             }
             mask_r = le32(header_size);
             mask_g = le32(header_size + 4U);
@@ -161,7 +162,7 @@ auto load_dibv5(const std::vector<std::uint8_t> &b) -> Result<Image> {
         // 掩码重叠或为空都会让通道折算出错值：直接拒绝，不猜。
         if ((mask_r & mask_g) != 0 || (mask_r & mask_b) != 0 || (mask_g & mask_b) != 0 || (mask_r & mask_a) != 0 ||
             (mask_g & mask_a) != 0 || (mask_b & mask_a) != 0) {
-            return make_error(ErrorCode::IOParseFailed, "Image::load: overlapping DIB channel masks");
+            return make_error_raw(ErrorCode::IOParseFailed, "Image::load: overlapping DIB channel masks");
         }
     }
     const std::size_t bytes_per_pixel = is_32 ? 4U : 3U;
@@ -169,7 +170,7 @@ auto load_dibv5(const std::vector<std::uint8_t> &b) -> Result<Image> {
         is_32 ? static_cast<std::size_t>(raw_w) * 4U : (((static_cast<std::size_t>(raw_w) * 3U) + 3U) / 4U) * 4U;
     const std::uint64_t need = static_cast<std::uint64_t>(row_bytes) * static_cast<std::uint64_t>(raw_h);
     if (pixel_off > b.size() || need > static_cast<std::uint64_t>(b.size() - pixel_off)) {
-        return make_error(ErrorCode::IOParseFailed, "Image::load: DIB pixel data truncated");
+        return make_error_raw(ErrorCode::IOParseFailed, "Image::load: DIB pixel data truncated");
     }
     // 掩码 → (移位, 位宽)：通道值按位宽折算到 8 位（非 8 位掩码如 10/12 位用就近缩放）。
     const auto channel_of = [](std::uint32_t pixel, std::uint32_t mask, std::uint8_t fallback) -> std::uint8_t {
@@ -226,20 +227,20 @@ auto Image::load_svg(std::string_view path, int target_w, int target_h) -> Resul
     // libstdc++ 的 basic_filebuf::underflow 会无条件抛出异常。
     std::error_code dir_ec;
     if (std::filesystem::is_directory(p, dir_ec)) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("Image::load_svg: not a regular file: ") + p);
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("Image::load_svg: not a regular file: ") + p);
     }
     std::ifstream f(p, std::ios::binary);
     if (!f) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("Image::load_svg: cannot open file: ") + p);
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("Image::load_svg: cannot open file: ") + p);
     }
     std::vector<std::uint8_t> buf;
     try {
         buf.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>{});
     } catch (const std::ios_base::failure &) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("Image::load_svg: cannot read file: ") + p);
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("Image::load_svg: cannot read file: ") + p);
     }
     if (buf.empty()) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("Image::load_svg: empty file: ") + p);
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("Image::load_svg: empty file: ") + p);
     }
     return detail::load_image_svg(buf, target_w, target_h);
 }

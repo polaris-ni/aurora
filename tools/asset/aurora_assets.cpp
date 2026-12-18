@@ -67,9 +67,9 @@ auto emit_error(const Error &error, bool as_json) -> int {
     if (as_json) {
         AURORA_LOG_RAW("asset", "{\"ok\":false,\"error\":", error.to_json(), "}\n");
     } else {
-        AURORA_LOG_ERROR("asset", error.code, ": ", error.message);
-        if (!error.hint.empty()) {
-            AURORA_LOG_ERROR("asset", "hint: ", error.hint);
+        AURORA_LOG_ERROR("asset", error.code(), ": ", error.message);
+        if (!error.hint().empty()) {
+            AURORA_LOG_ERROR("asset", "hint: ", error.hint());
         }
     }
     return 1;
@@ -85,7 +85,7 @@ auto emit_text_or_json(const aurora::json::Value &value, bool as_json) -> void {
 }
 
 [[nodiscard]] auto invalid_argument(const std::string &message) -> Error {
-    return aurora::make_error(ErrorCode::GeneralInvalidArgument, message);
+    return aurora::make_error_raw(ErrorCode::GeneralInvalidArgument, message);
 }
 
 [[nodiscard]] auto is_ascii_alpha(char c) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
@@ -731,10 +731,10 @@ auto cmd_scan(const cli::Arguments &args) -> int {
                                     ErrorParams{{"detail", "manifest is out of date: " + target.string()}},
                                     "Run aurora_assets scan to regenerate the manifest");
     if (as_json) {
-        report.set("error", aurora::json::Value{error.code});
+        report.set("error", aurora::json::Value{error.code()});
         emit_json(report);
     } else {
-        AURORA_LOG_ERROR("asset", error.code, ": ", error.message);
+        AURORA_LOG_ERROR("asset", error.code(), ": ", error.message);
     }
     return 1;
 }
@@ -901,10 +901,10 @@ auto cmd_pack(const cli::Arguments &args) -> int {
                 report.set("ok", aurora::json::Value{false});
                 report.set("changed", aurora::json::Value{true});
                 report.set("output", output.string());
-                report.set("error", aurora::json::Value{error.code});
+                report.set("error", aurora::json::Value{error.code()});
                 emit_json(report);
             } else {
-                AURORA_LOG_ERROR("asset", error.code, ": ", error.message);
+                AURORA_LOG_ERROR("asset", error.code(), ": ", error.message);
             }
             return 1;
         }
@@ -1106,7 +1106,7 @@ auto cmd_verify(const cli::Arguments &args) -> int {
             }
             aurora::json::Value item = aurora::json::Value::object();
             item.set("path", std::string(entry.path.str()));
-            item.set("code", bytes.error().code);
+            item.set("code", bytes.error().code());
             item.set("message", bytes.error().message);
             errors.push_back(std::move(item));
         }
@@ -1561,8 +1561,8 @@ auto main(int argc, char *argv[]) -> int {  // NOLINT(bugprone-exception-escape)
     const auto parsed = cli::parse(spec, argc, argv);
     if (!parsed) {
         std::string detail = parsed.error().message;
-        if (!parsed.error().suggestion.empty()) {
-            detail += " - " + parsed.error().suggestion;
+        if (!parsed.error().hint().empty()) {
+            detail += " - " + std::string{parsed.error().hint()};
         }
         AURORA_LOG_ERROR("asset", detail);
         AURORA_LOG_ERROR("asset", "Run 'aurora_assets --help' for the command list.");

@@ -153,8 +153,8 @@ AURORA_TEST_CASE(invalid_utf8_payload_surfaces_write_error) {
     const auto result = Clipboard::set_text(std::string{"\xF0\x28\x8C\x28"});  // 非法 UTF-8 序列
     AURORA_TEST_REQUIRE_FALSE(result.ok());
     AURORA_TEST_CHECK_EQ(result.error().code_enum, ErrorCode::ClipboardWriteFailed);
-    AURORA_TEST_CHECK_EQ(result.error().code, std::string{"clipboard-write-failed"});
-    AURORA_TEST_CHECK_FALSE(result.error().retryable);  // 载荷本身坏了，重试无益
+    AURORA_TEST_CHECK_EQ(result.error().code(), std::string{"clipboard-write-failed"});
+    AURORA_TEST_CHECK_FALSE(result.error().retryable());  // 载荷本身坏了，重试无益
     AURORA_TEST_CHECK_FALSE(result.error().message.empty());
 
     if (before.ok()) {
@@ -207,8 +207,8 @@ auto has_format(const std::vector<std::string> &formats, std::string_view mime) 
 /// @brief 无平台后端时富格式在平台路径上的统一失败（memory 后端已卸载时走此路）。
 auto expect_format_unsupported(const Error &err, std::string_view mime) -> void {
     AURORA_TEST_CHECK_EQ(err.code_enum, ErrorCode::ClipboardFormatUnsupported);
-    AURORA_TEST_CHECK_EQ(err.code, std::string{"clipboard-format-unsupported"});
-    AURORA_TEST_CHECK_FALSE(err.retryable);  // 机制缺失是稳态，重试无益
+    AURORA_TEST_CHECK_EQ(err.code(), std::string{"clipboard-format-unsupported"});
+    AURORA_TEST_CHECK_FALSE(err.retryable());  // 机制缺失是稳态，重试无益
     AURORA_TEST_CHECK_FALSE(err.message.empty());
     AURORA_TEST_CHECK_TRUE(err.message.find(std::string{mime}) != std::string::npos);  // 失败点名是哪个 MIME
 }
@@ -419,7 +419,7 @@ struct ProvideProbe {
         return [this](const std::string &mime) -> Result<std::vector<std::uint8_t>> {
             calls.push_back(mime);
             if (fail) {
-                return make_error(ErrorCode::GeneralInvalidArgument, "probe: deliberate provider failure");
+                return make_error_raw(ErrorCode::GeneralInvalidArgument, "probe: deliberate provider failure");
             }
             return to_bytes("rendered:" + mime);
         };
@@ -718,8 +718,8 @@ AURORA_TEST_CASE(content_changed_requires_a_listener_mechanism) {
                                                  [&rejected_calls](ClipboardEventKind) -> void { ++rejected_calls; });
     AURORA_TEST_REQUIRE_FALSE(unsupported.ok());
     AURORA_TEST_CHECK_EQ(unsupported.error().code_enum, ErrorCode::ClipboardListenUnsupported);
-    AURORA_TEST_CHECK_EQ(unsupported.error().code, std::string{"clipboard-listen-unsupported"});
-    AURORA_TEST_CHECK_FALSE(unsupported.error().retryable);  // 机制缺失是稳态
+    AURORA_TEST_CHECK_EQ(unsupported.error().code(), std::string{"clipboard-listen-unsupported"});
+    AURORA_TEST_CHECK_FALSE(unsupported.error().retryable());  // 机制缺失是稳态
     clipboard_memory::emit_change();
     AURORA_TEST_CHECK_EQ(rejected_calls, 0);  // 新回调从未注册进去
     AURORA_TEST_CHECK_EQ(changes, 2);  // 失败注册无副作用：先前那个注册仍然有效
@@ -805,8 +805,8 @@ AURORA_TEST_CASE(provider_failure_surfaces_clipboard_provider_failed) {
     const auto first = Clipboard::get_payload("application/x-aurora-lazy");
     AURORA_TEST_REQUIRE_FALSE(first.ok());
     AURORA_TEST_CHECK_EQ(first.error().code_enum, ErrorCode::ClipboardProviderFailed);
-    AURORA_TEST_CHECK_EQ(first.error().code, std::string{"clipboard-provider-failed"});
-    AURORA_TEST_CHECK_FALSE(first.error().retryable);
+    AURORA_TEST_CHECK_EQ(first.error().code(), std::string{"clipboard-provider-failed"});
+    AURORA_TEST_CHECK_FALSE(first.error().retryable());
 
     // 失败不缓存：每次读取各自重试（回调再次被调用）。
     const auto second = Clipboard::get_payload("application/x-aurora-lazy");

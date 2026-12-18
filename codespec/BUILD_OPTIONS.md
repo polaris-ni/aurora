@@ -647,7 +647,7 @@ ubuntu-latest 镜像预装的 `clang-format`（发行版 18）与候选表里的
 并打印 `error: invalid number`）。
 生成链（`cmake/AuroraTools.cmake` 的 `generate_error_codes`）与排版门禁共用该函数，两处必然落在同一个
 二进制上；生成链在判不到可用版本时**告警跳过而不中断构建**（仓库内已提交的 `error_codes.gen.h` 本就是
-格式化后的形态，缺工具只意味着「本次生成未折行」，真漂移仍由 format 门禁判，不该由它决定编译成败）。
+格式化后的形态，生成器自身也已按 `.clang-format` 输出固定点，缺工具不再造成格式漂移；真漂移仍由 format 门禁判，不该由它决定编译成败）。
 
 **配置来源钉死（裁决）**：仓库内每一次 clang-format 调用都必须显式带上 `AURORA_CLANG_FORMAT_STYLE`
 （= `file:${AURORA_SOURCE_DIR}/.clang-format`），不得写裸 `--style=file` / `-style=file`。判据是 clang-format 的
@@ -661,11 +661,10 @@ ubuntu-latest 镜像预装的 `clang-format`（发行版 18）与候选表里的
 把解析依赖从「cwd / 文件位置」收到「显式绝对路径」，是为了让退化在任何构建目录布局下都不可达，也让探测与实调用
 同形态（否则探测恒通过、产物却红）。排版门禁 `tools/check/run_clang_format.py` 与 CI 的装后自证本轮一并改为同
 一形态，仓内不再有裸 `--style=file` 的调用点。两侧实测：Windows `22.1.2` 与 WSL Ubuntu `21.1.8`
-在钉死形态下重新生成的 `error_codes.gen.h` 与规范产物**逐字节相同**；同一份未折行产物在仓库外目录经裸形态处理后
-即得退化形态（负向自证，非空转）。
-另一条同族防线在生成器自身：`tools/gen/gen_error_codes.cpp` 的四个路径参数一律**必需**，缺省即报错退出码 `1`——
-曾允许省略并默认写 `include/aurora/core/error_codes.gen.h` 等源码树文件，那条路绕过了生成后的折行步骤，把未排版
-产物直接落进版控，与本条的退化形态殊途同归地弄红同一批门禁。
+在钉死形态下重新生成的 `error_codes.gen.h` 与规范产物**逐字节相同**；生成器自身输出也已是 clang-format
+固定点（17–23 实测格式化零差异）。另一条同族防线在生成器自身：`tools/gen/gen_error_codes.cpp` 的四个路径参数一律**必需**，缺省即报错退出码 `1`——
+曾允许省略并默认写 `include/aurora/core/error_codes.gen.h` 等源码树文件，那条路绕过了生成后的暂存与
+`copy_if_different` 流程，直接改写版控文件。
 「告警跳过」的代价被证实是真的：tidy / toggles / wasm 等作业的 configure 日志里
 `no clang-format on PATH can parse the repo .clang-format` 一路静默通过，`format` / `format-check`
 聚合目标在这些作业里压根没生成。故 CI 改为**每个跑 configure 的 Linux 作业**都装一个读得懂配置的

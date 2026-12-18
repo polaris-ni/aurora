@@ -39,7 +39,7 @@ class ProbeCodec : public image::ImageCodec {
         // 真实编解码器在 decode 内也会校验魔数：注册表的兜底轮会尝试「未嗅探命中」的编解码器，
         // 若此处不校验，任何字节流都会被本 codec 吞下（测试需还原该契约）。
         if (!sniff(data)) {
-            return make_error(ErrorCode::IOImageDecodeFailed, std::string(name()) + ": bad magic");
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, std::string(name()) + ": bad magic");
         }
         Image img;
         img.width = 2;

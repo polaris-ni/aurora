@@ -152,14 +152,15 @@ auto project_backend(const std::vector<std::string> &plan) -> Result<void> {
     if (tracking_disabled_by_user()) {
         // 可证的「OS 不会落记录」旁证：如实结构化报错（retryable=false，须用户开回系统开关），
         // 不谎报成功。同时不把已记账的条目投出去——API 会静默无操作，记了账也撤不掉。
-        return make_error(ErrorCode::PlatformUnavailable,
-                          "recent-documents: OS recent-items tracking is disabled (Start_TrackDocs=0)");
+        return make_error_raw(ErrorCode::PlatformUnavailable,
+                              "recent-documents: OS recent-items tracking is disabled (Start_TrackDocs=0)");
     }
     for (const auto &path : plan) {
         const auto wide = internal::utf8_to_wstr(path);
         if (wide.empty()) {
             // 可证的失败路径之一：UTF-8 形态不可转换，OS 侧连一次调用都没发生。
-            return make_error(ErrorCode::PlatformUnavailable, "recent-documents: path is not convertible to UTF-16");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "recent-documents: path is not convertible to UTF-16");
         }
         // 投递本身没有回执：API 返回 void，`GetLastError` 也不是它的约定失败通道（壳内部会经由
         // 无关调用置位），故不据它判定成败——判据只在可证的两处：追踪开关（上方）与形态转换。
@@ -183,11 +184,11 @@ auto clear_backend() -> Result<void> {
     }
     std::wstring folder;
     if (!recent_folder(folder)) {
-        return make_error(ErrorCode::PlatformUnavailable, "recent-documents: user Recent folder is unavailable");
+        return make_error_raw(ErrorCode::PlatformUnavailable, "recent-documents: user Recent folder is unavailable");
     }
     ComInit const com;
     if (!com) {
-        return make_error(ErrorCode::PlatformComInitFailed, "CoInitializeEx failed");
+        return make_error_raw(ErrorCode::PlatformComInitFailed, "CoInitializeEx failed");
     }
     // 枚举该目录下全部 .lnk，逐条解析目标；命中投影记录者删除并通知壳刷新。
     // 之所以枚举而非按文件名直算：壳的快捷方式名由目标显示名派生，同名不同目录会撞名，
@@ -203,7 +204,8 @@ auto clear_backend() -> Result<void> {
     if (search == INVALID_HANDLE_VALUE) {
         const DWORD first_error = GetLastError();
         if (first_error != ERROR_FILE_NOT_FOUND && first_error != ERROR_NO_MORE_FILES) {
-            return make_error(ErrorCode::PlatformUnavailable, "recent-documents: enumerating the Recent folder failed");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "recent-documents: enumerating the Recent folder failed");
         }
         // 目录里没有任何快捷方式：本次无可撤销，账目按下方 `keep` 原样留着——壳的写出晚于投递（见头注），
         // 当场销账会把那条迟到的记录变成无主残留，留账才认得它。

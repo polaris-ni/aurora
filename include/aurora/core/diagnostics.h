@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-#include "aurora/core/error_codes.h"
+#include "aurora/core/result.h"
 
 namespace aurora {
 
@@ -12,64 +12,58 @@ namespace aurora {
 ///
 /// 库在“输入非法 / 部分代码缺失”时**不崩溃、不中止**，而是降级到安全默认值，
 /// 并产出一条结构化诊断，供运行时日志与工具消费（JSON 行）。
-///
-/// `code` 为机器可读的稳定标识（如 `nav-depth-exceeded`），供 `explain_diagnostic`
-/// 与 `--explain` 类工具输出人类可读的解释（CI / 开发者自助排查）。
-/// 修复指引只有一个来源：`ErrorMeta::hint`（经 `explain_diagnostic()` 表驱动出码），本结构不再
-/// 携带独立的修复建议载荷——库只上报错误信息，不代调用方决定怎么修。
+/// 诊断复用 `Error` 的完整载荷、派生访问器与 `to_json()` 序列化，不再单独声明字段：
+/// - 默认构造为 `Warning` 级，其余元数据取零值哨兵 `GeneralUnknown` 行的中性值；
+/// - 由 `Error` 构造时保留 message / code / where / hint / severity 与全部表驱动元数据；
+/// - 修复指引只有一个来源：`hint`（表内默认值或 `Error` 携带的调用点覆写），
+///   `explain_diagnostic()` 仍可直接按码查询表内解释。
 /// @note Thread: main-thread only
 /// @note Side-effects: none
-struct Diagnostic {
-    ErrorSeverity severity = ErrorSeverity::Warning;  ///< 与 Error 的 ErrorSeverity 对齐
-    /// @brief 子系统归属，与 Error 的 ErrorDomain 对齐；缺省 `General`、`kind` 缺省 `Internal`，
-    /// 与零值哨兵 `ErrorCode::GeneralUnknown` 那一行的表元数据一致。
-    ErrorDomain domain = ErrorDomain::General;
-    ErrorKind kind = ErrorKind::Internal;  ///< 故障性质，与 Error 的 ErrorKind 对齐
-    std::string message;  ///< 人类可读描述
-    std::string where;  ///< 可选：位置（file:line 或 widget 类型）
-    std::string code;  ///< 机器可读标识（冻结 slug，可为空）
-    ErrorCode code_enum = ErrorCode::GeneralUnknown;  ///< 与 code 对应的枚举（无码时为 GeneralUnknown）
+struct Diagnostic final : Error {
+    /// @brief 默认构造：严重级为 Warning，无码、空消息、中性元数据。
+    Diagnostic() { severity = ErrorSeverity::Warning; }
 
-    /// @brief 便于遗留 / 测试按字符串比较 severity（如 `dg.severity == "warn"`）。
-    /// @note 新代码应直接用 `ErrorSeverity` 枚举比较，避免字符串字面量。
-    /// @return `to_string(severity)` 的字符串视图。
-    [[nodiscard]] auto severity_str() const -> std::string_view { return to_string(severity); }
-    /// @brief 便于遗留 / 测试按字符串比较子系统归属。
-    /// @return `to_string(domain)` 的字符串视图。
-    [[nodiscard]] auto domain_str() const -> std::string_view { return to_string(domain); }
-    /// @brief 便于遗留 / 测试按字符串比较故障性质。
-    /// @return `to_string(kind)` 的字符串视图。
-    [[nodiscard]] auto kind_str() const -> std::string_view { return to_string(kind); }
+    /// @brief 由结构化错误构造诊断（保留完整载荷与调用点）。
+    /// @param error 被观测的错误。
+    Diagnostic(const Error &error) : Error(error) {}
 
-    /// @brief 序列化为单行 JSON（字段：severity/domain/kind/message，where/code 非空才输出）。
-    /// @return JSON 一行文本。
-    [[nodiscard]] auto to_json_line() const -> std::string;
+    /// @brief 由结构化错误移动构造诊断（保留完整载荷与调用点）。
+    /// @param error 被观测的错误。
+    Diagnostic(Error &&error) noexcept : Error(std::move(error)) {}
 };
-
-using DiagnosticSeverity [[deprecated("Compare Diagnostic::severity with the ErrorSeverity enum instead")]] =
-    ErrorSeverity;  ///< 已废弃的严重级别名：与 ErrorSeverity 同一类型（新代码直接用 ErrorSeverity）。
 
 /// @brief 全局诊断收集器（单线程 UI，无需加锁）。
 /// @note Thread: main-thread only
 /// @note Side-effects: none
 class Diagnostics {
   public:
-    /// @brief 上报一条诊断（桥接到全局 Logger，便于统一日志格式与重定向）。
-    /// 元数据（severity/domain/kind）由 `code` 对应的 ErrorCode 表驱动注入；`code` 为空时退化为
-    /// Warning / General / Internal，并由 `is_degraded` 决定日志级别（degraded→Error，否则 Warn）。
+    /// @brief 上报一条字符串诊断（桥接到全局 Logger，便于统一日志格式与重定向）。
+    /// 元数据（severity/domain/kind）由 `code` 对应的 ErrorCode 表驱动注入；`code` 为空或未知时
+    /// 退化为 Warning / General / Internal，并由 `is_degraded` 决定日志级别（degraded→Error，否则 Warn）。
     /// @param message 人类可读描述。
     /// @param where 位置（file:line 或 widget 类型；空为未指定）。
-    /// @param code 冻结 slug（驱动 severity/domain/kind 表注入；空时退化为 Warning/General/Internal）。
+    /// @param code 冻结 slug（驱动 severity/domain/kind 表注入；空或未知时退化为 Warning/General/Internal）。
     /// @param is_degraded 是否为降级路径（true→日志级别 Error，否则→Warn）。
     /// @note 同时保留到内存收集器与最近诊断环形缓冲，供测试 / 工具消费。
     static auto report(std::string_view message, std::string_view where = {}, std::string_view code = {},
                        bool is_degraded = false) -> void;
+
+    /// @brief 上报一条结构化错误诊断（与字符串路径共用收尾路径）。
+    /// 保留 `Error` 的 message / code / where / hint / severity 与派生元数据；
+    /// 仅当 `error.code_enum == GeneralUnknown` 时按 `is_degraded` 退化 severity。
+    /// @param error 待上报的结构化错误。
+    /// @param is_degraded 是否为降级路径。
+    static auto report(const Error &error, bool is_degraded = false) -> void;
 
     /// @brief 便捷：普通警告（桥接 Logger::Warn）。`code` 为可选冻结 slug / ErrorCode 标识。
     /// @param message 人类可读描述。
     /// @param where 位置（file:line 或 widget 类型；空为未指定）。
     /// @param code 可选冻结 slug（表驱动注入 severity/domain/kind）。
     static void warn(std::string_view message, std::string_view where = {}, std::string_view code = {});
+
+    /// @brief 便捷：普通警告（结构化错误重载，保留完整载荷与表驱动元数据）。
+    /// @param error 待上报的结构化错误。
+    static void warn(const Error &error);
 
     /// @brief 便捷：降级渲染（桥接 Logger::Error，非法输入被替换为安全默认值）。
     /// 严格模式下（`strict_mode() == On`）升级为硬失败（debug 下 AURORA_ASSERT 触发）。
@@ -78,6 +72,11 @@ class Diagnostics {
     /// @param where 位置（file:line 或 widget 类型；空为未指定）。
     /// @param code 可选冻结 slug（严格模式判定与解释查询用）。
     static void degraded(std::string_view message, std::string_view where = {}, std::string_view code = {});
+
+    /// @brief 便捷：降级渲染（结构化错误重载，保留完整载荷与表驱动元数据）。
+    /// 严格模式下（`strict_mode() == On`）升级为硬失败。
+    /// @param error 待上报的结构化错误。
+    static void degraded(const Error &error);
 
     /// @brief 取出并清空累计诊断（测试 / 工具用）。
     /// @return 本次累计的诊断列表（内存收集器随即清空）。
@@ -105,6 +104,7 @@ class Diagnostics {
 
   private:
     static auto instance() -> Diagnostics &;
+    static void record(Diagnostic &&diagnostic, bool is_degraded);
 
     std::vector<Diagnostic> log_;  ///< 累计（take 时清空）
     std::vector<Diagnostic> recent_;  ///< 环形缓冲（保留最近 AURORA_RECENT_CAP 条）

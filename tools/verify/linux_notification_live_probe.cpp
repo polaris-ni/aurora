@@ -217,7 +217,7 @@ auto nap_ms(long ms) -> void { std::this_thread::sleep_for(std::chrono::millisec
     if (result.ok()) {
         return std::string{};
     }
-    emit(std::string("       code    : ") + result.error().code);
+    emit(std::string("       code    : ") + std::string{result.error().code()});
     emit(std::string("       message : ") + result.error().message);
     return result.error().message;
 }

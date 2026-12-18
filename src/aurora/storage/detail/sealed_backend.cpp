@@ -69,7 +69,7 @@ auto SealedBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     }
     if (!std::holds_alternative<StorageBytes>(rec.payload)) {
         return Result<StorageRecord>{
-            make_error(ErrorCode::StorageRecordCorrupt, "Sealed record payload is not a byte blob: " + id)};
+            make_error_raw(ErrorCode::StorageRecordCorrupt, "Sealed record payload is not a byte blob: " + id)};
     }
     std::uint8_t marker = 0;
     auto plain = sealer_->unseal(std::get<StorageBytes>(rec.payload), id, &marker);
@@ -83,8 +83,8 @@ auto SealedBackend::get_record(const std::string &id) -> Result<StorageRecord> {
         const std::string_view text(reinterpret_cast<const char *>(bytes.data()), bytes.size());
         auto parsed = json::parse(text);
         if (!parsed) {
-            return Result<StorageRecord>{make_error(ErrorCode::StorageRecordCorrupt,
-                                                    "Sealed JSON payload failed to parse after unsealing: " + id)};
+            return Result<StorageRecord>{make_error_raw(ErrorCode::StorageRecordCorrupt,
+                                                        "Sealed JSON payload failed to parse after unsealing: " + id)};
         }
         rec.encoding = StorageEncoding::Json;
         rec.payload = std::move(parsed.value());
@@ -92,8 +92,8 @@ auto SealedBackend::get_record(const std::string &id) -> Result<StorageRecord> {
         rec.encoding = StorageEncoding::Binary;
         rec.payload = std::move(plain.value());
     } else {
-        return Result<StorageRecord>{
-            make_error(ErrorCode::StorageRecordCorrupt, "Sealed payload carries an unknown original encoding: " + id)};
+        return Result<StorageRecord>{make_error_raw(ErrorCode::StorageRecordCorrupt,
+                                                    "Sealed payload carries an unknown original encoding: " + id)};
     }
     return Result<StorageRecord>{std::move(rec)};
 }

@@ -108,7 +108,7 @@ auto reason(const aurora::Result<T> &outcome) -> std::string {
     if (outcome.ok()) {
         return "<unexpected success>";
     }
-    return outcome.error().code + " (" + outcome.error().message + ")";
+    return std::string{outcome.error().code()} + " (" + outcome.error().message + ")";
 }
 
 /// @brief 在本线程排空主队列里已入队的回调（网络层完成恒经 `post_to_main` 归队，无值班不回退直调）。
@@ -422,13 +422,13 @@ auto main(int argc, char **argv) -> int {
     // 4. ALPN 的两态回报。
     const auto negotiated = channel.negotiated_alpn();
     if (context.alpn_protocols.empty()) {
-        check(!negotiated.ok() && negotiated.error().code == "net-option-conflict",
+        check(!negotiated.ok() && negotiated.error().code() == "net-option-conflict",
               "no ALPN advertised -> negotiated_alpn() reports the shape mismatch, not an empty id");
     } else if (negotiated.ok()) {
         check(negotiated.value() == context.alpn_protocols.front(),
               "negotiated ALPN is the advertised id (a peer may only pick from the advertisement)");
     } else {
-        check(negotiated.error().code == "net-option-conflict", "peer selected no ALPN id");
+        check(negotiated.error().code() == "net-option-conflict", "peer selected no ALPN id");
         note("peer declined the advertisement; the channel still carries the requested protocol");
     }
 
@@ -450,7 +450,7 @@ auto main(int argc, char **argv) -> int {
         check(false, "second connection for the pin check");
     } else {
         const auto verdict = perform_handshake(std::move(*retry), host.value(), pinned);
-        const bool rejected = verdict && !verdict->ok() && verdict->error().code == "net-tls-pin-mismatch";
+        const bool rejected = verdict && !verdict->ok() && verdict->error().code() == "net-tls-pin-mismatch";
         check(rejected, "a public key outside the pin set is rejected with net-tls-pin-mismatch");
         if (verdict && !verdict->ok()) {
             note("observed: " + reason(*verdict));

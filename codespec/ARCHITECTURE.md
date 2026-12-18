@@ -552,11 +552,11 @@ Aurora 内置轻量级运行时性能检测体系，提供帧级指标采集、�
 
 ### 12.2 类型模型
 
-`Error`（`core/result.h`）字段分两类受众：`code` / `code_enum` 供机器解析；`severity` / `domain` / `kind` / `retryable` 供进程内策略判断；另有 `message` / `suggestion` / `docs` / `where` / `hint` 供人与 AI 阅读。所有表驱动元数据由 [`errors.toml`](errors.toml) 经生成器产出，经 `make_error` 自动填充，无需手填。
+`Error`（`core/result.h`）采用紧凑布局（`sizeof(Error) <= 64`），公开字段只有 `message` / `code_enum` / `severity`：`code()` / `domain()` / `kind()` / `retryable()` 从生成表按 `code_enum` 派生（`code()` 返回冻结 slug 视图，未知 slug 保留原文）；`hint()` 返回调用点覆写或表内默认修复提示；`where()` 按需格式化调用点 `文件名:行号` 或显式覆写。所有表驱动元数据与默认 `hint` 由 [`errors.toml`](errors.toml) 经生成器产出，经 `make_error`（模板渲染）或 `make_error_raw`（调用方给定最终 message + `ErrorOverrides{hint, where}` 具名字段）自动填充，无需手填；可选覆写收进按需分配的私有 `Detail`，常见错误不产生额外堆分配。修复建议只有 `hint` 单一通道（调用点特化建议经 `make_error` 的 `hint` 参数或 `ErrorOverrides.hint` 覆盖，不再有 `suggestion` / `docs`）。`Diagnostic` 直接继承 `Error` 并复用其访问器与 `to_json()`，`Diagnostics` 的字符串路径与 `Error` 重载共用收尾入口。`find_error_by_slug()` 用生成期按 slug 排序的索引做 O(log N) 查表，供诊断元数据注入与 `explain_diagnostic()` 使用。
 
-`Result<T>` 成功持 `T`、失败持结构化 `Error`；`Result<void>` 特化用于只关心「是否出错」的接口（如 `flush` / `reload`），以 `bool` 标记成功态。
+`Result<T>` 成功持 `T`、失败持结构化 `Error`；`Result<void>` 特化用于只关心「是否出错」的接口（如 `flush` / `reload`），以 `bool` 标记成功态。两种 `Result` 均为 `[[nodiscard]]`。
 
-`unwrap()` 仅在不可恢复场景下把错误转为 `std::runtime_error`，业务边界不应依赖它做流程控制。
+`unwrap()` 仅在不可恢复场景下把错误转为 `ErrorException`（继承 `std::runtime_error`，`what()` 为 `Error::message`，`error()` 取回完整结构化错误；右值重载 move 出成功值并支持 move-only `T`），业务边界不应依赖它做流程控制。
 
 ### 12.3 分类维度
 

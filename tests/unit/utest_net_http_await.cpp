@@ -178,7 +178,7 @@ class FakeStream {
     /// @param code 失败错误码。
     /// @param message 失败说明。
     auto fail_read(std::size_t index, ErrorCode code, std::string_view message) -> void {
-        read_requests_[index].deliver(make_error(code, std::string{message}));
+        read_requests_[index].deliver(make_error_raw(code, std::string{message}));
     }
 
     /// @brief 让第 `index` 次写全盘接受。

@@ -750,7 +750,7 @@ class RefusingProvider final : public Authenticator {
     /// 本件不读挑战，故形参不留名；挑战由发起侧持有、帧只借用（契约见 `net/http_auth.h`）。
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters, readability-named-parameter)
     [[nodiscard]] auto authenticate(const AuthChallenge &) const -> CoroTask<Result<AuthDecision>> override {
-        co_return Result<AuthDecision>{aurora::make_error(code_, reason_)};
+        co_return Result<AuthDecision>{aurora::make_error_raw(code_, reason_)};
     }
 
   private:
@@ -1862,7 +1862,7 @@ AURORA_TEST_CASE(send_refuses_to_replay_a_failure_the_table_marks_non_retryable)
     const auto response = inner(task);
     AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(response));
     AURORA_TEST_CHECK_EQ(error_class_of(response.error().code_enum), HttpErrorClass::Unreachable);
-    AURORA_TEST_CHECK_FALSE(response.error().retryable);
+    AURORA_TEST_CHECK_FALSE(response.error().retryable());
     AURORA_TEST_CHECK_EQ(peer.accepts(), 1);
 }
 
@@ -2844,7 +2844,7 @@ AURORA_TEST_CASE(a_provider_failure_ends_the_exchange) {
     const auto response = send_and_drive(client, Request::get(loopback_url(peer.port())));
     // 提供方自己的失败就是本次交换的结局：拿一份没到手的凭据去重发，只是把一次明确的失败拖成一次含糊的 401。
     AURORA_TEST_REQUIRE(static_cast<bool>(!response));
-    AURORA_TEST_CHECK_EQ(response.error().code, std::string{"http-timeout"});
+    AURORA_TEST_CHECK_EQ(response.error().code(), std::string{"http-timeout"});
     AURORA_TEST_CHECK_NE(response.error().message.find("token endpoint"), std::string::npos);
     AURORA_TEST_CHECK_EQ(peer.accepts(), 1);
 }
@@ -2865,7 +2865,7 @@ AURORA_TEST_CASE(a_credential_with_a_control_byte_is_refused_before_the_wire) {
 
     const auto response = send_and_drive(client, Request::get(loopback_url(peer.port())));
     AURORA_TEST_REQUIRE(static_cast<bool>(!response));
-    AURORA_TEST_CHECK_EQ(response.error().code, std::string{"http-request-invalid"});
+    AURORA_TEST_CHECK_EQ(response.error().code(), std::string{"http-request-invalid"});
     // 当场拒掉，而不是等下一跳的 `render_head()` 才发现：第二条连接一次都不该发起。
     AURORA_TEST_CHECK_EQ(peer.accepts(), 1);
     AURORA_TEST_CHECK_EQ(filed_count(filed, guard), std::size_t{1});

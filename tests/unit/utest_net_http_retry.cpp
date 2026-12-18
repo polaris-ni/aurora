@@ -76,7 +76,7 @@ struct RetryExpectation {
 /// @param code 错误码。
 /// @return 可直接喂给判定函数的载荷。
 [[nodiscard]] auto failure_of(aurora::ErrorCode code) -> aurora::Error {
-    return aurora::make_error(code, "retry fixture");
+    return aurora::make_error_raw(code, "retry fixture");
 }
 
 /// @brief 把时刻折成「自 epoch 起的毫秒」（断言日历算术时不比 `time_point` 的内部刻度）。

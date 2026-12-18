@@ -128,7 +128,7 @@ class FakeBackend final : public TlsBackend {
 
     [[nodiscard]] auto peer_certificate() const -> Result<PeerCertificate> override {
         return Result<PeerCertificate>{
-            make_error(ErrorCode::NetTlsHandshakeFailed, tag_ + ": the stub backend never handshakes")};
+            make_error_raw(ErrorCode::NetTlsHandshakeFailed, tag_ + ": the stub backend never handshakes")};
     }
 
     [[nodiscard]] auto negotiated_alpn() const -> std::optional<std::string> override { return tag_; }
@@ -163,7 +163,8 @@ auto failing_creator(std::string_view id, ErrorCode code, CallLog *log) -> TlsBa
         if (log != nullptr) {
             log->note(name, context, server_name);
         }
-        return Result<std::unique_ptr<TlsBackend>>{make_error(code, "stub backend " + name + " refuses this request")};
+        return Result<std::unique_ptr<TlsBackend>>{
+            make_error_raw(code, "stub backend " + name + " refuses this request")};
     };
 }
 
@@ -244,7 +245,9 @@ auto run_resolve(const TlsContext &context) -> Resolved { return resolve_tls_bac
 /// @brief 解析结局的错误码 slug（成功态为空串）。
 /// @param resolved 解析结局。
 /// @return `error().code` 的副本。
-auto error_code_of(const Resolved &resolved) -> std::string { return resolved ? std::string{} : resolved.error().code; }
+auto error_code_of(const Resolved &resolved) -> std::string {
+    return resolved ? std::string{} : std::string{resolved.error().code()};
+}
 
 /// @brief 解析出的实例标记（成功态）；空态交出空串。
 /// @param resolved 解析结局。
@@ -274,7 +277,7 @@ AURORA_TEST_CASE(registration_rejects_an_empty_id_or_an_empty_factory) {
     no_id.create = ok_creator("utest-tls-no-id", nullptr);
     const auto rejected_id = aurora::net::register_tls_backend(no_id);
     AURORA_TEST_REQUIRE(static_cast<bool>(!rejected_id));
-    AURORA_TEST_CHECK_STREQ(rejected_id.error().code, "general-invalid-argument");
+    AURORA_TEST_CHECK_STREQ(rejected_id.error().code(), "general-invalid-argument");
     // 拒绝必须说得出「拒的是哪一项」：这枚码的表模板没有 detail 槽位，文本只能由构造点给全。
     AURORA_TEST_CHECK(rejected_id.error().message.find("non-empty id") != std::string::npos);
 
@@ -282,7 +285,7 @@ AURORA_TEST_CASE(registration_rejects_an_empty_id_or_an_empty_factory) {
     no_factory.id = std::string{AURORA_STUB_PREFIX} + "no-factory";
     const auto rejected_factory = aurora::net::register_tls_backend(no_factory);
     AURORA_TEST_REQUIRE(static_cast<bool>(!rejected_factory));
-    AURORA_TEST_CHECK_STREQ(rejected_factory.error().code, "general-invalid-argument");
+    AURORA_TEST_CHECK_STREQ(rejected_factory.error().code(), "general-invalid-argument");
     AURORA_TEST_CHECK(rejected_factory.error().message.find("without a factory") != std::string::npos);
 
     AURORA_TEST_CHECK(aurora::net::available_tls_backends() == before);
@@ -300,8 +303,8 @@ AURORA_TEST_CASE(duplicate_id_is_refused_without_replacing_the_original) {
     again.create = ok_creator("utest-tls-replacement", &log);
     const auto conflict = aurora::net::register_tls_backend(again);
     AURORA_TEST_REQUIRE(static_cast<bool>(!conflict));
-    AURORA_TEST_CHECK_STREQ(conflict.error().code, "net-option-conflict");
-    AURORA_TEST_CHECK(!conflict.error().retryable);
+    AURORA_TEST_CHECK_STREQ(conflict.error().code(), "net-option-conflict");
+    AURORA_TEST_CHECK(!conflict.error().retryable());
     AURORA_TEST_CHECK(conflict.error().message.find("unregister it first") != std::string::npos);
 
     use_chain({"utest-tls-original"});
@@ -339,7 +342,7 @@ AURORA_TEST_CASE(unregistering_a_builtin_id_removes_it_from_the_surface) {
     context.backend = target;
     const auto resolved = run_resolve(context);
     AURORA_TEST_REQUIRE(static_cast<bool>(!resolved));
-    AURORA_TEST_CHECK_STREQ(resolved.error().code, "net-tls-engine-unavailable");
+    AURORA_TEST_CHECK_STREQ(resolved.error().code(), "net-tls-engine-unavailable");
     AURORA_TEST_CHECK(resolved.error().message.find("is not registered") != std::string::npos);
 }
 
@@ -391,12 +394,12 @@ AURORA_TEST_CASE(chain_validation_checks_shape_only) {
 
     const auto empty_item = aurora::net::set_default_tls_backends({"utest-tls-a", ""});
     AURORA_TEST_REQUIRE(static_cast<bool>(!empty_item));
-    AURORA_TEST_CHECK_STREQ(empty_item.error().code, "general-invalid-argument");
+    AURORA_TEST_CHECK_STREQ(empty_item.error().code(), "general-invalid-argument");
     AURORA_TEST_CHECK(empty_item.error().message.find("at index 1") != std::string::npos);
 
     const auto duplicated = aurora::net::set_default_tls_backends({"utest-tls-a", "utest-tls-b", "utest-tls-a"});
     AURORA_TEST_REQUIRE(static_cast<bool>(!duplicated));
-    AURORA_TEST_CHECK_STREQ(duplicated.error().code, "general-invalid-argument");
+    AURORA_TEST_CHECK_STREQ(duplicated.error().code(), "general-invalid-argument");
 
     const auto unknown = aurora::net::set_default_tls_backends({"not-loaded-yet"});
     AURORA_TEST_CHECK(unknown.ok());
@@ -464,7 +467,7 @@ AURORA_TEST_CASE(configuration_error_terminates_the_whole_chain) {
 
     const auto resolved = run_resolve(TlsContext{});
     AURORA_TEST_REQUIRE(static_cast<bool>(!resolved));
-    AURORA_TEST_CHECK_STREQ(resolved.error().code, "net-option-conflict");
+    AURORA_TEST_CHECK_STREQ(resolved.error().code(), "net-option-conflict");
     AURORA_TEST_CHECK(!log.called("utest-tls-never-called"));
     AURORA_TEST_CHECK_EQ(log.order.size(), std::size_t{1});
 }
@@ -483,7 +486,7 @@ AURORA_TEST_CASE(designated_backend_never_falls_back) {
     context.backend = "utest-tls-designated-bad";
     const auto resolved = run_resolve(context);
     AURORA_TEST_REQUIRE(static_cast<bool>(!resolved));
-    AURORA_TEST_CHECK_STREQ(resolved.error().code, "net-platform-unavailable");
+    AURORA_TEST_CHECK_STREQ(resolved.error().code(), "net-platform-unavailable");
     AURORA_TEST_CHECK(!log.called("utest-tls-good"));
     AURORA_TEST_CHECK_EQ(log.count("utest-tls-designated-bad"), std::size_t{1});
 }
@@ -500,7 +503,7 @@ AURORA_TEST_CASE(designated_unknown_id_fails_without_consulting_the_chain) {
     context.backend = "utest-tls-not-in-case";
     const auto resolved = run_resolve(context);
     AURORA_TEST_REQUIRE(static_cast<bool>(!resolved));
-    AURORA_TEST_CHECK_STREQ(resolved.error().code, "net-tls-engine-unavailable");
+    AURORA_TEST_CHECK_STREQ(resolved.error().code(), "net-tls-engine-unavailable");
     AURORA_TEST_CHECK(resolved.error().message.find("utest-tls-not-in-case") != std::string::npos);
     AURORA_TEST_CHECK(resolved.error().message.find("utest-tls-in-case") != std::string::npos);
     AURORA_TEST_CHECK(!log.called("utest-tls-in-case"));
@@ -515,7 +518,7 @@ AURORA_TEST_CASE(empty_chain_is_decided_before_any_factory_runs) {
 
     const auto resolved = run_resolve(TlsContext{});
     AURORA_TEST_REQUIRE(static_cast<bool>(!resolved));
-    AURORA_TEST_CHECK_STREQ(resolved.error().code, "net-tls-engine-unavailable");
+    AURORA_TEST_CHECK_STREQ(resolved.error().code(), "net-tls-engine-unavailable");
     AURORA_TEST_CHECK(resolved.error().message.find("empty") != std::string::npos);
     AURORA_TEST_CHECK(log.order.empty());
 }
@@ -545,7 +548,7 @@ AURORA_TEST_CASE(whole_chain_unavailable_reports_the_last_skip_reason) {
 
     const auto resolved = run_resolve(TlsContext{});
     AURORA_TEST_REQUIRE(static_cast<bool>(!resolved));
-    AURORA_TEST_CHECK_STREQ(resolved.error().code, "net-tls-engine-unavailable");
+    AURORA_TEST_CHECK_STREQ(resolved.error().code(), "net-tls-engine-unavailable");
     AURORA_TEST_CHECK(resolved.error().message.find("utest-tls-last-refuses refuses this request") !=
                       std::string::npos);
     AURORA_TEST_CHECK_EQ(log.order.size(), std::size_t{2});
@@ -610,8 +613,8 @@ AURORA_TEST_CASE(every_surface_id_is_designable_and_constructible) {
         if (!resolved) {
             // 指名不回落，因此这条腿对这个口径表态「表达不了」也是契约内的结局；码必须是那两枚之一，
             // 诊断文本必须点名后端，绝不能是「找不到后端」。
-            AURORA_TEST_CHECK_MSG(resolved.error().code == "net-platform-unavailable" ||
-                                      resolved.error().code == "net-tls-engine-unavailable",
+            AURORA_TEST_CHECK_MSG(resolved.error().code() == "net-platform-unavailable" ||
+                                      resolved.error().code() == "net-tls-engine-unavailable",
                                   "backend " + id + " failed designation with " + error_code_of(resolved) + ": " +
                                       resolved.error().message);
             continue;

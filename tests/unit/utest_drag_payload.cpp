@@ -202,8 +202,8 @@ AURORA_TEST_CASE(system_drag_begin_without_backend_reports_missing_mechanism) {
     const auto started = system_drag::begin(offer, {});
     AURORA_TEST_REQUIRE_FALSE(started.ok());
     AURORA_TEST_CHECK_EQ(started.error().code_enum, ErrorCode::SystemDragNotSupported);
-    AURORA_TEST_CHECK_EQ(started.error().code, std::string{"system-drag-not-supported"});
-    AURORA_TEST_CHECK_FALSE(started.error().retryable);  // 机制缺失是稳态，重试无意义
+    AURORA_TEST_CHECK_EQ(started.error().code(), std::string{"system-drag-not-supported"});
+    AURORA_TEST_CHECK_FALSE(started.error().retryable());  // 机制缺失是稳态，重试无意义
 }
 
 AURORA_TEST_CASE(system_drag_begin_rejects_malformed_offer) {
@@ -756,7 +756,7 @@ AURORA_TEST_CASE(move_confirmation_precedes_end_and_rollback_on_failure) {
     bad_offer.provide = [](const std::string & /*mime*/) -> Result<std::vector<std::uint8_t>> { return to_bytes("x"); };
     bad_offer.on_move_confirmed = [&ledger]() -> Result<void> {
         ledger.emplace_back("confirm");
-        return make_error(ErrorCode::GeneralUnknown, "source delete failed");
+        return make_error_raw(ErrorCode::GeneralUnknown, "source delete failed");
     };
     AURORA_TEST_REQUIRE(system_drag::begin(bad_offer, record_end).ok());
     system_drag::emit_session_end(SystemDragOutcome::Succeeded, DragAction::Move);

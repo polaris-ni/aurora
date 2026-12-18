@@ -35,7 +35,7 @@ inline constexpr std::array<std::string_view, 3> AURORA_UI_TEXT_PROP_CANDIDATES 
 /// @note Rebuildable: no
 [[nodiscard]] inline auto generate_ui(const std::string &description) -> Result<Json> {
     if (description.empty()) {
-        return make_error(ErrorCode::GenerateUiEmpty, "empty description");
+        return make_error_raw(ErrorCode::GenerateUiEmpty, "empty description");
     }
 
     // ── 切词：非字母数字即分隔符，统一小写 ──

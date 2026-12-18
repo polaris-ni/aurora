@@ -165,7 +165,7 @@ AURORA_TEST_CASE(post_starts_thread_and_runs_off_caller_thread) {
 #ifdef AURORA_PLATFORM_WASM
     auto posted = Engine::instance().post([] {});
     AURORA_TEST_CHECK_FALSE(posted.ok());
-    AURORA_TEST_CHECK_EQ(posted.error().code, "net-platform-unavailable");
+    AURORA_TEST_CHECK_EQ(posted.error().code(), "net-platform-unavailable");
 #else
     EngineGuard guard;
     const auto caller = std::this_thread::get_id();
@@ -189,7 +189,7 @@ AURORA_TEST_CASE(empty_task_is_no_op_and_post_restarts_a_stopped_engine) {
     // 无引擎腿不受理任何任务（含空任务）：与兄弟用例同一口径报不可用，不假装受理。
     auto posted = Engine::instance().post({});
     AURORA_TEST_CHECK_FALSE(posted.ok());
-    AURORA_TEST_CHECK_EQ(posted.error().code, "net-platform-unavailable");
+    AURORA_TEST_CHECK_EQ(posted.error().code(), "net-platform-unavailable");
 #else
     EngineGuard guard;
     AURORA_TEST_CHECK_TRUE(Engine::instance().post({}).ok());
@@ -206,7 +206,7 @@ AURORA_TEST_CASE(empty_task_is_no_op_and_post_restarts_a_stopped_engine) {
     if (rejected.ok()) {
         AURORA_TEST_CHECK_TRUE(wait_until([&] { return runs.load() == 2; }, AURORA_WAIT_BUDGET));
     } else {
-        AURORA_TEST_CHECK_EQ(rejected.error().code, "net-platform-unavailable");
+        AURORA_TEST_CHECK_EQ(rejected.error().code(), "net-platform-unavailable");
     }
 #endif
 }
@@ -216,7 +216,7 @@ AURORA_TEST_CASE(post_after_fires_on_monotonic_deadline) {
 #ifdef AURORA_PLATFORM_WASM
     auto scheduled = Engine::instance().post_after(std::chrono::milliseconds{10}, [] {});
     AURORA_TEST_CHECK_FALSE(scheduled.ok());
-    AURORA_TEST_CHECK_EQ(scheduled.error().code, "net-platform-unavailable");
+    AURORA_TEST_CHECK_EQ(scheduled.error().code(), "net-platform-unavailable");
 #else
     EngineGuard guard;
     const auto delay = std::chrono::milliseconds{120};

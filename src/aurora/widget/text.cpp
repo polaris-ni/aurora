@@ -33,9 +33,9 @@ auto Text::validate_props() const -> Result<void> {
     if (present(font_size_row())) {
         const float stated_size = stated(font_size_row());
         if (stated_size <= 0.0F) {
-            return make_error(ErrorCode::WidgetInvalidProp,
-                              "Text.font_size must be > 0, got " + std::to_string(stated_size),
-                              "Use positive font size (e.g. 14)");
+            return make_error_raw(ErrorCode::WidgetInvalidProp,
+                                  "Text.font_size must be > 0, got " + std::to_string(stated_size),
+                                  {.hint = "Use positive font size (e.g. 14)"});
         }
     }
     return Result<void>{};
@@ -174,7 +174,7 @@ auto Text::on_key_event(KeyEvent &e) -> void {
             // 控件层拿不到 Result 的下游消费者，失败只能就地记诊断留痕。
             if (const auto copied = Clipboard::set_text(t); !copied) {
                 Diagnostics::warn("Text Ctrl+C copy failed: " + copied.error().message, "Text::on_key_event",
-                                  copied.error().code);
+                                  copied.error().code());
             }
             e.is_handled = true;
         }

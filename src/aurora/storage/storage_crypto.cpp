@@ -45,8 +45,8 @@ void zeroize(std::array<std::uint8_t, AURORA_STORAGE_KEY_BYTES> &key) { detail::
 
 /// 密钥文件路径缺失时的统一报错（宿主忘了给路径比静默落明文安全）。
 [[nodiscard]] auto missing_key_path_error() -> Error {
-    return make_error(ErrorCode::StorageCryptoUnavailable,
-                      "Storage encryption needs a master key file path, but none was provided");
+    return make_error_raw(ErrorCode::StorageCryptoUnavailable,
+                          "Storage encryption needs a master key file path, but none was provided");
 }
 
 }  // namespace
@@ -70,9 +70,9 @@ auto AesGcmSealer::with_master_key(const std::array<std::uint8_t, AURORA_STORAGE
     -> Result<std::shared_ptr<AesGcmSealer>> {
     if (!detail::cipher_available()) {
         return Result<std::shared_ptr<AesGcmSealer>>{
-            make_error(ErrorCode::StorageCryptoUnavailable,
-                       std::string{"No AES-256-GCM implementation on this platform (cipher backend: "} +
-                           detail::cipher_backend_name() + ")")};
+            make_error_raw(ErrorCode::StorageCryptoUnavailable,
+                           std::string{"No AES-256-GCM implementation on this platform (cipher backend: "} +
+                               detail::cipher_backend_name() + ")")};
     }
     return Result{std::shared_ptr<AesGcmSealer>(new AesGcmSealer(key))};
 }
@@ -95,15 +95,15 @@ auto AesGcmSealer::from_keystore(const std::filesystem::path &key_file) -> Resul
                   "unavailable; on macOS the default keychain is unavailable or locked)"
                 : "the master key entry exists but cannot be unsealed (another user's entry, or the keystore "
                   "state was reset)";
-        return Result<std::shared_ptr<AesGcmSealer>>{make_error(
+        return Result<std::shared_ptr<AesGcmSealer>>{make_error_raw(
             ErrorCode::StorageCryptoUnavailable, std::string{"Cannot obtain the storage master key: "} + why)};
     }
     if (!detail::cipher_available()) {
         zeroize(key);
         return Result<std::shared_ptr<AesGcmSealer>>{
-            make_error(ErrorCode::StorageCryptoUnavailable,
-                       std::string{"No AES-256-GCM implementation on this platform (cipher backend: "} +
-                           detail::cipher_backend_name() + ")")};
+            make_error_raw(ErrorCode::StorageCryptoUnavailable,
+                           std::string{"No AES-256-GCM implementation on this platform (cipher backend: "} +
+                               detail::cipher_backend_name() + ")")};
     }
     return Result{std::shared_ptr<AesGcmSealer>(new AesGcmSealer(key))};
 }
@@ -115,7 +115,7 @@ auto AesGcmSealer::seal(std::span<const std::byte> plaintext, std::string_view c
     std::array<std::uint8_t, detail::AURORA_GCM_NONCE_BYTES> nonce{};
     if (!detail::random_bytes(nonce)) {
         return Result<StorageBytes>{
-            make_error(ErrorCode::StorageCryptoUnavailable, "No secure random source for the GCM nonce")};
+            make_error_raw(ErrorCode::StorageCryptoUnavailable, "No secure random source for the GCM nonce")};
     }
     const auto aad = build_aad(marker, context);
 
@@ -138,7 +138,7 @@ auto AesGcmSealer::seal(std::span<const std::byte> plaintext, std::string_view c
     std::array<std::uint8_t, detail::AURORA_GCM_TAG_BYTES> tag{};
     if (!detail::gcm_seal(key_, nonce, aad, plaintext, ct, tag)) {
         return Result<StorageBytes>{
-            make_error(ErrorCode::StorageCryptoUnavailable, "AES-256-GCM sealing failed (cipher backend error)")};
+            make_error_raw(ErrorCode::StorageCryptoUnavailable, "AES-256-GCM sealing failed (cipher backend error)")};
     }
     std::transform(tag.begin(), tag.end(), tag_area.begin(),
                    [](std::uint8_t b) -> std::byte { return static_cast<std::byte>(b); });
@@ -148,21 +148,21 @@ auto AesGcmSealer::seal(std::span<const std::byte> plaintext, std::string_view c
 auto AesGcmSealer::unseal(std::span<const std::byte> sealed, std::string_view context, std::uint8_t *marker_out) const
     -> Result<StorageBytes> {
     if (sealed.size() < AURORA_SEAL_HEADER + detail::AURORA_GCM_TAG_BYTES) {
-        return Result<StorageBytes>{
-            make_error(ErrorCode::StorageDecryptFailed, "Sealed payload is shorter than the minimum sealed header")};
+        return Result<StorageBytes>{make_error_raw(ErrorCode::StorageDecryptFailed,
+                                                   "Sealed payload is shorter than the minimum sealed header")};
     }
     const auto head = sealed.first(AURORA_SEAL_HEADER);
     // 魔数不匹配说明这条记录不是本实现的产物（换了封存器，或文件根本不是密文）。
     if (!std::equal(AURORA_SEAL_MAGIC.begin(), AURORA_SEAL_MAGIC.end(), head.begin())) {
-        return Result<StorageBytes>{make_error(
+        return Result<StorageBytes>{make_error_raw(
             ErrorCode::StorageDecryptFailed,
             "Sealed payload is not in the aurora seal format (magic mismatch); a different sealer produced it")};
     }
     const auto version = std::to_integer<std::uint8_t>(head[4]);
     if (version != AURORA_SEAL_VERSION) {
-        return Result<StorageBytes>{
-            make_error(ErrorCode::StorageDecryptFailed,
-                       "Sealed payload format version " + std::to_string(version) + " is not supported by this build")};
+        return Result<StorageBytes>{make_error_raw(
+            ErrorCode::StorageDecryptFailed,
+            "Sealed payload format version " + std::to_string(version) + " is not supported by this build")};
     }
     const auto marker = std::to_integer<std::uint8_t>(head[5]);
     std::array<std::uint8_t, detail::AURORA_GCM_NONCE_BYTES> nonce{};
@@ -180,7 +180,7 @@ auto AesGcmSealer::unseal(std::span<const std::byte> sealed, std::string_view co
     const auto aad = build_aad(marker, context);
     StorageBytes out(ct_size);
     if (!detail::gcm_open(key_, nonce, aad, ct, tag, out)) {
-        return Result<StorageBytes>{make_error(
+        return Result<StorageBytes>{make_error_raw(
             ErrorCode::StorageDecryptFailed,
             "Sealed payload failed authentication: wrong master key, tampered ciphertext, or the record was moved "
             "to a different id")};

@@ -213,12 +213,12 @@ auto backend_register_scheme(std::string_view scheme, std::string_view display_n
     const std::string name(scheme);
     const auto applications = applications_dir();
     if (!applications.has_value()) {
-        return make_error(ErrorCode::UrlSchemeFailed,
-                          "url-scheme: neither XDG_DATA_HOME nor HOME is set, no user data directory");
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: neither XDG_DATA_HOME nor HOME is set, no user data directory");
     }
     if (!ensure_directory(*applications, false)) {
-        return make_error(ErrorCode::UrlSchemeFailed,
-                          "url-scheme: cannot create the user applications directory: " + *applications);
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: cannot create the user applications directory: " + *applications);
     }
     const std::string desktop_id = url_scheme_desktop_id(name);
     desktop_shell::DesktopEntry entry;
@@ -227,22 +227,22 @@ auto backend_register_scheme(std::string_view scheme, std::string_view display_n
     entry.exec = exec_command(identity, "%u");
     entry.url_scheme = name;
     if (!write_file(*applications + "/" + desktop_id, desktop_shell::build_desktop_entry(entry))) {
-        return make_error(ErrorCode::UrlSchemeFailed, "url-scheme: cannot write the desktop entry " + desktop_id);
+        return make_error_raw(ErrorCode::UrlSchemeFailed, "url-scheme: cannot write the desktop entry " + desktop_id);
     }
     const auto config = config_home();
     const auto mimeapps = mimeapps_path();
     if (!config.has_value() || !mimeapps.has_value()) {
-        return make_error(ErrorCode::UrlSchemeFailed, "url-scheme: neither XDG_CONFIG_HOME nor HOME is set");
+        return make_error_raw(ErrorCode::UrlSchemeFailed, "url-scheme: neither XDG_CONFIG_HOME nor HOME is set");
     }
     if (!ensure_directory(*config, false)) {
-        return make_error(ErrorCode::UrlSchemeFailed,
-                          "url-scheme: cannot create the user config directory: " + *config);
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: cannot create the user config directory: " + *config);
     }
     const std::string original = read_file(*mimeapps).value_or("");
     const std::string updated =
         desktop_shell::ini_set(original, "Default Applications", url_scheme_key(name), desktop_id);
     if (!write_file(*mimeapps, updated)) {
-        return make_error(ErrorCode::UrlSchemeFailed, "url-scheme: cannot update mimeapps.list for '" + name + "'");
+        return make_error_raw(ErrorCode::UrlSchemeFailed, "url-scheme: cannot update mimeapps.list for '" + name + "'");
     }
     return Result<void>{};
 }
@@ -251,7 +251,7 @@ auto backend_unregister_scheme(std::string_view scheme, const AppIdentity &ident
     const std::string name(scheme);
     const auto mimeapps = mimeapps_path();
     if (!mimeapps.has_value()) {
-        return make_error(ErrorCode::UrlSchemeFailed, "url-scheme: neither XDG_CONFIG_HOME nor HOME is set");
+        return make_error_raw(ErrorCode::UrlSchemeFailed, "url-scheme: neither XDG_CONFIG_HOME nor HOME is set");
     }
     const std::string original = read_file(*mimeapps).value_or("");
     const auto owner = desktop_shell::ini_value(original, "Default Applications", url_scheme_key(name));
@@ -260,8 +260,8 @@ auto backend_unregister_scheme(std::string_view scheme, const AppIdentity &ident
     }
     const std::string desktop_id = url_scheme_desktop_id(name);
     if (*owner != desktop_id) {
-        return make_error(ErrorCode::UrlSchemeFailed,
-                          "url-scheme: '" + name + "' is registered by another application: " + *owner);
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: '" + name + "' is registered by another application: " + *owner);
     }
     const auto applications = applications_dir();
     if (applications.has_value()) {
@@ -269,16 +269,16 @@ auto backend_unregister_scheme(std::string_view scheme, const AppIdentity &ident
             const auto exec = desktop_shell::desktop_entry_value(*text, "Exec");
             if (exec.has_value() && !exec->empty() &&
                 exec->find(desktop_shell::quote_exec_argument(identity.executable_path)) == std::string::npos) {
-                return make_error(ErrorCode::UrlSchemeFailed,
-                                  "url-scheme: the desktop entry " + desktop_id +
-                                      " no longer points at this executable; refusing to remove it");
+                return make_error_raw(ErrorCode::UrlSchemeFailed,
+                                      "url-scheme: the desktop entry " + desktop_id +
+                                          " no longer points at this executable; refusing to remove it");
             }
         }
     }
     const std::string updated = desktop_shell::ini_set(original, "Default Applications", url_scheme_key(name), "");
     if (!write_file(*mimeapps, updated)) {
-        return make_error(ErrorCode::UrlSchemeFailed,
-                          "url-scheme: cannot remove the mimeapps.list entry for '" + name + "'");
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: cannot remove the mimeapps.list entry for '" + name + "'");
     }
     if (applications.has_value()) {
         (void)remove_file(*applications + "/" + desktop_id);
@@ -289,7 +289,7 @@ auto backend_unregister_scheme(std::string_view scheme, const AppIdentity &ident
 auto backend_scheme_owner(std::string_view scheme) -> Result<std::string> {
     const auto mimeapps = mimeapps_path();
     if (!mimeapps.has_value()) {
-        return make_error(ErrorCode::UrlSchemeFailed, "url-scheme: neither XDG_CONFIG_HOME nor HOME is set");
+        return make_error_raw(ErrorCode::UrlSchemeFailed, "url-scheme: neither XDG_CONFIG_HOME nor HOME is set");
     }
     const std::string text = read_file(*mimeapps).value_or("");
     const auto owner = desktop_shell::ini_value(text, "Default Applications", url_scheme_key(std::string(scheme)));
@@ -312,8 +312,8 @@ auto backend_query_association(std::string_view extension) -> Result<Association
     }
     const auto mimeapps = mimeapps_path();
     if (!mimeapps.has_value()) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: neither XDG_CONFIG_HOME nor HOME is set");
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: neither XDG_CONFIG_HOME nor HOME is set");
     }
     const std::string text = read_file(*mimeapps).value_or("");
     const auto owner = desktop_shell::ini_value(text, "Default Applications", *mime);
@@ -330,11 +330,12 @@ auto backend_declare_association(const AssociationDeclaration &declaration, std:
                                  const AppIdentity &identity) -> Result<void> {
     const auto applications = applications_dir();
     if (!applications.has_value()) {
-        return make_error(ErrorCode::FileAssociationFailed, "file-association: neither XDG_DATA_HOME nor HOME is set");
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: neither XDG_DATA_HOME nor HOME is set");
     }
     if (!ensure_directory(*applications, false)) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: cannot create the user applications directory: " + *applications);
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: cannot create the user applications directory: " + *applications);
     }
     const std::string desktop_id = file_desktop_id(identity);
     const std::string path = *applications + "/" + desktop_id;
@@ -357,19 +358,19 @@ auto backend_declare_association(const AssociationDeclaration &declaration, std:
         text = desktop_shell::desktop_entry_set_value(text, "Hidden", "false");
     }
     if (!write_file(path, text)) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: cannot write the desktop entry " + desktop_id);
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: cannot write the desktop entry " + desktop_id);
     }
 
     const auto config = config_home();
     const auto mimeapps = mimeapps_path();
     if (!config.has_value() || !mimeapps.has_value()) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: neither XDG_CONFIG_HOME nor HOME is set");
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: neither XDG_CONFIG_HOME nor HOME is set");
     }
     if (!ensure_directory(*config, false)) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: cannot create the user config directory: " + *config);
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: cannot create the user config directory: " + *config);
     }
     // 只写 `[Added Associations]`（候选），不写 `[Default Applications]`（默认处理程序归用户）。
     const std::string original = read_file(*mimeapps).value_or("");
@@ -377,8 +378,8 @@ auto backend_declare_association(const AssociationDeclaration &declaration, std:
         desktop_shell::ini_value(original, "Added Associations", std::string(mime)).value_or(""), desktop_id);
     const std::string updated = desktop_shell::ini_set(original, "Added Associations", std::string(mime), added);
     if (!write_file(*mimeapps, updated)) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: cannot update mimeapps.list for '" + std::string(mime) + "'");
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: cannot update mimeapps.list for '" + std::string(mime) + "'");
     }
     return Result<void>{};
 }
@@ -391,8 +392,8 @@ auto backend_undeclare_association(std::string_view extension, const AppIdentity
     const std::string desktop_id = file_desktop_id(identity);
     const auto mimeapps = mimeapps_path();
     if (!mimeapps.has_value()) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: neither XDG_CONFIG_HOME nor HOME is set");
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: neither XDG_CONFIG_HOME nor HOME is set");
     }
     const std::string original = read_file(*mimeapps).value_or("");
     const auto added = desktop_shell::ini_value(original, "Added Associations", std::string(*mime));
@@ -402,8 +403,8 @@ auto backend_undeclare_association(std::string_view extension, const AppIdentity
     const std::string remaining = desktop_shell::list_remove(*added, desktop_id);
     const std::string updated = desktop_shell::ini_set(original, "Added Associations", std::string(*mime), remaining);
     if (!write_file(*mimeapps, updated)) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: cannot update mimeapps.list for '" + std::string(*mime) + "'");
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: cannot update mimeapps.list for '" + std::string(*mime) + "'");
     }
     if (const auto applications = applications_dir(); applications.has_value()) {
         const std::string path = *applications + "/" + desktop_id;
@@ -454,17 +455,17 @@ auto backend_undeclare_association(std::string_view extension, const AppIdentity
 auto backend_run_at_login_set(bool enabled, const AppIdentity &identity) -> Result<void> {
     const auto path = autostart_entry_path(identity);
     if (!path.has_value()) {
-        return make_error(ErrorCode::RunAtLoginFailed, "run-at-login: neither XDG_CONFIG_HOME nor HOME is set");
+        return make_error_raw(ErrorCode::RunAtLoginFailed, "run-at-login: neither XDG_CONFIG_HOME nor HOME is set");
     }
     const auto autostart = autostart_dir();
     if (!autostart.has_value() || !ensure_directory(*autostart, false)) {
-        return make_error(ErrorCode::RunAtLoginFailed, "run-at-login: cannot create the autostart directory");
+        return make_error_raw(ErrorCode::RunAtLoginFailed, "run-at-login: cannot create the autostart directory");
     }
     if (const auto existing = read_file(*path); existing.has_value()) {
         // 启停表达在同一文件的 `Hidden=` 上：用户手工禁用的条目保留实体，不删文件。
         const std::string updated = desktop_shell::set_desktop_entry_hidden(*existing, !enabled);
         if (!write_file(*path, updated)) {
-            return make_error(ErrorCode::RunAtLoginFailed, "run-at-login: cannot rewrite the autostart entry");
+            return make_error_raw(ErrorCode::RunAtLoginFailed, "run-at-login: cannot rewrite the autostart entry");
         }
         return Result<void>{};
     }
@@ -478,7 +479,7 @@ auto backend_run_at_login_set(bool enabled, const AppIdentity &identity) -> Resu
     entry.hidden = false;
     entry.autostart = true;
     if (!write_file(*path, desktop_shell::build_desktop_entry(entry))) {
-        return make_error(ErrorCode::RunAtLoginFailed, "run-at-login: cannot write the autostart entry");
+        return make_error_raw(ErrorCode::RunAtLoginFailed, "run-at-login: cannot write the autostart entry");
     }
     return Result<void>{};
 }
@@ -624,17 +625,18 @@ auto backend_acquire_instance(const AppIdentity &identity, const std::vector<std
                               const std::function<void(std::string)> &sink) -> Result<SingleInstanceOutcome> {
     const auto runtime = runtime_home();
     if (!runtime.has_value()) {
-        return make_error(ErrorCode::PlatformUnavailable, "single-instance: neither XDG_RUNTIME_DIR nor HOME is set");
+        return make_error_raw(ErrorCode::PlatformUnavailable,
+                              "single-instance: neither XDG_RUNTIME_DIR nor HOME is set");
     }
     const std::string directory = *runtime + "/aurora-" + aurora::resolve_instance_key(identity);
     if (!ensure_directory(directory, true)) {
-        return make_error(ErrorCode::PlatformUnavailable,
-                          "single-instance: cannot create the private runtime directory " + directory);
+        return make_error_raw(ErrorCode::PlatformUnavailable,
+                              "single-instance: cannot create the private runtime directory " + directory);
     }
     const std::string lock_path = directory + "/lock";
     const int lock_fd = ::open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR);
     if (lock_fd < 0) {
-        return make_error(ErrorCode::PlatformUnavailable, "single-instance: cannot open the lock file");
+        return make_error_raw(ErrorCode::PlatformUnavailable, "single-instance: cannot open the lock file");
     }
     if (::flock(lock_fd, LOCK_EX | LOCK_NB) == 0) {
         const std::string socket_path = directory + "/single.sock";
@@ -643,8 +645,8 @@ auto backend_acquire_instance(const AppIdentity &identity, const std::vector<std
         address.sun_family = AF_UNIX;
         if (socket_path.size() >= sizeof(address.sun_path)) {
             ::close(lock_fd);
-            return make_error(ErrorCode::PlatformUnavailable,
-                              "single-instance: the runtime socket path is too long for AF_UNIX");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "single-instance: the runtime socket path is too long for AF_UNIX");
         }
         std::memcpy(address.sun_path, socket_path.c_str(), socket_path.size());
         const int listen_fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -655,7 +657,7 @@ auto backend_acquire_instance(const AppIdentity &identity, const std::vector<std
                 ::close(listen_fd);
             }
             ::close(lock_fd);
-            return make_error(ErrorCode::PlatformUnavailable, "single-instance: cannot listen on the URI socket");
+            return make_error_raw(ErrorCode::PlatformUnavailable, "single-instance: cannot listen on the URI socket");
         }
         (void)::chmod(socket_path.c_str(), S_IRUSR | S_IWUSR);
         auto &state = instance_state();
@@ -669,7 +671,7 @@ auto backend_acquire_instance(const AppIdentity &identity, const std::vector<std
     const int flock_error = errno;
     ::close(lock_fd);
     if (flock_error != EWOULDBLOCK && flock_error != EAGAIN) {
-        return make_error(ErrorCode::PlatformUnavailable, "single-instance: flock failed");
+        return make_error_raw(ErrorCode::PlatformUnavailable, "single-instance: flock failed");
     }
     // 已有实例持有锁：本进程是第二实例。
     if (uris.empty()) {

@@ -22,8 +22,9 @@ auto NativeMenuBar::install(const std::vector<MenuModel> &models) -> Result<void
     const auto *backend = menu_bar_translate::menu_bar_backend();
     if (backend == nullptr || !backend->install) {
         // 本进程没有任何已登记的平台桥：要么平台无原生菜单栏机制（能力位 false），要么桥未被创建。
-        return make_error(ErrorCode::NativeMenuUnsupported,
-                          "native-menu-bar: no platform bridge registered (capability native_menu_bar is false here)");
+        return make_error_raw(
+            ErrorCode::NativeMenuUnsupported,
+            "native-menu-bar: no platform bridge registered (capability native_menu_bar is false here)");
     }
     // 折算层纯函数摊平（保序 + 字段保真 + 空 id 照常建出），与点击路由回调一并交给桥。
     // 路由回调捕获的是本单例持有的注册表指针（单例进程级长存，回调捕获安全）。

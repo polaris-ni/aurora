@@ -43,7 +43,7 @@ struct PlayerState {
 
 [[maybe_unused]] auto from_storage_json(PlayerState &p, const aurora::json::Value &j) -> Result<void> {
     if (!j.contains("name") || !j.contains("score")) {
-        return Result<void>{make_error(ErrorCode::StorageRecordCorrupt, "player fields missing")};
+        return Result<void>{make_error_raw(ErrorCode::StorageRecordCorrupt, "player fields missing")};
     }
     p.name = j.as_or<std::string>("name", "");
     p.score = j.as_or<int>("score", 0);
@@ -63,7 +63,7 @@ struct Blob {
 
 [[maybe_unused]] auto from_storage_bytes(Blob &b, const aus::StorageBytes &bytes) -> Result<void> {
     if (bytes.empty()) {
-        return Result<void>{make_error(ErrorCode::StorageRecordCorrupt, "blob payload empty")};
+        return Result<void>{make_error_raw(ErrorCode::StorageRecordCorrupt, "blob payload empty")};
     }
     b.data.assign(bytes.begin(), bytes.end() - 1);
     return Result<void>{};
@@ -81,7 +81,7 @@ struct MigratingDoc {
 
 [[maybe_unused]] auto from_storage_json(MigratingDoc &d, const aurora::json::Value &j) -> Result<void> {
     if (!j.contains("name")) {
-        return Result<void>{make_error(ErrorCode::StorageRecordCorrupt, "doc missing name")};
+        return Result<void>{make_error_raw(ErrorCode::StorageRecordCorrupt, "doc missing name")};
     }
     d.name = j.as_or<std::string>("name", "");
     d.level = j.as_or<int>("level", 0);
@@ -111,7 +111,7 @@ struct MigratingBlob {
 
 [[maybe_unused]] auto from_storage_bytes(MigratingBlob &b, const aus::StorageBytes &bytes) -> Result<void> {
     if (bytes.empty()) {
-        return Result<void>{make_error(ErrorCode::StorageRecordCorrupt, "migrating blob payload empty")};
+        return Result<void>{make_error_raw(ErrorCode::StorageRecordCorrupt, "migrating blob payload empty")};
     }
     b.data = bytes;
     return Result<void>{};
@@ -121,7 +121,7 @@ struct MigratingBlob {
 [[maybe_unused]] auto migrate_storage(std::uint32_t old_version, const MigratingBlob * /*doc*/, aus::StorageBytes bytes)
     -> Result<aus::StorageBytes> {
     if (old_version == 0) {
-        return Result<aus::StorageBytes>{make_error(ErrorCode::StorageRecordCorrupt, "version 0 not migratable")};
+        return Result<aus::StorageBytes>{make_error_raw(ErrorCode::StorageRecordCorrupt, "version 0 not migratable")};
     }
     if (old_version < 2) {
         bytes.push_back(std::byte{0x2A});
@@ -142,7 +142,7 @@ struct DowngradingDoc {
 
 [[maybe_unused]] auto from_storage_json(DowngradingDoc &d, const aurora::json::Value &j) -> Result<void> {
     if (!j.contains("name")) {
-        return Result<void>{make_error(ErrorCode::StorageRecordCorrupt, "downgrading doc missing name")};
+        return Result<void>{make_error_raw(ErrorCode::StorageRecordCorrupt, "downgrading doc missing name")};
     }
     d.name = j.as_or<std::string>("name", "");
     return Result<void>{};
@@ -381,7 +381,7 @@ AURORA_TEST_CASE(change_events_put_remove_clear_and_batch) {
     const auto failed = s.transaction([](const aus::Storage &inner) -> Result<void> {
         (void)inner.put("t1", testing::json_obj({{"v", 9}}));
         (void)inner.remove("b");
-        return Result<void>{make_error(ErrorCode::GeneralUnknown, "abort")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralUnknown, "abort")};
     });
     AURORA_TEST_CHECK(!failed.ok());
     AURORA_TEST_CHECK(events.size() == 3);  // 失败事务不补发任何事件

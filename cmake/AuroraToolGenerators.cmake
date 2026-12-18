@@ -124,10 +124,9 @@ endif ()
 # --build --clean-first）会先删掉它，gen_error_codes 再按「文件缺失=首次生成」从空对象重建，
 # 其余段全部丢失、API 守门全红。列 gen.h/catalog 为输出即可（二者可由 errors.toml 完整再生）；
 # api 文件的 merge 在命令执行时照常进行，完整重建走 aurora_api_json 目标。
-# 生成物必须再过一遍 clang-format：`.gen.h` 里的长 hint 由 clang-format 的 BreakStringLiterals
-# 按 ColumnLimit 折成相邻字面量，生成器自己写出的是单行超长形态——于是「重新生成」这一步本身
-# 就把仓库弄红（实测：内容一字未改，仅重新生成即让 format-check 报 99 行 diff，而 HEAD 里的
-# 版本本就是「生成 + 格式化」的产物）。故生成命令后紧跟格式化步骤，让生成与门禁同口径。
+# 生成器自身按 .clang-format 输出规范形态（长字符串字段折行、枚举注释、短访问器、slug 索引矩阵均与
+# clang-format 固定点一致，无 clang-format 时重新生成也不会产生格式 diff）；这里仍保留一次 clang-format
+# 作为兜底，确保生成模板日后改动偏离规范时仍与门禁同口径。
 # ⚠️ 该步用 AURORA_CLANG_FORMAT_STYLE（`file:<源码树>/.clang-format` 的钉死形态）而不是裸
 # `-style=file`：本步格式化的是**构建目录里的暂存文件**，裸形态从「该文件所在目录」上溯找配置，
 # 构建目录位于仓库外时（`cmake -B <仓外目录>` / WSL 侧仓外构建树）就寻不到配置、**静默按内置
@@ -138,7 +137,7 @@ endif ()
 # 不是主版本号 ≥ 20，实测见 cmake/AuroraUtils.cmake 的探针注释），会
 # `error: invalid boolean` + 退出码 1，把**依赖该生成物的每一个作业**（native / wasm / 各 toggles /
 # install / coverage / asan）一起拖红。判不到可用版本时**告警跳过而不中断构建**：仓库内已提交的 gen.h
-# 本就是格式化后的形态，缺工具只是「本次生成未折行」，format 门禁会抓到真漂移，不该由它决定编译成败。
+# 本就是格式化后的形态，生成器也已按同一规范输出，缺工具不该由它决定编译成败。
 aurora_find_clang_format(_gen_error_codes_cf)
 set(_gen_error_codes_fmt_cmds "")
 if (_gen_error_codes_cf)
@@ -147,10 +146,10 @@ if (_gen_error_codes_cf)
             "${CMAKE_BINARY_DIR}/_gen_error_codes_stage/error_codes.gen.h")
 else ()
     aurora_warn("no clang-format on PATH can parse the repo .clang-format (candidates: "
-                "${AURORA_CLANG_FORMAT_CANDIDATES}): generate_error_codes will emit an unfolded "
-                "error_codes.gen.h. Install a clang-format build that parses this repo .clang-format "
-                "(apt.llvm.org llvm-22 snapshot; CI uses ./.github/actions/setup-clang-format) or the "
-                "format-check gate will flag it. Note >= 20 alone is not enough.")
+                "${AURORA_CLANG_FORMAT_CANDIDATES}): generate_error_codes will use the generator's "
+                "preformatted output; the format-check gate stays disabled. Install a clang-format build "
+                "that parses this repo .clang-format (apt.llvm.org llvm-22 snapshot; CI uses "
+                "./.github/actions/setup-clang-format). Note >= 20 alone is not enough.")
 endif ()
 # 生成到 build 暂存区，再 copy_if_different 落源码树：CI 每次构建都会重跑本命令
 # （gen_error_codes.exe 新于 ERROR_CATALOG.md），若生成器直接改写源码树里的 error_codes.gen.h，

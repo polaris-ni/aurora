@@ -158,7 +158,7 @@ AURORA_TEST_CASE(connect_topology_validation) {
     auto self_r = ctx.connect(gain, gain);
     AURORA_TEST_CHECK_FALSE(self_r.ok());
     AURORA_TEST_CHECK_EQ(self_r.error().code_enum, ErrorCode::AudioGraphCycle);
-    AURORA_TEST_CHECK_EQ(self_r.error().code, std::string("audio-graph-cycle"));
+    AURORA_TEST_CHECK_EQ(self_r.error().code(), std::string("audio-graph-cycle"));
     // 双节点环
     auto back = ctx.connect(gain2, gain);
     AURORA_TEST_REQUIRE(back.ok());
@@ -182,7 +182,7 @@ AURORA_TEST_CASE(disconnect_validation) {
     auto absent = ctx.disconnect(gain, gain);
     AURORA_TEST_CHECK_FALSE(absent.ok());
     AURORA_TEST_CHECK_EQ(absent.error().code_enum, ErrorCode::AudioEdgeNotFound);
-    AURORA_TEST_CHECK_EQ(absent.error().code, std::string("audio-edge-not-found"));
+    AURORA_TEST_CHECK_EQ(absent.error().code(), std::string("audio-edge-not-found"));
 
     auto r = ctx.disconnect(gain, dest);
     AURORA_TEST_REQUIRE(r.ok());
@@ -509,7 +509,7 @@ AURORA_TEST_CASE(close_is_terminal) {
     auto r = ctx.connect(ctx.create_gain(), ctx.destination());
     AURORA_TEST_CHECK_FALSE(r.ok());
     AURORA_TEST_CHECK_EQ(r.error().code_enum, ErrorCode::AudioContextClosed);
-    AURORA_TEST_CHECK_EQ(r.error().code, std::string("audio-context-closed"));
+    AURORA_TEST_CHECK_EQ(r.error().code(), std::string("audio-context-closed"));
 }
 
 AURORA_TEST_CASE(device_start_failure_falls_back_silent) {
@@ -528,7 +528,7 @@ AURORA_TEST_CASE(panner_center_energy) {
     SilentRig rig;
     auto src = rig.ctx.create_buffer_source();
     AURORA_TEST_REQUIRE(src->set_buffer(const_buffer(1.0F, AURORA_FRAMES)).ok());
-    src->start();
+    AURORA_TEST_REQUIRE(src->start().ok());
     auto panner = rig.ctx.create_panner();
     panner->set_position(0.0F, 0.0F, -4.0F);  // 听者正前方 4 米（ref=1, rolloff=1）
     AURORA_TEST_REQUIRE(rig.ctx.connect(src, panner).ok());
@@ -546,7 +546,7 @@ AURORA_TEST_CASE(panner_right_and_attenuation) {
     SilentRig rig;
     const auto src = rig.ctx.create_buffer_source();
     AURORA_TEST_REQUIRE(src->set_buffer(const_buffer(1.0F, AURORA_FRAMES)).ok());
-    src->start();
+    AURORA_TEST_REQUIRE(src->start().ok());
     const auto panner = rig.ctx.create_panner();
     panner->set_position(1.0F, 0.0F, 0.0F);  // 正右方，距离 = ref → 无衰减
     AURORA_TEST_REQUIRE(rig.ctx.connect(src, panner).ok());
@@ -561,7 +561,7 @@ AURORA_TEST_CASE(panner_energy_conservation) {
     SilentRig rig;
     const auto src = rig.ctx.create_buffer_source();
     AURORA_TEST_REQUIRE(src->set_buffer(const_buffer(1.0F, AURORA_FRAMES)).ok());
-    src->start();
+    AURORA_TEST_REQUIRE(src->start().ok());
     const auto panner = rig.ctx.create_panner();
     panner->set_position(1.0F, 0.0F, -1.0F);  // 右前方 45° 对角
     AURORA_TEST_REQUIRE(rig.ctx.connect(src, panner).ok());
@@ -582,7 +582,7 @@ AURORA_TEST_CASE(analyser_sine_peak_bin) {
     SilentRig rig;
     auto src = rig.ctx.create_buffer_source();
     AURORA_TEST_REQUIRE(src->set_buffer(sine_buffer(4400.0F, 0.9F, 4800)).ok());
-    src->start();
+    AURORA_TEST_REQUIRE(src->start().ok());
     auto analyser = rig.ctx.create_analyser();
     AURORA_TEST_REQUIRE(rig.ctx.connect(src, analyser).ok());
     AURORA_TEST_REQUIRE(rig.ctx.connect(analyser, rig.ctx.destination()).ok());
@@ -624,7 +624,7 @@ AURORA_TEST_CASE(analyser_passthrough) {
     SilentRig rig;
     auto src = rig.ctx.create_buffer_source();
     AURORA_TEST_REQUIRE(src->set_buffer(const_buffer(0.25F, AURORA_FRAMES)).ok());
-    src->start();
+    AURORA_TEST_REQUIRE(src->start().ok());
     auto analyser = rig.ctx.create_analyser();
     AURORA_TEST_REQUIRE(rig.ctx.connect(src, analyser).ok());
     AURORA_TEST_REQUIRE(rig.ctx.connect(analyser, rig.ctx.destination()).ok());
@@ -652,7 +652,7 @@ AURORA_TEST_CASE(recording_wav_header_and_samples) {
     SilentRig rig;
     auto src = rig.ctx.create_buffer_source();
     AURORA_TEST_REQUIRE(src->set_buffer(const_buffer(0.25F, AURORA_FRAMES)).ok());
-    src->start();
+    AURORA_TEST_REQUIRE(src->start().ok());
     auto rec = rig.ctx.create_recording_destination();
     AURORA_TEST_REQUIRE(rig.ctx.connect(src, rec).ok());
     AURORA_TEST_REQUIRE(rig.ctx.connect(rec, rig.ctx.destination()).ok());

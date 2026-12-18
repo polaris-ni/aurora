@@ -9,9 +9,9 @@
 
 - **统一错误类型**：全部可失败操作返回 `Result<T>`，不要用裸 `std::optional` 或抛异常表示业务错误。
 - **构造即校验**：可失败构造（如 `ImageView::load`、`serialization::from_json`）提供 `make_*()` 工厂，构造时即校验，非法输入立即返回 `Result` 而非延迟崩溃。
-- **携带修复建议**：`Error` 必须包含 `suggestion` 字段（人类 / AI 可读的「怎么改」）；`docs` 指向相关文档锚点。
-- **部分生成容错**：AI 生成的局部代码片段（单文件 / 单函数）应能独立编译；不要把必须的前置声明 / 类型散落在不可见的上文。`Error` 的 `suggestion` 直接给出缺失件。
-- **调试可定位**：`Error::where` 精确到 `文件:行`；`AURORA_CHECK` 常开（所有构建下失败即 abort，用于继续执行必 UB 的硬不变量）；`AURORA_ASSERT` debug-only（NDEBUG 下裁切，用于参数契约与热路径校验）。
+- **携带修复建议**：`Error::hint()` 取 [`errors.toml`](errors.toml) 表驱动的默认修复提示；静态表无法表达的调用点特化建议（did-you-mean、合法值枚举等）经 `make_error(..., hint)` 或 `ErrorOverrides.hint` 覆盖，只有 `hint` 单一通道。
+- **部分生成容错**：AI 生成的局部代码片段（单文件 / 单函数）应能独立编译；不要把必须的前置声明 / 类型散落在不可见的上文。`Error` 的 `hint()` 直接给出缺失件。
+- **调试可定位**：`Error::where()` 由 `make_error` / `make_error_raw` 通过 `std::source_location` 默认参数记录调用点 `文件名:行号`，配置路径 / 资源定位等由 `ErrorOverrides.where` 显式覆盖；日志调用点由 `AURORA_LOG_*` 宏自动附加 `文件:行`；`AURORA_CHECK` 常开（所有构建下失败即 abort，用于继续执行必 UB 的硬不变量）；`AURORA_ASSERT` debug-only（NDEBUG 下裁切，用于参数契约与热路径校验）。
 
 错误的设计模型、分类与生成管线见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §12；错误码全量清单见 [`ERROR_CATALOG.md`](ERROR_CATALOG.md)。
 
@@ -202,12 +202,12 @@
 
 ## 4 元数据与可观测
 
-- **错误可机读**：`Error::to_json()` 输出结构化错误（`code` / `message` / `suggestion` / `docs` / `where`），供 AI 解析。
+- **错误可机读**：`Error::to_json()` 输出结构化错误（`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 及非空的 `where` / `hint`，字符串按 RFC 8259 完整转义），供 AI 解析。
 - **快照可比对**：`HeadlessSurface` 输出确定性 PNG，CI 用 golden test 比对（见 `tests/unit/utest_offscreen.cpp` 的 golden 基准段）。
 - **降级而非中止**：非法输入 / 缺失类型产出 `Diagnostics` 并降级到安全默认；`from_json` 含不可重建控件（如 `Repeater` / `Canvas`）时返回预期错误而非崩溃。
 - **可观测**：`Logger` 双通道（诊断 `AURORA_LOG_*` / 功能 `AURORA_LOG_RAW`）输出，`Diagnostics` 汇总「做了什么降级」。
 - **增量编译友好**：头文件尽量只放声明，实现下沉 `src/aurora/*.cpp`；非模板纯逻辑类实现移 `.cpp`，减少 TU 重编。
-- **错误定位**：错误信息精确到 `文件:行`（`Error::where`）；`AURORA_CHECK` / `AURORA_ASSERT` 输出 FATAL 上下文后 abort（前者常开，后者仅 debug）。
+- **错误定位**：`Error::where()` 默认由构造入口的 `std::source_location` 默认参数记录调用点 `文件名:行号`，配置路径 / 资源定位用 `ErrorOverrides.where` 覆盖；诊断日志的 `文件:行` 由 `AURORA_LOG_*` 自动附加；`AURORA_CHECK` / `AURORA_ASSERT` 输出 FATAL 上下文后 abort（前者常开，后者仅 debug）。
 
 ### 4.1 统一日志与输出纪律
 
@@ -299,7 +299,7 @@
 
 ### 6.1 部分生成容错
 
-当 AI 生成的代码片段（单文件 / 单函数 / 局部片段）单独编译 / 运行时，应「部分生成也能容错」：缺失的前置声明、类型别名、include 不应导致不可理解的错误。库须保证「复制任一 widget 的构造片段即可独立编译」（`Error::suggestion` 直接给出缺失件）。
+当 AI 生成的代码片段（单文件 / 单函数 / 局部片段）单独编译 / 运行时，应「部分生成也能容错」：缺失的前置声明、类型别名、include 不应导致不可理解的错误。库须保证「复制任一 widget 的构造片段即可独立编译」（`Error::hint()` 直接给出缺失件）。
 
 ### 6.2 默认参数
 
@@ -372,7 +372,7 @@
 
 ### 6.9 错误可机读与局部修复建议
 
-`Error` 提供 `to_json()`，结构含 `code` / `message` / `suggestion` / `docs` / `where`；`Error::suggestion` 直接给出「改哪一行 / 加哪个 include」级别的可执行建议。
+`Error` 提供 `to_json()`，结构含 `code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 与非空的 `where` / `hint`；修复建议只有 `hint()` 单一通道（表驱动默认值或调用点覆写），不再有独立的 `suggestion` / `docs`。`Diagnostic` 继承 `Error` 并复用同一字段与序列化。
 
 ### 6.10 无障碍 lint
 

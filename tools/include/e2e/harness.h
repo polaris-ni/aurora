@@ -312,8 +312,8 @@ inline constexpr std::string_view AURORA_TEXT_PROP_KEYS[] = {"content", "text", 
     const std::uint8_t *px = surface.data();
     if (px == nullptr) {
         return Result<Frame>{
-            make_error(ErrorCode::GeneralNotSupported,
-                       "read_pixels: Surface::data() returned nullptr (framebuffer capture unavailable)")};
+            make_error_raw(ErrorCode::GeneralNotSupported,
+                           "read_pixels: Surface::data() returned nullptr (framebuffer capture unavailable)")};
     }
     const auto sz = surface.framebuffer_size();
     Frame frame;
@@ -424,6 +424,11 @@ class Session {
         if (!ready) {
             return Result<bool>{ready.error()};
         }
+        if (window_ == nullptr) {
+            return Result<bool>{
+                make_error_raw(ErrorCode::GeneralInvalidArgument,
+                               std::string{"session has no window (backend unavailable: "} + reason_ + ")")};
+        }
         return window_->present_root(root_);
     }
 
@@ -473,14 +478,13 @@ class Session {
                 return Result<int>{i + 1};
             }
         }
-        return Result<int>{
-            make_error(ErrorCode::RuntimeAsyncTimeout,
-                       std::string{"pump_until_settled: not settled within "} + std::to_string(limit) +
-                           " frames (pending_dirty=" + (window_->has_pending_dirty() ? "true" : "false") +
-                           ", idle_frame=" + (window_->is_idle_frame() ? "true" : "false") +
-                           ", active_animations=" + (drivers_->animator.has_active() ? "true" : "false") + ")",
-                       "Raise the frame budget, or check for an animation that never reaches a steady state.",
-                       "aurora/e2e/harness.h")};
+        return Result<int>{make_error_raw(
+            ErrorCode::RuntimeAsyncTimeout,
+            std::string{"pump_until_settled: not settled within "} + std::to_string(limit) +
+                " frames (pending_dirty=" + (window_->has_pending_dirty() ? "true" : "false") +
+                ", idle_frame=" + (window_->is_idle_frame() ? "true" : "false") +
+                ", active_animations=" + (drivers_->animator.has_active() ? "true" : "false") + ")",
+            {.hint = "Raise the frame budget, or check for an animation that never reaches a steady state."})};
     }
 
     /// @brief 最近一帧是否为 idle 跳帧（未渲染）。
@@ -553,9 +557,9 @@ class Session {
     /// `ok()` 时应得到可诊断的错误而非崩溃。
     [[nodiscard]] auto read_pixels() const -> Result<Frame> {
         if (window_ == nullptr) {
-            return Result<Frame>{
-                make_error(ErrorCode::GeneralInvalidArgument,
-                           std::string{"read_pixels: session has no window (backend unavailable: "} + reason_ + ")")};
+            return Result<Frame>{make_error_raw(
+                ErrorCode::GeneralInvalidArgument,
+                std::string{"read_pixels: session has no window (backend unavailable: "} + reason_ + ")")};
         }
         return capture_frame(window_->surface());
     }
@@ -568,13 +572,13 @@ class Session {
     /// 返回 `GeneralInvalidArgument`，与 `read_pixels` 的漏检口径一致。
     [[nodiscard]] auto semantic_snapshot() const -> Result<a11y::TreeSnapshot> {
         if (window_ == nullptr) {
-            return Result<a11y::TreeSnapshot>{make_error(
+            return Result<a11y::TreeSnapshot>{make_error_raw(
                 ErrorCode::GeneralInvalidArgument,
                 std::string{"semantic_snapshot: session has no window (backend unavailable: "} + reason_ + ")")};
         }
         if (!root_) {
             return Result<a11y::TreeSnapshot>{
-                make_error(ErrorCode::GeneralInvalidArgument, "semantic_snapshot: no root mounted")};
+                make_error_raw(ErrorCode::GeneralInvalidArgument, "semantic_snapshot: no root mounted")};
         }
         return Result<a11y::TreeSnapshot>{a11y::build_tree_snapshot(root_.widget())};
     }
@@ -614,12 +618,12 @@ class Session {
     [[nodiscard]] auto require_mounted() -> Result<void> {
         if (window_ == nullptr) {
             return Result<void>{
-                make_error(ErrorCode::GeneralInvalidArgument,
-                           std::string{"session has no window (backend unavailable: "} + reason_ + ")")};
+                make_error_raw(ErrorCode::GeneralInvalidArgument,
+                               std::string{"session has no window (backend unavailable: "} + reason_ + ")")};
         }
         if (!root_) {
-            return Result<void>{make_error(ErrorCode::GeneralInvalidArgument,
-                                           "no root mounted; call mount(root) or present(root) first")};
+            return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                               "no root mounted; call mount(root) or present(root) first")};
         }
         ensure_drivers();
         return Result<void>{};

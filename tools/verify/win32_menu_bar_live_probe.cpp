@@ -251,7 +251,8 @@ auto run_auto_stage() -> int {
 
     const auto flat = aurora::menu_bar_translate::flatten_menu_models(models);
     const auto res = bridge.install(flat, on_click);
-    check(res.ok(), std::string("install: Ok (got ") + (res.ok() ? std::string{"Ok"} : res.error().code) + ")");
+    check(res.ok(),
+          std::string("install: Ok (got ") + (res.ok() ? std::string{"Ok"} : std::string{res.error().code()}) + ")");
     check(bridge.is_installed(), "install: is_installed() == true after install");
 
     // 4. 真实 Win32 菜单层级核对（证据独立于桥私有记账）。

@@ -26,7 +26,7 @@ namespace {
 /// @param detail 人类可读的原因片段（ASCII，随输入文本回显）。
 /// @return 表驱动 Error。
 auto endpoint_error(const std::string &detail) -> Error {
-    return make_error(ErrorCode::NetEndpointInvalid, "detail=" + detail);
+    return make_error_raw(ErrorCode::NetEndpointInvalid, "detail=" + detail);
 }
 
 /// @brief 单个 IPv4 段是否可接受（禁前导零，避开与八进制形态的歧义）。

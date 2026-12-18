@@ -34,7 +34,7 @@ auto ImageSequenceSource::open(std::string_view uri) -> Result<bool> {
     playing_ = false;
     const auto paths = split_paths(uri);
     if (paths.empty()) {
-        return Error{.code = "ImageSequenceSource: empty uri"};
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "ImageSequenceSource: empty uri");
     }
     for (const auto &p : paths) {
         auto r = Image::load(p);
@@ -75,7 +75,7 @@ auto ImageSequenceSource::seek(std::chrono::microseconds pos) -> void {
 
 auto ImageSequenceSource::frame_at(std::chrono::microseconds pos) -> Result<VideoFrame> {
     if (frames_.empty()) {
-        return Error{.code = "ImageSequenceSource: no frames"};
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "ImageSequenceSource: no frames");
     }
     const auto dur = duration();
     if (pos < std::chrono::microseconds{0}) {

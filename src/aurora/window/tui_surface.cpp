@@ -416,18 +416,18 @@ struct TuiSurface::Impl {
         in = GetStdHandle(STD_INPUT_HANDLE);
         out = GetStdHandle(STD_OUTPUT_HANDLE);
         if (in == INVALID_HANDLE_VALUE || out == INVALID_HANDLE_VALUE) {
-            return make_error(ErrorCode::PlatformUnavailable,
-                              "TUI surface requires stdin/stdout to be attached to a console");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "TUI surface requires stdin/stdout to be attached to a console");
         }
 #endif
         if (!probe_size(cols, rows)) {
-            return make_error(ErrorCode::PlatformUnavailable,
-                              "TUI surface requires a readable terminal size (stdout is not a console)");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "TUI surface requires a readable terminal size (stdout is not a console)");
         }
 #ifdef AURORA_PLATFORM_WINDOWS
         if (GetConsoleMode(in, &old_in_mode) == 0 || GetConsoleMode(out, &old_out_mode) == 0) {
-            return make_error(ErrorCode::PlatformUnavailable,
-                              "TUI surface requires stdin/stdout to be attached to a console");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "TUI surface requires stdin/stdout to be attached to a console");
         }
         DWORD in_mode = ENABLE_EXTENDED_FLAGS;
         if (options.enable_mouse) {
@@ -435,8 +435,8 @@ struct TuiSurface::Impl {
         }
         const DWORD out_mode = old_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | ENABLE_PROCESSED_OUTPUT;
         if (SetConsoleMode(in, in_mode) == 0 || SetConsoleMode(out, out_mode) == 0) {
-            return make_error(ErrorCode::PlatformUnavailable,
-                              "TUI surface failed to switch the console into virtual-terminal mode");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "TUI surface failed to switch the console into virtual-terminal mode");
         }
         old_out_cp = GetConsoleOutputCP();
         old_in_cp = GetConsoleCP();
@@ -446,23 +446,23 @@ struct TuiSurface::Impl {
         wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (wake == nullptr) {
             restore_modes();
-            return make_error(ErrorCode::PlatformUnavailable, "TUI surface failed to create the wake event");
+            return make_error_raw(ErrorCode::PlatformUnavailable, "TUI surface failed to create the wake event");
         }
 #else
         if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
-            return make_error(ErrorCode::PlatformUnavailable,
-                              "TUI surface requires stdin/stdout to be attached to a terminal");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "TUI surface requires stdin/stdout to be attached to a terminal");
         }
         if (tcgetattr(STDIN_FILENO, &old_termios) != 0) {
-            return make_error(ErrorCode::PlatformUnavailable, "TUI surface failed to read terminal attributes");
+            return make_error_raw(ErrorCode::PlatformUnavailable, "TUI surface failed to read terminal attributes");
         }
         termios raw = old_termios;
         cfmakeraw(&raw);  // 关闭行缓冲/回显/ISIG：Ctrl+C 以 0x03 字节到达应用
         raw.c_cc[VMIN] = 0;
         raw.c_cc[VTIME] = 0;
         if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) != 0) {
-            return make_error(ErrorCode::PlatformUnavailable,
-                              "TUI surface failed to switch the terminal into raw mode");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "TUI surface failed to switch the terminal into raw mode");
         }
         modes_set = true;
         const int flags = fcntl(STDIN_FILENO, F_GETFL, 0);
@@ -471,7 +471,7 @@ struct TuiSurface::Impl {
         }
         if (pipe(wake_pipe) != 0) {
             restore_modes();
-            return make_error(ErrorCode::PlatformUnavailable, "TUI surface failed to create the wake pipe");
+            return make_error_raw(ErrorCode::PlatformUnavailable, "TUI surface failed to create the wake pipe");
         }
         for (const int fd : wake_pipe) {
             const int sflags = fcntl(fd, F_GETFL, 0);
@@ -756,8 +756,8 @@ auto TuiSurface::create() -> Result<std::unique_ptr<TuiSurface>> { return create
 auto TuiSurface::create(Options options) -> Result<std::unique_ptr<TuiSurface>> {
     bool expected = false;
     if (!active_flag().compare_exchange_strong(expected, true)) {
-        return make_error(ErrorCode::PlatformUnavailable,
-                          "TUI surface already active: one terminal session supports a single window");
+        return make_error_raw(ErrorCode::PlatformUnavailable,
+                              "TUI surface already active: one terminal session supports a single window");
     }
     auto surface = std::unique_ptr<TuiSurface>(new TuiSurface(options));
     const Result<void> status = surface->impl_->init();

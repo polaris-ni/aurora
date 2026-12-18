@@ -205,8 +205,9 @@ auto validate_node(const Json &node, const std::string &path, std::vector<Valida
         const auto icon_name = props.at("icon")->as_or<std::string>("");
         if (!icon_name.empty() && !icon::IconRegistry::names().empty()) {
             if (const auto hit = icon::IconRegistry::lookup(icon_name); !hit.ok()) {
-                errors.push_back(
-                    {.path = props_path + ".icon", .message = hit.error().message, .suggestion = hit.error().hint});
+                errors.push_back({.path = props_path + ".icon",
+                                  .message = hit.error().message,
+                                  .suggestion = std::string{hit.error().hint()}});
             }
         }
     }

@@ -219,10 +219,10 @@ namespace {
 auto add_clipboard_listener(ClipboardEventKind kinds, std::function<void(ClipboardEventKind)> callback,
                             std::optional<std::weak_ptr<Widget>> guard) -> Result<Subscription> {
     if (!callback) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "on_event: callback must not be empty");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "on_event: callback must not be empty");
     }
     if (static_cast<std::uint8_t>(kinds) == 0U) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "on_event: kinds must not be empty");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "on_event: kinds must not be empty");
     }
     // 只有内容变化依赖监听机制；所有权丢失来自既有平台通知，不做能力校验。
     if (clipboard_event_has(kinds, ClipboardEventKind::ContentChanged) && !clipboard::detail::backend_has_listener()) {
@@ -408,7 +408,7 @@ auto Clipboard::set_text(const std::string &text) -> Result<bool> {
     return pipe_to_command("pbcopy", text);
 #else
     (void)text;
-    return make_error(ErrorCode::GeneralNotSupported, "set_text: this platform has no clipboard implementation");
+    return make_error_raw(ErrorCode::GeneralNotSupported, "set_text: this platform has no clipboard implementation");
 #endif
 }
 
@@ -455,7 +455,7 @@ auto Clipboard::get_text() -> Result<std::string> {
 #elif defined(AURORA_PLATFORM_MACOS)
     return read_from_command("pbpaste");
 #else
-    return make_error(ErrorCode::GeneralNotSupported, "get_text: this platform has no clipboard implementation");
+    return make_error_raw(ErrorCode::GeneralNotSupported, "get_text: this platform has no clipboard implementation");
 #endif
 }
 
@@ -476,8 +476,8 @@ auto Clipboard::set_image(const Image &img) -> Result<bool> {
     constexpr std::int64_t k_max_clipboard_dim = 16384;
     if (img.width > k_max_clipboard_dim || img.height > k_max_clipboard_dim ||
         img.pixels.size() != static_cast<std::size_t>(img.width) * static_cast<std::size_t>(img.height) * 4U) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "set_image: image too large or pixel buffer size mismatch");  // 早退，不清除已有内容
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "set_image: image too large or pixel buffer size mismatch");  // 早退，不清除已有内容
     }
     if (OpenClipboard(nullptr) == 0) {
         return make_error(ErrorCode::ClipboardAccessFailed, ErrorParams{{"detail", win_detail("OpenClipboard")}});
@@ -530,7 +530,7 @@ auto Clipboard::set_image(const Image &img) -> Result<bool> {
     return Result<bool>{true};
 #else
     (void)img;
-    return make_error(ErrorCode::GeneralNotSupported, "set_image: this platform has no clipboard implementation");
+    return make_error_raw(ErrorCode::GeneralNotSupported, "set_image: this platform has no clipboard implementation");
 #endif
 }  // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-type-reinterpret-cast)
 
@@ -631,7 +631,7 @@ auto Clipboard::get_image() -> Result<Image> {
     CloseClipboard();
     return out;
 #else
-    return make_error(ErrorCode::GeneralNotSupported, "get_image: this platform has no clipboard implementation");
+    return make_error_raw(ErrorCode::GeneralNotSupported, "get_image: this platform has no clipboard implementation");
 #endif
 }  // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-type-reinterpret-cast)
 
@@ -650,15 +650,15 @@ auto Clipboard::available_formats() -> Result<std::vector<std::string>> {
 #elif defined(AURORA_PLATFORM_MACOS)
     return std::vector<std::string>{std::string{AURORA_MIME_TEXT_PLAIN}};
 #else
-    return make_error(ErrorCode::GeneralNotSupported,
-                      "available_formats: this platform has no clipboard implementation");
+    return make_error_raw(ErrorCode::GeneralNotSupported,
+                          "available_formats: this platform has no clipboard implementation");
 #endif
 }
 
 auto Clipboard::set_payload(const std::string &mime, const std::vector<std::uint8_t> &bytes) -> Result<bool> {
     maybe_sweep_listeners();
     if (mime.empty()) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "set_payload: mime must not be empty");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "set_payload: mime must not be empty");
     }
     // 平台后端登记时走平台实现；未登记（或该子能力缺席）沿用立骨期的「如实报无机制」。
     if (const auto *platform = clipboard::detail::active_backend(); platform != nullptr && platform->set_payload) {
@@ -711,8 +711,8 @@ auto Clipboard::set_offer(const ClipboardOffer &offer) -> Result<void> {
     maybe_sweep_listeners();
     // 要约不合法是调用方参数问题，与「平台没有机制」是两类失败，分开报（与 system_drag::begin 同口径）。
     if (offer.formats.empty() || !offer.provide) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "set_offer: formats must not be empty and provide must be a valid callback");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "set_offer: formats must not be empty and provide must be a valid callback");
     }
     // 平台路径：惰性提供的承载是剪贴板 owner 窗口（Win32 `WM_RENDERFORMAT` 只发给 owner），
     // 无平台后端登记即无 owner 窗口，此时如实报错——不因「新 API 已声明」就谎报可用。
@@ -774,7 +774,7 @@ auto Clipboard::clear() -> Result<void> {
     }
     return make_error(ErrorCode::ClipboardAccessFailed, ErrorParams{{"detail", cleared.error().message}});
 #else
-    return make_error(ErrorCode::GeneralNotSupported, "clear: this platform has no clipboard implementation");
+    return make_error_raw(ErrorCode::GeneralNotSupported, "clear: this platform has no clipboard implementation");
 #endif
 }
 

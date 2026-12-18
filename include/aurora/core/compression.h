@@ -162,7 +162,7 @@ class CompressionCodec {
         (void)format;
         (void)input;
         (void)options;
-        return make_error(ErrorCode::GeneralNotSupported, std::string(name()) + ": compress not supported");
+        return make_error_raw(ErrorCode::GeneralNotSupported, std::string(name()) + ": compress not supported");
     }
 
     /// @brief 创建流式解压器。未覆写即本实现不支持解压方向。
@@ -173,7 +173,7 @@ class CompressionCodec {
         -> Result<std::unique_ptr<Decompressor>> {
         (void)format;
         (void)options;
-        return make_error(ErrorCode::CompressionUnavailable, std::string(name()) + ": no streaming decompressor");
+        return make_error_raw(ErrorCode::CompressionUnavailable, std::string(name()) + ": no streaming decompressor");
     }
 
   protected:

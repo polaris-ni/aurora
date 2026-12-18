@@ -199,7 +199,7 @@ inline auto uia_walk(IUIAutomationTreeWalker &walker, IUIAutomationElement &elem
 /// @param out 先序采集结果（在既有内容之后追加）
 [[nodiscard]] inline auto uia_collect(HWND hwnd, std::vector<UiaSemanticNode> &out) -> Result<void> {
     if (hwnd == nullptr) {
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument, "uia_collect: hwnd is null")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument, "uia_collect: hwnd is null")};
     }
     (void)CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
@@ -214,7 +214,7 @@ inline auto uia_walk(IUIAutomationTreeWalker &walker, IUIAutomationElement &elem
     }
     if (FAILED(hr) || automation == nullptr) {
         CoUninitialize();
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported, "uia_collect: IUIAutomation unavailable")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported, "uia_collect: IUIAutomation unavailable")};
     }
 
     IUIAutomationElement *root = nullptr;
@@ -223,8 +223,8 @@ inline auto uia_walk(IUIAutomationTreeWalker &walker, IUIAutomationElement &elem
     if (FAILED(hr) || root == nullptr) {
         automation->Release();
         CoUninitialize();
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported,
-                                       "uia_collect: ElementFromHandle failed (no UIA element for HWND)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported,
+                                           "uia_collect: ElementFromHandle failed (no UIA element for HWND)")};
     }
 
     // 控件视图条件 + 自建遍历器：与读屏同口径（探针 control_view_walker 同形）。
@@ -235,7 +235,7 @@ inline auto uia_walk(IUIAutomationTreeWalker &walker, IUIAutomationElement &elem
         automation->Release();
         CoUninitialize();
         return Result<void>{
-            make_error(ErrorCode::GeneralNotSupported, "uia_collect: ControlViewCondition unavailable")};
+            make_error_raw(ErrorCode::GeneralNotSupported, "uia_collect: ControlViewCondition unavailable")};
     }
     hr = automation->CreateTreeWalker(condition, &walker);
     condition->Release();  // walker 已持条件引用
@@ -243,7 +243,8 @@ inline auto uia_walk(IUIAutomationTreeWalker &walker, IUIAutomationElement &elem
         root->Release();
         automation->Release();
         CoUninitialize();
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported, "uia_collect: control-view walker unavailable")};
+        return Result<void>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "uia_collect: control-view walker unavailable")};
     }
 
     detail::uia_walk(*walker, *root, 0, out);
@@ -254,7 +255,7 @@ inline auto uia_walk(IUIAutomationTreeWalker &walker, IUIAutomationElement &elem
     CoUninitialize();
 
     if (out.empty()) {
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported, "uia_collect: empty control view")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported, "uia_collect: empty control view")};
     }
     return Result<void>{};
 }

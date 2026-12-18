@@ -219,7 +219,7 @@ auto platform_set_payload(const std::string &mime, const std::vector<std::uint8_
         NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
         [pasteboard clearContents];  // 平台路径的语义是「后写者接管整块剪贴板」
         if ([pasteboard setData:data forType:type] == NO) {
-            return make_error(ErrorCode::ClipboardWriteFailed, ErrorParams{{"mime", mime}});
+            return make_error(ErrorCode::ClipboardWriteFailed, ErrorParams{{"detail", "NSPasteboard setData failed"}});
         }
         return Result<bool>{true};
     }
@@ -322,7 +322,7 @@ auto platform_set_html(const std::string &html) -> Result<bool> {
         [pasteboard clearContents];
         if ([pasteboard setString:text forType:NSPasteboardTypeHTML] == NO) {
             return make_error(ErrorCode::ClipboardWriteFailed,
-                              ErrorParams{{"mime", std::string{AURORA_MIME_TEXT_HTML}}});
+                              ErrorParams{{"detail", "NSPasteboard setString failed for HTML"}});
         }
         return Result<bool>{true};
     }
@@ -339,8 +339,8 @@ auto platform_get_html() -> Result<std::string> {
 auto platform_set_offer(const ClipboardOffer &offer) -> Result<void> {
     @autoreleasepool {
         if (offer.formats.empty() || !offer.provide) {
-            return make_error(ErrorCode::ClipboardFormatUnsupported,
-                              ErrorParams{{"detail", "offer has no formats or no provide callback"}});
+            const std::string mime = offer.formats.empty() ? std::string{"<none>"} : std::string{offer.formats.front()};
+            return make_error(ErrorCode::ClipboardFormatUnsupported, ErrorParams{{"mime", mime}});
         }
         auto &state = clipboard_state();
         discard_offer();  // 自替换：旧要约随新写入失效并如实触发所有权丢失

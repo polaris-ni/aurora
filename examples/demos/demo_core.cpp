@@ -131,8 +131,9 @@ auto demo_diagnostics() -> void {
     const auto recent = au::Diagnostics::get_last_diagnostics();
     emit("Diagnostics in the ring buffer: ", recent.size());
     for (const auto &item : recent) {
-        emit("  severity=", item.severity_str(), " domain=", item.domain_str(), " kind=", item.kind_str(),
-             " code=", item.code.empty() ? std::string_view{"<empty>"} : std::string_view{item.code});
+        emit("  severity=", to_string(item.severity), " domain=", to_string(item.domain()),
+             " kind=", to_string(item.kind()),
+             " code=", item.code().empty() ? std::string_view{"<empty>"} : item.code());
     }
     emit("Note: both diagnostics were emitted without aborting - degrade, not terminate, as designed.");
 }

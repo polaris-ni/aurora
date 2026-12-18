@@ -177,9 +177,9 @@ class Value {
             static_assert(sizeof(T) == 0,
                           "aurora::cli::Value::as<T>: unsupported T; the supported set is "
                           "bool, int, int64_t, double, std::string, Length, Color, LogLevel");
-            return make_error(ErrorCode::CliInvalidValue,
-                              "aurora::cli::Value::as<T>: unsupported T; the supported set is "
-                              "bool, int, int64_t, double, std::string, Length, Color, LogLevel");
+            return make_error_raw(ErrorCode::CliInvalidValue,
+                                  "aurora::cli::Value::as<T>: unsupported T; the supported set is "
+                                  "bool, int, int64_t, double, std::string, Length, Color, LogLevel");
         }
     }
 

@@ -105,7 +105,7 @@ AURORA_TEST_CASE(co_async_captures_fn_exception_as_error) {
     AURORA_TEST_REQUIRE_EQ(fut.wait_for(std::chrono::seconds{5}), std::future_status::ready);
     const Error e = fut.get();
     AURORA_TEST_CHECK(e.code_enum == ErrorCode::RuntimeAsyncException);
-    AURORA_TEST_CHECK_STREQ(e.code, "runtime-async-exception");
+    AURORA_TEST_CHECK_STREQ(e.code(), "runtime-async-exception");
     AURORA_TEST_CHECK_THAT(e.message, m::has_substr("async task threw"));
     AURORA_TEST_CHECK_THAT(e.message, m::has_substr("inner boom"));
     AURORA_TEST_CHECK(wait_until([&task]() -> bool { return task.is_done(); }));
@@ -120,7 +120,7 @@ AURORA_TEST_CASE(co_async_preserves_result_error_from_fn) {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines)
     auto coro = [&box]() -> CoroTask<int> {
         Result<int> const r = co_await co_async([]() -> Result<int> {
-            return Result<int>{make_error(ErrorCode::GeneralInvalidArgument, std::string{"passthrough boom"})};
+            return Result<int>{make_error_raw(ErrorCode::GeneralInvalidArgument, std::string{"passthrough boom"})};
         });
         if (!r.ok()) {
             box.set_value(r.error());
@@ -158,7 +158,7 @@ AURORA_TEST_CASE(coroutine_void_success_and_exception_paths) {
     // 前序 AURORA_TEST_REQUIRE 已保证 has_value，tidy 无法穿透断言宏的 CFG，属误报。
     // NOLINTBEGIN(bugprone-unchecked-optional-access)
     AURORA_TEST_CHECK(err.value().code_enum == ErrorCode::RuntimeCoroutineException);
-    AURORA_TEST_CHECK_STREQ(err.value().code, "runtime-coroutine-exception");
+    AURORA_TEST_CHECK_STREQ(err.value().code(), "runtime-coroutine-exception");
     AURORA_TEST_CHECK_THAT(err.value().message, m::has_substr("coroutine threw"));
     AURORA_TEST_CHECK_THAT(err.value().message, m::has_substr("void boom"));
     // NOLINTEND(bugprone-unchecked-optional-access)
@@ -310,7 +310,7 @@ AURORA_TEST_CASE(on_done_carries_the_error_of_a_frame_ended_by_exception) {
     const Result<int> r = fut.get();
     AURORA_TEST_CHECK_FALSE(r.ok());
     AURORA_TEST_CHECK(r.error().code_enum == ErrorCode::RuntimeCoroutineException);
-    AURORA_TEST_CHECK_STREQ(r.error().code, "runtime-coroutine-exception");
+    AURORA_TEST_CHECK_STREQ(r.error().code(), "runtime-coroutine-exception");
     AURORA_TEST_CHECK_THAT(r.error().message, m::has_substr("outer boom"));
 }
 

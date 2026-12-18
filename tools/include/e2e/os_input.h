@@ -234,16 +234,16 @@ struct LandingCheck {
 /// @param client_px 客户区物理像素坐标（dp × `scale_factor`，与宿主 on_mouse 的 px/scale 互逆）
 [[nodiscard]] inline auto sendinput_click(void *hwnd, Point client_px) -> Result<void> {
     if (hwnd == nullptr) {  // 句柄缺失是用例/后端故障，不走守卫的「环境不可用」口径
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument,
-                                       "sendinput_click: null native handle (backend does not expose an HWND)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                           "sendinput_click: null native handle (backend does not expose an HWND)")};
     }
     const LandingCheck landing = sendinput_landing_check(hwnd, client_px);
     if (!landing.clear) {
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported, "sendinput_click: " + landing.reason)};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported, "sendinput_click: " + landing.reason)};
     }
     POINT const pt{.x = static_cast<LONG>(landing.screen_px.x), .y = static_cast<LONG>(landing.screen_px.y)};
     if (SetCursorPos(pt.x, pt.y) == 0) {
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported, "sendinput_click: SetCursorPos failed")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported, "sendinput_click: SetCursorPos failed")};
     }
     // INPUT 按 Win32 ABI 即联合体（type 判别 + mi/ki/hid 三选一），联合访问不可避免。
     INPUT down{};
@@ -253,13 +253,13 @@ struct LandingCheck {
     up.type = INPUT_MOUSE;
     up.mi.dwFlags = MOUSEEVENTF_LEFTUP;  // NOLINT(cppcoreguidelines-pro-type-union-access)
     if (SendInput(1U, &down, sizeof(INPUT)) != 1U) {
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported,
-                                       "sendinput_click: SendInput(down) blocked (input stream unavailable?)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported,
+                                           "sendinput_click: SendInput(down) blocked (input stream unavailable?)")};
     }
     Sleep(20);  // 近似真实按压时长；注入流保序，松开必在按下之后
     if (SendInput(1U, &up, sizeof(INPUT)) != 1U) {
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported,
-                                       "sendinput_click: SendInput(up) blocked (input stream unavailable?)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported,
+                                           "sendinput_click: SendInput(up) blocked (input stream unavailable?)")};
     }
     return Result<void>{};
 }
@@ -271,16 +271,17 @@ struct LandingCheck {
 [[nodiscard]] inline auto post_click(void *hwnd, Point client_px) -> Result<void> {
     const HWND target = static_cast<HWND>(hwnd);
     if (target == nullptr) {
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument,
-                                       "post_click: null native handle (backend does not expose an HWND)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                           "post_click: null native handle (backend does not expose an HWND)")};
     }
     const auto lp = MAKELPARAM(static_cast<SHORT>(client_px.x), static_cast<SHORT>(client_px.y));
     if (PostMessageW(target, WM_LBUTTONDOWN, MK_LBUTTON, lp) == 0) {
         return Result<void>{
-            make_error(ErrorCode::GeneralNotSupported, "post_click: PostMessage(WM_LBUTTONDOWN) failed")};
+            make_error_raw(ErrorCode::GeneralNotSupported, "post_click: PostMessage(WM_LBUTTONDOWN) failed")};
     }
     if (PostMessageW(target, WM_LBUTTONUP, 0, lp) == 0) {
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported, "post_click: PostMessage(WM_LBUTTONUP) failed")};
+        return Result<void>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "post_click: PostMessage(WM_LBUTTONUP) failed")};
     }
     return Result<void>{};
 }
@@ -292,13 +293,14 @@ struct LandingCheck {
 [[nodiscard]] inline auto post_text(void *hwnd, std::string_view text) -> Result<void> {
     const HWND target = static_cast<HWND>(hwnd);
     if (target == nullptr) {
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument,
-                                       "post_text: null native handle (backend does not expose an HWND)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                           "post_text: null native handle (backend does not expose an HWND)")};
     }
     for (const char c : text) {
         const auto code = static_cast<std::uint32_t>(static_cast<unsigned char>(c));
         if (PostMessageW(target, WM_CHAR, static_cast<WPARAM>(code), 0) == 0) {
-            return Result<void>{make_error(ErrorCode::GeneralNotSupported, "post_text: PostMessage(WM_CHAR) failed")};
+            return Result<void>{
+                make_error_raw(ErrorCode::GeneralNotSupported, "post_text: PostMessage(WM_CHAR) failed")};
         }
     }
     return Result<void>{};
@@ -407,8 +409,8 @@ struct X11Api {
     const detail::X11Api &api = detail::x11_api();
     if (!api.ok() || display == nullptr || xid == nullptr) {
         return Result<void>{
-            make_error(ErrorCode::GeneralNotSupported,
-                       "xtest_click: XTEST unavailable (libX11/libXtst dlopen failed) or null handles")};
+            make_error_raw(ErrorCode::GeneralNotSupported,
+                           "xtest_click: XTEST unavailable (libX11/libXtst dlopen failed) or null handles")};
     }
     auto *dpy = static_cast<detail::XDisplay *>(display);
     // XID 经 native_handle() 契约以全宽装入 void*，取回整数必须 reinterpret_cast（XWindow 为 unsigned long）。
@@ -419,7 +421,8 @@ struct X11Api {
     detail::XWindow child = 0;
     if (api.translate(dpy, win, api.root_window(dpy, api.default_screen(dpy)), static_cast<int>(local_px.x),
                       static_cast<int>(local_px.y), &root_x, &root_y, &child) == 0) {
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument, "xtest_click: XTranslateCoordinates failed")};
+        return Result<void>{
+            make_error_raw(ErrorCode::GeneralInvalidArgument, "xtest_click: XTranslateCoordinates failed")};
     }
     api.fake_motion(dpy, api.default_screen(dpy), root_x, root_y, 0U);
     api.fake_button(dpy, 1U /*Button1*/, 1 /*press*/, 0U);
@@ -434,7 +437,7 @@ struct X11Api {
     const detail::X11Api &api = detail::x11_api();
     if (!api.ok() || display == nullptr || xid == nullptr) {
         return Result<void>{
-            make_error(ErrorCode::GeneralNotSupported, "xtest_focus_window: XTEST unavailable or null handles")};
+            make_error_raw(ErrorCode::GeneralNotSupported, "xtest_focus_window: XTEST unavailable or null handles")};
     }
     auto *dpy = static_cast<detail::XDisplay *>(display);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): 同上，XID 装入 void* 契约的取回路径
@@ -449,14 +452,15 @@ struct X11Api {
     const detail::X11Api &api = detail::x11_api();
     if (!api.ok() || display == nullptr) {
         return Result<void>{
-            make_error(ErrorCode::GeneralNotSupported, "xtest_text: XTEST unavailable or null display")};
+            make_error_raw(ErrorCode::GeneralNotSupported, "xtest_text: XTEST unavailable or null display")};
     }
     auto *dpy = static_cast<detail::XDisplay *>(display);
     for (const char c : text) {
         const auto keysym = static_cast<unsigned long>(static_cast<unsigned char>(c));
         const int keycode = api.keysym_to_keycode(dpy, keysym);
         if (keycode == 0) {
-            return Result<void>{make_error(ErrorCode::GeneralInvalidArgument, "xtest_text: no keycode for ASCII char")};
+            return Result<void>{
+                make_error_raw(ErrorCode::GeneralInvalidArgument, "xtest_text: no keycode for ASCII char")};
         }
         api.fake_key(dpy, static_cast<unsigned int>(keycode), 1 /*press*/, 0U);
         api.fake_key(dpy, static_cast<unsigned int>(keycode), 0 /*release*/, 0U);
@@ -514,7 +518,7 @@ struct X11Api {
 /// @param global_px 屏幕全局物理像素点（左上原点；由语义盒中心 × scale 加窗口原点得出）
 [[nodiscard]] inline auto cg_click(Point global_px) -> Result<void> {
     if (!cg_input_channel_available()) {
-        return Result<void>{make_error(
+        return Result<void>{make_error_raw(
             ErrorCode::GeneralNotSupported,
             std::string{"cg_click: the accessibility grant is absent, so CGEvent posting is silently dropped "} +
                 "(measured: neither kCGSessionEventTap nor CGEventPostToPid delivers a single event; "
@@ -522,8 +526,8 @@ struct X11Api {
     }
     const double height = cg_display_height();
     if (height <= 0.0) {
-        return Result<void>{
-            make_error(ErrorCode::GeneralNotSupported, "cg_click: no display face to convert global coordinates on")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported,
+                                           "cg_click: no display face to convert global coordinates on")};
     }
     const CGPoint point = CGPointMake(global_px.x, height - global_px.y);
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
@@ -543,7 +547,7 @@ struct X11Api {
         if (source != nullptr) {
             CFRelease(source);
         }
-        return Result<void>{make_error(ErrorCode::GeneralNotSupported, "cg_click: CGEventCreateMouseEvent failed")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralNotSupported, "cg_click: CGEventCreateMouseEvent failed")};
     }
     // clickState 让按下/抬起配成同一次点击（缺省为 0 时 AppKit 会把它当孤立事件丢弃）。
     CGEventSetIntegerValueField(down, kCGMouseEventClickState, 1);
@@ -566,7 +570,7 @@ struct X11Api {
 /// @param text 待注入文本（逐字节转 UTF-16 单元；非 ASCII 需调用方自行保证编码）
 [[nodiscard]] inline auto cg_text(std::string_view text) -> Result<void> {
     if (!cg_input_channel_available()) {
-        return Result<void>{make_error(
+        return Result<void>{make_error_raw(
             ErrorCode::GeneralNotSupported,
             std::string{"cg_text: the accessibility grant is absent, so CGEvent posting is silently dropped"} +
                 " (see cg_click for the measured shape)")};
@@ -587,7 +591,7 @@ struct X11Api {
                 CFRelease(source);
             }
             return Result<void>{
-                make_error(ErrorCode::GeneralNotSupported, "cg_text: CGEventCreateKeyboardEvent failed")};
+                make_error_raw(ErrorCode::GeneralNotSupported, "cg_text: CGEventCreateKeyboardEvent failed")};
         }
         CGEventKeyboardSetUnicodeString(down, 1, &unit);
         CGEventKeyboardSetUnicodeString(up, 1, &unit);

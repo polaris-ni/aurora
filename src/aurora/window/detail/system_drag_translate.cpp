@@ -585,8 +585,8 @@ auto png_bytes_from_dibv5(const std::vector<std::uint8_t> &dib) -> Result<std::v
     const auto decoded = detail::load_dibv5(dib);
     if (!decoded.ok()) {
         // 解码失败如实上抛：调用方（Win32 桥）按「格式不可兑现」处置，不把失败伪装成空载荷。
-        return make_error(ErrorCode::IOImageDecodeFailed,
-                          "drag: CF_DIBV5 payload is not a decodable DIB block: " + decoded.error().message);
+        return make_error_raw(ErrorCode::IOImageDecodeFailed,
+                              "drag: CF_DIBV5 payload is not a decodable DIB block: " + decoded.error().message);
     }
     // PNG 编码走注册表：png_write 编码器始终注册（拖出侧 PNG → DIBV5 已依赖同一注册表），
     // 故该转码在所有构建可兑现，无需新增构建开关。

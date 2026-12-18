@@ -99,19 +99,30 @@ struct Constraints {
 
 ### 3.1 Error
 
-`Error`（`core/result.h`）是结构化错误值，字段如下：
+`Error`（`core/result.h`）是结构化错误值，采用紧凑布局（`sizeof(Error) <= 64`），只暴露三个可读字段，其余信息按需派生：
 
-`code`（冻结 slug）、`message`、`suggestion`、`docs`、`where`、`hint`、`code_enum`、`severity`、`domain`、`kind`、`retryable`。
+- 公开字段：`message`（人类可读描述）、`code_enum`（编译期枚举码，默认 `GeneralUnknown`）、`severity`（严重级，表驱动填充，默认 `Error`）。
+- 派生访问器：`code()` 返回表内冻结 slug 的 `std::string_view`（无码为空；未知 slug 保留调用方原文）；`domain()` / `kind()` / `retryable()` 按 `code_enum` 查生成表；`hint()` 返回调用点覆写或表内默认修复提示；`where()` 返回调用点 `文件名:行号` 或显式覆写（按需格式化）。
+- 内部存储：调用点只保存静态文件名指针与行号，可选覆写（`hint` / `where` / 未知 slug）收进按需分配的私有 `Detail`；常见错误不产生额外堆分配。拷贝会克隆 `Detail`，移动后被移走对象回到中性状态。
 
-`domain`（`ErrorDomain`）答「去哪个子系统排查」、`kind`（`ErrorKind`）答「坏了什么、因此下一步做什么」，两轴正交且互不派生；维度定义与取值清单见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §12.3。
+构造入口分工：
 
-其中 `retryable` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`06-app-platform.md`](06-app-platform.md) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
+- `make_error(code, params = {}, hint = {}, loc = std::source_location::current())`：模板路径。按 `errors.toml` 的 `message_tpl` 渲染 `message`，缺占位符参数在 debug 构建触发 `AURORA_ASSERT`（Release 保留占位符原文）；`hint` 非空时覆盖表内默认修复提示；`loc` 记录调用点位置。
+- `make_error_raw(code, message, overrides = {}, loc = std::source_location::current())`：自定义消息路径。调用方给出最终 `message`，其余表元数据照常填充；可选字段经 `ErrorOverrides{.hint, .where}` 具名传入，空 `hint` 回退表默认值，空 `where` 回退调用点 `文件名:行号`。两者分离，避免自定义消息与模板参数混传到同一重载产生歧义或静默丢参。
+
+`find_error_by_slug(slug)` 通过生成期按 slug 排序的索引表做 O(log N) 查找并返回对应的 `const ErrorMeta*`（未知返回 `nullptr`）；`Diagnostics` 的 code 元数据注入与 `explain_diagnostic()` 均走该入口，不再线性扫描 `AURORA_ERROR_TABLE`。
+
+`domain()`（`ErrorDomain`）答「去哪个子系统排查」、`kind()`（`ErrorKind`）答「坏了什么、因此下一步做什么」，两轴正交且互不派生；维度定义与取值清单见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §12.3。
+
+其中 `retryable()` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`06-app-platform.md`](06-app-platform.md) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
+
+`Error::to_json()` 输出单行 JSON，字符串字段做完整 RFC 8259 转义（引号、反斜杠与全部控制字符，与 `json::dump` 共用实现）；`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 恒输出，`where` / `hint` 非空才输出；不再输出 `suggestion` / `docs`。
 
 错误码的**单一声明源**是 [`errors.toml`](../errors.toml)，由 `tools/gen/gen_error_codes.cpp` 生成 `error_codes.gen.h`、[`ERROR_CATALOG.md`](../ERROR_CATALOG.md) 与 `aurora_api.json`。新增或修改错误码只改 `errors.toml` 后重跑生成器，不手改产物。
 
 ### 3.2 Result\<T\>
 
-`Result<T>`（`core/result.h`）是值语义的成功/失败二选一，构造 `Result(T value)` 与 `Result(Error err)` 均为隐式。
+`Result<T>`（`core/result.h`）是值语义的成功/失败二选一，构造 `Result(T value)` 与 `Result(Error err)` 均为隐式。`Result<T>` 与 `Result<void>` 均为类级 `[[nodiscard]]`：调用方必须检查返回值，确需显式丢弃时写 `(void)` 并注明理由。
 
 | 成员 | 签名 |
 |:---|:---|
@@ -119,9 +130,14 @@ struct Constraints {
 | `operator bool` | `explicit operator bool() const`（无 `[[nodiscard]]`，`result.h`） |
 | `error()` | `[[nodiscard]] auto error() const -> const Error&`（`result.h`） |
 | `value()` | `const T&` 与 `T&` 两个重载（`result.h`） |
-| `unwrap()` | `[[nodiscard]] auto unwrap() const -> T`（`result.h`） |
+| `unwrap()` | `[[nodiscard]] auto unwrap() const & -> T`（失败抛 `ErrorException`，携带 Error 拷贝）与 `[[nodiscard]] auto unwrap() && -> T`（失败 move Error，成功 move 出值，支持 move-only `T`） |
+| `value_or()` | `[[nodiscard]] auto value_or(T fallback) const & -> T` 与 `&& -> T`（成功取值 / move，失败回退） |
+| `operator*()` | `[[nodiscard]] auto operator*() const & -> const T&` / `& -> T&` / `&& -> T&&`（失败抛 `std::bad_variant_access`） |
+| `operator->()` | `[[nodiscard]] auto operator->() const -> const T*` / `-> T*`（失败抛 `std::bad_variant_access`） |
 
-`Result<void>` 为特化（`result.h`），提供 `ok()` / `error()` / `operator bool`，**不提供** `value()` 与 `unwrap()`。
+失败态调用 `unwrap()` 抛 `ErrorException`（`core/result.h`，继承 `std::runtime_error`）：`what()` 等于 `Error::message`，`error()` 返回完整的 `const Error&`，既有 `catch (const std::runtime_error&)` 保持兼容；`unwrap()` 仅用于不可恢复场景，业务边界仍以 `ok()` 分支处理。
+
+`Result<void>` 为特化（`result.h`），提供 `ok()` / `error()` / `operator bool`，**不提供** `value()` 与 `unwrap()`。成功态调用 `Result<void>::error()` 属契约违例：debug 构建触发 `AURORA_ASSERT`，Release 返回默认构造 `Error`（调用方只应在 `!ok()` 分支读取）。
 
 `Result<T>` 是成功/失败二态的唯一载体，公共 API 一律返回它；不再提供第二套等价的二态包装类型——同义并存只会让读者在两条出口间做无谓选择。
 
@@ -129,12 +145,12 @@ struct Constraints {
 
 ### 3.3 使用约定
 
-失败是值，不是异常：涉及外部输入（反序列化、文件、构造工厂）的函数返回 `Result<T>`，调用方必须先判 `ok()` 再取 `value()`。
+失败是值，不是异常：涉及外部输入（反序列化、文件、构造工厂）的函数返回 `Result<T>`，调用方必须先判 `ok()` 再取 `value()`。构造错误优先用表模板 `make_error(code, params)`；需要调用方拼接最终 message（如附带路径或底层库原文）时用 `make_error_raw(code, message, ErrorOverrides{...})`，不要为了覆写 message 绕过表元数据。`unwrap()` / `operator*()` / `value_or()` 属不可恢复或兜底场景的便捷入口，业务边界仍应显式分支处理 `Error`。
 
 ```cpp
 auto restored = au::serialization::from_json(json);
 if (!restored.ok()) {
-    au::Diagnostics::report(restored.error().message, "main.cpp", restored.error().code);
+    au::Diagnostics::report(restored.error());
     return;
 }
 auto widget = restored.value();
@@ -146,23 +162,13 @@ auto widget = restored.value();
 
 ### 4.1 Diagnostic
 
-`Diagnostic`（`core/diagnostics.h`）是库在「输入非法 / 部分代码缺失」时产出的结构化记录，而非崩溃或白屏。
+`Diagnostic`（`core/diagnostics.h`）是库在「输入非法 / 部分代码缺失」时产出的结构化记录，而非崩溃或白屏。它直接继承 `Error`（`struct Diagnostic final : Error`），不再声明独立字段：
 
-| 字段 | 说明 |
-|:---|:---|
-| `severity` | 与 `Error::severity` 对齐的 `ErrorSeverity`（默认 `Warning`） |
-| `domain` | 与 `Error::domain` 对齐的 `ErrorDomain`（默认 `General`） |
-| `kind` | 与 `Error::kind` 对齐的 `ErrorKind`（默认 `Internal`） |
-| `message` | 人类可读描述 |
-| `where` | 位置（`file:line` 或控件类型） |
-| `code` | 机器可读 slug（可为空） |
-| `code_enum` | 与 `code` 对应的 `ErrorCode`（无码时 `GeneralUnknown`） |
+- 默认构造：仅把 `severity` 设为 `Warning`，其余元数据取零值哨兵 `ErrorCode::GeneralUnknown` 那一行的中性值（`General` / `Internal`），不引入第三种 `(domain, kind)` 组合。
+- `Diagnostic(const Error&)` / `Diagnostic(Error&&)`：由结构化错误构造，保留 `message` / `code` / `where` / `hint` / `severity` 与全部表驱动元数据。
+- 序列化直接继承 `Error::to_json()`（统一键面，不再有单独的 `to_json_line()`）；字段读取使用 `Error` 的公开字段与派生访问器。
 
-默认值恒等于零值哨兵 `ErrorCode::GeneralUnknown` 那一行的表元数据，故默认构造的 `Diagnostic` 不引入第三种 `(domain, kind)` 组合。
-
-修复指引只有一个来源：[`errors.toml`](../errors.toml) 的 `hint`，经 `explain_diagnostic()` 出码。诊断记录**不携带**独立的修复载荷——库只上报错误信息与机器码，代调用方决定怎么修会把「库知道你的代码」这一不存在的前提写进契约。
-
-`Diagnostic::to_json_line()` 输出 JSON 行，供工具链消费（键：`severity` / `domain` / `kind` / `message`，`where` / `code` 非空才输出）。`severity_str()` / `domain_str()` / `kind_str()` 供遗留代码与测试按字符串比较，新代码应直接用枚举比较（`DiagnosticSeverity` 别名仍标 `[[deprecated]]`）。
+修复指引只有一个来源：[`errors.toml`](../errors.toml) 的 `hint`（或 `Error` 携带的调用点覆写），经 `explain_diagnostic()` 出码。诊断记录**不携带**独立的修复载荷——库只上报错误信息与机器码，代调用方决定怎么修会把「库知道你的代码」这一不存在的前提写进契约。
 
 ### 4.2 Diagnostics 收集器
 
@@ -170,9 +176,10 @@ auto widget = restored.value();
 
 | 方法 | 说明 |
 |:---|:---|
-| `report(message, where, code, is_degraded)` | 上报一条诊断。元数据由 `code` 对应的错误码表驱动注入；`code` 为空时退化为 `Warning` / `General` / `Internal`，并由 `is_degraded` 决定日志级别（`degraded` → `Error`，否则 `Warn`） |
-| `warn(message, where, code)` | 便捷：普通警告 |
-| `degraded(message, where, code)` | 便捷：降级渲染。严格模式下升级为硬失败 |
+| `report(message, where, code, is_degraded)` | 字符串路径：上报一条诊断。元数据由 `code` 经 `find_error_by_slug()` 表驱动注入，未知 slug 保留原文；`code` 为空或未知且无表项时退化为 `Warning` / `General` / `Internal`，并由 `is_degraded` 决定日志级别（`degraded` → `Error`，否则 `Warn`） |
+| `report(error, is_degraded)` | 结构化路径：保留 `Error` 的 `message` / `code` / `where` / `hint` / `severity` 与派生元数据；仅当 `code_enum == GeneralUnknown` 时按 `is_degraded` 退化 severity。与字符串路径共用内部收尾入口 `record()` |
+| `warn(message, where, code)` / `warn(error)` | 便捷：普通警告（字符串或结构化 `Error` 重载） |
+| `degraded(message, where, code)` / `degraded(error)` | 便捷：降级渲染（字符串或结构化 `Error` 重载）。严格模式下升级为硬失败 |
 | `take()` | 取出并清空累计诊断（测试 / 工具用） |
 | `count()` | 当前累计诊断数 |
 | `get_last_diagnostics()` | 最近诊断环形缓冲（上限 `AURORA_RECENT_CAP` = 64） |

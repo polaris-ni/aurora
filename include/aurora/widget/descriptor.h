@@ -145,17 +145,17 @@ auto validate_prop(const Json &j, const PropDescriptor &desc) -> Result<T>;
 template <>
 inline auto validate_prop<Color>(const Json &j, const PropDescriptor & /*desc*/) -> Result<Color> {
     if (!j.is_array() || j.size() < 4) {
-        return make_error(ErrorCode::WidgetInvalidProp, "Color expects array of >= 4 numbers [r,g,b,a]");
+        return make_error_raw(ErrorCode::WidgetInvalidProp, "Color expects array of >= 4 numbers [r,g,b,a]");
     }
     for (std::size_t i = 0; i < 4; ++i) {
         if (!j.at(i)->is_number()) {
-            return make_error(ErrorCode::WidgetInvalidProp,
-                              "Color component[" + std::to_string(i) + "] must be a number");
+            return make_error_raw(ErrorCode::WidgetInvalidProp,
+                                  "Color component[" + std::to_string(i) + "] must be a number");
         }
         const int v = j.at(i)->as_or<std::int32_t>(0);
         if (v < 0 || v > 255) {
-            return make_error(ErrorCode::WidgetInvalidProp, "Color component[" + std::to_string(i) +
-                                                                "] out of range [0,255], got " + std::to_string(v));
+            return make_error_raw(ErrorCode::WidgetInvalidProp, "Color component[" + std::to_string(i) +
+                                                                    "] out of range [0,255], got " + std::to_string(v));
         }
     }
     return json_to_color(j);
@@ -197,14 +197,14 @@ inline auto parse_constraint_int(const std::string &s, int &out) -> bool {
 template <>
 inline auto validate_prop<float>(const Json &j, const PropDescriptor &desc) -> Result<float> {
     if (!j.is_number()) {
-        return make_error(ErrorCode::WidgetInvalidProp,
-                          "Property '" + desc.name + "' expects number, got " + json_type_name(j));
+        return make_error_raw(ErrorCode::WidgetInvalidProp,
+                              "Property '" + desc.name + "' expects number, got " + json_type_name(j));
     }
     const auto v = j.as_or<float>(0.0F);
     if (!desc.min_value.empty()) {
         float lo = 0.0F;
         if (parse_constraint_float(desc.min_value, lo) && v < lo) {
-            return make_error(
+            return make_error_raw(
                 ErrorCode::WidgetPropConstraintViolated,
                 "Property '" + desc.name + "' must be >= " + desc.min_value + ", got " + std::to_string(v));
         }
@@ -212,7 +212,7 @@ inline auto validate_prop<float>(const Json &j, const PropDescriptor &desc) -> R
     if (!desc.max_value.empty()) {
         float hi = 0.0F;
         if (parse_constraint_float(desc.max_value, hi) && v > hi) {
-            return make_error(
+            return make_error_raw(
                 ErrorCode::WidgetPropConstraintViolated,
                 "Property '" + desc.name + "' must be <= " + desc.max_value + ", got " + std::to_string(v));
         }
@@ -226,14 +226,14 @@ inline auto validate_prop<float>(const Json &j, const PropDescriptor &desc) -> R
 template <>
 inline auto validate_prop<int>(const Json &j, const PropDescriptor &desc) -> Result<int> {
     if (!j.is_number()) {
-        return make_error(ErrorCode::WidgetInvalidProp,
-                          "Property '" + desc.name + "' expects integer, got " + json_type_name(j));
+        return make_error_raw(ErrorCode::WidgetInvalidProp,
+                              "Property '" + desc.name + "' expects integer, got " + json_type_name(j));
     }
     const int v = j.as_or<std::int32_t>(0);
     if (!desc.min_value.empty()) {
         int lo = 0;
         if (parse_constraint_int(desc.min_value, lo) && v < lo) {
-            return make_error(
+            return make_error_raw(
                 ErrorCode::WidgetPropConstraintViolated,
                 "Property '" + desc.name + "' must be >= " + desc.min_value + ", got " + std::to_string(v));
         }
@@ -241,7 +241,7 @@ inline auto validate_prop<int>(const Json &j, const PropDescriptor &desc) -> Res
     if (!desc.max_value.empty()) {
         int hi = 0;
         if (parse_constraint_int(desc.max_value, hi) && v > hi) {
-            return make_error(
+            return make_error_raw(
                 ErrorCode::WidgetPropConstraintViolated,
                 "Property '" + desc.name + "' must be <= " + desc.max_value + ", got " + std::to_string(v));
         }
@@ -255,8 +255,8 @@ inline auto validate_prop<int>(const Json &j, const PropDescriptor &desc) -> Res
 template <>
 inline auto validate_prop<bool>(const Json &j, const PropDescriptor &desc) -> Result<bool> {
     if (!j.is_bool()) {
-        return make_error(ErrorCode::WidgetInvalidProp,
-                          "Property '" + desc.name + "' expects boolean, got " + json_type_name(j));
+        return make_error_raw(ErrorCode::WidgetInvalidProp,
+                              "Property '" + desc.name + "' expects boolean, got " + json_type_name(j));
     }
     return j.as_or<bool>(false);
 }
@@ -344,8 +344,8 @@ inline auto validate_prop<LocalizedString>(const Json &j, const PropDescriptor &
         return localizable_from_json(j);
     }
     if (!j.is_string()) {
-        return make_error(ErrorCode::WidgetInvalidProp,
-                          "Property '" + desc.name + "' expects string or $msg object, got " + json_type_name(j));
+        return make_error_raw(ErrorCode::WidgetInvalidProp,
+                              "Property '" + desc.name + "' expects string or $msg object, got " + json_type_name(j));
     }
     return LocalizedString{j.as_or<std::string>("")};
 }
@@ -360,20 +360,20 @@ inline auto validate_prop<Length>(const Json &j, const PropDescriptor & /*desc*/
         if (s == "auto" || s == "fill") {
             return json_to_length(j);
         }
-        return make_error(ErrorCode::WidgetInvalidProp, "Length string must be 'auto' or 'fill', got '" + s + "'");
+        return make_error_raw(ErrorCode::WidgetInvalidProp, "Length string must be 'auto' or 'fill', got '" + s + "'");
     }
     if (j.is_array() && j.size() == 2) {
         if (!j.at(1)->is_number()) {
-            return make_error(ErrorCode::WidgetInvalidProp, "Length value must be a number");
+            return make_error_raw(ErrorCode::WidgetInvalidProp, "Length value must be a number");
         }
         const auto v = j.at(1)->as_or<float>(0.0F);
         if (v < 0.0F) {
-            return make_error(ErrorCode::WidgetPropConstraintViolated,
-                              "Length value must be >= 0, got " + std::to_string(v));
+            return make_error_raw(ErrorCode::WidgetPropConstraintViolated,
+                                  "Length value must be >= 0, got " + std::to_string(v));
         }
         return json_to_length(j);
     }
-    return make_error(ErrorCode::WidgetInvalidProp, "Length expects 'auto'/'fill' string or [kind, value] array");
+    return make_error_raw(ErrorCode::WidgetInvalidProp, "Length expects 'auto'/'fill' string or [kind, value] array");
 }
 
 // ---- EdgeInsets 特化：对象类型检查，各字段 >= 0 ----
@@ -382,17 +382,18 @@ inline auto validate_prop<Length>(const Json &j, const PropDescriptor & /*desc*/
 template <>
 inline auto validate_prop<EdgeInsets>(const Json &j, const PropDescriptor & /*desc*/) -> Result<EdgeInsets> {
     if (!j.is_object()) {
-        return make_error(ErrorCode::WidgetInvalidProp, "EdgeInsets expects an object {left,top,right,bottom}");
+        return make_error_raw(ErrorCode::WidgetInvalidProp, "EdgeInsets expects an object {left,top,right,bottom}");
     }
     constexpr std::array<const char *, 4> fields = {"left", "top", "right", "bottom"};
     for (const char *f : fields) {
         if (j.contains(f)) {
             if (!j.at(f)->is_number()) {
-                return make_error(ErrorCode::WidgetInvalidProp, std::string("EdgeInsets.") + f + " must be a number");
+                return make_error_raw(ErrorCode::WidgetInvalidProp,
+                                      std::string("EdgeInsets.") + f + " must be a number");
             }
             if (j.at(f)->as_or<float>(0.0F) < 0.0F) {
-                return make_error(ErrorCode::WidgetPropConstraintViolated,
-                                  std::string("EdgeInsets.") + f + " must be >= 0");
+                return make_error_raw(ErrorCode::WidgetPropConstraintViolated,
+                                      std::string("EdgeInsets.") + f + " must be >= 0");
             }
         }
     }
@@ -413,7 +414,7 @@ auto validate_or_default(const Json &j, const PropDescriptor &desc, T fallback) 
     if (r) {
         return r.value();
     }
-    Diagnostics::degraded("Property '" + desc.name + "' is invalid: " + r.error().message, desc.name, r.error().code);
+    Diagnostics::degraded("Property '" + desc.name + "' is invalid: " + r.error().message, desc.name, r.error().code());
     return fallback;
 }
 
@@ -425,8 +426,8 @@ auto validate_or_default(const Json &j, const PropDescriptor &desc, T fallback) 
 /// @return 值合法为 true；类型不符或不在集合内为 false。
 inline auto validate_enum_string(const Json &j, const PropDescriptor &desc, Error &err_out) -> bool {
     if (!j.is_string()) {
-        err_out = make_error(ErrorCode::WidgetInvalidProp,
-                             "Enum property '" + desc.name + "' expects string, got " + json_type_name(j));
+        err_out = make_error_raw(ErrorCode::WidgetInvalidProp,
+                                 "Enum property '" + desc.name + "' expects string, got " + json_type_name(j));
         return false;
     }
     if (!desc.enum_values.empty()) {
@@ -443,8 +444,8 @@ inline auto validate_enum_string(const Json &j, const PropDescriptor &desc, Erro
             }
             expected += desc.enum_values[i];
         }
-        err_out = make_error(ErrorCode::WidgetInvalidProp,
-                             "Enum property '" + desc.name + "' got '" + s + "', expected one of: " + expected);
+        err_out = make_error_raw(ErrorCode::WidgetInvalidProp,
+                                 "Enum property '" + desc.name + "' got '" + s + "', expected one of: " + expected);
         return false;
     }
     return true;

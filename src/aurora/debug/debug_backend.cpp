@@ -68,9 +68,9 @@ auto capture(Surface &s, const std::string &path, CaptureSource src) -> Result<b
     (void)s;
     (void)path;
     (void)src;
-    return make_error(ErrorCode::GeneralNotSupported,
-                      "aurora::debug::capture: AURORA_ENABLE_DEBUG not enabled "
-                      "(build in Debug/RelWithDebInfo or set -DAURORA_ENABLE_DEBUG=ON)");
+    return make_error_raw(ErrorCode::GeneralNotSupported,
+                          "aurora::debug::capture: AURORA_ENABLE_DEBUG not enabled "
+                          "(build in Debug/RelWithDebInfo or set -DAURORA_ENABLE_DEBUG=ON)");
 #endif
 }
 

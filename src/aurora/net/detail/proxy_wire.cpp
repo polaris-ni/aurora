@@ -46,21 +46,21 @@ constexpr std::uint8_t AURORA_SOCKS_REP_ADDRESS_TYPE_NOT_SUPPORTED = 8;
 /// @param detail 现场细节（含阶段与实际字节 / 文本）。
 /// @return `net-proxy-protocol` 错误。
 auto protocol_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::NetProxyProtocol, std::string{detail});
+    return make_error_raw(ErrorCode::NetProxyProtocol, std::string{detail});
 }
 
 /// @brief 构造「端点不合 SOCKS5 地址编码」错误。
 /// @param detail 现场细节。
 /// @return `net-endpoint-invalid` 错误。
 auto endpoint_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::NetEndpointInvalid, std::string{detail});
+    return make_error_raw(ErrorCode::NetEndpointInvalid, std::string{detail});
 }
 
 /// @brief 百分号编码之外的凭据长度越界错误（凭据没处安放，属配置问题）。
 /// @param detail 现场细节。
 /// @return `net-proxy-config-invalid` 错误。
 auto config_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::NetProxyConfigInvalid, std::string{detail});
+    return make_error_raw(ErrorCode::NetProxyConfigInvalid, std::string{detail});
 }
 
 /// @brief 读一个无符号八位组。
@@ -450,9 +450,10 @@ auto parse_socks5_reply(std::string_view bytes, std::size_t max_head_bytes) -> R
 auto connect_tunnel_error(std::uint16_t status, std::string_view proxy, std::string_view target) -> Error {
     const auto context = "CONNECT " + std::string{target} + " via proxy " + std::string{proxy};
     if (status == 407) {
-        return make_error(ErrorCode::NetProxyAuthRequired, context + " answered 407 (proxy authentication required)");
+        return make_error_raw(ErrorCode::NetProxyAuthRequired,
+                              context + " answered 407 (proxy authentication required)");
     }
-    return make_error(ErrorCode::NetProxyUnreachable, context + " answered " + std::to_string(status));
+    return make_error_raw(ErrorCode::NetProxyUnreachable, context + " answered " + std::to_string(status));
 }
 
 auto socks5_error_for(std::uint8_t status, Socks5Phase phase, std::string_view proxy) -> Error {
@@ -461,28 +462,28 @@ auto socks5_error_for(std::uint8_t status, Socks5Phase phase, std::string_view p
     switch (phase) {
         case Socks5Phase::MethodSelection:
             if (status == AURORA_SOCKS_METHOD_NO_ACCEPTABLE) {
-                return make_error(ErrorCode::NetProxyAuthRequired,
-                                  "no offered SOCKS5 method was accepted by " + context +
-                                      " - this build offers only no-auth and username/password");
+                return make_error_raw(ErrorCode::NetProxyAuthRequired,
+                                      "no offered SOCKS5 method was accepted by " + context +
+                                          " - this build offers only no-auth and username/password");
             }
             if (status == AURORA_SOCKS_METHOD_CHALLENGE_HANDSHAKE) {
-                return make_error(
+                return make_error_raw(
                     ErrorCode::NetProxyUnsupported,
                     "SOCKS5 method selection picked the IETF reserved challenge-handshake method for " + context);
             }
-            return make_error(ErrorCode::NetProxyUnreachable,
-                              "unexpected SOCKS5 method selection reply from " + context);
+            return make_error_raw(ErrorCode::NetProxyUnreachable,
+                                  "unexpected SOCKS5 method selection reply from " + context);
         case Socks5Phase::Authentication:
-            return make_error(ErrorCode::NetProxyAuthRequired,
-                              "SOCKS5 username/password subnegotiation was refused by " + context);
+            return make_error_raw(ErrorCode::NetProxyAuthRequired,
+                                  "SOCKS5 username/password subnegotiation was refused by " + context);
         case Socks5Phase::Tunnel:
             if (status == AURORA_SOCKS_REP_COMMAND_NOT_SUPPORTED ||
                 status == AURORA_SOCKS_REP_ADDRESS_TYPE_NOT_SUPPORTED) {
-                return make_error(ErrorCode::NetProxyUnsupported, "SOCKS5 CONNECT cannot be served by " + context);
+                return make_error_raw(ErrorCode::NetProxyUnsupported, "SOCKS5 CONNECT cannot be served by " + context);
             }
-            return make_error(ErrorCode::NetProxyUnreachable, "SOCKS5 CONNECT was refused by " + context);
+            return make_error_raw(ErrorCode::NetProxyUnreachable, "SOCKS5 CONNECT was refused by " + context);
     }
-    return make_error(ErrorCode::NetProxyUnreachable, "SOCKS5 handshake failed for " + context);
+    return make_error_raw(ErrorCode::NetProxyUnreachable, "SOCKS5 handshake failed for " + context);
 }
 
 }  // namespace aurora::net::wire

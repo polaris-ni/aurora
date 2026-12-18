@@ -609,7 +609,7 @@ template <typename T>
             return checked.value();
         }
         Diagnostics::degraded("Property '" + entry.name + "' is invalid: " + checked.error().message, entry.name,
-                              checked.error().code);
+                              checked.error().code());
         return std::nullopt;
     } else {
         (void)entry;

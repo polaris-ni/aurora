@@ -15,7 +15,8 @@ namespace {
 }
 
 [[nodiscard]] auto decode_failed(const AssetMeta &meta, const Error &cause) -> Error {
-    return make_error(ErrorCode::AssetDecodeFailed, cause.message, ErrorParams{{"path", std::string(meta.path.str())}});
+    return make_error_raw(ErrorCode::AssetDecodeFailed,
+                          "Asset decode failed: '" + std::string(meta.path.str()) + "': " + cause.message);
 }
 
 [[nodiscard]] auto to_uint8_vector(std::span<const std::byte> bytes) -> std::vector<std::uint8_t> {

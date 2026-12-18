@@ -169,7 +169,7 @@ struct ConnectLog {
         std::scoped_lock lock(log.mutex);
         if (!result) {
             log.failed = true;
-            log.code = std::string{result.error().code};
+            log.code = std::string{result.error().code()};
             log.detail = result.error().message;
         } else {
             log.stream = std::move(result.value());

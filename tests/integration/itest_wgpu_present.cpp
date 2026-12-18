@@ -106,7 +106,7 @@ AURORA_TEST_CASE(gpu_wgpu_preference_routing) {
     auto created = au::create_window(opts);
     if (!created) {
         // 强制 GPU 栅格不可用：必须报 renderer-unavailable（不静默降级为软件/其他 GPU 路径）。
-        AURORA_TEST_CHECK_EQ(created.error().code, std::string{"renderer-unavailable"});
+        AURORA_TEST_CHECK_EQ(created.error().code(), std::string{"renderer-unavailable"});
         AURORA_TEST_SKIP(
             "no wgpu adapter: the forced-routing error branch "
             "is already covered by the code assertion above");
@@ -135,7 +135,7 @@ AURORA_TEST_CASE(wayland_host_gpu_routing_and_frames) {
     opts.renderer = au::RendererPreference::GpuWgpu;
     auto created = au::create_window(opts);
     if (!created) {
-        AURORA_TEST_CHECK_EQ(created.error().code, std::string{"renderer-unavailable"});
+        AURORA_TEST_CHECK_EQ(created.error().code(), std::string{"renderer-unavailable"});
         AURORA_TEST_SKIP("no Wayland session or no wgpu adapter, the Wayland GPU host has no instance to verify");
     }
     auto win = std::move(created.value());
@@ -183,7 +183,7 @@ AURORA_TEST_CASE(wayland_csd_decoration_replays_into_gpu_frame) {
     opts.style.decoration = au::DecorationPolicy::ClientSide;
     auto created = au::create_window(opts);
     if (!created) {
-        AURORA_TEST_CHECK_EQ(created.error().code, std::string{"renderer-unavailable"});
+        AURORA_TEST_CHECK_EQ(created.error().code(), std::string{"renderer-unavailable"});
         AURORA_TEST_SKIP(
             "no Wayland session or no wgpu adapter, "
             "the CSD decoration composition has no instance to verify");

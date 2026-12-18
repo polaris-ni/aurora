@@ -56,7 +56,7 @@ namespace {
 template <typename T>
 [[nodiscard]] auto sqlite_err(std::string_view op, int rc, sqlite3 *db) -> Result<T> {
     const char *msg = db ? sqlite3_errmsg(db) : nullptr;
-    return Result<T>{make_error(
+    return Result<T>{make_error_raw(
         ErrorCode::StorageIoError,
         std::string(op) + " failed: sqlite rc=" + std::to_string(rc) + (msg ? std::string(" (") + msg + ")" : ""))};
 }
@@ -169,7 +169,7 @@ auto SqliteBackend::close_connection() -> Result<void> {
 auto SqliteBackend::put_record(const std::string &id, const StorageRecord &rec) -> Result<void> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
+        return Result<void>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
     }
     std::string json_text;
     if (rec.encoding == StorageEncoding::Json) {
@@ -216,7 +216,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
         return Result<StorageRecord>{
-            make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
+            make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
     }
     sqlite3_stmt *stmt = nullptr;
     if (const int rc = sqlite3_prepare_v2(impl_->db,
@@ -231,7 +231,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     const int step = sqlite3_step(stmt);
     if (step == SQLITE_DONE) {
         sqlite3_finalize(stmt);
-        return Result<StorageRecord>{make_error(ErrorCode::StorageRecordNotFound, "Record does not exist: " + id)};
+        return Result<StorageRecord>{make_error_raw(ErrorCode::StorageRecordNotFound, "Record does not exist: " + id)};
     }
     if (step != SQLITE_ROW) {
         auto err = sqlite_err<StorageRecord>("get_record", step, impl_->db);
@@ -276,7 +276,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
         if (!parsed) {
             sqlite3_finalize(stmt);
             return Result<StorageRecord>{
-                make_error(ErrorCode::StorageRecordCorrupt, "Record JSON parse failed: " + id)};
+                make_error_raw(ErrorCode::StorageRecordCorrupt, "Record JSON parse failed: " + id)};
         }
         out.value().payload = std::move(parsed).value();
     }
@@ -287,7 +287,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
 auto SqliteBackend::remove(const std::string &id) -> Result<void> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
+        return Result<void>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
     }
     sqlite3_stmt *stmt = nullptr;
     if (const int rc = sqlite3_prepare_v2(impl_->db, "DELETE FROM aurora_records WHERE id=?1;", -1, &stmt, nullptr);
@@ -307,7 +307,7 @@ auto SqliteBackend::list() -> Result<std::vector<std::string>> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
         return Result<std::vector<std::string>>{
-            make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
+            make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
     }
     sqlite3_stmt *stmt = nullptr;
     if (const int rc = sqlite3_prepare_v2(impl_->db, "SELECT id FROM aurora_records;", -1, &stmt, nullptr);
@@ -331,7 +331,7 @@ auto SqliteBackend::list() -> Result<std::vector<std::string>> {
 auto SqliteBackend::contains(const std::string &id) -> Result<bool> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<bool>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
+        return Result<bool>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
     }
     sqlite3_stmt *stmt = nullptr;
     if (const int rc =
@@ -348,7 +348,7 @@ auto SqliteBackend::contains(const std::string &id) -> Result<bool> {
 auto SqliteBackend::clear() -> Result<void> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
+        return Result<void>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
     }
     int rc = SQLITE_OK;
     exec_simple(impl_->db, "DELETE FROM aurora_records;", &rc);
@@ -361,7 +361,7 @@ auto SqliteBackend::clear() -> Result<void> {
 auto SqliteBackend::transaction(const std::function<Result<void>(StorageBackend &)> &body) -> Result<void> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
+        return Result<void>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
     }
     int rc = SQLITE_OK;
     if (impl_->tx_depth == 0) {

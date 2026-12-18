@@ -56,7 +56,7 @@ AURORA_TEST_CASE(stb_load_missing_file_returns_not_found) {
     // 不存在的文件 → 失败，错误码为 "io-file-not-found"（无法打开文件）。
     const auto bad = aurora::Image::load("__no_such_file__.png");
     AURORA_TEST_CHECK_FALSE(bad.ok());
-    AURORA_TEST_CHECK_EQ(bad.error().code, std::string{"io-file-not-found"});
+    AURORA_TEST_CHECK_EQ(bad.error().code(), std::string{"io-file-not-found"});
 }
 
 AURORA_TEST_CASE(stb_load_empty_file_fails) {
@@ -71,7 +71,7 @@ AURORA_TEST_CASE(stb_load_garbage_content_fails_with_decode_error) {
     const std::string path = write_temp_file("stb_garbage.tmp.bin", "this is definitively not an image file");
     const auto bad = aurora::Image::load(path);
     AURORA_TEST_CHECK_FALSE(bad.ok());
-    AURORA_TEST_CHECK_EQ(bad.error().code, std::string{"io-image-decode-failed"});
+    AURORA_TEST_CHECK_EQ(bad.error().code(), std::string{"io-image-decode-failed"});
 }
 
 AURORA_TEST_CASE(stb_load_directory_fails_without_crash) {

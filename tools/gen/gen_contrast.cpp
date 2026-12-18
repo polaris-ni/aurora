@@ -263,8 +263,8 @@ auto main(int argc, char **argv) -> int {
     const auto parsed = aurora::cli::parse(build_spec(), argc, argv);
     if (!parsed) {
         std::string detail = parsed.error().message;
-        if (!parsed.error().suggestion.empty()) {
-            detail += " -- " + parsed.error().suggestion;
+        if (!parsed.error().hint().empty()) {
+            detail += " -- " + std::string{parsed.error().hint()};
         }
         AURORA_LOG_ERROR("contrast", detail);
         return 2;

@@ -101,12 +101,12 @@ auto install_backend(const std::vector<menu_bar_translate::FlatMenuItem> &items,
                      std::function<void(std::string)> on_click) -> Result<void> {
     @autoreleasepool {
         if ([NSThread isMainThread] == NO) {
-            return make_error(ErrorCode::NativeMenuInstallFailed,
-                              "native-menu-bar: NSMenu must be installed on the main thread");
+            return make_error_raw(ErrorCode::NativeMenuInstallFailed,
+                                  "native-menu-bar: NSMenu must be installed on the main thread");
         }
         NSApplication *app = [NSApplication sharedApplication];
         if (app == nil) {
-            return make_error(ErrorCode::NativeMenuInstallFailed, "native-menu-bar: NSApplication is unavailable");
+            return make_error_raw(ErrorCode::NativeMenuInstallFailed, "native-menu-bar: NSApplication is unavailable");
         }
         auto &self = menu_state();
         if (self.target == nil) {
@@ -119,7 +119,7 @@ auto install_backend(const std::vector<menu_bar_translate::FlatMenuItem> &items,
         // NOLINTNEXTLINE(clang-analyzer-optin.osx.cocoa.localizability.NonLocalizedStringChecker)
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Aurora"];
         if (menu == nil) {
-            return make_error(ErrorCode::NativeMenuInstallFailed, "native-menu-bar: NSMenu allocation failed");
+            return make_error_raw(ErrorCode::NativeMenuInstallFailed, "native-menu-bar: NSMenu allocation failed");
         }
         // 默认的自动启用会按 target/action 是否可用来覆盖显式 enabled，必须先关掉。
         [menu setAutoenablesItems:NO];
@@ -144,7 +144,8 @@ auto install_backend(const std::vector<menu_bar_translate::FlatMenuItem> &items,
             NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
             if (item == nil) {
                 [menu release];
-                return make_error(ErrorCode::NativeMenuInstallFailed, "native-menu-bar: NSMenuItem allocation failed");
+                return make_error_raw(ErrorCode::NativeMenuInstallFailed,
+                                      "native-menu-bar: NSMenuItem allocation failed");
             }
             [item setEnabled:(it.enabled ? YES : NO)];
             if (it.checkable) {

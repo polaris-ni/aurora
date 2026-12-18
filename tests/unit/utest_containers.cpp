@@ -314,7 +314,7 @@ AURORA_TEST_CASE(cross_axis_stretch_expands_child) {
 ///        （消息取自 Column::on_layout 的英文提示开头、where 为 layout）。
 auto has_column_baseline_notice(const std::vector<Diagnostic> &diags) -> bool {
     return std::ranges::any_of(diags, [](const auto &d) {
-        return std::string{d.where} == "layout" && std::string{d.message}.starts_with("The cross axis of Column");
+        return d.where() == "layout" && std::string{d.message}.starts_with("The cross axis of Column");
     });
 }
 

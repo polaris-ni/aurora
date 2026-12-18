@@ -88,7 +88,7 @@ AURORA_TEST_CASE(numeric_literal_short_circuits_before_the_hook) {
     std::atomic_int calls{0};
     HookScope scope([&calls](std::string_view, std::uint16_t) -> Result<std::vector<Endpoint>> {
         ++calls;
-        return make_error(ErrorCode::NetDnsFailed, "hook must not be reached");
+        return make_error_raw(ErrorCode::NetDnsFailed, "hook must not be reached");
     });
 
     const auto v4 = Resolver::lookup("127.0.0.1", 80);
@@ -132,7 +132,7 @@ AURORA_TEST_CASE(answers_are_deduplicated_in_first_seen_order) {
 
 AURORA_TEST_CASE(resolver_failure_and_empty_answer_both_fail_as_dns) {
     HookScope failure([](std::string_view, std::uint16_t) -> Result<std::vector<Endpoint>> {
-        return make_error(ErrorCode::NetDnsFailed, "host=svc.example, resolver code=8");
+        return make_error_raw(ErrorCode::NetDnsFailed, "host=svc.example, resolver code=8");
     });
     const auto failed = Resolver::lookup("svc.example", 443);
     AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(failed));

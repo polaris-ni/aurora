@@ -114,15 +114,15 @@ namespace {
 
 /// @brief pointer 语法非法（非空且不以 `/` 开头）。
 [[nodiscard]] auto syntax_error(std::string_view pointer) -> Error {
-    return make_error(ErrorCode::JsonParseError, "invalid JSON Pointer '" + std::string(pointer) + "'", ErrorParams{},
-                      std::string("A non-empty JSON Pointer must start with '/' (RFC 6901)."));
+    return make_error_raw(ErrorCode::JsonParseError, "invalid JSON Pointer '" + std::string(pointer) + "'",
+                          {.hint = std::string("A non-empty JSON Pointer must start with '/' (RFC 6901).")});
 }
 
 /// @brief 段无法应用于当前值（对非容器取子项 / 对数组用非数字段 / 索引越界）。
 [[nodiscard]] auto segment_error(std::string_view pointer, std::string_view detail) -> Error {
-    return make_error(ErrorCode::JsonTypeMismatch,
-                      "JSON Pointer '" + std::string(pointer) + "' cannot address a value: " + std::string(detail),
-                      ErrorParams{}, std::string("Check the targeted value's type and the array index in range."));
+    return make_error_raw(ErrorCode::JsonTypeMismatch,
+                          "JSON Pointer '" + std::string(pointer) + "' cannot address a value: " + std::string(detail),
+                          {.hint = std::string("Check the targeted value's type and the array index in range.")});
 }
 
 }  // namespace
@@ -238,8 +238,8 @@ auto resolve_for_write(Value &root, std::string_view pointer) -> Result<Value *>
 
 auto erase_pointer(Value &root, std::string_view pointer) -> Result<bool> {
     if (pointer.empty()) {
-        return make_error(ErrorCode::JsonParseError, std::string("cannot erase the JSON document root"), ErrorParams{},
-                          std::string("A pointer that selects the root has no member to remove."));
+        return make_error_raw(ErrorCode::JsonParseError, std::string("cannot erase the JSON document root"),
+                              {.hint = std::string("A pointer that selects the root has no member to remove.")});
     }
     if (pointer[0] != '/') {
         return syntax_error(pointer);

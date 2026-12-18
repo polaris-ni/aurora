@@ -7,14 +7,15 @@
 //   3) the "error_codes" section of aurora_api.json (machine-readable contract)
 //
 // Usage: gen_error_codes <errors.toml> <error_codes.gen.h> <ERROR_CATALOG.md> <aurora_api.json>
-// All four paths are required: output paths that default to the source tree would bypass the
-// generate_error_codes target's clang-format step and leave unformatted content in version control.
+// All four paths are required so the CMake target controls staging and output locations; the emitted
+// header is already formatted as a fixed point of the repo .clang-format.
 //
 // Note: this tool is a build-time generator; it does not link the Aurora widget/backend layers and does not
 //       depend on Aurora UI headers — it only uses the standard library and the aurora core/json headers.
 // ============================================================================
 #include <aurora/widget/props_io.h>
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <fstream>
@@ -223,6 +224,167 @@ auto cpp_escape(const std::string &s) -> std::string {
     return out;
 }
 
+// .clang-format ColumnLimit; the generator emits already-formatted code so a missing clang-format does not
+// change the checked-in header byte-for-byte.
+constexpr std::size_t AURORA_COLUMN_LIMIT = 120;
+
+auto escaped_width(std::string_view s) -> std::size_t {
+    std::size_t width = 0;
+    for (const char c : s) {
+        switch (c) {
+            case '\\':
+            case '"':
+            case '\n':
+            case '\t':
+            case '\r':
+                width += 2;
+                break;
+            default:
+                width += 1;
+                break;
+        }
+    }
+    return width;
+}
+
+// Split a string into chunks no wider than `budget` (not counting the quotes and the trailing comma).
+// Splits happen after spaces so concatenating the chunks reproduces the original value exactly.
+auto wrap_string_chunks(const std::string &value, std::size_t budget) -> std::vector<std::string> {
+    std::vector<std::string> chunks;
+    std::string current;
+    auto flush = [&]() {
+        if (!current.empty()) {
+            chunks.push_back(current);
+            current.clear();
+        }
+    };
+    std::size_t pos = 0;
+    while (pos < value.size()) {
+        const std::size_t space = value.find(' ', pos);
+        const std::size_t end = space == std::string::npos ? value.size() : space + 1;
+        std::string token = value.substr(pos, end - pos);
+        pos = end;
+        while (!token.empty() && escaped_width(current + token) > budget) {
+            if (!current.empty()) {
+                flush();
+                continue;
+            }
+            // A single token longer than the line budget is split at a UTF-8 boundary so no line overflows.
+            std::size_t take = 0;
+            while (take < token.size() && escaped_width(token.substr(0, take + 1)) <= budget) {
+                ++take;
+            }
+            if (take == 0) {
+                take = 1;
+            }
+            while (take > 0 && take < token.size() && (static_cast<unsigned char>(token.at(take)) & 0xC0U) == 0x80U) {
+                --take;
+            }
+            current = token.substr(0, take);
+            token.erase(0, take);
+            flush();
+        }
+        current += token;
+    }
+    flush();
+    if (chunks.empty()) {
+        chunks.emplace_back();
+    }
+    // The final chunk also carries the trailing comma; move its last word to a new chunk if that would
+    // exceed the column limit.
+    while (!chunks.empty() && escaped_width(chunks.back()) + 1 > budget) {
+        std::string &last = chunks.back();
+        std::size_t split = last.find_last_of(' ');
+        if (!last.empty() && last.back() == ' ') {
+            split = last.size() <= 1 ? std::string::npos : last.find_last_of(' ', last.size() - 2);
+        }
+        if (split == std::string::npos || split + 1 >= last.size()) {
+            break;
+        }
+        std::string moved = last.substr(split + 1);
+        last.erase(split + 1);
+        chunks.push_back(std::move(moved));
+    }
+    return chunks;
+}
+
+// Emit a designated string field wrapped into adjacent string literals that fit the column limit.
+// clang-format breaks after '=' when that does not increase the line count; mirror that choice so the
+// generated header is already a fixed point of clang-format.
+auto emit_wrapped_field(std::ostringstream &o, std::string_view field, const std::string &value) -> void {
+    const std::string inline_prefix = "            ." + std::string(field) + " = ";
+    const std::string eq_prefix = "                ";
+    const std::string continuation(inline_prefix.size(), ' ');
+    const auto inline_chunks = wrap_string_chunks(value, AURORA_COLUMN_LIMIT - inline_prefix.size() - 2);
+    const auto eq_chunks = wrap_string_chunks(value, AURORA_COLUMN_LIMIT - eq_prefix.size() - 2);
+    const bool eq_break = 1 + eq_chunks.size() <= inline_chunks.size();
+    if (eq_break) {
+        o << "            ." << field << " =\n";
+    }
+    const auto &chunks = eq_break ? eq_chunks : inline_chunks;
+    for (std::size_t i = 0; i < chunks.size(); ++i) {
+        const bool last = i + 1 == chunks.size();
+        if (!eq_break && i == 0) {
+            o << inline_prefix;
+        } else {
+            o << (eq_break ? eq_prefix : continuation);
+        }
+        o << '"' << cpp_escape(chunks.at(i)) << '"' << (last ? ",\n" : "\n");
+    }
+}
+
+// Emit an enum member; long documentation comments wrap the same way clang-format does (break after '=').
+auto emit_enum_member(std::ostringstream &o, const std::string &name, std::size_t value, const char *doc) -> void {
+    const std::string line = "    " + name + " = " + std::to_string(value) + ",  ///< " + doc;
+    if (line.size() <= AURORA_COLUMN_LIMIT) {
+        o << line << "\n";
+    } else {
+        o << "    " << name << " =\n        " << value << ",  ///< " << doc << "\n";
+    }
+}
+
+// Emit simple table accessor as one line when it fits clang-format's ColumnLimit, otherwise keep the body
+// on its own lines (matching clang-format's AllowShortFunctionsOnASingleLine behaviour).
+auto emit_accessor(std::ostringstream &o, const std::string &name, const std::string &ret_type,
+                   const std::string &field) -> void {
+    const std::string body = "AURORA_ERROR_TABLE.at(static_cast<std::size_t>(c))." + field + ";";
+    const std::string one_line = "constexpr auto " + name + "(ErrorCode c) -> " + ret_type + " { return " + body + " }";
+    if (one_line.size() <= AURORA_COLUMN_LIMIT) {
+        o << one_line << "\n";
+    } else {
+        o << "constexpr auto " << name << "(ErrorCode c) -> " << ret_type << " {\n"
+          << "    return " << body << "\n}\n";
+    }
+}
+
+// Emit the sorted index table in the same balanced column grid clang-format uses for numeric initializer
+// lists: rows = ceil(n / max_columns), columns = ceil(n / rows), numbers padded to a global digit width.
+auto emit_slug_order(std::ostringstream &o, const std::vector<std::size_t> &order) -> void {
+    if (order.empty()) {
+        return;
+    }
+    const std::size_t max_value = *std::max_element(order.begin(), order.end());
+    const std::size_t digits = std::to_string(max_value).size();
+    const std::size_t cell_width = digits + 2;
+    const std::size_t indent = 4;
+    const std::size_t max_columns = std::max<std::size_t>(1, (AURORA_COLUMN_LIMIT - indent + 1) / cell_width);
+    const std::size_t rows = (order.size() + max_columns - 1) / max_columns;
+    const std::size_t columns = (order.size() + rows - 1) / rows;
+    for (std::size_t row = 0; row < rows; ++row) {
+        const std::size_t begin = row * columns;
+        const std::size_t end = std::min(order.size(), begin + columns);
+        o << std::string(indent, ' ');
+        for (std::size_t i = begin; i < end; ++i) {
+            const std::string number = std::to_string(order.at(i));
+            o << number << ',';
+            if (i + 1 < end) {
+                o << std::string(cell_width - number.size() - 1, ' ');
+            }
+        }
+        o << "\n";
+    }
+}
+
 // capitalize the first letter (ErrorSeverity names are single-segment words, so no per-case exceptions apply)
 auto capitalize(const std::string &s) -> std::string {
     if (s.empty()) {
@@ -363,6 +525,7 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "#include <string>\n"
          "#include <string_view>\n"
          "#include <unordered_map>\n\n"
+         "#include \"aurora/core/aurora_assert.h\"\n\n"
          "namespace aurora {\n\n"
          "/// @brief key-value table of error args (message template {key} rendered from it)\n"
          "using ErrorParams = std::unordered_map<std::string, std::string>;\n\n";
@@ -372,7 +535,7 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "///        underlying value order and the codespec/errors.toml entry order.\n"
          "enum class ErrorDomain : std::uint8_t {\n";
     for (size_t i = 0; i < std::size(AURORA_DOMAINS); ++i) {
-        o << "    " << AURORA_DOMAIN_NAMES.at(i) << " = " << i << ",   ///< " << AURORA_DOMAIN_DOC.at(i) << "\n";
+        emit_enum_member(o, AURORA_DOMAIN_NAMES.at(i), i, AURORA_DOMAIN_DOC.at(i));
     }
     o << "};\n\n";
 
@@ -383,7 +546,7 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "///        judgement of whoever added the row.\n"
          "enum class ErrorKind : std::uint8_t {\n";
     for (size_t i = 0; i < std::size(AURORA_KINDS); ++i) {
-        o << "    " << AURORA_KIND_NAMES.at(i) << " = " << i << ",   ///< " << AURORA_KIND_DOC.at(i) << "\n";
+        emit_enum_member(o, AURORA_KIND_NAMES.at(i), i, AURORA_KIND_DOC.at(i));
     }
     o << "};\n\n";
 
@@ -392,15 +555,14 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "else as Warn).\n"
          "enum class ErrorSeverity : std::uint8_t {\n";
     for (size_t i = 0; i < std::size(AURORA_SEVERITIES); ++i) {
-        o << "    " << capitalize(AURORA_SEVERITIES.at(i)) << " = " << i << ",    ///< " << AURORA_SEVERITY_DOC.at(i)
-          << "\n";
+        emit_enum_member(o, capitalize(AURORA_SEVERITIES.at(i)), i, AURORA_SEVERITY_DOC.at(i));
     }
     o << "};\n\n";
 
     // ErrorCode
     o << "/// @brief one enumerator per entry of codespec/errors.toml; the numeric value is the row index in "
          "AURORA_ERROR_TABLE.\n"
-         "enum class ErrorCode : std::uint16_t { // NOLINT(*-enum-size)\n";
+         "enum class ErrorCode : std::uint16_t {  // NOLINT(*-enum-size)\n";
     for (size_t i = 0; i < e.size(); ++i) {
         // 尾注长度受 clang-format ColumnLimit(120) 约束：超预算会回折成悬挂行，故只保留 slug。
         const std::string head = "    " + e.at(i).enum_name + " = " + std::to_string(i) + ",  ///< ";
@@ -415,15 +577,15 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
     // ErrorMeta
     o << "/// @brief static metadata row of one error code (everything the catalog knows about it).\n"
          "struct ErrorMeta {\n"
-         "    ErrorCode code;                 ///< enumerator of this row\n"
-         "    std::string_view ident;         ///< C++ identifier, e.g. \"NavDepthExceeded\" (debug use)\n"
-         "    std::string_view slug;          ///< frozen external code, e.g. \"nav-depth-exceeded\"\n"
-         "    ErrorDomain domain;             ///< subsystem to look in\n"
-         "    ErrorKind kind;                 ///< nature of the failure\n"
-         "    ErrorSeverity severity;         ///< declared severity\n"
-         "    bool retryable;                 ///< whether re-running the operation may succeed\n"
-         "    std::string_view message_tpl;   ///< contains {placeholder}\n"
-         "    std::string_view hint;          ///< remediation advice, empty when none is declared\n"
+         "    ErrorCode code;  ///< enumerator of this row\n"
+         "    std::string_view ident;  ///< C++ identifier, e.g. \"NavDepthExceeded\" (debug use)\n"
+         "    std::string_view slug;  ///< frozen external code, e.g. \"nav-depth-exceeded\"\n"
+         "    ErrorDomain domain;  ///< subsystem to look in\n"
+         "    ErrorKind kind;  ///< nature of the failure\n"
+         "    ErrorSeverity severity;  ///< declared severity\n"
+         "    bool retryable;  ///< whether re-running the operation may succeed\n"
+         "    std::string_view message_tpl;  ///< contains {placeholder}\n"
+         "    std::string_view hint;  ///< remediation advice, empty when none is declared\n"
          "};\n\n";
 
     // AURORA_ERROR_TABLE: the raw table is carried directly by aggregate initialization of
@@ -441,59 +603,84 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
           << "            .domain = ErrorDomain::" << cpp_name_for(domain, AURORA_DOMAINS, AURORA_DOMAIN_NAMES) << ",\n"
           << "            .kind = ErrorKind::" << cpp_name_for(kind, AURORA_KINDS, AURORA_KIND_NAMES) << ",\n"
           << "            .severity = ErrorSeverity::" << capitalize(severity) << ",\n"
-          << "            .retryable = " << (retryable ? "true" : "false") << ",\n"
-          << "            .message_tpl = \"" << cpp_escape(message) << "\",\n"
-          << "            .hint = \"" << cpp_escape(hint) << "\",\n"
-          << "        },\n";
+          << "            .retryable = " << (retryable ? "true" : "false") << ",\n";
+        emit_wrapped_field(o, "message_tpl", message);
+        emit_wrapped_field(o, "hint", hint);
+        o << "        },\n";
     }
-    o << "  },\n};\n\n";
+    o << "    },\n};\n\n";
+
+    // Slug 索引：按 slug 升序保存表下标，find_error_by_slug 二分 O(log N) 查表；
+    // 生成期排序保证与 AURORA_ERROR_TABLE 声明顺序解耦（errors.toml 可重排/增删条目）。
+    std::vector<std::size_t> slug_order(e.size());
+    for (std::size_t i = 0; i < e.size(); ++i) {
+        slug_order[i] = i;
+    }
+    std::sort(slug_order.begin(), slug_order.end(),
+              [&](std::size_t a, std::size_t b) { return e[a].slug < e[b].slug; });
+    o << "namespace detail {\n\n"
+         "/// @brief AURORA_ERROR_TABLE indices sorted ascending by frozen slug for binary-search lookup.\n"
+         "inline constexpr std::array<std::size_t, "
+      << e.size() << "> AURORA_ERROR_SLUG_ORDER = {\n";
+    emit_slug_order(o, slug_order);
+    o << "};\n\n}  // namespace detail\n\n";
 
     // helpers
     o << "/// @brief number of declared error codes.\n"
          "/// @return rows in AURORA_ERROR_TABLE.\n"
          "constexpr auto error_count() -> std::size_t { return std::size(AURORA_ERROR_TABLE); }\n\n"
+         "/// @brief look up the metadata row of a frozen external slug.\n"
+         "/// @param[in] slug frozen external error code as declared in errors.toml.\n"
+         "/// @return pointer to the matching row in AURORA_ERROR_TABLE, or nullptr when the slug is unknown.\n"
+         "[[nodiscard]] constexpr auto find_error_by_slug(std::string_view slug) -> const ErrorMeta * {\n"
+         "    std::size_t lo = 0;\n"
+         "    std::size_t hi = detail::AURORA_ERROR_SLUG_ORDER.size();\n"
+         "    while (lo < hi) {\n"
+         "        const std::size_t mid = lo + ((hi - lo) / 2);\n"
+         "        const auto &row = AURORA_ERROR_TABLE.at(detail::AURORA_ERROR_SLUG_ORDER.at(mid));\n"
+         "        if (row.slug < slug) {\n"
+         "            lo = mid + 1;\n"
+         "        } else {\n"
+         "            hi = mid;\n"
+         "        }\n"
+         "    }\n"
+         "    if (lo < detail::AURORA_ERROR_SLUG_ORDER.size()) {\n"
+         "        const auto &row = AURORA_ERROR_TABLE.at(detail::AURORA_ERROR_SLUG_ORDER.at(lo));\n"
+         "        if (row.slug == slug) {\n"
+         "            return &row;\n"
+         "        }\n"
+         "    }\n"
+         "    return nullptr;\n"
+         "}\n\n"
          "/// @brief frozen external code of an error.\n"
          "/// @param[in] c error code to look up.\n"
-         "/// @return slug as declared in errors.toml.\n"
-         "constexpr auto slug(ErrorCode c) -> std::string_view {\n"
-         "    return AURORA_ERROR_TABLE.at(static_cast<std::size_t>(c)).slug;\n"
-         "}\n"
-         "/// @brief subsystem an error code belongs to.\n"
+         "/// @return slug as declared in errors.toml.\n";
+    emit_accessor(o, "slug", "std::string_view", "slug");
+    o << "/// @brief subsystem an error code belongs to.\n"
          "/// @param[in] c error code to look up.\n"
-         "/// @return declared domain.\n"
-         "constexpr auto domain(ErrorCode c) -> ErrorDomain {\n"
-         "    return AURORA_ERROR_TABLE.at(static_cast<std::size_t>(c)).domain;\n"
-         "}\n"
-         "/// @brief failure nature of an error code.\n"
+         "/// @return declared domain.\n";
+    emit_accessor(o, "domain", "ErrorDomain", "domain");
+    o << "/// @brief failure nature of an error code.\n"
          "/// @param[in] c error code to look up.\n"
-         "/// @return declared kind.\n"
-         "constexpr auto kind(ErrorCode c) -> ErrorKind {\n"
-         "    return AURORA_ERROR_TABLE.at(static_cast<std::size_t>(c)).kind;\n"
-         "}\n"
-         "/// @brief declared severity of an error code.\n"
+         "/// @return declared kind.\n";
+    emit_accessor(o, "kind", "ErrorKind", "kind");
+    o << "/// @brief declared severity of an error code.\n"
          "/// @param[in] c error code to look up.\n"
-         "/// @return declared severity.\n"
-         "constexpr auto severity(ErrorCode c) -> ErrorSeverity {\n"
-         "    return AURORA_ERROR_TABLE.at(static_cast<std::size_t>(c)).severity;\n"
-         "}\n"
-         "/// @brief whether re-running the failed operation may succeed.\n"
+         "/// @return declared severity.\n";
+    emit_accessor(o, "severity", "ErrorSeverity", "severity");
+    o << "/// @brief whether re-running the failed operation may succeed.\n"
          "/// @param[in] c error code to look up.\n"
-         "/// @return declared retryable flag.\n"
-         "constexpr auto retryable(ErrorCode c) -> bool {\n"
-         "    return AURORA_ERROR_TABLE.at(static_cast<std::size_t>(c)).retryable;\n"
-         "}\n"
-         "/// @brief remediation advice of an error code.\n"
+         "/// @return declared retryable flag.\n";
+    emit_accessor(o, "retryable", "bool", "retryable");
+    o << "/// @brief remediation advice of an error code.\n"
          "/// @param[in] c error code to look up.\n"
-         "/// @return hint text, empty when none is declared.\n"
-         "constexpr auto hint_of(ErrorCode c) -> std::string_view {\n"
-         "    return AURORA_ERROR_TABLE.at(static_cast<std::size_t>(c)).hint;\n"
-         "}\n"
-         "/// @brief debug-only textual identifier of an error code.\n"
+         "/// @return hint text, empty when none is declared.\n";
+    emit_accessor(o, "hint_of", "std::string_view", "hint");
+    o << "/// @brief debug-only textual identifier of an error code.\n"
          "/// @param[in] c error code to look up.\n"
-         "/// @return C++ identifier; it may change on rename, so it is not an external contract.\n"
-         "constexpr auto to_string(ErrorCode c) -> std::string_view {\n"
-         "    return AURORA_ERROR_TABLE.at(static_cast<std::size_t>(c)).ident;\n"
-         "}\n\n";
+         "/// @return C++ identifier; it may change on rename, so it is not an external contract.\n";
+    emit_accessor(o, "to_string", "std::string_view", "ident");
+    o << "\n";
 
     // to_string for domain/kind/severity (kebab)
     o << "/// @brief kebab-case name of an error domain.\n"
@@ -502,8 +689,8 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "constexpr auto to_string(ErrorDomain d) -> std::string_view {\n"
          "    switch (d) {\n";
     for (size_t i = 0; i < std::size(AURORA_DOMAINS); ++i) {
-        o << "        case ErrorDomain::" << AURORA_DOMAIN_NAMES.at(i) << ": return \"" << AURORA_DOMAINS.at(i)
-          << "\";\n";
+        o << "        case ErrorDomain::" << AURORA_DOMAIN_NAMES.at(i) << ":\n            return \""
+          << AURORA_DOMAINS.at(i) << "\";\n";
     }
     o << "    }\n    return \"unknown\";\n}\n\n";
 
@@ -516,7 +703,8 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "constexpr auto to_string(ErrorKind k) -> std::string_view {\n"
          "    switch (k) {\n";
     for (size_t i = 0; i < std::size(AURORA_KINDS); ++i) {
-        o << "        case ErrorKind::" << AURORA_KIND_NAMES.at(i) << ": return \"" << AURORA_KINDS.at(i) << "\";\n";
+        o << "        case ErrorKind::" << AURORA_KIND_NAMES.at(i) << ":\n            return \"" << AURORA_KINDS.at(i)
+          << "\";\n";
     }
     o << "    }\n    return \"unknown\";\n}\n\n";
 
@@ -526,7 +714,7 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "constexpr auto to_string(ErrorSeverity s) -> std::string_view {\n"
          "    switch (s) {\n";
     for (const auto *const i : AURORA_SEVERITIES) {
-        o << "        case ErrorSeverity::" << capitalize(i) << ": return \"" << i << "\";\n";
+        o << "        case ErrorSeverity::" << capitalize(i) << ":\n            return \"" << i << "\";\n";
     }
     o << "    }\n    return \"error\";\n}\n\n";
 
@@ -534,8 +722,9 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
     o << "/// @brief render a message template, substituting {key} occurrences from params.\n"
          "/// @param[in] tpl message template as declared in errors.toml.\n"
          "/// @param[in] params key-value table supplying the substitutions.\n"
-         "/// @return rendered text; a {key} missing from params is kept verbatim.\n"
-         "inline auto format_message(std::string_view tpl, const ErrorParams& params) -> std::string {\n"
+         "/// @return rendered text; a {key} missing from params triggers AURORA_ASSERT in debug builds and is kept\n"
+         "///         verbatim in release builds.\n"
+         "inline auto format_message(std::string_view tpl, const ErrorParams &params) -> std::string {\n"
          "    std::string out;\n"
          "    out.reserve(tpl.size());\n"
          "    for (std::size_t i = 0; i < tpl.size(); ++i) {\n"
@@ -544,6 +733,10 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "            if (j != std::string_view::npos) {\n"
          "                std::string_view key = tpl.substr(i + 1, j - i - 1);\n"
          "                auto it = params.find(std::string(key));\n"
+         "                AURORA_ASSERT(it != params.end(),\n"
+         "                              std::string(\"format_message: missing placeholder param '\") + "
+         "std::string(key) + "
+         "\"'\");\n"
          "                if (it != params.end()) {\n"
          "                    out += it->second;\n"
          "                    i = j;\n"
@@ -556,7 +749,7 @@ auto gen_header(const std::vector<ErrorEntry> &e) -> std::string {
          "    return out;\n"
          "}\n\n";
 
-    o << "} // namespace aurora\n";
+    o << "}  // namespace aurora\n";
     return o.str();
 }
 
@@ -616,10 +809,8 @@ void write_file(const std::string &path, const std::string &content) {
 // This tool intentionally uses exceptions (e.g. try/catch around json parsing in main, std::string allocation,
 // ofstream failures), so main should not be forced to noexcept; hence exception-escape is suppressed.
 auto main(int argc, char **argv) -> int {  // NOLINT(bugprone-exception-escape)
-    // 四个路径一律要求显式给出。曾允许省略并默认写 `include/aurora/core/error_codes.gen.h` 等
-    // 源码树文件：那条路径绕过了 generate_error_codes 的 clang-format 步骤（生成器自己写出的是
-    // 单行超长形态），把未排版产物直接留在版控文件里，之后任何一次外部格式化都会把它折成非仓库
-    // 风格并把 check_doc_comments / format-check 弄红。细则见 cmake/AuroraTools.cmake 的生成注释。
+    // 四个路径一律要求显式给出，避免绕过 generate_error_codes 的暂存 / copy_if_different 流程直接把产物写进
+    // 源码树；生成的头文件本身已按仓库 .clang-format 排好（clang-format 运行零差异），路径仍由构建系统统一控制。
     if (argc < 5) {
         err("usage: gen_error_codes <errors.toml> <error_codes.gen.h> <ERROR_CATALOG.md> <aurora_api.json>");
         err("refusing to write generator outputs without explicit paths");

@@ -197,8 +197,8 @@ class Stub final {
     const auto seq_value = seq != nullptr ? seq->as_int() : std::nullopt;
     const auto quote_value = quote != nullptr ? quote->as_string() : std::nullopt;
     if (!seq_value || !quote_value) {
-        return aurora::Result<Quote>{
-            aurora::make_error(aurora::ErrorCode::JsonTypeMismatch, "reply carries neither seq nor quote: " + text)};
+        return aurora::Result<Quote>{aurora::make_error_raw(aurora::ErrorCode::JsonTypeMismatch,
+                                                            "reply carries neither seq nor quote: " + text)};
     }
     return aurora::Result<Quote>{Quote{
         .text = std::string{*quote_value},
@@ -250,7 +250,7 @@ auto main() -> int {
         }
         const auto failure = resource.error();
         if (failure) {
-            show("failed: " + failure->code + " - " + failure->message);
+            show("failed: " + std::string{failure->code()} + " - " + failure->message);
             return;
         }
         show("no outcome in this snapshot");  // 兜底：三态之外的读取顺序不该出现

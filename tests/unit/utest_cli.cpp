@@ -162,7 +162,7 @@ AURORA_TEST_CASE(unknown_long_option_reports_did_you_mean) {
     AURORA_TEST_REQUIRE_FALSE(parsed);
     AURORA_TEST_CHECK(code_of(parsed.error()) == au::ErrorCode::CliUnknownOption);
     AURORA_TEST_CHECK_THAT(parsed.error().message, au::testing::matchers::has_substr("--widht"));
-    AURORA_TEST_CHECK_THAT(parsed.error().suggestion, au::testing::matchers::has_substr("--width"));
+    AURORA_TEST_CHECK_THAT(parsed.error().hint(), au::testing::matchers::has_substr("--width"));
 }
 
 AURORA_TEST_CASE(unknown_short_option_is_rejected) {
@@ -190,7 +190,7 @@ AURORA_TEST_CASE(choice_outside_vocabulary_is_rejected) {
     const auto parsed = run(Tokens{"--mode", "turbo"});
     AURORA_TEST_REQUIRE_FALSE(parsed);
     AURORA_TEST_CHECK(code_of(parsed.error()) == au::ErrorCode::CliChoiceInvalid);
-    AURORA_TEST_CHECK_THAT(parsed.error().suggestion, au::testing::matchers::has_substr("fast"));
+    AURORA_TEST_CHECK_THAT(parsed.error().hint(), au::testing::matchers::has_substr("fast"));
 }
 
 AURORA_TEST_CASE(numeric_value_outside_declared_range_is_rejected) {
@@ -294,7 +294,7 @@ AURORA_TEST_CASE(unknown_subcommand_lists_candidates) {
     const auto parsed = cli::parse(strict_spec(), Tokens{"rnder"});
     AURORA_TEST_REQUIRE_FALSE(parsed);
     AURORA_TEST_CHECK(code_of(parsed.error()) == au::ErrorCode::CliUnknownSubcommand);
-    AURORA_TEST_CHECK_THAT(parsed.error().suggestion, au::testing::matchers::has_substr("deploy"));
+    AURORA_TEST_CHECK_THAT(parsed.error().hint(), au::testing::matchers::has_substr("deploy"));
 }
 
 AURORA_TEST_CASE(variadic_positional_absorbs_tokens_that_are_not_subcommand_names) {
@@ -499,9 +499,9 @@ AURORA_TEST_CASE(error_payload_carries_slug_and_machine_fields) {
     const auto parsed = run(Tokens{"--mode", "turbo"});
     AURORA_TEST_REQUIRE_FALSE(parsed);
     const auto &error = parsed.error();
-    AURORA_TEST_CHECK_EQ(error.code, "cli-choice-invalid");
-    AURORA_TEST_CHECK(error.domain == au::ErrorDomain::Cli);
-    AURORA_TEST_CHECK(error.kind == au::ErrorKind::Invalid);
+    AURORA_TEST_CHECK_EQ(error.code(), "cli-choice-invalid");
+    AURORA_TEST_CHECK(error.domain() == au::ErrorDomain::Cli);
+    AURORA_TEST_CHECK(error.kind() == au::ErrorKind::Invalid);
     AURORA_TEST_CHECK_THAT(error.to_json(), au::testing::matchers::has_substr("cli-choice-invalid"));
 }
 

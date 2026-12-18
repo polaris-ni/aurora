@@ -1283,7 +1283,7 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
     const std::string doc(buf.begin(), buf.end());
     const auto svg_pos = doc.find("<svg");
     if (svg_pos == std::string::npos) {
-        return make_error(ErrorCode::IOParseFailed, "load_image_svg: not an SVG document (no <svg> root)");
+        return make_error_raw(ErrorCode::IOParseFailed, "load_image_svg: not an SVG document (no <svg> root)");
     }
     // 根标签属性段
     const auto svg_end = doc.find('>', svg_pos);
@@ -1312,13 +1312,13 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
         vb_y = 0.0F;
     }
     if (vb_w <= 0.0F || vb_h <= 0.0F) {
-        return make_error(ErrorCode::LayoutInvalidConstraints, "load_image_svg: invalid intrinsic size");
+        return make_error_raw(ErrorCode::LayoutInvalidConstraints, "load_image_svg: invalid intrinsic size");
     }
 
     const int out_w = target_w > 0 ? target_w : static_cast<int>(std::lround(vb_w));
     const int out_h = target_h > 0 ? target_h : static_cast<int>(std::lround(vb_h));
     if (out_w <= 0 || out_h <= 0 || out_w > 8192 || out_h > 8192) {
-        return make_error(ErrorCode::LayoutSizeOutOfConstraints, "load_image_svg: output size out of range");
+        return make_error_raw(ErrorCode::LayoutSizeOutOfConstraints, "load_image_svg: output size out of range");
     }
 
     // 解析全部支持的形状标签（文档序 = 绘制序）；`<g>` 维护样式与变换的继承栈
@@ -1373,7 +1373,7 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
         for (Shape &shape : produced) {
             shapes.push_back(std::move(shape));
             if (shapes.size() > AURORA_MAX_SVG_SHAPES) {
-                return make_error(ErrorCode::IOParseFailed, "load_image_svg: too many shapes (limit 4096)");
+                return make_error_raw(ErrorCode::IOParseFailed, "load_image_svg: too many shapes (limit 4096)");
             }
         }
     }

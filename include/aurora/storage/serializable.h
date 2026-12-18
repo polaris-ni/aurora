@@ -82,7 +82,7 @@ auto migrate_storage(std::uint32_t /*old_version*/, const T * /*tag*/, StorageBy
 ///       本模板，故两种形态都接得上。
 template <typename T>
 auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, const json::Value & /*j*/) -> Result<json::Value> {
-    return Result<json::Value>{make_error(
+    return Result<json::Value>{make_error_raw(
         ErrorCode::StorageVersionUnsupported,
         "record version " + std::to_string(new_version) + " is newer than this build supports; no downgrade hook")};
 }
@@ -95,7 +95,7 @@ auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, const json:
 template <typename T>
 auto downgrade_storage(std::uint32_t new_version, const T * /*tag*/, const StorageBytes & /*b*/)
     -> Result<StorageBytes> {
-    return Result<StorageBytes>{make_error(
+    return Result<StorageBytes>{make_error_raw(
         ErrorCode::StorageVersionUnsupported,
         "record version " + std::to_string(new_version) + " is newer than this build supports; no downgrade hook")};
 }

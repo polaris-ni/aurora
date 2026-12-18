@@ -317,11 +317,11 @@ AURORA_TEST_CASE(reports_parse_error_position) {
     const auto bad = aj::parse("{\n  \"a\" 1}");
     AURORA_TEST_REQUIRE_FALSE(bad.ok());
     AURORA_TEST_CHECK_EQ(bad.error().code_enum, ErrorCode::JsonParseError);
-    AURORA_TEST_CHECK_EQ(bad.error().code, "json-parse-error");
+    AURORA_TEST_CHECK_EQ(bad.error().code(), "json-parse-error");
     // 行 / 列均自 1 起：错位字符是第 2 行第 7 列的 '1'。
     AURORA_TEST_CHECK(bad.error().message.find("line 2") != std::string::npos);
     AURORA_TEST_CHECK(bad.error().message.find("column 7") != std::string::npos);
-    AURORA_TEST_CHECK(bad.error().hint.find("Near:") != std::string::npos);
+    AURORA_TEST_CHECK(bad.error().hint().find("Near:") != std::string::npos);
 }
 
 AURORA_TEST_CASE(enforces_depth_limit_with_all_placeholders_filled) {
@@ -332,7 +332,7 @@ AURORA_TEST_CASE(enforces_depth_limit_with_all_placeholders_filled) {
     const auto too_deep = aj::parse("[[[1]]]", opts);
     AURORA_TEST_REQUIRE_FALSE(too_deep.ok());
     AURORA_TEST_CHECK_EQ(too_deep.error().code_enum, ErrorCode::JsonDepthExceeded);
-    AURORA_TEST_CHECK_EQ(too_deep.error().code, "json-depth-exceeded");
+    AURORA_TEST_CHECK_EQ(too_deep.error().code(), "json-depth-exceeded");
     // {max} / {line} / {column} 三个占位符必须全部被填充，不留花括号字面残留。
     AURORA_TEST_CHECK_EQ(too_deep.error().message.find('{'), std::string::npos);
     AURORA_TEST_CHECK(too_deep.error().message.find('2') != std::string::npos);
@@ -359,7 +359,7 @@ AURORA_TEST_CASE(reports_type_mismatch_with_all_placeholders_filled) {
     const auto strict = text.as<std::int64_t>();
     AURORA_TEST_REQUIRE_FALSE(strict.ok());
     AURORA_TEST_CHECK_EQ(strict.error().code_enum, ErrorCode::JsonTypeMismatch);
-    AURORA_TEST_CHECK_EQ(strict.error().code, "json-type-mismatch");
+    AURORA_TEST_CHECK_EQ(strict.error().code(), "json-type-mismatch");
     AURORA_TEST_CHECK_EQ(strict.error().message.find('{'), std::string::npos);
     AURORA_TEST_CHECK(strict.error().message.find("int64") != std::string::npos);
     AURORA_TEST_CHECK(strict.error().message.find("string") != std::string::npos);
@@ -782,7 +782,7 @@ AURORA_TEST_CASE(refuses_to_serialize_non_finite_doubles) {
     const auto nan_dump = aj::dump(nan_value);
     AURORA_TEST_REQUIRE_FALSE(nan_dump.ok());
     AURORA_TEST_CHECK_EQ(nan_dump.error().code_enum, ErrorCode::JsonValueNotSerializable);
-    AURORA_TEST_CHECK_EQ(nan_dump.error().code, "json-value-not-serializable");
+    AURORA_TEST_CHECK_EQ(nan_dump.error().code(), "json-value-not-serializable");
     AURORA_TEST_CHECK_EQ(nan_dump.error().message.find('{'), std::string::npos);
     AURORA_TEST_CHECK(nan_dump.error().message.find("NaN") != std::string::npos);
 

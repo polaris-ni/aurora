@@ -32,7 +32,7 @@ namespace aurora::detail {
 /// @return 成功返回 true；任何环节失败返回 `GeneralNotSupported` 错误（不崩溃）。
 [[nodiscard]] inline auto capture_window_by_hwnd(HWND hwnd, const std::string &path) -> Result<bool> {
     if (hwnd == nullptr || (IsWindow(hwnd) == 0)) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: invalid or null HWND")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: invalid or null HWND")};
     }
     // 确保窗口可见：PrintWindow 对从未显示的窗口可能抓不到内容。
     if (IsWindowVisible(hwnd) == 0) {
@@ -41,22 +41,23 @@ namespace aurora::detail {
     // 外接矩形（含标题栏与边框）—— 满足「真实窗口截图包含非客户区」。
     RECT wr{};
     if (GetWindowRect(hwnd, &wr) == 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: GetWindowRect failed")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: GetWindowRect failed")};
     }
     const int w = wr.right - wr.left;
     const int h = wr.bottom - wr.top;
     if (w <= 0 || h <= 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: zero-size window rect")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: zero-size window rect")};
     }
 
     const HDC hdc_screen = GetWindowDC(hwnd);
     if (hdc_screen == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: GetWindowDC failed")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: GetWindowDC failed")};
     }
     const HDC hdc_mem = CreateCompatibleDC(hdc_screen);
     ReleaseDC(hwnd, hdc_screen);
     if (hdc_mem == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: CreateCompatibleDC failed")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: CreateCompatibleDC failed")};
     }
 
     BITMAPINFOHEADER bi{};
@@ -74,7 +75,7 @@ namespace aurora::detail {
     // NOLINTEND(*-pro-type-reinterpret-cast)
     if (hbmp == nullptr) {
         DeleteDC(hdc_mem);
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: CreateDIBSection failed")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: CreateDIBSection failed")};
     }
     auto *const hbmp_old = static_cast<HBITMAP>(SelectObject(hdc_mem, hbmp));
 
@@ -88,8 +89,8 @@ namespace aurora::detail {
         }
     }
 
-    auto result =
-        Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: PrintWindow and BitBlt both failed")};
+    auto result = Result<bool>{
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: PrintWindow and BitBlt both failed")};
     if (ok != 0) {
         // 32bpp BI_RGB DIB 字节序为 BGRA；转为 RGBA 后写 PNG。
         const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
@@ -101,7 +102,7 @@ namespace aurora::detail {
         if (write_png(path.c_str(), w, h, rgba.data())) {
             result = Result<bool>{true};
         } else {
-            result = Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
+            result = Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
         }
     }
 

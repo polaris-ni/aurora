@@ -292,7 +292,8 @@ auto run_auto_stage(const std::string &exe) -> int {
     const auto baseline = aurora::associated_application(AURORA_PROBE_EXTENSION);
     aurora_verify::check(baseline.ok(), "[baseline] associated_application() succeeds before any declaration");
     if (!baseline.ok()) {
-        aurora_verify::note("[baseline] error: " + baseline.error().code + " / " + baseline.error().message);
+        aurora_verify::note("[baseline] error: " + std::string{baseline.error().code()} + " / " +
+                            baseline.error().message);
     }
     const std::string baseline_owner = baseline.ok() ? baseline.value().application : std::string{};
     aurora_verify::note("[baseline] current .log handler: " +
@@ -329,7 +330,8 @@ auto run_auto_stage(const std::string &exe) -> int {
         }
 #endif
         aurora_verify::check(false, "[declare] register_file_association() succeeds");
-        aurora_verify::note("[declare] error: " + declared.error().code + " / " + declared.error().message);
+        aurora_verify::note("[declare] error: " + std::string{declared.error().code()} + " / " +
+                            declared.error().message);
         return 1;
     }
     aurora_verify::check(true, "[declare] register_file_association() succeeds");
@@ -361,7 +363,7 @@ auto run_auto_stage(const std::string &exe) -> int {
 #else
     aurora_verify::check(revoked.ok(), "[revoke] unregister_file_association() succeeds");
     if (!revoked.ok()) {
-        aurora_verify::note("[revoke] error: " + revoked.error().code + " / " + revoked.error().message);
+        aurora_verify::note("[revoke] error: " + std::string{revoked.error().code()} + " / " + revoked.error().message);
         return 1;
     }
 #ifdef AURORA_PLATFORM_WINDOWS

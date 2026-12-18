@@ -137,8 +137,8 @@ AURORA_TEST_CASE(degenerate_inverse_degrades_to_identity) {
 
     std::vector<std::string> codes;
     for (const auto &diagnostic : aurora::Diagnostics::take()) {
-        if (!diagnostic.code.empty()) {
-            codes.push_back(diagnostic.code);
+        if (!diagnostic.code().empty()) {
+            codes.emplace_back(diagnostic.code());
         }
     }
     AURORA_TEST_CHECK_THAT(codes, m::contains(std::string{"matrix2d-degenerate"}));

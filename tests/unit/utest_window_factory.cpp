@@ -57,7 +57,7 @@ AURORA_TEST_CASE(create_window_rejects_null_surface_with_platform_error) {
     AURORA_TEST_CHECK_MSG(!made.error().message.empty(), "the error explains what was wrong");
     AURORA_TEST_CHECK_MSG(made.error().message.find("null surface") != std::string::npos,
                           "the message names the actual defect (null surface)");
-    AURORA_TEST_CHECK_MSG(!made.error().suggestion.empty(), "the error tells the caller what to pass instead");
+    AURORA_TEST_CHECK_MSG(!made.error().hint().empty(), "the error tells the caller what to pass instead");
 }
 
 AURORA_TEST_CASE(create_window_takes_ownership_of_the_injected_surface) {

@@ -915,7 +915,7 @@ AURORA_TEST_CASE(cut_keeps_text_when_clipboard_write_fails) {
 
     const auto diags = Diagnostics::take();
     const bool traced = std::ranges::any_of(diags, [](const Diagnostic &d) {
-        return d.code == "clipboard-write-failed" && d.where == "TextInput::on_key_event";
+        return d.code() == "clipboard-write-failed" && d.where() == "TextInput::on_key_event";
     });
     AURORA_TEST_CHECK_MSG(traced, "failed cut surfaced as a machine-readable diagnostic");
 #else

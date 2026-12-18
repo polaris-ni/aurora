@@ -119,7 +119,7 @@ AURORA_TEST_CASE(from_json_unknown_type_fails_with_code) {
 
     const auto result = from_json(j);
     AURORA_TEST_CHECK_MSG(!result.ok(), "from_json unknown type: fails");
-    AURORA_TEST_CHECK_MSG(!result.ok() && result.error().code == "widget-unknown-type",
+    AURORA_TEST_CHECK_MSG(!result.ok() && result.error().code() == "widget-unknown-type",
                           "from_json unknown type: correct error code");
 }
 

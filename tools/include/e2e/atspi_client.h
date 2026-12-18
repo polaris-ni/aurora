@@ -150,7 +150,7 @@ print('DONE', flush=True)
                                         const std::function<void()> &pump, int timeout_ms) -> Result<void> {
     if (!atspi_client_available()) {
         return Result<void>{
-            make_error(ErrorCode::GeneralNotSupported, "atspi_collect: python3-gi/Atspi client unavailable")};
+            make_error_raw(ErrorCode::GeneralNotSupported, "atspi_collect: python3-gi/Atspi client unavailable")};
     }
 
     const std::string script_path = "/tmp/aurora_e2e_atspi_" + std::to_string(::getpid()) + ".py";
@@ -162,7 +162,7 @@ print('DONE', flush=True)
 
     const pid_t pid = ::fork();
     if (pid < 0) {
-        return Result<void>{make_error(ErrorCode::GeneralUnknown, "atspi_collect: fork failed")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralUnknown, "atspi_collect: fork failed")};
     }
     if (pid == 0) {
         // 子进程：stdout/stderr 重定向到输出文件，exec 客户端；重定向或 exec 失败即退出非 0。
@@ -230,7 +230,7 @@ print('DONE', flush=True)
     }
 
     if (out.empty()) {
-        return Result<void>{make_error(
+        return Result<void>{make_error_raw(
             ErrorCode::GeneralNotSupported,
             child_exited ? "atspi_collect: no nodes (frame not found on the a11y desktop or projection empty)"
                          : "atspi_collect: client timeout before projection was collected")};

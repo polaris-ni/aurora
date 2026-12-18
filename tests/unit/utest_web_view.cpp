@@ -186,7 +186,7 @@ auto collect_after(const std::function<void()> &mount) -> std::vector<Diagnostic
 /// @param slug 冻结 slug。
 /// @return 命中为 true。
 auto has_code(const std::vector<Diagnostic> &items, const std::string &slug) -> bool {
-    return std::ranges::any_of(items, [&slug](const Diagnostic &d) -> bool { return d.code == slug; });
+    return std::ranges::any_of(items, [&slug](const Diagnostic &d) -> bool { return d.code() == slug; });
 }
 
 /// @brief 视图桩日志里以给定前缀开头的条目数。

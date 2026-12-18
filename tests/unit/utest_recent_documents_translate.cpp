@@ -75,7 +75,7 @@ auto install_fake_os(std::size_t max_entries = 3, bool fail_project = false) -> 
         .max_entries = max_entries,
         .project = [fail_project](const std::vector<std::string> &plan) -> Result<void> {
             if (fail_project) {
-                return make_error(ErrorCode::PlatformUnavailable, "fake os: projection failed");
+                return make_error_raw(ErrorCode::PlatformUnavailable, "fake os: projection failed");
             }
             fake_os().pushes.emplace_back(plan);
             return Result<void>{};

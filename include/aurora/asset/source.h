@@ -115,7 +115,7 @@ class AssetSource {  // NOLINT(cppcoreguidelines-special-member-functions): inte
         (void)path;
         (void)variant;
         (void)bytes;
-        return make_error(ErrorCode::GeneralNotSupported, "this asset source is read-only");
+        return make_error_raw(ErrorCode::GeneralNotSupported, "this asset source is read-only");
     }
 
     /// @brief Begin watching one logical path (default: unsupported).
@@ -123,7 +123,7 @@ class AssetSource {  // NOLINT(cppcoreguidelines-special-member-functions): inte
     /// @return Success or a structured error.
     [[nodiscard]] virtual auto watch(const AssetPath &path) -> Result<void> {
         (void)path;
-        return make_error(ErrorCode::GeneralNotSupported, "this asset source does not support watching");
+        return make_error_raw(ErrorCode::GeneralNotSupported, "this asset source does not support watching");
     }
 
     /// @brief Poll pending changes (default: none).

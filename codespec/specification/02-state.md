@@ -236,7 +236,7 @@ auto task = au::async([] { return fetch_from_network(); });   // 须在值班循
 task.with_timeout(std::chrono::seconds(5))
     .then([](const au::Result<Data> &r) {          // 由值班循环在主线程排水执行
         if (r) labels.set("loaded");
-        else   au::Diagnostics::report(r.error().message, {}, r.error().code);
+        else   au::Diagnostics::report(r.error());
     });
 ```
 

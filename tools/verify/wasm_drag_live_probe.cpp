@@ -96,7 +96,7 @@ class DropProbe final : public au::LeafWidget {
         offer.formats = {std::string{au::AURORA_MIME_TEXT_PLAIN}};
         offer.provide = [](const std::string &mime) -> au::Result<std::vector<std::uint8_t>> {
             if (mime != au::AURORA_MIME_TEXT_PLAIN) {
-                return au::make_error(au::ErrorCode::GeneralInvalidArgument, "unsupported mime");
+                return au::make_error_raw(au::ErrorCode::GeneralInvalidArgument, "unsupported mime");
             }
             const std::string payload = "from-aurora";
             return std::vector<std::uint8_t>(payload.begin(), payload.end());

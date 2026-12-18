@@ -478,8 +478,9 @@ class AssetManager {
         }
         if (!payload.value().handle) {
             budget->release(cost);
-            return make_error(ErrorCode::AssetDecodeFailed, "lease factory returned a null handle",
-                              ErrorParams{{"path", std::string(request.path.str())}});
+            return make_error_raw(
+                ErrorCode::AssetDecodeFailed,
+                "Asset decode failed: '" + std::string(request.path.str()) + "': lease factory returned a null handle");
         }
         auto release = std::move(payload.value().release);
         return AssetLease<T>(

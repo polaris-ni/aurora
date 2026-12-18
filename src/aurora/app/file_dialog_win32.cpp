@@ -208,7 +208,7 @@ auto open_file(const Options &opts) -> Result<std::vector<std::string>> {
     ComInit const com;
     if (!com) {
         AURORA_LOG_WARN("file_dialog", "CoInitializeEx failed, cannot open file dialog");
-        return make_error(ErrorCode::PlatformComInitFailed, "CoInitializeEx failed");
+        return make_error_raw(ErrorCode::PlatformComInitFailed, "CoInitializeEx failed");
     }
     IFileOpenDialog *pfd = nullptr;
     HRESULT const hr =
@@ -216,7 +216,7 @@ auto open_file(const Options &opts) -> Result<std::vector<std::string>> {
                          reinterpret_cast<void **>(&pfd));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     if (FAILED(hr) || (pfd == nullptr)) {
         AURORA_LOG_WARN("file_dialog", "CoCreateInstance(IFileOpenDialog) failed");
-        return make_error(ErrorCode::PlatformDialogCreateFailed, "CoCreateInstance(IFileOpenDialog) failed");
+        return make_error_raw(ErrorCode::PlatformDialogCreateFailed, "CoCreateInstance(IFileOpenDialog) failed");
     }
     DWORD flags = 0;
     if (SUCCEEDED(pfd->GetOptions(&flags))) {
@@ -266,7 +266,7 @@ auto save_file(const Options &opts) -> Result<std::string> {
     ComInit const com;
     if (!com) {
         AURORA_LOG_WARN("file_dialog", "CoInitializeEx failed, cannot save file dialog");
-        return make_error(ErrorCode::PlatformComInitFailed, "CoInitializeEx failed");
+        return make_error_raw(ErrorCode::PlatformComInitFailed, "CoInitializeEx failed");
     }
     IFileSaveDialog *pfs = nullptr;
     HRESULT const hr =
@@ -274,7 +274,7 @@ auto save_file(const Options &opts) -> Result<std::string> {
                          reinterpret_cast<void **>(&pfs));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     if (FAILED(hr) || (pfs == nullptr)) {
         AURORA_LOG_WARN("file_dialog", "CoCreateInstance(IFileSaveDialog) failed");
-        return make_error(ErrorCode::PlatformDialogCreateFailed, "CoCreateInstance(IFileSaveDialog) failed");
+        return make_error_raw(ErrorCode::PlatformDialogCreateFailed, "CoCreateInstance(IFileSaveDialog) failed");
     }
     DWORD flags = 0;
     if (SUCCEEDED(pfs->GetOptions(&flags))) {
@@ -316,7 +316,7 @@ auto open_folder(const Options &opts) -> Result<std::string> {
     ComInit const com;
     if (!com) {
         AURORA_LOG_WARN("file_dialog", "CoInitializeEx failed, cannot select folder");
-        return make_error(ErrorCode::PlatformComInitFailed, "CoInitializeEx failed");
+        return make_error_raw(ErrorCode::PlatformComInitFailed, "CoInitializeEx failed");
     }
     IFileOpenDialog *pfd = nullptr;
     const HRESULT hr =
@@ -324,7 +324,7 @@ auto open_folder(const Options &opts) -> Result<std::string> {
                          reinterpret_cast<void **>(&pfd));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     if (FAILED(hr) || (pfd == nullptr)) {
         AURORA_LOG_WARN("file_dialog", "CoCreateInstance(IFileOpenDialog) failed");
-        return make_error(ErrorCode::PlatformDialogCreateFailed, "CoCreateInstance(IFileOpenDialog) failed");
+        return make_error_raw(ErrorCode::PlatformDialogCreateFailed, "CoCreateInstance(IFileOpenDialog) failed");
     }
     DWORD flags = 0;
     if (SUCCEEDED(pfd->GetOptions(&flags))) {

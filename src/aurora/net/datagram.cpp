@@ -121,14 +121,14 @@ using DatagramPointer = std::shared_ptr<detail::DatagramState>;
 /// @param what 操作描述，进 message 便于现场定位。
 /// @return `net-cancelled` 错误。
 auto cancelled_reason(std::string what) -> Error {
-    return make_error(ErrorCode::NetCancelled, std::move(what) + " was cancelled before completion");
+    return make_error_raw(ErrorCode::NetCancelled, std::move(what) + " was cancelled before completion");
 }
 
 /// @brief 构造「句柄已不存在」形态的失败（空态句柄上的成员调用）。
 /// @param what 操作描述。
 /// @return `net-socket-failed` 错误。
 auto no_socket_reason(std::string what) -> Error {
-    return make_error(ErrorCode::NetSocketFailed, std::move(what) + " has no live socket");
+    return make_error_raw(ErrorCode::NetSocketFailed, std::move(what) + " has no live socket");
 }
 
 /// @brief 构造「口径非法」形态的失败（背压与缓冲上限共用一枚码，差别写在 detail 里）。
@@ -376,14 +376,14 @@ auto make_datagram_state(const Endpoint &local, const DatagramOptions &options) 
     }
     if (!local.is_valid() || local.is_local_path()) {
         return Result<DatagramPointer>{
-            make_error(ErrorCode::NetEndpointInvalid, "a datagram socket needs an IPv4 or IPv6 local endpoint")};
+            make_error_raw(ErrorCode::NetEndpointInvalid, "a datagram socket needs an IPv4 or IPv6 local endpoint")};
     }
     auto state = std::make_shared<detail::DatagramState>();
     state->options = options;
     state->family = local.family();
     if (!state->runtime.ok()) {
         return Result<DatagramPointer>{
-            make_error(ErrorCode::NetRuntimeFailed, std::string{"network runtime could not be initialised"})};
+            make_error_raw(ErrorCode::NetRuntimeFailed, std::string{"network runtime could not be initialised"})};
     }
     auto opened = detail::open_nonblocking_datagram(local);
     if (!opened) {
@@ -410,13 +410,13 @@ auto make_datagram_state(const Endpoint &local, const DatagramOptions &options) 
 /// @return 不合用时携 `net-endpoint-invalid`；合用时为空值。
 auto target_problem(const detail::DatagramState &state, const Endpoint &target) -> std::optional<Error> {
     if (!target.is_valid() || target.is_local_path()) {
-        return make_error(ErrorCode::NetEndpointInvalid, "a datagram target needs an IPv4 or IPv6 endpoint");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "a datagram target needs an IPv4 or IPv6 endpoint");
     }
     if (target.port() == 0) {
-        return make_error(ErrorCode::NetEndpointInvalid, "a datagram target endpoint needs a non-zero port");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "a datagram target endpoint needs a non-zero port");
     }
     if (target.family() != state.family) {
-        return make_error(ErrorCode::NetEndpointInvalid, "datagram target family differs from the socket family");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "datagram target family differs from the socket family");
     }
     return std::nullopt;
 }
@@ -511,11 +511,11 @@ auto DatagramTransport::bind(const Endpoint &local, const DatagramOptions &optio
 auto DatagramTransport::connect(const Endpoint &peer, const DatagramOptions &options) -> Result<DatagramTransport> {
     if (!peer.is_valid() || peer.is_local_path()) {
         return Result<DatagramTransport>{
-            make_error(ErrorCode::NetEndpointInvalid, "a datagram peer needs an IPv4 or IPv6 endpoint")};
+            make_error_raw(ErrorCode::NetEndpointInvalid, "a datagram peer needs an IPv4 or IPv6 endpoint")};
     }
     if (peer.port() == 0) {
         return Result<DatagramTransport>{
-            make_error(ErrorCode::NetEndpointInvalid, "a datagram peer endpoint needs a non-zero port")};
+            make_error_raw(ErrorCode::NetEndpointInvalid, "a datagram peer endpoint needs a non-zero port")};
     }
     // 固定对端不改变本地绑定形态：取对端族的通配地址与端口 0，由系统分配实端口。
     auto state = make_datagram_state(Endpoint::any(peer.family() != AddressFamily::IPv4, 0), options);

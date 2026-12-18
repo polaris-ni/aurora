@@ -77,9 +77,9 @@ namespace serialization {
 auto WidgetRegistry::make(const std::string &type, const Json &props) const -> Result<std::shared_ptr<Widget>> {
     auto it = factories_.find(type);
     if (it == factories_.end()) {
-        return make_error(ErrorCode::WidgetUnknownType, "serialization: unregistered widget type '" + type +
-                                                            "' (please first use "
-                                                            "registerFactory to register)");
+        return make_error_raw(ErrorCode::WidgetUnknownType, "serialization: unregistered widget type '" + type +
+                                                                "' (please first use "
+                                                                "registerFactory to register)");
     }
     auto w = it->second(props);
     if (!w) {
@@ -88,7 +88,7 @@ auto WidgetRegistry::make(const std::string &type, const Json &props) const -> R
     // 构建期约束校验：控件可在 validate_props() 中报告非法内部属性状态；
     // 失败以 degraded 上报（严格模式下由 Diagnostics 升级为硬失败，debug 下 AURORA_ASSERT 触发）。
     if (auto vr = w.value()->validate_props(); !vr) {
-        Diagnostics::degraded("Property validation failed: " + vr.error().message, type, vr.error().code);
+        Diagnostics::degraded("Property validation failed: " + vr.error().message, type, vr.error().code());
     }
     return w;
 }
@@ -175,7 +175,7 @@ auto reg_fresh(const char *name, Make make) -> void {
 auto reg_error(const char *name, ErrorCode code, std::string msg) -> void {
     WidgetRegistry::instance().register_factory(
         name, [code, msg = std::move(msg)](const Json & /*props*/) -> Result<std::shared_ptr<Widget>> {
-            return make_error(code, msg);
+            return make_error_raw(code, msg);
         });
 }
 
@@ -330,13 +330,14 @@ namespace {
 /// 上限与 `validate_ui` / `Repeater` 一致取 `AURORA_DEFAULT_MAX_WIDGET_DEPTH`。
 auto from_json_impl(const Json &j, std::size_t depth) -> Result<std::shared_ptr<Widget>> {
     if (depth > AURORA_DEFAULT_MAX_WIDGET_DEPTH) {
-        return make_error(ErrorCode::WidgetDepthExceeded, "serialization: widget tree nesting depth exceeds limit (" +
-                                                              std::to_string(AURORA_DEFAULT_MAX_WIDGET_DEPTH) + ")");
+        return make_error_raw(ErrorCode::WidgetDepthExceeded,
+                              "serialization: widget tree nesting depth exceeds limit (" +
+                                  std::to_string(AURORA_DEFAULT_MAX_WIDGET_DEPTH) + ")");
     }
     const auto *t = j.at("type");
     if (!j.is_object() || t == nullptr || !t->is_string()) {
-        return make_error(ErrorCode::IOParseFailed,
-                          "serialization: node JSON must be an object with a string 'type' field");
+        return make_error_raw(ErrorCode::IOParseFailed,
+                              "serialization: node JSON must be an object with a string 'type' field");
     }
     const auto type = t->as_or<std::string>("");
     const Json *pp = j.at("props");

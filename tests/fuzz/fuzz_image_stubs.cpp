@@ -14,10 +14,8 @@
 namespace {
 
 auto stub_error() -> aurora::Error {
-    aurora::Error error;
-    error.code = "fuzz-stub-not-exercised";
-    error.message = "stub: not part of the fuzzed surface";
-    return error;
+    return aurora::make_error_raw(aurora::ErrorCode::GeneralUnknown, "stub: not part of the fuzzed surface",
+                                  {.hint = "fuzz-stub-not-exercised"});
 }
 
 }  // namespace

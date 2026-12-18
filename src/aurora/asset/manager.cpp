@@ -525,8 +525,9 @@ auto AssetManager::Impl::load_uncached(const Resolved &resolved, std::type_index
         return loaded.error();
     }
     if (!loaded.value()) {
-        return make_error(ErrorCode::AssetDecodeFailed, "asset loader returned a null value",
-                          ErrorParams{{"path", std::string(resolved.entry.path.str())}});
+        return make_error_raw(ErrorCode::AssetDecodeFailed, "Asset decode failed: '" +
+                                                                std::string(resolved.entry.path.str()) +
+                                                                "': asset loader returned a null value");
     }
     return ErasedValue{.value = std::move(loaded.value()), .meta = std::move(meta)};
 }
@@ -585,11 +586,11 @@ auto AssetManager::Impl::load(const AssetRequest &request, std::type_index expec
             result = load_uncached(*resolved, expected, request.options);
         }
     } catch (const std::exception &exception) {
-        result =
-            make_error(ErrorCode::AssetDecodeFailed, exception.what(), ErrorParams{{"path", std::string(path.str())}});
+        result = make_error_raw(ErrorCode::AssetDecodeFailed,
+                                "Asset decode failed: '" + std::string(path.str()) + "': " + exception.what());
     } catch (...) {
-        result = make_error(ErrorCode::AssetDecodeFailed, "unknown exception while decoding an asset",
-                            ErrorParams{{"path", std::string(path.str())}});
+        result = make_error_raw(ErrorCode::AssetDecodeFailed, "Asset decode failed: '" + std::string(path.str()) +
+                                                                  "': unknown exception while decoding an asset");
     }
 
     if (promise) {
@@ -839,8 +840,8 @@ auto AssetManager::open_document(const AssetRequest &request) -> Result<AssetDoc
                  media_type](std::span<const std::byte> bytes) -> Result<AssetMeta> {
         auto written = source->write(inner, variant, bytes);
         if (!written) {
-            return make_error(ErrorCode::AssetWriteFailed, written.error().message,
-                              ErrorParams{{"path", std::string(logical.str())}});
+            return make_error_raw(ErrorCode::AssetWriteFailed, "Asset write failed: '" + std::string(logical.str()) +
+                                                                   "': " + written.error().message);
         }
         const auto hash = detail::sha256_hex(bytes);
         {

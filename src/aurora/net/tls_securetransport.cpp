@@ -103,7 +103,7 @@ auto tls_error(ErrorCode code, std::string text) -> Error {
     // 渲染会把「哪一项不对」整段丢掉，而这类错误里调用方唯一需要的就是那一段（tls_backend.cpp 的
     // make_invalid 记录了同一处取舍）。故该码按覆盖 message 构造，其余码仍走模板。
     if (code == ErrorCode::GeneralInvalidArgument) {
-        return make_error(code, text);
+        return make_error_raw(code, text);
     }
     return make_error(code, ErrorParams{{"detail", std::move(text)}});
 }

@@ -1,120 +1,171 @@
 #pragma once
 
+#include <cstdint>
+#include <memory>
+#include <source_location>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 
+#include "aurora/core/aurora_assert.h"
 #include "aurora/core/error_codes.h"
 
 namespace aurora {
 
-// clang-analyzer 在个别 TU 把 `struct Error` 字段误判为「未初始化赋值」：聚合初始化 + variant 持有两层
-// 分析器无法建模，字段实际带默认成员初始化器且所有产出路径显式赋值，故在此抑制该诊断。
-/// @brief 结构化错误（需求 SPEC.QUALITY.CORE.STRUCTURED-ERROR.001：机器可解析错误）。
-///
-/// 字段分两类受众：
-/// - 进程外（JSON/日志/IDE 工具）：只认 `code`（冻结 slug，如 "nav-depth-exceeded"
-/// 改名标识符也不变）与 `code_enum`（C++ 标识符，调试用）。
-/// - 进程内：用 `code_enum` 做 `err.code_enum == ErrorCode::X` 类型安全分支，用 `severity`/
-/// `domain`/`kind`/`retryable` 元数据做策略判断。`domain` 答「该去哪个子系统找」，`kind` 答
-/// 「坏在哪一层、该做什么动作」，二者正交。
-///
-/// 所有元数据由 codespec/errors.toml 经生成器产出，经 make_error 自动填充，无需手填。
-/// @note Thread: thread-safe
-/// @note Side-effects: none
-/// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
-struct Error {
-    std::string code;  ///< 冻结对外 slug（如 "nav-depth-exceeded"），只增不删
-    std::string message;  ///< 人类可读描述（由表模板 + params 渲染，或调用方覆盖）
-    std::string suggestion;  ///< 可选：修复建议
-    std::string docs;  ///< 可选：文档链接/章节
-    std::string where;  ///< 可选：发生位置（file:line）
-    std::string hint;  ///< 修复提示（来自表，可被 make_error 覆盖）
-    /// @brief 编译期枚举码（errors.toml 生成表的索引；表驱动元数据的分界标记；默认 GeneralUnknown）。
-    ///
-    /// @note 紧邻的就地豁免（`clang-analyzer-core.uninitialized.Assign`）：本字段带默认成员初始化器
-    /// `{}`，所有产出路径（`make_error_from_table`）亦显式赋 `.code_enum = code`；分析器无法把「聚合
-    /// 指定初始化 + variant 持有」两层建模起来，故在个别 TU 上误判为「未初始化赋值」。
-    ErrorCode code_enum{};  // NOLINT(clang-analyzer-core.uninitialized.Assign) 理由见上方 @note
-    ErrorSeverity severity = ErrorSeverity::Error;  ///< 来自 errors.toml
-    /// @brief 子系统归属（来自 errors.toml）；缺省取 `General`、`kind` 取 `Internal`，与零值哨兵
-    /// `ErrorCode{}` == `GeneralUnknown` 那一行的表元数据一致，故默认构造的 Error 不引入第三种组合。
-    ErrorDomain domain = ErrorDomain::General;
-    ErrorKind kind = ErrorKind::Internal;  ///< 故障性质（来自 errors.toml）
-    bool retryable = false;  ///< 来自 errors.toml
+class Diagnostics;
 
-    /// @brief 序列化为单行 JSON：code/message/code_enum/severity/domain/kind/retryable 恒输出，
-    /// suggestion/docs/where/hint 非空才输出。
-    /// @return JSON 对象一行文本（字符串字段做双引号、反斜杠与换行转义；不经三方 JSON 库）。
-    [[nodiscard]] auto to_json() const -> std::string;
+/// @brief 表驱动 Error 的可选覆写字段（调用点上下文）。
+///
+/// 以具名指定初始化方式传入，避免多个字符串参数按位置猜测语义：
+/// - `hint`：覆盖表内默认修复提示（也是调用点特化建议的唯一通道）；
+/// - `where`：覆盖调用点 `文件:行` 位置（如配置文件路径）。
+struct ErrorOverrides {
+    std::string hint;  ///< 覆盖表内默认 hint；空串沿用表值
+    std::string where;  ///< 覆盖调用点位置；空串使用 source_location
 };
 
-/// @brief 查表填充 Error 的 slug/severity/domain/kind/retryable 元数据与一个 message。
-/// @param code 编译期枚举码（AURORA_ERROR_TABLE 索引；未知码由 at() 抛异常拦截）。
-/// @param message 人类可读描述（调用方给定，不经模板渲染）。
-/// @param hint 修复提示；空时回退表中的默认 hint。
-/// @return 表驱动填充完成的 Error 对象。
-/// @internal make_error 各重载共用此实现，确保元数据来源唯一。
-[[nodiscard]] inline auto make_error_from_table(ErrorCode code, const std::string &message, std::string hint) -> Error {
-    const auto &m = AURORA_ERROR_TABLE.at(static_cast<std::size_t>(code));
-    return Error{
-        .code = std::string(m.slug),
-        .message = message,
-        .hint = hint.empty() ? std::string(m.hint) : std::move(hint),
-        .code_enum = code,
-        .severity = m.severity,
-        .domain = m.domain,
-        .kind = m.kind,
-        .retryable = m.retryable,
-    };
-}
+/// @brief 结构化错误（需求 SPEC.QUALITY.CORE.STRUCTURED-ERROR.001：机器可解析错误）。
+///
+/// 载荷只保留动态消息与身份元数据，其余信息按需派生，避免每条错误都携带多份字符串：
+/// - `message`：人类可读描述（由表模板 + params 渲染，或调用方覆盖）；
+/// - `code_enum` / `severity`：错误身份与严重级（表驱动填充，可被诊断覆写）；
+/// - `code()`：冻结对外 slug（如 "nav-depth-exceeded"，表内常量，无码为空）；
+/// - `domain()` / `kind()` / `retryable()`：按 `code_enum` 从 errors.toml 生成表派生；
+/// - `hint()`：修复提示（调用点覆写优先，否则取表内默认 hint）；
+/// - `where()`：发生位置（调用点 `文件:行` 或显式覆写，按需格式化）。
+///
+/// 所有元数据由 codespec/errors.toml 经生成器产出，经 make_error / make_error_raw 自动填充，无需手填。
+/// 常见错误不分配额外 Detail；仅当存在 hint/where 覆写或未知 slug 时才按需分配。
+/// @note Thread: thread-safe
+/// @note Side-effects: none
+struct Error {
+    std::string message;  ///< 人类可读描述（由表模板 + params 渲染，或调用方覆盖）
 
-/// @brief 构造错误（主入口）：用 errors.toml 的 message 模板渲染 message。
+  private:
+    struct Detail;
+
+    const char *location_file_ = nullptr;  ///< 调用点文件名（静态字面量指针，不复制字符串）
+    std::unique_ptr<Detail> detail_;  ///< 可选覆写详情（hint / where / 未知 slug）
+    std::uint32_t location_line_ = 0;  ///< 调用点行号
+
+  public:
+    /// @brief 编译期枚举码（errors.toml 生成表的索引；默认 GeneralUnknown）。
+    ErrorCode code_enum = ErrorCode::GeneralUnknown;
+    /// @brief 严重级：表驱动错误默认取表值，诊断记录默认 Warning，可按需覆写。
+    ErrorSeverity severity = ErrorSeverity::Error;
+
+  private:
+    bool has_code_ = false;  ///< 是否关联表内错误码（区分默认无码 Error 与 GeneralUnknown 条目）
+
+  public:
+    /// @brief 默认构造：无码、空消息、中性元数据（GeneralUnknown 行）。
+    Error();
+
+    /// @brief 拷贝构造：复制消息与元数据，并按需克隆覆写详情。
+    /// @param other 被拷贝的错误。
+    Error(const Error &other);
+    /// @brief 移动构造：转移消息与覆写详情，被移走对象回到中性状态。
+    /// @param other 被移动的错误。
+    Error(Error &&other) noexcept;
+    /// @brief 拷贝赋值：复制消息与元数据，并按需克隆覆写详情。
+    /// @param other 被拷贝的错误。
+    /// @return 自身引用。
+    auto operator=(const Error &other) -> Error &;
+    /// @brief 移动赋值：转移消息与覆写详情，被移走对象回到中性状态。
+    /// @param other 被移动的错误。
+    /// @return 自身引用。
+    auto operator=(Error &&other) noexcept -> Error &;
+    /// @brief 析构：释放可能存在的覆写详情。
+    ~Error();
+
+    /// @brief 冻结对外 slug（errors.toml 表内常量）。
+    /// @return 表内 slug 的视图；无码错误为空；未知 slug 返回调用方原文。
+    [[nodiscard]] auto code() const -> std::string_view;
+    /// @brief 子系统归属（按 `code_enum` 从表派生）。
+    /// @return `ErrorDomain` 枚举值；无码时为 `General`。
+    [[nodiscard]] auto domain() const -> ErrorDomain;
+    /// @brief 故障性质（按 `code_enum` 从表派生）。
+    /// @return `ErrorKind` 枚举值；无码时为 `Internal`。
+    [[nodiscard]] auto kind() const -> ErrorKind;
+    /// @brief 是否可重试（按 `code_enum` 从表派生）。
+    /// @return 表内 retryable 标志；无码时为 false。
+    [[nodiscard]] auto retryable() const -> bool;
+    /// @brief 修复提示（调用点覆写优先，否则取表内默认 hint）。
+    /// @return hint 文本视图；无码且未覆写时为空。
+    [[nodiscard]] auto hint() const -> std::string_view;
+    /// @brief 发生位置（显式覆写优先，否则由调用点 `文件:行` 按需格式化）。
+    /// @return `文件名:行号` 文本；未记录调用点且无覆写时为空。
+    [[nodiscard]] auto where() const -> std::string;
+
+    /// @brief 序列化为单行 JSON：code/message/code_enum/severity/domain/kind/retryable 恒输出，
+    /// where/hint 非空才输出。
+    /// @return JSON 对象一行文本（字符串字段做完整 RFC 8259 转义：引号、反斜杠与全部控制字符；
+    /// 转义实现与 json::dump 共用，不经三方 JSON 库）。
+    [[nodiscard]] auto to_json() const -> std::string;
+
+  private:
+    [[nodiscard]] auto ensure_detail() -> Detail &;
+    void set_hint_override(std::string hint);
+    void set_where_override(std::string where);
+    void set_code_override(std::string code);
+
+    friend class Diagnostics;
+    friend auto make_error(ErrorCode code, const ErrorParams &params, std::string hint, std::source_location loc)
+        -> Error;
+    friend auto make_error_raw(ErrorCode code, std::string message, ErrorOverrides overrides, std::source_location loc)
+        -> Error;
+};
+
+/// @brief 构造错误（模板路径主入口）：用 errors.toml 的 message 模板渲染 message。
 /// @param code 编译期枚举码
 /// @param params message 模板的 {placeholder} 键值表
 /// @param hint 可选，覆盖表中的默认 hint
+/// @param loc 调用点位置（默认参数自动取调用点，按需格式化为 `where`）
 /// @return 表驱动填充的 Error（message 为模板渲染结果）。
-[[nodiscard]] inline auto make_error(ErrorCode code, const ErrorParams &params = {}, std::string hint = {}) -> Error {
-    const auto &m = AURORA_ERROR_TABLE.at(static_cast<std::size_t>(code));
-    return make_error_from_table(code, format_message(m.message_tpl, params), std::move(hint));
-}
+[[nodiscard]] auto make_error(ErrorCode code, const ErrorParams &params = {}, std::string hint = {},
+                              std::source_location loc = std::source_location::current()) -> Error;
 
-/// @brief 构造错误：调用方自定义 message（覆盖表模板），其余元数据仍来自表。
+/// @brief 构造错误（自定义消息路径）：调用方给出最终 message，其余元数据仍来自表。
+///
+/// 与模板路径分离为独立函数名，避免 `make_error(code, message, params)` 静默丢弃 params，
+/// 以及 `{}` 在 ErrorParams / std::string 之间的重载歧义。
 /// @param code 编译期枚举码（表索引）。
 /// @param message 最终人类可读描述（不走模板渲染）。
-/// @param params 保留以兼容既有调用；已提供 message 时被忽略。
-/// @param hint 可选，覆盖表中的默认 hint。
-/// @return 表驱动填充、message 为调用方覆写值的 Error。
-[[nodiscard]] inline auto make_error(ErrorCode code, const std::string &message, const ErrorParams &params = {},
-                                     std::string hint = {}) -> Error {
-    (void)params;  // 调用方已提供最终 message，模板省略
-    return make_error_from_table(code, message, std::move(hint));
-}
+/// @param overrides 可选覆写字段（hint / where），按字段名指定。
+/// @param loc 调用点位置（默认参数自动取调用点；`overrides.where` 为空时使用它）。
+/// @return 表驱动填充、message 与可选字段按调用方覆写的 Error。
+[[nodiscard]] auto make_error_raw(ErrorCode code, std::string message, ErrorOverrides overrides = {},
+                                  std::source_location loc = std::source_location::current()) -> Error;
 
-/// @brief 构造错误（向后兼容）：枚举 + message + suggestion/docs/where。
-///         slug/severity/domain/kind 元数据仍来自表。
-/// @param code 编译期枚举码（表索引）。
-/// @param message 最终人类可读描述。
-/// @param suggestion 修复建议（覆盖表值）。
-/// @param docs 文档链接/章节（非空才进 JSON）。
-/// @param where 发生位置（file:line；非空才进 JSON）。
-/// @return 表驱动填充、附加字段按实参覆写的 Error。
-[[nodiscard]] inline auto make_error(ErrorCode code, const std::string &message, std::string suggestion,
-                                     std::string docs = {}, std::string where = {}) -> Error {
-    auto e = make_error_from_table(code, message, {});  // 先取表驱动基座，再逐字段覆盖 suggestion/docs/where。
-    e.suggestion = std::move(suggestion);
-    e.docs = std::move(docs);
-    e.where = std::move(where);
-    return e;
-}
+/// @brief 携带完整结构化 Error 的异常：`Result::unwrap()` 失败时抛出。
+///
+/// 继承 `std::runtime_error` 以兼容既有 `catch (const std::runtime_error&)` 用法；
+/// `what()` 保持为 `Error::message`，结构化载荷经 `error()` 取回。
+/// @note Thread: thread-safe
+/// @note Side-effects: none
+class ErrorException final : public std::runtime_error {
+  public:
+    /// @brief 以结构化错误构造异常：message 复制为 what()，Error 本体 move 保存。
+    /// @param error 失败载荷。
+    explicit ErrorException(Error error) : std::runtime_error(error.message), error_(std::move(error)) {}
+    /// @brief 取回完整结构化错误。
+    /// @return 被保存的 Error const 引用。
+    [[nodiscard]] auto error() const noexcept -> const Error & { return error_; }
+
+  private:
+    Error error_;
+};
 
 /// @brief 结果类型：成功持 T，失败持结构化 Error（需求 SPEC.QUALITY.CORE.STRUCTURED-ERROR.001：统一失败路径）。
 /// @tparam T 成功时的值类型。
+/// @note 类级 [[nodiscard]]：返回 Result 的函数弃值会在编译期告警。
 /// @note Thread: thread-safe
 /// @note Side-effects: none
 template <typename T>
-class Result {
+class [[nodiscard]] Result {
   public:
     /// @brief 成功态构造：variant 持有成功值（隐式转换，行内豁免有意为之）。
     /// @param value 成功时的值（move 进 variant）。
@@ -141,14 +192,49 @@ class Result {
     /// @return 结构化 Error 的 const 引用；成功态调用抛 std::bad_variant_access。
     [[nodiscard]] auto error() const -> const Error & { return std::get<Error>(data_); }
 
-    /// @brief 解包：成功返回值，失败抛 std::runtime_error（仅用于不可恢复场景）。
-    /// @return 成功值的拷贝（T 按值返回）；失败时异常携带 error().message。
-    [[nodiscard]] auto unwrap() const -> T {
+    /// @brief 解包（左值/常量视图）：成功返回值，失败抛 ErrorException（仅用于不可恢复场景）。
+    /// @return 成功值的拷贝（T 按值返回）；失败时异常携带完整 Error，what() 为 error().message。
+    [[nodiscard]] auto unwrap() const & -> T {
         if (!ok()) {
-            throw std::runtime_error(error().message);
+            throw ErrorException(error());
         }
         return value();
     }
+
+    /// @brief 解包（右值视图）：成功 move 出值（支持 move-only T），失败抛 ErrorException。
+    /// @return 成功值的 move 结果；失败时异常携带完整 Error，what() 为 error().message。
+    [[nodiscard]] auto unwrap() && -> T {
+        if (!ok()) {
+            throw ErrorException(std::move(std::get<Error>(data_)));
+        }
+        return std::move(std::get<T>(data_));
+    }
+
+    /// @brief 取值或回退（左值/常量视图）：成功返回值的拷贝，失败返回 fallback。
+    /// @param fallback 失败时的回退值（move 入返回值）。
+    /// @return 成功值的拷贝，或 fallback。
+    [[nodiscard]] auto value_or(T fallback) const & -> T { return ok() ? value() : std::move(fallback); }
+
+    /// @brief 取值或回退（右值视图）：成功 move 出值，失败返回 fallback。
+    /// @param fallback 失败时的回退值（move 入返回值）。
+    /// @return 成功值的 move 结果，或 fallback。
+    [[nodiscard]] auto value_or(T fallback) && -> T { return ok() ? std::move(value()) : std::move(fallback); }
+
+    /// @brief 解引用成功值（常量视图，等价 value()）。
+    /// @return 成功值的 const 引用；失败态调用抛 std::bad_variant_access。
+    [[nodiscard]] auto operator*() const & -> const T & { return value(); }
+    /// @brief 解引用成功值（可变左值视图，等价 value()）。
+    /// @return 成功值的可变引用；失败态调用抛 std::bad_variant_access。
+    [[nodiscard]] auto operator*() & -> T & { return value(); }
+    /// @brief 解引用成功值（右值视图，move 出成功值）。
+    /// @return 成功值的右值引用；失败态调用抛 std::bad_variant_access。
+    [[nodiscard]] auto operator*() && -> T && { return std::move(value()); }
+    /// @brief 成员访问（常量视图）：返回成功值指针。
+    /// @return 成功值 const 指针；失败态调用抛 std::bad_variant_access。
+    [[nodiscard]] auto operator->() const -> const T * { return &value(); }
+    /// @brief 成员访问（可变视图）：返回成功值指针。
+    /// @return 成功值指针；失败态调用抛 std::bad_variant_access。
+    [[nodiscard]] auto operator->() -> T * { return &value(); }
 
   private:
     std::variant<T, Error> data_;
@@ -157,10 +243,11 @@ class Result {
 /// @brief `Result<void>` 特化：仅表示成功/失败，无成功值（用于 `flush`/`reload` 等
 /// 只关心“是否出错”的接口，统一失败路径，对齐需求 SPEC.QUALITY.CORE.STRUCTURED-ERROR.001）。
 /// @note `std::variant<void, ...>` 非法（void 非对象类型），故用 `bool` 标记成功态。
+/// @note 类级 [[nodiscard]]：返回 Result 的函数弃值会在编译期告警。
 /// @note Thread: thread-safe
 /// @note Side-effects: none
 template <>
-class Result<void> {
+class [[nodiscard]] Result<void> {
   public:
     /// @brief 默认构造即成功态（ok_ 置真，err_ 保持默认值）。
     Result() : ok_(true) {}  // 成功
@@ -174,9 +261,12 @@ class Result<void> {
     /// @brief 布尔语境：成功为 true（供 `if (result)` 使用）。
     /// @return 同 ok()。
     explicit operator bool() const { return ok_; }
-    /// @brief 取出错误载荷。
-    /// @return 保存的 Error const 引用（成功态调用返回的是默认构造的错误对象）。
-    [[nodiscard]] auto error() const -> const Error & { return err_; }
+    /// @brief 取出错误载荷（仅失败态可调用）。
+    /// @return 保存的 Error const 引用；成功态调用属契约违例：debug 断言，Release 返回默认构造 Error。
+    [[nodiscard]] auto error() const -> const Error & {
+        AURORA_ASSERT(!ok_, "Result<void>::error() called on a successful result");
+        return err_;
+    }
 
   private:
     bool ok_ = false;

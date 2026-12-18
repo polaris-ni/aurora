@@ -35,14 +35,14 @@ namespace {
 /// @param detail 被拒的原因片段（ASCII，可含原始输入回显）。
 /// @return 表驱动 Error。
 auto config_error(std::string detail) -> Error {
-    return make_error(ErrorCode::NetProxyConfigInvalid, "detail=" + std::move(detail));
+    return make_error_raw(ErrorCode::NetProxyConfigInvalid, "detail=" + std::move(detail));
 }
 
 /// @brief 构造 `net-proxy-unsupported`：scheme 认得但本批次不实现。
 /// @param detail 说明哪个形态不支持。
 /// @return 表驱动 Error。
 auto unsupported_error(std::string detail) -> Error {
-    return make_error(ErrorCode::NetProxyUnsupported, "detail=" + std::move(detail));
+    return make_error_raw(ErrorCode::NetProxyUnsupported, "detail=" + std::move(detail));
 }
 
 /// @brief 去掉内层错误 message 的 `detail=` 前缀，便于拼上层语境。
@@ -791,8 +791,8 @@ auto ProxyEnvironment::from_system() -> Result<ProxyEnvironment> {
     if (!raw) {
         // 「本腿没有系统代理通道」与「通道在但机器没配」是两件事：前者该由调用方回退到
         // 环境变量口径，后者就是一次成功的空读取。压成同一回报会让 Linux 腿看起来在报错。
-        return make_error(ErrorCode::NetPlatformUnavailable,
-                          "detail=this platform leg exposes no system proxy setting; read the environment instead");
+        return make_error_raw(ErrorCode::NetPlatformUnavailable,
+                              "detail=this platform leg exposes no system proxy setting; read the environment instead");
     }
     return detail::system_proxy_from_snapshot(*raw);
 }

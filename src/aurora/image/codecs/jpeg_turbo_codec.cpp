@@ -76,7 +76,7 @@ class JpegTurboCodec : public ImageCodec {
         } catch (const JpegError &) {
             // create 之后任意时刻 destroy 都是文档化安全的（内部内存池统一回收）。
             jpeg_destroy_decompress(&cinfo);
-            return make_error(ErrorCode::IOImageDecodeFailed, "jpeg-turbo: decode failed");
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, "jpeg-turbo: decode failed");
         }
     }
 
@@ -122,7 +122,7 @@ class JpegTurboCodec : public ImageCodec {
             jpeg_destroy_compress(&cinfo);
             // mem dest 的输出缓冲归调用方释放：错误路径已写入的部分同样要交还。
             free(out_buf);  // NOLINT(*-no-malloc)
-            return make_error(ErrorCode::IOImageEncodeFailed, "jpeg-turbo: encode failed");
+            return make_error_raw(ErrorCode::IOImageEncodeFailed, "jpeg-turbo: encode failed");
         }
     }
 };

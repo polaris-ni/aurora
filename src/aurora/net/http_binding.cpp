@@ -359,7 +359,7 @@ auto image_fetcher(Client client) -> std::function<aurora::Task<std::vector<std:
                 if (status < 200 || status >= 300) {
                     // 取图没有「非 2xx 也算成功」的中间态：404 的 HTML 交给解码器只会换来一句「不是图片」，
                     // 原因必须在这里就点名状态码，否则现场无从判断是没取到还是取错了。
-                    return Result<std::vector<std::uint8_t>>{make_error(
+                    return Result<std::vector<std::uint8_t>>{make_error_raw(
                         ErrorCode::RenderImageLoadFailed, "image fetch answered status " + std::to_string(status))};
                 }
                 const auto &body = response.body();

@@ -115,21 +115,21 @@ auto read_file_bytes(const std::filesystem::path &p) -> Result<std::vector<std::
     // （Windows 上 ifstream 打开目录直接失败，故该差异只在 Linux/WSL 上暴露。）
     std::error_code dir_ec;
     if (std::filesystem::is_directory(p, dir_ec)) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("image decode: not a regular file ") + p.string());
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("image decode: not a regular file ") + p.string());
     }
     std::ifstream f(p, std::ios::binary);
     if (!f.is_open()) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("image decode: cannot open ") + p.string());
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("image decode: cannot open ") + p.string());
     }
     std::vector<std::uint8_t> buf;
     try {
         buf.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     } catch (const std::ios_base::failure &) {
         // 读到一半的 I/O 失败（EISDIR / EIO / EACCES 等）同样降级为 Result 错误，不外抛。
-        return make_error(ErrorCode::IOFileNotFound, std::string("image decode: cannot read ") + p.string());
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("image decode: cannot read ") + p.string());
     }
     if (buf.empty()) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("image decode: empty file ") + p.string());
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("image decode: empty file ") + p.string());
     }
     return buf;
 }
@@ -171,11 +171,11 @@ auto decode_bytes(const std::vector<std::shared_ptr<ImageCodec>> &codecs, std::s
     // WebP 正是唯一会走到这条分支的格式）。
     const ImageFormat sniffed = detect_format(data);
     if (sniffed != ImageFormat::Unknown && !format_has_decoder(codecs, sniffed)) {
-        return make_error(ErrorCode::GeneralNotSupported,
-                          std::string("no decoder for ") + std::string(format_name(sniffed)) +
-                              " in this build (enable the matching AURORA_ENABLE_IMAGE_* option)");
+        return make_error_raw(ErrorCode::GeneralNotSupported,
+                              std::string("no decoder for ") + std::string(format_name(sniffed)) +
+                                  " in this build (enable the matching AURORA_ENABLE_IMAGE_* option)");
     }
-    return make_error(ErrorCode::IOImageDecodeFailed, "no registered codec could decode the image");
+    return make_error_raw(ErrorCode::IOImageDecodeFailed, "no registered codec could decode the image");
 }
 
 auto decode_animated_bytes(const std::vector<std::shared_ptr<ImageCodec>> &codecs, std::span<const std::uint8_t> data,
@@ -301,7 +301,7 @@ auto ImageCodecRegistry::encode(const Image &img, const EncodeOptions &opt) cons
             }
         }
     }
-    return make_error(ErrorCode::GeneralNotSupported, "no encoder available for the requested image format");
+    return make_error_raw(ErrorCode::GeneralNotSupported, "no encoder available for the requested image format");
 }
 
 auto ImageCodecRegistry::save(const Image &img, const std::filesystem::path &p, const EncodeOptions &opt) const
@@ -319,12 +319,12 @@ auto ImageCodecRegistry::save(const Image &img, const std::filesystem::path &p, 
     }
     std::ofstream f(p, std::ios::binary);
     if (!f.is_open()) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("image save: cannot open ") + p.string());
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("image save: cannot open ") + p.string());
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): 字节序列写文件属预期类型双关
     f.write(reinterpret_cast<const char *>(bytes.value().data()), static_cast<std::streamsize>(bytes.value().size()));
     if (!f.good()) {
-        return make_error(ErrorCode::IOFileNotFound, "image save: write incomplete");
+        return make_error_raw(ErrorCode::IOFileNotFound, "image save: write incomplete");
     }
     return Result<bool>{true};
 }

@@ -75,7 +75,7 @@ class ScriptedSource final : public BodySource {
         ++pulls_;
         if (cursor_ >= fail_from_) {
             return Result<std::vector<char>>{
-                make_error(ErrorCode::IOFileNotFound, std::string{"scripted read failed"})};
+                make_error_raw(ErrorCode::IOFileNotFound, std::string{"scripted read failed"})};
         }
         if (cursor_ >= pieces_.size()) {
             return Result<std::vector<char>>{std::vector<char>{}};  // 段列交完 = 体已发完

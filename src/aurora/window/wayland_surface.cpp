@@ -1919,8 +1919,9 @@ auto WaylandSurface::present() -> Result<bool> {
         const int h = d.painter.height();
         Impl::Slot *slot = d.pick_slot(w, h);
         if (slot == nullptr) {
-            return make_error(ErrorCode::PlatformUnavailable, "WaylandSurface::present: no free wl_shm buffer slot.",
-                              "Compositor may be unresponsive; retry next frame.", "aurora/window/wayland_surface.h");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "WaylandSurface::present: no free wl_shm buffer slot.",
+                                  {.hint = "Compositor may be unresponsive; retry next frame."});
         }
         // 本帧几何是否仍与合成器的 configure 态吻合：begin_frame 之后、attach 之前唯一的派发点是
         // pick_slot 的 roundtrip，其间的 xdg_toplevel.configure 会把 size/mode 改成新值，而它请求的

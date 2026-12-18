@@ -11,6 +11,8 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "aurora/core/aurora_assert.h"
+
 namespace aurora {
 
 /// @brief key-value table of error args (message template {key} rendered from it)
@@ -2496,9 +2498,49 @@ inline constexpr std::array<ErrorMeta, 184> AURORA_ERROR_TABLE = {
     },
 };
 
+namespace detail {
+
+/// @brief AURORA_ERROR_TABLE indices sorted ascending by frozen slug for binary-search lookup.
+inline constexpr std::array<std::size_t, 184> AURORA_ERROR_SLUG_ORDER = {
+    172, 182, 173, 181, 178, 179, 170, 180, 169, 176, 177, 175, 174, 171, 183, 29,  107, 105, 108, 104, 103, 106, 109,
+    118, 116, 121, 115, 119, 113, 114, 117, 110, 120, 111, 112, 81,  83,  85,  84,  82,  40,  41,  42,  76,  75,  18,
+    1,   2,   0,   26,  163, 164, 159, 160, 162, 161, 158, 156, 157, 54,  52,  55,  53,  56,  58,  59,  57,  65,  64,
+    66,  31,  33,  35,  34,  32,  37,  36,  38,  39,  4,   5,   3,   6,   93,  92,  19,  20,  126, 124, 147, 134, 127,
+    146, 142, 133, 149, 148, 125, 150, 145, 135, 144, 140, 137, 143, 141, 139, 138, 131, 132, 122, 130, 123, 128, 152,
+    154, 151, 155, 153, 136, 129, 12,  94,  70,  69,  80,  68,  67,  60,  61,  62,  63,  72,  71,  95,  17,  13,  14,
+    15,  16,  78,  77,  28,  30,  27,  43,  50,  51,  47,  48,  45,  44,  46,  49,  79,  90,  89,  91,  86,  88,  87,
+    74,  73,  21,  25,  22,  23,  24,  97,  101, 98,  96,  99,  100, 102, 11,  8,   10,  9,   7,   165, 166, 167, 168,
+};
+
+}  // namespace detail
+
 /// @brief number of declared error codes.
 /// @return rows in AURORA_ERROR_TABLE.
 constexpr auto error_count() -> std::size_t { return std::size(AURORA_ERROR_TABLE); }
+
+/// @brief look up the metadata row of a frozen external slug.
+/// @param[in] slug frozen external error code as declared in errors.toml.
+/// @return pointer to the matching row in AURORA_ERROR_TABLE, or nullptr when the slug is unknown.
+[[nodiscard]] constexpr auto find_error_by_slug(std::string_view slug) -> const ErrorMeta * {
+    std::size_t lo = 0;
+    std::size_t hi = detail::AURORA_ERROR_SLUG_ORDER.size();
+    while (lo < hi) {
+        const std::size_t mid = lo + ((hi - lo) / 2);
+        const auto &row = AURORA_ERROR_TABLE.at(detail::AURORA_ERROR_SLUG_ORDER.at(mid));
+        if (row.slug < slug) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo < detail::AURORA_ERROR_SLUG_ORDER.size()) {
+        const auto &row = AURORA_ERROR_TABLE.at(detail::AURORA_ERROR_SLUG_ORDER.at(lo));
+        if (row.slug == slug) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
 
 /// @brief frozen external code of an error.
 /// @param[in] c error code to look up.
@@ -2657,7 +2699,8 @@ constexpr auto to_string(ErrorSeverity s) -> std::string_view {
 /// @brief render a message template, substituting {key} occurrences from params.
 /// @param[in] tpl message template as declared in errors.toml.
 /// @param[in] params key-value table supplying the substitutions.
-/// @return rendered text; a {key} missing from params is kept verbatim.
+/// @return rendered text; a {key} missing from params triggers AURORA_ASSERT in debug builds and is kept
+///         verbatim in release builds.
 inline auto format_message(std::string_view tpl, const ErrorParams &params) -> std::string {
     std::string out;
     out.reserve(tpl.size());
@@ -2667,6 +2710,8 @@ inline auto format_message(std::string_view tpl, const ErrorParams &params) -> s
             if (j != std::string_view::npos) {
                 std::string_view key = tpl.substr(i + 1, j - i - 1);
                 auto it = params.find(std::string(key));
+                AURORA_ASSERT(it != params.end(),
+                              std::string("format_message: missing placeholder param '") + std::string(key) + "'");
                 if (it != params.end()) {
                     out += it->second;
                     i = j;

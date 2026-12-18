@@ -1150,7 +1150,7 @@ MacOSSurface::~MacOSSurface() {
 
 auto MacOSSurface::begin_frame(int w, int h) -> Result<bool> {
     if (!impl_) {
-        return Result<bool>{make_error(ErrorCode::SurfaceLost, "macos begin_frame: surface state missing")};
+        return Result<bool>{make_error_raw(ErrorCode::SurfaceLost, "macos begin_frame: surface state missing")};
     }
     Impl &d = *impl_;
     d.sync_scale();
@@ -1194,14 +1194,14 @@ auto MacOSSurface::painter() -> Painter & { return painter_; }
 
 auto MacOSSurface::present() -> Result<bool> {
     if (!impl_ || impl_->window == nil || impl_->view == nil) {
-        return Result<bool>{make_error(ErrorCode::SurfaceLost, "macos present: native window unavailable")};
+        return Result<bool>{make_error_raw(ErrorCode::SurfaceLost, "macos present: native window unavailable")};
     }
     Impl &d = *impl_;
     const int pw = painter_.width();
     const int ph = painter_.height();
     const std::uint8_t *pixels = painter_.data();
     if (pw <= 0 || ph <= 0 || pixels == nullptr) {
-        return Result<bool>{make_error(ErrorCode::SurfaceLost, "macos present: framebuffer unavailable")};
+        return Result<bool>{make_error_raw(ErrorCode::SurfaceLost, "macos present: framebuffer unavailable")};
     }
     if (d.image != nullptr) {
         CGImageRelease(d.image);
@@ -1214,7 +1214,7 @@ auto MacOSSurface::present() -> Result<bool> {
     CGDataProviderRef provider = CGDataProviderCreateWithData(nullptr, pixels, byte_count, nullptr);
     if (provider == nullptr) {
         return Result<bool>{
-            make_error(ErrorCode::GeneralUnknown, "macos present: CGDataProviderCreateWithData failed")};
+            make_error_raw(ErrorCode::GeneralUnknown, "macos present: CGDataProviderCreateWithData failed")};
     }
     CGColorSpaceRef color_space = CGColorSpaceCreateDeviceRGB();
     // 不透明窗口忽略 alpha（Painter 输出为直通 alpha，半透明边缘的有效色已在底色上合成）；
@@ -1228,7 +1228,7 @@ auto MacOSSurface::present() -> Result<bool> {
     CGColorSpaceRelease(color_space);
     CGDataProviderRelease(provider);
     if (image == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralUnknown, "macos present: CGImageCreate failed")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralUnknown, "macos present: CGImageCreate failed")};
     }
     d.image = image;
     [d.view setNeedsDisplay:YES];
@@ -1667,40 +1667,40 @@ auto MacOSSurface::framebuffer_size() const -> Size {
 auto MacOSSurface::capture_window(const std::string &path) -> Result<bool> {
 #ifdef AURORA_ENABLE_DEBUG
     if (!impl_ || impl_->window == nil || impl_->view == nil) {
-        return Result<bool>{make_error(ErrorCode::SurfaceLost, "macos capture_window: native window unavailable")};
+        return Result<bool>{make_error_raw(ErrorCode::SurfaceLost, "macos capture_window: native window unavailable")};
     }
     NSString *target = [NSString stringWithUTF8String:path.c_str()];
     if (target == nil || [target length] == 0) {
         return Result<bool>{
-            make_error(ErrorCode::GeneralInvalidArgument, "macos capture_window: path is not valid UTF-8")};
+            make_error_raw(ErrorCode::GeneralInvalidArgument, "macos capture_window: path is not valid UTF-8")};
     }
     @autoreleasepool {
         NSView *view = impl_->view;
         const NSRect bounds = [view bounds];
         if (bounds.size.width <= 0.0 || bounds.size.height <= 0.0) {
             return Result<bool>{
-                make_error(ErrorCode::GeneralNotSupported, "macos capture_window: zero-size content view")};
+                make_error_raw(ErrorCode::GeneralNotSupported, "macos capture_window: zero-size content view")};
         }
         NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:bounds];
         if (rep == nil) {
             return Result<bool>{
-                make_error(ErrorCode::GeneralNotSupported, "macos capture_window: bitmap rep allocation failed")};
+                make_error_raw(ErrorCode::GeneralNotSupported, "macos capture_window: bitmap rep allocation failed")};
         }
         [view cacheDisplayInRect:bounds toBitmapImageRep:rep];
         NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         if (png == nil) {
-            return Result<bool>{make_error(ErrorCode::GeneralUnknown, "macos capture_window: PNG encoding failed")};
+            return Result<bool>{make_error_raw(ErrorCode::GeneralUnknown, "macos capture_window: PNG encoding failed")};
         }
         // 先写临时文件再原子替换：写盘中途失败不会留下半截 PNG 覆盖同名旧图。
         if ([png writeToFile:target atomically:YES] == NO) {
-            return Result<bool>{make_error(ErrorCode::GeneralUnknown, "macos capture_window: write failed")};
+            return Result<bool>{make_error_raw(ErrorCode::GeneralUnknown, "macos capture_window: write failed")};
         }
     }
     return Result<bool>{true};
 #else
     (void)path;
     return Result<bool>{
-        make_error(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
 #endif
 }
 

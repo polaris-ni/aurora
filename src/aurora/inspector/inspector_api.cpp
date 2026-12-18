@@ -61,7 +61,7 @@ auto Inspector::set_prop(Widget &w, std::string_view key, const Json &val) -> Re
 
 auto Inspector::apply_patch(Node &root, const Json &patch) -> Result<void> {
     if (!patch.is_array()) {
-        return make_error(ErrorCode::GeneralNotSupported, "patch must be a JSON array of {path, value}");
+        return make_error_raw(ErrorCode::GeneralNotSupported, "patch must be a JSON array of {path, value}");
     }
     for (const auto &op : patch) {
         if (!op.is_object() || !op.contains("path") || !op.contains("value")) {
@@ -139,8 +139,8 @@ auto Inspector::simulate_click(Widget &w) -> Result<void> {
     // 不应改变任何状态。（命中测试是只读的，此处多跑一次不影响结果。）
     const Rect root_rect{.origin = Point{}, .size = w.size()};
     if (w.hit_test_chain(center, root_rect, BuildContext{}).empty()) {
-        return make_error(ErrorCode::GeneralNotSupported,
-                          "simulate_click: target widget has no hit-testable area at its center");
+        return make_error_raw(ErrorCode::GeneralNotSupported,
+                              "simulate_click: target widget has no hit-testable area at its center");
     }
 
     // 一次完整点击 = Press + Release，走完整的命中测试 + 冒泡派发路径。
@@ -164,8 +164,8 @@ auto Inspector::simulate_scroll(Widget &w, float dx, float dy) -> Result<void> {
     e.position = center_of(w);
     // 同样先做与派发器同口径的命中测试（滚轮不改变焦点，故不经焦点管理器）。
     if (EventDispatcher::hit_test(w, e.position) == nullptr) {
-        return make_error(ErrorCode::GeneralNotSupported,
-                          "simulate_scroll: target widget has no hit-testable area at its center");
+        return make_error_raw(ErrorCode::GeneralNotSupported,
+                              "simulate_scroll: target widget has no hit-testable area at its center");
     }
     EventDispatcher::dispatch(w, e);
     return Result<void>{};
@@ -180,8 +180,8 @@ auto Inspector::simulate_drag(Widget &w, float dx, float dy) -> Result<void> {
     // （否则 Move/Release 会在无目标控件上空转，疑似「拖了但没反应」）。
     const Rect root_rect{.origin = Point{}, .size = w.size()};
     if (w.hit_test_chain(center, root_rect, BuildContext{}).empty()) {
-        return make_error(ErrorCode::GeneralNotSupported,
-                          "simulate_drag: target widget has no hit-testable area at its center");
+        return make_error_raw(ErrorCode::GeneralNotSupported,
+                              "simulate_drag: target widget has no hit-testable area at its center");
     }
 
     // 一次完整拖拽 = Press（中心）→ Move（终点）→ Release（终点）。
@@ -204,8 +204,8 @@ auto Inspector::simulate_drag(Widget &w, float dx, float dy) -> Result<void> {
 
 auto Inspector::simulate_pointer(Widget &w, const Point &position, MouseAction action) -> Result<void> {
     if (action != MouseAction::Press && action != MouseAction::Move && action != MouseAction::Release) {
-        return make_error(ErrorCode::GeneralNotSupported,
-                          "simulate_pointer: only Press / Move / Release are supported");
+        return make_error_raw(ErrorCode::GeneralNotSupported,
+                              "simulate_pointer: only Press / Move / Release are supported");
     }
     SimFocusContext focus;
     FocusManager *fm = focus.resolve(w);
@@ -215,8 +215,8 @@ auto Inspector::simulate_pointer(Widget &w, const Point &position, MouseAction a
     // 光标越出分隔条/轨道仍是有效拖拽，此处若按实时命中筛掉就合成不出连续拖拽。
     const Rect root_rect{.origin = Point{}, .size = w.size()};
     if (action == MouseAction::Press && w.hit_test_chain(position, root_rect, BuildContext{}).empty()) {
-        return make_error(ErrorCode::GeneralNotSupported,
-                          "simulate_pointer: no hit-testable area at the given position");
+        return make_error_raw(ErrorCode::GeneralNotSupported,
+                              "simulate_pointer: no hit-testable area at the given position");
     }
 
     MouseEvent e;
@@ -240,8 +240,8 @@ auto Inspector::simulate_text_input(Widget &w, std::string_view text) -> Result<
     TextInputEvent e;
     e.text = std::string(text);
     if (!EventDispatcher::dispatch(w, e, *fm)) {
-        return make_error(ErrorCode::GeneralNotSupported,
-                          "simulate_text_input: target widget did not accept the text input");
+        return make_error_raw(ErrorCode::GeneralNotSupported,
+                              "simulate_text_input: target widget did not accept the text input");
     }
     return Result<void>{};
 }
@@ -270,13 +270,8 @@ auto Inspector::validate(const Node &root) -> std::vector<Diagnostic> {
     auto result = aurora::validate(root);
     std::vector<Diagnostic> diags;
     if (!result) {
-        Diagnostic d;
+        Diagnostic d(result.error());
         d.severity = ErrorSeverity::Error;
-        d.domain = ErrorDomain::General;
-        d.kind = ErrorKind::Internal;
-        d.message = result.error().message;
-        d.where = result.error().where;
-        d.code = result.error().code;
         diags.push_back(std::move(d));
     }
     return diags;

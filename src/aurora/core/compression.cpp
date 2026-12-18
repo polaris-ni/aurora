@@ -26,7 +26,7 @@ namespace {
 constexpr std::size_t AURORA_OUTPUT_CHUNK_BYTES = std::size_t{64} * 1024;
 
 auto corrupt_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::CompressionDataCorrupt, std::string(detail));
+    return make_error_raw(ErrorCode::CompressionDataCorrupt, std::string(detail));
 }
 
 /// @brief 「格式无任何编解码器」的 detail：点名格式 ID。
@@ -62,9 +62,9 @@ class GuardedDecompressor final : public Decompressor {
                 return;  // 越限之后的字节丢弃，绝不交调用方
             }
             if (max_output_bytes_.has_value() && produced_ + chunk.size() > *max_output_bytes_) {
-                over_limit = make_error(ErrorCode::CompressionOutputTooLarge,
-                                        "decompressed output exceeds max_output_bytes (" +
-                                            std::to_string(*max_output_bytes_) + " bytes) for format " + format_);
+                over_limit = make_error_raw(ErrorCode::CompressionOutputTooLarge,
+                                            "decompressed output exceeds max_output_bytes (" +
+                                                std::to_string(*max_output_bytes_) + " bytes) for format " + format_);
                 return;
             }
             produced_ += chunk.size();
@@ -87,9 +87,9 @@ class GuardedDecompressor final : public Decompressor {
                 return;
             }
             if (max_output_bytes_.has_value() && produced_ + chunk.size() > *max_output_bytes_) {
-                over_limit = make_error(ErrorCode::CompressionOutputTooLarge,
-                                        "decompressed output exceeds max_output_bytes (" +
-                                            std::to_string(*max_output_bytes_) + " bytes) for format " + format_);
+                over_limit = make_error_raw(ErrorCode::CompressionOutputTooLarge,
+                                            "decompressed output exceeds max_output_bytes (" +
+                                                std::to_string(*max_output_bytes_) + " bytes) for format " + format_);
                 return;
             }
             produced_ += chunk.size();
@@ -239,9 +239,9 @@ class WuffsDecompressor final : public Decompressor {
         if (max_output_bytes_.has_value()) {
             const auto cap = *max_output_bytes_;
             if (produced_ + static_cast<std::uint64_t>(len) > cap) {
-                return make_error(ErrorCode::CompressionOutputTooLarge,
-                                  "decompressed output exceeds max_output_bytes (" + std::to_string(cap) +
-                                      " bytes) for format " + format_name_);
+                return make_error_raw(ErrorCode::CompressionOutputTooLarge,
+                                      "decompressed output exceeds max_output_bytes (" + std::to_string(cap) +
+                                          " bytes) for format " + format_name_);
             }
         }
         produced_ += static_cast<std::uint64_t>(len);
@@ -325,8 +325,8 @@ class WuffsCodec final : public CompressionCodec {
         const auto family = wuffs_family_of(format);
         auto decoder = std::unique_ptr<void, WuffsDecoderDeleter>(wuffs_decoder_alloc(family));
         if (decoder == nullptr) {
-            return make_error(ErrorCode::CompressionUnavailable,
-                              "decoder allocation failed for format " + std::string(format));
+            return make_error_raw(ErrorCode::CompressionUnavailable,
+                                  "decoder allocation failed for format " + std::string(format));
         }
         auto work = std::vector<std::uint8_t>(wuffs_decoder_workbuf_len(family, decoder.get()));
         std::unique_ptr<Decompressor> instance = std::make_unique<WuffsDecompressor>(
@@ -428,13 +428,13 @@ auto CompressionCodecRegistry::compress(std::string_view format, std::span<const
                                         const CompressOptions &options) const -> Result<std::vector<char>> {
     const auto codec = impl_->find(format);
     if (codec == nullptr) {
-        return make_error(ErrorCode::CompressionUnavailable, unavailable_detail(format));
+        return make_error_raw(ErrorCode::CompressionUnavailable, unavailable_detail(format));
     }
     if (!codec->can_compress()) {
         // 「有编解码器但方向缺席」与「格式无实现」是两种 detail：这里点名实现名与缺失的方向。
-        return make_error(ErrorCode::CompressionUnavailable, "codec '" + std::string(codec->name()) +
-                                                                 "' registered for format '" + std::string(format) +
-                                                                 "' does not support compression");
+        return make_error_raw(ErrorCode::CompressionUnavailable, "codec '" + std::string(codec->name()) +
+                                                                     "' registered for format '" + std::string(format) +
+                                                                     "' does not support compression");
     }
     return codec->compress(format, input, options);  // 锁外调用；实现错误原样透传
 }
@@ -462,7 +462,7 @@ auto CompressionCodecRegistry::create_decompressor(std::string_view format, cons
     -> Result<std::unique_ptr<Decompressor>> {
     const auto codec = impl_->find(format);
     if (codec == nullptr) {
-        return make_error(ErrorCode::CompressionUnavailable, unavailable_detail(format));
+        return make_error_raw(ErrorCode::CompressionUnavailable, unavailable_detail(format));
     }
     auto created = codec->create_decompressor(format, options);  // 锁外调用；实现错误原样透传
     if (!created) {
@@ -470,9 +470,9 @@ auto CompressionCodecRegistry::create_decompressor(std::string_view format, cons
     }
     if (created.value() == nullptr) {
         // 成功态携空指针是「说谎的实现」：如实报能力缺席，而不是让调用方拿到必错的实例。
-        return make_error(ErrorCode::CompressionUnavailable, "codec '" + std::string(codec->name()) +
-                                                                 "' returned a null decompressor for format '" +
-                                                                 std::string(format) + "'");
+        return make_error_raw(ErrorCode::CompressionUnavailable, "codec '" + std::string(codec->name()) +
+                                                                     "' returned a null decompressor for format '" +
+                                                                     std::string(format) + "'");
     }
     // 框架层兜底护栏：计数装饰器包裹（限额单一事实源仍是 DecompressOptions）。
     return std::unique_ptr<Decompressor>(std::make_unique<GuardedDecompressor>(

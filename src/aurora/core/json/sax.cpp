@@ -53,7 +53,7 @@ namespace {
         }
         hint.push_back('"');
     }
-    return make_error(ErrorCode::JsonParseError, msg, ErrorParams{}, std::move(hint));
+    return make_error_raw(ErrorCode::JsonParseError, msg, {.hint = std::move(hint)});
 }
 
 /// @brief 有效数字个数（忽略符号 / 小数点 / 指数 / 前导零 / 末尾零）。

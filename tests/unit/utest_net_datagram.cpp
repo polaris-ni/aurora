@@ -128,7 +128,7 @@ auto send_into(SendLog &log) -> aurora::net::DatagramSendDone {
     return [&log](auto result) {
         if (!result) {
             log.failed = true;
-            log.code = std::string{result.error().code};
+            log.code = std::string{result.error().code()};
         } else {
             log.bytes.store(result.value());
         }
@@ -143,7 +143,7 @@ auto send_into(SendLog &log) -> aurora::net::DatagramSendDone {
     return [&log](auto result) {
         if (!result) {
             log.failed = true;
-            log.code = std::string{result.error().code};
+            log.code = std::string{result.error().code()};
         } else {
             const Datagram &message = result.value();
             log.bytes.store(message.bytes.size());
@@ -405,7 +405,7 @@ AURORA_TEST_CASE(multicast_membership_conflicts_with_connect_and_validates_group
     auto conflicting = fixed.join_multicast_group(group.value());
     AURORA_TEST_CHECK_FALSE(conflicting.ok());
     if (!conflicting) {
-        AURORA_TEST_CHECK_EQ(std::string{conflicting.error().code}, "net-option-conflict");
+        AURORA_TEST_CHECK_EQ(std::string{conflicting.error().code()}, "net-option-conflict");
     }
     auto leaving = fixed.leave_multicast_group(group.value());
     AURORA_TEST_CHECK_FALSE(leaving.ok());
@@ -414,21 +414,21 @@ AURORA_TEST_CASE(multicast_membership_conflicts_with_connect_and_validates_group
     auto not_a_group = socket.join_multicast_group(Endpoint::loopback(51111));
     AURORA_TEST_CHECK_FALSE(not_a_group.ok());
     if (!not_a_group) {
-        AURORA_TEST_CHECK_EQ(std::string{not_a_group.error().code}, "net-endpoint-invalid");
+        AURORA_TEST_CHECK_EQ(std::string{not_a_group.error().code()}, "net-endpoint-invalid");
     }
     auto other_family = Endpoint::from_ip("ff12::8", 51111);
     AURORA_TEST_REQUIRE(other_family.ok());
     auto mismatched = socket.join_multicast_group(other_family.value());
     AURORA_TEST_CHECK_FALSE(mismatched.ok());
     if (!mismatched) {
-        AURORA_TEST_CHECK_EQ(std::string{mismatched.error().code}, "net-endpoint-invalid");
+        AURORA_TEST_CHECK_EQ(std::string{mismatched.error().code()}, "net-endpoint-invalid");
     }
 
     auto joined = socket.join_multicast_group(group.value());
     if (!joined) {
         // 加入组播要本机有可组播的路由 / 接口：缺它时内核拒绝加入，这是环境项而不是契约违例。
         // 悄悄放行会让下面这批强断言在某台机器上永不执行，故整条用例判为跳过。
-        AURORA_TEST_CHECK_EQ(std::string{joined.error().code}, "net-option-failed");
+        AURORA_TEST_CHECK_EQ(std::string{joined.error().code()}, "net-option-failed");
         AURORA_TEST_SKIP("the kernel refused the multicast join: this host has no multicast-capable route");
     }
     AURORA_TEST_CHECK_TRUE(socket.multicast_loopback());  // 内核缺省：本端发出的组播报回投本端
@@ -443,7 +443,7 @@ AURORA_TEST_CASE(multicast_membership_conflicts_with_connect_and_validates_group
     auto again = socket.leave_multicast_group(group.value());
     AURORA_TEST_CHECK_FALSE(again.ok());  // 没加入过的组不去问内核，否则报出与现场无关的原生码
     if (!again) {
-        AURORA_TEST_CHECK_EQ(std::string{again.error().code}, "net-option-failed");
+        AURORA_TEST_CHECK_EQ(std::string{again.error().code()}, "net-option-failed");
     }
 
     auto second_group = Endpoint::from_ip("239.255.42.42", 51111);
@@ -561,12 +561,12 @@ AURORA_TEST_CASE(size_caps_reject_before_the_syscall) {
     auto ipc = DatagramTransport::bind(local.value(), DatagramOptions{});
     AURORA_TEST_CHECK_FALSE(ipc.ok());  // Windows 命名管道没有数据报语义，本机 IPC 形态不进本层
     if (!ipc) {
-        AURORA_TEST_CHECK_EQ(std::string{ipc.error().code}, "net-endpoint-invalid");
+        AURORA_TEST_CHECK_EQ(std::string{ipc.error().code()}, "net-endpoint-invalid");
     }
     auto no_port = DatagramTransport::connect(Endpoint::loopback(0), DatagramOptions{});
     AURORA_TEST_CHECK_FALSE(no_port.ok());
     if (!no_port) {
-        AURORA_TEST_CHECK_EQ(std::string{no_port.error().code}, "net-endpoint-invalid");
+        AURORA_TEST_CHECK_EQ(std::string{no_port.error().code()}, "net-endpoint-invalid");
     }
     auto ipc_peer = DatagramTransport::connect(local.value(), DatagramOptions{});
     AURORA_TEST_CHECK_FALSE(ipc_peer.ok());

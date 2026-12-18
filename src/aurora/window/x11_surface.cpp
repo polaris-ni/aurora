@@ -984,21 +984,23 @@ auto X11Surface::capture_window(const std::string &path) -> Result<bool> {
 #ifdef AURORA_ENABLE_DEBUG
     Impl &d = *impl_;
     if (d.dpy == nullptr || d.win == 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: X11 surface not available")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: X11 surface not available")};
     }
     XWindowAttributes wa{};
     if (XGetWindowAttributes(d.dpy, d.win, &wa) == 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: XGetWindowAttributes failed")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: XGetWindowAttributes failed")};
     }
     const int w = wa.width;
     const int h = wa.height;
     if (w <= 0 || h <= 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: zero-size window")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: zero-size window")};
     }
     XImage *ximg =
         XGetImage(d.dpy, d.win, 0, 0, static_cast<unsigned>(w), static_cast<unsigned>(h), AllPlanes, ZPixmap);
     if (ximg == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: XGetImage failed")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: XGetImage failed")};
     }
     // X 原生像素 → RGBA：按 Visual 掩码提取（XGetPixel 已处理字节序与掩码，慢但正确）。
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
@@ -1036,11 +1038,11 @@ auto X11Surface::capture_window(const std::string &path) -> Result<bool> {
     if (write_png(path.c_str(), w, h, rgba.data())) {
         return Result<bool>{true};
     }
-    return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
+    return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
 #else
     (void)path;
     return Result<bool>{
-        make_error(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
 #endif
 }
 

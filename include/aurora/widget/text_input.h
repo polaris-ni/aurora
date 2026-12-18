@@ -966,7 +966,7 @@ class TextInput : public LeafWidget, public TextInputProps {
             // 而这条路径的调用方就是控件自己。
             if (const auto copied = Clipboard::set_text(t.empty() ? v : t); !copied) {
                 Diagnostics::warn("TextInput Ctrl+C copy failed: " + copied.error().message, "TextInput::on_key_event",
-                                  copied.error().code);
+                                  copied.error().code());
             }
             e.is_handled = true;
             return;
@@ -978,7 +978,7 @@ class TextInput : public LeafWidget, public TextInputProps {
                 const auto copied = Clipboard::set_text(t);
                 if (!copied) {
                     Diagnostics::warn("TextInput Ctrl+X copy failed: " + copied.error().message,
-                                      "TextInput::on_key_event", copied.error().code);
+                                      "TextInput::on_key_event", copied.error().code());
                 }
                 // 复制没成就不删：剪切删了便无处可粘，宁可让选区留在原地等用户重试。
                 if (!read_only() && copied) {
@@ -1002,7 +1002,7 @@ class TextInput : public LeafWidget, public TextInputProps {
                 clip = fetched.value();
             } else {
                 Diagnostics::warn("TextInput Ctrl+V read failed: " + fetched.error().message, "TextInput::on_key_event",
-                                  fetched.error().code);
+                                  fetched.error().code());
             }
             if (!clip.empty()) {
                 if (sel_end_ != AURORA_NO_SEL) {

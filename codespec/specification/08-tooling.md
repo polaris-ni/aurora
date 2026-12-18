@@ -576,7 +576,7 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 
 | 目标 | 说明 |
 |:---|:---|
-| `generate_error_codes` | 触发 `gen_error_codes` 重跑（errors.toml 变更时）。产物先落 `<build>/_gen_error_codes_stage/`，经 clang-format（配置以 `file:<仓库根绝对路径>` 钉死，口径见 `BUILD_OPTIONS.md` §4.7）折行后 `copy_if_different` 回源码树；生成器四个路径参数一律必需，缺省即拒绝执行，以免绕过折行步骤直写版控文件 |
+| `generate_error_codes` | 触发 `gen_error_codes` 重跑（errors.toml 变更时）。产物先落 `<build>/_gen_error_codes_stage/`，生成器自身按 `.clang-format` 规范形态输出，生成链再以 clang-format（配置以 `file:<仓库根绝对路径>` 钉死，口径见 `BUILD_OPTIONS.md` §4.7）兜底后 `copy_if_different` 回源码树；生成器四个路径参数一律必需，缺省即拒绝执行，以免绕过暂存与版本控制流程直写版控文件 |
 | `aurora_api_json` | 运行 `gen_api_tools` 直写 `aurora_api.json`，随后 `gen_debug_api` 再合并 `debug` 段（单跑即得完整文件） |
 | `gen_debug_api_json` | 仅刷新 `aurora_api.json` 的 `debug` 段 |
 | `perf_gates` | 本机时间类门槛**趋势对照**（`tools/check/check_perf_gates.ps1`，仅 Windows，不进 CI）。判定口径：计入项**取不到读数即失败**（显示 `FAIL(no data)`、退出码 1），只作信息项的 G-9~G-11 未给 PROFILING 构建时记 `n/a` 且不计入；`bench_scroll` 的读数按 CSV **表头列名**定位（历史上写死下标取到的是 p95，门槛被放松一个百分位）。空表一律不判通过。独立进程三次取最小值只作趋势对照，**不是统计判定来源**；统计判定由本节的夜间同机交错对照承担 |
@@ -1225,9 +1225,9 @@ Emscripten 下仍强制排除 `tests/e2e/`）；install-consumer 作业只验证
 **验收标准：**
 
 - 运行时错误以**值语义**返回 `au::Result<T>`（内含 `au::Error`），**不抛异常**；错误对象自带定位与建议，使 AI 能在一次迭代内读到「哪里错了 + 怎么改」。
-- `Error` 字段：`code`（冻结对外 slug）/ `message` / `suggestion` / `docs` / `where`（`file:line`）/ `hint`，外加表驱动元数据 `code_enum` / `severity` / `domain`（`ErrorDomain`，子系统归属）/ `kind`（`ErrorKind`，故障性质）/ `retryable`。
+- `Error` 采用紧凑布局（`sizeof(Error) <= 64`）：公开字段为 `message` / `code_enum` / `severity`；`code()`（冻结对外 slug）/ `domain()`（`ErrorDomain`，子系统归属）/ `kind()`（`ErrorKind`，故障性质）/ `retryable()` 由表驱动派生；`hint()` 取调用点覆写或表驱动默认修复提示；`where()` 默认由 `std::source_location` 按需格式化为调用点 `文件名:行号`，可由 `ErrorOverrides.where` 覆盖为配置路径 / 资源定位。表模板构造走 `make_error(code, params = {}, hint = {}, loc = std::source_location::current())`，自定义消息构造走 `make_error_raw(code, message, ErrorOverrides{.hint, .where}, loc = std::source_location::current())`；slug 查表走生成表 `find_error_by_slug(slug)`（按 slug 排序的二分索引，未知返回 `nullptr`）。
 - `Platform` 域的桌面外壳集成（文档输出 / 打印会话 / URL 方案 / 文件关联 / 登录项）按「机制缺位」与「本次未落地」两分：前者是 `*-unsupported`（kind `unsupported`，`retryable = false`），后者是 `*-failed`（kind `io`，message 带平台明因）。能力位为 false 与 `Result` 失败是两层口径，不得互相顶替；逐码语义见 `ERROR_CATALOG.md`。
-- **机器可解析形态由 `Error::to_json()` 提供**：`{ "code", "message", "suggestion"?, "docs"?, "where"?, "hint"? }`，可选字段仅非空时输出。本库只产出修复**建议**，不自动修改用户代码。
+- **机器可解析形态由 `Error::to_json()` 提供**：`{ "code", "message", "code_enum", "severity", "domain", "kind", "retryable", "where"?, "hint"? }`，可选字段仅非空时输出，`suggestion` / `docs` 已移除；字符串字段按 RFC 8259 完整转义（与 `json::dump` 共用实现）。`Diagnostic` 继承 `Error` 并复用同一 `to_json()` 键面。本库只产出修复**建议**，不自动修改用户代码。
 - 渲染前的整树静态检查走 `au::validate(const Node& root, int max_depth = 64) -> Result<bool>`；UI 树 JSON 校验走 `au::validate_ui_tree_json()`（MCP `validate_ui` 工具）。
 - **两条输出流分工**：诊断日志走 `AURORA_LOG_*`；CLI 的 JSON 诊断结果 / usage、LSP 线协议帧等「程序产品」输出走 `AURORA_LOG_RAW`，两者互不污染，保证下游管道可直接解析。
 - 编译期诊断用自定义 `static_assert` 消息（C++20/23），必须在第一个错误点给出、不级联。
@@ -1235,7 +1235,7 @@ Emscripten 下仍强制排除 `tests/e2e/`）；install-consumer 作业只验证
 
 **设计决策：** 不采用 SARIF。SARIF 面向静态分析工具，而 Aurora 的错误涵盖运行时场景（空子元素、非法属性值），故采用自定义 JSON 错误格式，同时覆盖编译期与运行时。
 
-**错误码权威：** 所有错误码的真实产生点与语义见 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)（由代码 `make_error(...)` 调用逐项核对），本文不复述清单。
+**错误码权威：** 所有错误码的真实产生点与语义见 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)（由代码 `make_error(...)` / `make_error_raw(...)` 调用逐项核对），本文不复述清单。
 
 ### 10.2 SPEC.FEAT.TOOLING.UI-INSPECTOR.001 内置 UI Inspector
 

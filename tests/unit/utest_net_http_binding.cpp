@@ -229,7 +229,7 @@ struct WsHost {
 template <typename T>
 [[nodiscard]] auto await_job(std::string_view subject, aurora::Task<T> job) -> Result<T> {
     std::atomic<bool> settled{false};
-    Result<T> outcome{make_error(ErrorCode::RuntimeAsyncException, "job never settled")};
+    Result<T> outcome{make_error_raw(ErrorCode::RuntimeAsyncException, "job never settled")};
     job.then([&settled, &outcome](const Result<T> &r) -> void {
         outcome = r;
         settled.store(true, std::memory_order_release);

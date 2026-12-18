@@ -1008,7 +1008,8 @@ auto GlfwSurface::capture_window(const std::string &path) -> Result<bool> {
 #if defined(AURORA_PLATFORM_WINDOWS) && defined(AURORA_ENABLE_DEBUG)
     // Windows 上 GLFW 窗口底层是 Win32 HWND，直接复用 PrintWindow 路径抓取含非客户区画面。
     if (pimpl_ == nullptr || pimpl_->window == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: GLFW window not available")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: GLFW window not available")};
     }
     const HWND hwnd = glfwGetWin32Window(pimpl_->window);
     return detail::capture_window_by_hwnd(hwnd, path);
@@ -1017,16 +1018,17 @@ auto GlfwSurface::capture_window(const std::string &path) -> Result<bool> {
     // 未定义，故软件路径先重放一次 upload_and_draw（绘向 back buffer，不 swap，画面无感），
     // 再 glFinish + glReadPixels 得到确定内容；GPU 路径走 GpuGlRhi::read_pixels 诊断读回。
     if (pimpl_ == nullptr || pimpl_->window == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: GLFW window not available")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: GLFW window not available")};
     }
     if (pimpl_->frame == 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: no frame presented yet")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: no frame presented yet")};
     }
     int w = 0;
     int h = 0;
     glfwGetFramebufferSize(pimpl_->window, &w, &h);
     if (w <= 0 || h <= 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: zero-size framebuffer")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: zero-size framebuffer")};
     }
     std::vector<std::uint8_t> gl_rows(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
     // glfwGetCurrentContext 返回的是「当前上下文所属窗口」指针（GLFW ABI），据以还原。
@@ -1036,12 +1038,12 @@ auto GlfwSurface::capture_window(const std::string &path) -> Result<bool> {
         const bool ok = pimpl_->gpu->read_pixels(gl_rows);
         glfwMakeContextCurrent(prev);
         if (!ok) {
-            return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: GPU readback failed")};
+            return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: GPU readback failed")};
         }
         // read_pixels 以设备尺寸 resize；与当前 framebuffer 不一致 = 末帧后窗口已缩放，拒绝错位出图。
         if (gl_rows.size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U) {
-            return Result<bool>{
-                make_error(ErrorCode::GeneralNotSupported, "capture_window: framebuffer resized since last present")};
+            return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported,
+                                               "capture_window: framebuffer resized since last present")};
         }
     } else {
         pimpl_->upload_and_draw();  // 重放上一帧 → back buffer 内容确定（不 swap，屏幕无变化）
@@ -1063,11 +1065,11 @@ auto GlfwSurface::capture_window(const std::string &path) -> Result<bool> {
     if (write_png(path.c_str(), w, h, rgba.data())) {
         return Result<bool>{true};
     }
-    return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
+    return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
 #else
     (void)path;
     return Result<bool>{
-        make_error(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
 #endif
 }
 

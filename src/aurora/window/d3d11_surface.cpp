@@ -159,7 +159,7 @@ auto D3D11Surface::capture_window(const std::string &path) -> Result<bool> {
 #else
     (void)path;
     return Result<bool>{
-        make_error(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
 #endif
 }
 
@@ -451,12 +451,11 @@ auto D3D11Surface::upload_region(int x, int y, int w, int h) const -> bool {
 
 auto D3D11Surface::present() -> Result<bool> {
     if (!ok_ || (impl_->swap == nullptr)) {
-        return make_error(ErrorCode::PlatformUnavailable, "D3D11Surface::present: device unavailable.",
-                          "No D3D11 adapter; use Win32Surface or HeadlessSurface.", "aurora/window/d3d11_surface.h");
+        return make_error_raw(ErrorCode::PlatformUnavailable, "D3D11Surface::present: device unavailable.",
+                              {.hint = "No D3D11 adapter; use Win32Surface or HeadlessSurface."});
     }
     if ((impl_->rtv == nullptr) || (impl_->src_srv == nullptr)) {
-        return make_error(ErrorCode::PlatformUnavailable, "D3D11Surface::present: swap chain not ready.", "",
-                          "aurora/window/d3d11_surface.h");
+        return make_error_raw(ErrorCode::PlatformUnavailable, "D3D11Surface::present: swap chain not ready.", {});
     }
     // CSD 自绘标题栏带（幂等覆绘；未激活时零开销直返）：必须在纹理上传**之前**绘进
     // CPU 帧缓冲——上传的是 painter_ 的像素，装饰只能随缓冲一起上去（与 Win32Surface
@@ -528,8 +527,7 @@ auto D3D11Surface::present() -> Result<bool> {
             need_reinit_ = true;
             win_->request_wake();
         }
-        return make_error(ErrorCode::PlatformUnavailable, "D3D11Surface::present failed.", "",
-                          "aurora/window/d3d11_surface.h");
+        return make_error_raw(ErrorCode::PlatformUnavailable, "D3D11Surface::present failed.", {});
     }
     ++frame_;
     return Result{true};

@@ -235,7 +235,7 @@ AURORA_TEST_CASE(connect_failure_reports_net_connect_failed) {
     const auto attempt = aurora::net::blocking::StreamSocket::connect_loopback(dead_port);
     if (!attempt.ok()) {
         AURORA_TEST_CHECK_EQ(attempt.error().code_enum, ErrorCode::NetConnectFailed);
-        AURORA_TEST_CHECK_EQ(attempt.error().code, "net-connect-failed");
+        AURORA_TEST_CHECK_EQ(attempt.error().code(), "net-connect-failed");
         AURORA_TEST_CHECK_NE(attempt.error().message.find("os_error="), std::string::npos);
     } else {
         AURORA_TEST_CHECK_TRUE(attempt.value().is_valid());  // 端口被复用：成功也必须是可用句柄

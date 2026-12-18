@@ -82,7 +82,8 @@ auto expect_invalid(const std::string &scheme, const aurora::AppIdentity &identi
                              (!result.ok() && aurora_verify::contains_ascii_ci(result.error().message, "reserved"));
     aurora_verify::check(invalid && reserved_ok, label);
     if (!result.ok()) {
-        aurora_verify::note("[scheme] '" + scheme + "' -> " + result.error().code + " / " + result.error().message);
+        aurora_verify::note("[scheme] '" + scheme + "' -> " + std::string{result.error().code()} + " / " +
+                            result.error().message);
     }
 }
 
@@ -129,7 +130,8 @@ auto run_auto_stage(const std::string &exe, std::string &scheme) -> int {
         }
 #endif
         aurora_verify::check(false, "[register] register_url_scheme() succeeds");
-        aurora_verify::note("[register] error: " + registered.error().code + " / " + registered.error().message);
+        aurora_verify::note("[register] error: " + std::string{registered.error().code()} + " / " +
+                            registered.error().message);
         return 1;
     }
     aurora_verify::check(true, "[register] register_url_scheme() succeeds");
@@ -139,7 +141,7 @@ auto run_auto_stage(const std::string &exe, std::string &scheme) -> int {
     if (owner.ok()) {
         aurora_verify::note("[owner] " + owner.value());
     } else {
-        aurora_verify::note("[owner] error: " + owner.error().code + " / " + owner.error().message);
+        aurora_verify::note("[owner] error: " + std::string{owner.error().code()} + " / " + owner.error().message);
     }
     bool owner_is_ours = false;
     if (owner.ok()) {
@@ -164,7 +166,8 @@ auto run_auto_stage(const std::string &exe, std::string &scheme) -> int {
     const auto hijack = aurora::unregister_url_scheme(scheme, other);
     aurora_verify::check(!hijack.ok(), "[ownership] unregister with a foreign identity is refused");
     if (!hijack.ok()) {
-        aurora_verify::note("[ownership] refusal: " + hijack.error().code + " / " + hijack.error().message);
+        aurora_verify::note("[ownership] refusal: " + std::string{hijack.error().code()} + " / " +
+                            hijack.error().message);
         aurora_verify::check(aurora_verify::contains_ascii_ci(hijack.error().message, exe),
                              "[ownership] the refusal names the current owner");
     }
@@ -178,7 +181,7 @@ auto run_auto_stage(const std::string &exe, std::string &scheme) -> int {
     aurora_verify::check(!revoked.ok() && revoked.error().code_enum == aurora::ErrorCode::UrlSchemeUnsupported,
                          "[revoke] macOS reports url-scheme-unsupported (no runtime removal API)");
     if (!revoked.ok()) {
-        aurora_verify::note("[revoke] " + revoked.error().code + " / " + revoked.error().message);
+        aurora_verify::note("[revoke] " + std::string{revoked.error().code()} + " / " + revoked.error().message);
     }
     aurora_verify::note(
         "[revoke] macOS keeps the static CFBundleURLTypes declaration; the probe scheme stays owned "
@@ -186,7 +189,7 @@ auto run_auto_stage(const std::string &exe, std::string &scheme) -> int {
 #else
     aurora_verify::check(revoked.ok(), "[revoke] unregister_url_scheme() succeeds");
     if (!revoked.ok()) {
-        aurora_verify::note("[revoke] error: " + revoked.error().code + " / " + revoked.error().message);
+        aurora_verify::note("[revoke] error: " + std::string{revoked.error().code()} + " / " + revoked.error().message);
         return 1;
     }
     const auto after = aurora::registered_url_scheme_owner(scheme);
