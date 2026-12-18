@@ -65,6 +65,31 @@ function(aurora_apply_unity _tgt)
     set_target_properties(${_tgt} PROPERTIES
             UNITY_BUILD ON
             UNITY_BUILD_BATCH_SIZE ${AURORA_UNITY_BATCH_SIZE})
+
+    # Win32 对象式宏守卫：unity 把多个 TU 合并进同一批处理源，批次内任一 TU 先包含
+    # <windows.h> 后，DrawText / CreateWindow / LoadImage 等对象式宏对**后续所有** TU
+    # 生效，把本仓公共标识符（如 CmdKind::DrawText）替换掉——与 ODR 重名同族的
+    # 「依赖 batch 边界运气」问题，单文件排除无法收敛（详见 BUILD_OPTIONS.md §4.8）。
+    # 本仓从不调用裸 DrawText / CreateWindow API（LoadImage 只用带后缀的 LoadImageW），
+    # 故逐 include 前置 undef 不破坏任何 Win32 API 调用。用 CMake 原生的逐 include
+    # 注入属性（非文件顶部单次 undef——后者会被同批次后续 TU 的 #define 重新污染），
+    # 与顶层 NOMINMAX 全局范式同款。只在 Windows 注入：Linux / macOS 无这些宏，
+    # 注入空转且会给非 Windows unity 腿徒增生成差异。
+    if (WIN32)
+        set(_aurora_unity_macro_guard [[
+#if defined(DrawText)
+#undef DrawText
+#endif
+#if defined(CreateWindow)
+#undef CreateWindow
+#endif
+#if defined(LoadImage)
+#undef LoadImage
+#endif
+]])
+        set_target_properties(${_tgt} PROPERTIES
+                UNITY_BUILD_CODE_BEFORE_INCLUDE "${_aurora_unity_macro_guard}")
+    endif ()
 endfunction()
 
 # aurora_unity_exclude(<路径模式>...)：把匹配到的源文件标记为「不进 unity 批次」

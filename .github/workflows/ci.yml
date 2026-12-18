@@ -354,6 +354,19 @@ jobs:
             cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
             mingw: true
             e2e-expect: "" # Release 同 windows-msvc；win32 运行覆盖在 Debug 型作业
+          # Windows unity 实验腿：验证 Win32 宏守卫 + ODR 排除清单在真实 CI 上的一致性。
+          # 与 windows-mingw 同工具链/配置，唯一差异是 unity ON；不改任何现有腿。
+          # 本机 gcc 16 冷构建实测（16 核）：CPU 边秒 -52.9%、墙钟 -48.2%，ctest 全绿。
+          # 判据：本腿须与 windows-mingw 同为 success，且 build-baseline 的 total_edge_seconds
+          # 显著低于参照腿；若失败则先查守卫清单是否漏宏（见 BUILD_OPTIONS.md §4.8），
+          # 不直接给现有腿开 unity。
+          - name: windows-mingw-unity
+            os: windows-latest
+            build-type: Release
+            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_UNITY_BUILD=ON
+            mingw: true
+            build-demos: smoke
+            e2e-expect: ""
           # clang-cl（x86_64-pc-windows-msvc，MSVC 运行时 + lld-link）：与 msvc/mingw 并列的
           # Windows 第三编译器；覆盖 SIMD target 属性、__builtin_cpu_supports 回退 __cpuid、
           # 静态链接门禁从「Clang+WIN32」收窄为 MINGW。Debug 下 AUTO 宏生效（类布局与 Release 不同）。

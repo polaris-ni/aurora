@@ -191,7 +191,15 @@ if (AURORA_UNITY_BUILD)
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/d3d11_surface.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/webview/engine_webkitgtk.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/webview/engine_webview2.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/webview/engine_null.cpp")
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/webview/engine_null.cpp"
+            # Windows 面特有的两类冲突（本机 unity 冷构建实测，见 BUILD_OPTIONS.md §4.8）：
+            #  - window/detail/win32_recent_documents.cpp 的 detail::{anonymous}::BridgeState
+            #    与同域 TU 重名（GCC redefinition of struct）；
+            #  - media/audio_wasapi.cpp 在 unity 合并下触发 -Werror=subobject-linkage
+            #    （外部链接类的成员指向匿名命名空间类型）。
+            # 整文件独立编译，与关闭 unity 时逐字节相同。
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/detail/win32_recent_documents.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/media/audio_wasapi.cpp")
 endif ()
 # 版本常量注入：project(VERSION) + AURORA_VERSION_SUFFIX → version.h 的
 # AURORA_VERSION_* / AURORA_VERSION_STRING（PUBLIC：消费者与测试同源取值）。
