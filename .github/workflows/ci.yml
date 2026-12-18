@@ -304,7 +304,7 @@ jobs:
           - name: linux-gcc-release
             os: ubuntu-26.04
             build-type: Release
-            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_UNITY_BUILD=ON
             # demo 编译面三态（CHG-170）：demos=全量、smoke=选集、缺省=不建。
             # 本腿是唯一「每次 push 全量」的腿，也是每周 schedule 的全量兜底腿。
             build-demos: demos
@@ -338,35 +338,24 @@ jobs:
           # Windows 并发位与一遍 setup。Debug 的 AURORA_ENABLE_DEBUG=AUTO genex 由 config
           # 求值，类布局与 Release 不同、Win32 读回可用，E2E 期望 win32；Release 期望空。
           # sccache 负收益结论（PCH /Yc、/Yu 边不可缓存）见 ARCHITECTURE.md §14.4，勿重试。
+          # Windows 全部腿开 unity：Win32 宏守卫 + ODR 排除清单已在 gcc 16 本机冷构建
+          # 与 CI 验证（CPU -52.9% / 墙钟 -48.2%，ctest 全绿）。见 BUILD_OPTIONS.md §4.8。
           - name: windows-msvc
             os: windows-latest
             build-type: Release
-            cmake-flags: "" # 默认 Visual Studio 生成器（多配置）
+            cmake-flags: -DAURORA_UNITY_BUILD=ON # 默认 Visual Studio 生成器（多配置）
             e2e-expect: ""
           - name: windows-msvc-debug
             os: windows-latest
             build-type: Debug
-            cmake-flags: "" # 同为 VS 多配置生成器；只编 Debug config
+            cmake-flags: -DAURORA_UNITY_BUILD=ON # 同为 VS 多配置生成器；只编 Debug config
             e2e-expect: "win32"
           - name: windows-mingw
             os: windows-latest
             build-type: Release
-            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-            mingw: true
-            e2e-expect: "" # Release 同 windows-msvc；win32 运行覆盖在 Debug 型作业
-          # Windows unity 实验腿：验证 Win32 宏守卫 + ODR 排除清单在真实 CI 上的一致性。
-          # 与 windows-mingw 同工具链/配置，唯一差异是 unity ON；不改任何现有腿。
-          # 本机 gcc 16 冷构建实测（16 核）：CPU 边秒 -52.9%、墙钟 -48.2%，ctest 全绿。
-          # 判据：本腿须与 windows-mingw 同为 success，且 build-baseline 的 total_edge_seconds
-          # 显著低于参照腿；若失败则先查守卫清单是否漏宏（见 BUILD_OPTIONS.md §4.8），
-          # 不直接给现有腿开 unity。
-          - name: windows-mingw-unity
-            os: windows-latest
-            build-type: Release
             cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_UNITY_BUILD=ON
             mingw: true
-            build-demos: smoke
-            e2e-expect: ""
+            e2e-expect: "" # Release 同 windows-msvc；win32 运行覆盖在 Debug 型作业
           # clang-cl（x86_64-pc-windows-msvc，MSVC 运行时 + lld-link）：与 msvc/mingw 并列的
           # Windows 第三编译器；覆盖 SIMD target 属性、__builtin_cpu_supports 回退 __cpuid、
           # 静态链接门禁从「Clang+WIN32」收窄为 MINGW。Debug 下 AUTO 宏生效（类布局与 Release 不同）。
@@ -376,7 +365,7 @@ jobs:
             # 关 PCH 换缓存命中：clang-cl 的 /Yu、/Fp 边 ccache 一律判不可缓存
             # （实测 893 条边只有 152 条可缓存、命中 0%）。关掉消费者与库自身 PCH 后
             # 本机验证 clang-cl 的 TU 100% 可缓存（同一 TU 二次编译即命中）。
-            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DAURORA_ENABLE_LLD=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DAURORA_ENABLE_LLD=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DAURORA_UNITY_BUILD=ON
             # clang 侧全量 demo 编译面从「每次」降为「每周一次」：本腿只编 AURORA_DEMO_SMOKE 选集，
             # 兜底由 linux-gcc-release（每 push 全量 + 每周 schedule 全量）承担。
             build-demos: smoke
@@ -958,7 +947,7 @@ jobs:
             -DAURORA_ENABLE_STORAGE_SQLITE=ON -DAURORA_ENABLE_TRACING=ON -DAURORA_ENABLE_WEBVIEW=ON \
             -DAURORA_BUILD_VERIFY_TOOLS=ON \
             -DAURORA_ENABLE_NET_TLS_SYSTEM=ON -DAURORA_NET_TLS_PROVIDERS="shared:$OPENSSL_PREFIX" \
-            -DAURORA_CCACHE_MAX_SIZE=4G \
+            -DAURORA_CCACHE_MAX_SIZE=4G -DAURORA_UNITY_BUILD=ON \
             ${{ steps.net-flags.outputs.flags }}
           time cmake --build build --config Release --parallel
           cmake --build build --config Release --target demos-smoke --parallel
