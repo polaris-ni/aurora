@@ -62,6 +62,15 @@ function(aurora_apply_unity _tgt)
     if (AURORA_ENABLE_CLANG_TIDY AND NOT AURORA_UNITY_BUILD)
         return()
     endif ()
+    # 单源文件目标（各 demo / gen_* 生成器）合并零收益，且协程 lambda 等 TU-local 类型
+    # 在合并 TU 中触发 -Werror=subobject-linkage（CI linux-gcc-release 的 demo_async 实测：
+    # Frame 字段类型 internal / no linkage）——跳过。BUILD_OPTIONS.md §4.8「单文件目标
+    # 自动为空操作」的判定落点即此处。
+    get_target_property(_aurora_unity_sources ${_tgt} SOURCES)
+    list(LENGTH _aurora_unity_sources _aurora_unity_source_count)
+    if (_aurora_unity_source_count EQUAL 1)
+        return()
+    endif ()
     set_target_properties(${_tgt} PROPERTIES
             UNITY_BUILD ON
             UNITY_BUILD_BATCH_SIZE ${AURORA_UNITY_BATCH_SIZE})
@@ -75,6 +84,9 @@ function(aurora_apply_unity _tgt)
     # 注入属性（非文件顶部单次 undef——后者会被同批次后续 TU 的 #define 重新污染），
     # 与顶层 NOMINMAX 全局范式同款。只在 Windows 注入：Linux / macOS 无这些宏，
     # 注入空转且会给非 Windows unity 腿徒增生成差异。
+    # small：MSVC / clang-cl 的 Windows SDK 链（rpc.h → rpcndr.h）定义 `#define small
+    # char`，MinGW 无此头链——测试代码大量以 small 作变量名 / 字段名（shapes.small 等），
+    # CI windows-msvc / windows-llvm 实锤（C2059 / C2628）。本仓不使用 RPC，undef 安全。
     if (WIN32)
         set(_aurora_unity_macro_guard [[
 #if defined(DrawText)
@@ -85,6 +97,9 @@ function(aurora_apply_unity _tgt)
 #endif
 #if defined(LoadImage)
 #undef LoadImage
+#endif
+#if defined(small)
+#undef small
 #endif
 ]])
         set_target_properties(${_tgt} PROPERTIES

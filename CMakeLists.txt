@@ -199,7 +199,31 @@ if (AURORA_UNITY_BUILD)
             #    （外部链接类的成员指向匿名命名空间类型）。
             # 整文件独立编译，与关闭 unity 时逐字节相同。
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/detail/win32_recent_documents.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/media/audio_wasapi.cpp")
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/media/audio_wasapi.cpp"
+            # macOS 平台文件整组排除（CI macos unified 的 unity_0_mm.mm 实测）：
+            # app 侧 clipboard / notification / tray / shell_integration / file_dialog 在各自
+            # 匿名命名空间定义同签名 helper（ns_string / to_utf8），合并进同一 ObjC++ 批次
+            # 即 redefinition。按「不依赖 batch 边界运气」原则整组排除（含 window / event
+            # 侧平台文件——helper 惯用名高度重复，与其逐对清点不如平台目录整组独立编译；
+            # 该组占库 TU 比例极小，收益损失可忽略）。
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/app/detail/macos_*.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/app/file_dialog_macos.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/event/detail/macos_*.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/detail/macos_*.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/macos_*.cpp"
+            # Windows SDK 版本旋钮文件（#ifndef _WIN32_IE / NTDDI_VERSION 守卫）：这些 TU
+            # 必须在「windows.h 未被包含、SDK 宏未定型」的干净环境先行编译，声明可见性
+            # （如 SHCreateItemFromParsingName 由 _WIN32_IE >= 0x0700 门控）依赖自身旋钮
+            # 生效——unity 批次内前面的 TU 已包含 windows.h 时 #ifndef 失效、声明不可见
+            # （CI linux-gcc-release 的 MinGW SDK 同样门控，批次重组后实测）。include guard
+            # 已锁死声明，事后抬宏无效，整文件独立编译是唯一稳解（本机 unity 冷构建批次
+            # 重组后暴露，见 BUILD_OPTIONS.md §4.8）。
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/app/detail/platform_shell_win32.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/app/detail/win32_shell_integration.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/app/file_dialog_win32.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/app/notification.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/app/system_tray.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/net/tls_schannel.cpp")
 endif ()
 # 版本常量注入：project(VERSION) + AURORA_VERSION_SUFFIX → version.h 的
 # AURORA_VERSION_* / AURORA_VERSION_STRING（PUBLIC：消费者与测试同源取值）。
