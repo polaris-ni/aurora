@@ -255,6 +255,7 @@ class FakeStream {
 /// @param window 等待窗口。
 /// @param out 结局落点（用例持有的栈上对象）。
 /// @return 恒 1（协程值不承载判据，判据都在 `out`）。
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto windowed_read(FakeStream *stream, std::shared_ptr<std::vector<char>> late, std::size_t capacity,
                    std::chrono::milliseconds window, WindowedRead *out) noexcept -> CoroTask<int> {
     auto handed = co_await await_read_within(*stream, capacity, window, late);
@@ -269,6 +270,7 @@ auto windowed_read(FakeStream *stream, std::shared_ptr<std::vector<char>> late, 
 /// @param out 两轮结局的落点（按声明序逐轮写入）。
 /// @param wire 复原出的线上字节序列。
 /// @return 恒 1。
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto two_windowed_reads(FakeStream *stream, std::shared_ptr<std::vector<char>> late, std::array<WindowedRead, 2> *out,
                         std::string *wire) noexcept -> CoroTask<int> {
     for (WindowedRead &slot : *out) {

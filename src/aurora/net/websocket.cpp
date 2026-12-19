@@ -372,6 +372,7 @@ auto WsSession::make_sinks(WsSession *self) -> WsFrameSinks {
     };
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto WsSession::read_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void> {
     // 明文 / TLS 两条流经捕获 shared_ptr 的类型擦除闭包收敛到同一枚 awaiter 型（口径同 `open_stream` 的
     // 「建连并统一读写口」）：闭包持有的是与 `plain_` / `secure_` 同一份连接状态，随本帧存活。
@@ -433,6 +434,7 @@ auto WsSession::read_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noex
     }
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto WsSession::write_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void> {
     std::function<CallbackAwaiter<std::size_t>(std::span<const char>)> write_one;
     if (secure_ != nullptr) {
@@ -484,6 +486,7 @@ auto WsSession::write_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noe
     }
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto WsSession::heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void> {
     const auto interval = options_.heartbeat_interval.value_or(std::chrono::milliseconds{0});
     const auto pong_window = options_.pong_timeout.value_or(std::chrono::milliseconds{0});
