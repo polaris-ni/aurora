@@ -7,13 +7,13 @@
 #                    下的可编译性；Release（AUTO=OFF）+ Debug（AUTO=ON 分支，linux/gcc 与
 #                    windows/clang-cl 各一份；windows/msvc 走 VS 多配置，一次 configure 同出
 #                    Release/Debug 两套构建边，Debug 遍由追加步骤承载）。macOS 的「默认装配 +
-#                    能力全开」腿不在此单列，已并入 2m. macos 统一作业的 unified 构建阶段。
+#                    能力全开」腿不在此单列，已并入 2m. macos (clang, unified) 作业。
 #                    linux-gcc-release 另承载 format-check 与 AUTO 极性 configure-only 断言两道
 #                    平台无关门禁（原独立 job fmt 与 toggles 的 debug-auto-polarity 腿）；
 #                    linux 与 windows/clang-cl 额外构建 demos 聚合目标（EXCLUDE_FROM_ALL）。
 #   2. backends    — 非 HEADLESS 后端各自至少编译一次：X11/Wayland/GLFW（linux）、
-#                    D3D11/GLFW（win32）；macOS/GLFW 与 AppKit 真后端已并入 2m. macos 统一作业的
-#                    unified 构建阶段（与 core 默认装配及 TLS provider 共存面共用一次配置与构建）。Linux 腿额外打开 GLFW GL 3.3 栅格（随 GLFW 后端恒编入）与
+#                    D3D11/GLFW（win32）；macOS/GLFW 与 AppKit 真后端已并入 2m. macos (clang, unified)
+#                    作业（与 core 默认装配及 TLS provider 共存面共用一次配置与构建）。Linux 腿额外打开 GLFW GL 3.3 栅格（随 GLFW 后端恒编入）与
 #                    内置音频（ALSA）；各腿均打开 AURORA_BUILD_VERIFY_TOOLS 并把本平台
 #                    全部真机验收探针显式编出（此前仅 lint 静态分析），覆盖探针编译面。
 #                    各腿均打开 AURORA_BACKEND_GPU_WGPU：wgpu-native 经 cargo 源码构建（需
@@ -21,12 +21,11 @@
 #                    C++ 后端在 linux/win32/macOS 各编一次。测试侧按运行期 adapter 分化：win32
 #                    腿（D3D12）与 macOS 腿（Metal）runner 有 adapter，utest_wgpu_rhi 整套真跑
 #                    像素断言；Linux 腿无 GPU adapter 整套 SKIP（该腿只验编译与注册逻辑）。
-#                    2m. macos — macOS 唯一作业：unified 构建阶段一次性打开 AppKit + GLFW + WGPU、
-#                    DEBUG、能力开关、VERIFY_TOOLS 与 SecureTransport + Homebrew OpenSSL provider
-#                    共存，跑 demos-smoke、全量 ctest 与 macOS 探针；随后依次运行 ASan+UBSan、
-#                    coverage、TSan 定点四例与全量 clang-tidy 两遍（full 模式全部执行）。
-#                    阶段独立判定、末尾汇总，任一阶段红则
-#                    整 job 红；避免 macOS runner 容量不足时多腿排队或被取消。
+#                    2m. macos — macOS 全量作业组：unified（AppKit + GLFW + WGPU、DEBUG、能力开关、
+#                    VERIFY_TOOLS 与 SecureTransport + Homebrew OpenSSL provider 共存，跑 demos-smoke、
+#                    全量 ctest 与 macOS 探针）、asan、coverage、tsan 与 clang-tidy 两遍（debug-off /
+#                    debug-on）各自独立成 job，full 模式并行展开、独立判定与重跑；并发位不足时由
+#                    CI Retry 看门狗按白名单重试失败腿。
 #   3. toggles     — feature 宏极性收口（ubuntu/gcc 单 job 顺序四阶段）：可选子系统全开（图像编解码 + Inspector Server
 #                    + WebView 控件 + 内置音频 + SQLite 存储后端，真编译 + 跑单测）、
 #                    PROFILING/TRACING/DEBUG 强制开（Release 下 FORCE=ON 分支）、TLS 反极性
@@ -38,7 +37,7 @@
 #                    「系统栈 + provider 在同一次装配里同时成立」这条共存关系（单腿矩阵证明不了它）。
 #                    OpenSSL provider 的两种安装根形态（vcpkg 三元组根 / homebrew keg-only 根）与
 #                    两个平台（Windows / darwin）各被推一遍；macOS 的 SecureTransport 系统栈 +
-#                    Homebrew OpenSSL provider 共存已并入 2m. macos 统一作业的 unified 构建阶段
+#                    Homebrew OpenSSL provider 共存已并入 2m. macos (clang, unified) 作业
 #                    （随全量 ctest 跑 utest_net_tls_backend / utest_net_tls），不再单列 TLS 两遍。
 #                    Linux 的双引擎（内置源码 mbedTLS +
 #                    OpenSSL provider）不单列腿：与 toggles 的 TLS 反极性腿同一份 cache 值，由那条
@@ -46,8 +45,7 @@
 #  3c. 网络能力面（Inspector HTTP 服务器 + TLS provider）不是某一个作业的职责，而是**流水线的
 #                    公共前缀**：`setup-net-capability-flags` 复合动作按 runner OS 装配开关串
 #                    （Linux 侧用内置源码 mbedTLS，不安装任何依赖），core / backends / toggles /
-#                    tls-providers / asan / coverage / macos（含原 asan-macos / coverage-macos /
-#                    tsan-macos 的 macOS 判定）/ install-consumer 全部引用同一份，wasm 用
+#                    tls-providers / asan / coverage / macos / macos-asan / macos-coverage / install-consumer 全部引用同一份，wasm 用
 #                    `wasm` flavor 只取 Inspector（Emscripten 侧没有 provider 安装根）。为什么不能有
 #                    作业偷偷不开：
 #                    `utest_inspector_server` 按 `AURORA_BUILD_INSPECTOR_SERVER` 整文件降级 SKIP、
@@ -56,7 +54,7 @@
 #                    4t 的 tsan 定点作业是唯一例外：只跑四个纯网络竞态用例，实证基线就在
 #                    不含该前缀的配置下取得，装配它会扩大插桩面与第三方噪声，削弱判据信噪比。
 #   4. asan        — AURORA_ENABLE_ASAN=ON（AddressSanitizer + UBSan）跑全量 ctest（纯 Headless 面）。
-#                    macOS Clang 的 ASan+UBSan 是 2m. macos 统一作业的 ASan 阶段。
+#                    macOS Clang 的 ASan+UBSan 是 2m-a. macos (clang, asan) 独立作业。
 #   4g. asan-graphics — AURORA_ENABLE_ASAN=ON 且编入 X11+GLFW 两个真实后端，xvfb 下**只跑 E2E**：
 #                    把平台 TU（X11Surface 建窗/上屏/输入回投、GlfwSurface 的 GLX 上下文）第一次
 #                    送进插桩面。与 4 分工：4 兜内核/网络/Inspector/TLS 的全量用例，本作业兜真实
@@ -65,11 +63,11 @@
 #  4t. tsan        — 全局编译标志注入 -fsanitize=thread，只跑四个网络用例的竞态定点红线
 #                    （判定看 TSan 落盘报告 + ctest 退出码）。只在 PR 与 master(+main)
 #                    推送跑，普通分支 push / 每周定时 / 手动触发都不跑——全量插桩冷构建
-#                    约二十分钟，不该每次分支推送都付一遍。macOS 对照腿是 2m. macos 的 TSan 阶段。
+#                    约二十分钟，不该每次分支推送都付一遍。macOS 对照腿是 2m-t. macos (clang, tsan) 独立作业。
 #   5. coverage    — AURORA_ENABLE_COVERAGE=ON 的 `coverage` 聚合目标（内含 ctest + gcov 摘要）。
 #                    macOS Clang 的 LLVM source-based 覆盖率（`coverage` 目标走
 #                    tools/coverage/coverage_report_llvm.sh，产终端摘要 + coverage.csv + coverage.html）
-#                    是 2m. macos 统一作业的 coverage 阶段。
+#                    是 2m-c. macos (clang, coverage) 独立作业。
 #   6. wasm        — emcmake + AURORA_BACKEND_WASM=ON，构建库与测试 runner 并跑 ctest
 #                    （Emscripten 无线程/子进程的能力用例以 SKIP 计入，见 tests/framework/assertions.h）。
 #                    单 job 两遍（共享 emsdk 安装）：默认单线程 与 -pthread 真并行
@@ -99,7 +97,7 @@
 #                    ⚠️ 辅助遍的覆盖率口径与旧「三份编译库各自全量」不同：token 选集可能漏掉
 #                    「宏经公共头间接生效」的 TU，故 **8p / 8w 在每周定时事件下改跑全量**（与
 #                    8win 的每周全量同款兜底），把系统性漏选补回来。判据是「全量事件下 9 个
-#                    GitHub job（主遍 6 片 + 8p + 8w + 8win）与统一 macos 作业 lint 阶段全绿」，
+#                    GitHub job（主遍 6 片 + 8p + 8w + 8win）与 macos-lint 矩阵两遍（debug-off / debug-on）全绿」，
 #                    任一红即整门红。
 #                    ⚠️ 主遍口径是 **native**：Windows / macOS 特有宏下的代码各由 8win / 8mac
 #                    子作业定向补齐（只扫平台相关 TU）。
@@ -112,8 +110,8 @@
 #                    先物化生成头）：Windows 平时按 `git grep` 平台 token 定向选集、每周定时额外
 #                    跑全量；macOS 已改为**全量编译库**两遍（DEBUG=OFF / DEBUG=ON，不再按 token
 #                    只扫 79 文件/48 平台 TU），clang-tidy 钉同一大版本 22（官方 LLVM 22 tarball），
-#                    使检查集与主遍可比；macOS 两遍现在是 2m. macos 统一作业的条件 lint 阶段
-#                    （非分支 push 才跑，口径与原 lint-macos 作业一致）。
+#                    使检查集与主遍可比；macOS 两遍现在是独立的 macos-lint 矩阵作业（debug-off / debug-on，
+#                    全程可用同一份 LLVM 22，不再串行于统一作业；各遍可分别重跑）。
 #   9. fmt         — clang-format 排版门禁（`format-check` 聚合目标，任一文件与
 #                    `.clang-format` 有差异即红）已并入 core(linux-gcc-release) 的「Check
 #                    formatting」步（Configure 后、Build 前），不再单列 job。版本钉 apt.llvm.org
@@ -132,7 +130,7 @@
 #   该探测红过。
 #
 # 编译缓存（ccache-action）：core（Linux/MinGW/clang-cl）、backends（Linux/Windows）、
-#   2m. macos（统一一个 key 家族，4G）、toggles、asan、tsan、coverage、install、wasm 各 job 接入，
+#   2m. macos 作业组（macos-unified 4G；asan / coverage / tsan 各自独立 key 1.5G）、toggles、asan、tsan、coverage、install、wasm 各 job 接入，
 #   key 按 job/矩阵名分桶；口径（SLOPPINESS / BASEDIR / NOHASHDIR / 压缩）统一由
 #   cmake/AuroraCcache.cmake 经编译器启动器注入，与本地构建共享同一缓存语义。每次保存
 #   都以带时间戳的新 key 落一份、旧代不自动清理，故本文件尾部有 housekeeping 作业按 key
@@ -273,7 +271,7 @@ jobs:
           mode="$MATRIX_MODE"
           case "$mode" in
             full)
-              jobs='["core","backends","macos","toggles","tls-providers","asan","asan-graphics","tsan","coverage","wasm","install-consumer","lint","lint-aux","lint-polarity","lint-windows","housekeeping"]'
+              jobs='["core","backends","macos","macos-asan","macos-coverage","macos-tsan","macos-lint","toggles","tls-providers","asan","asan-graphics","tsan","coverage","wasm","install-consumer","lint","lint-aux","lint-polarity","lint-windows","housekeeping"]'
               ;;
             fast)
               jobs='["fast-linux-gcc","fast-linux-backends","fast-windows-mingw","fast-windows-clang-cl","fast-macos","fast-tidy","housekeeping"]'
@@ -384,8 +382,8 @@ jobs:
             build-demos: smoke
             ccache: true # clang-cl 的 compiler id 为 Clang（非 MSVC），AuroraCcache.cmake 会自动接管启动器；PCH 已关（见 cmake-flags）
             e2e-expect: "win32"
-          # macOS「默认装配 + 能力全开」腿已并入 2m. macos 统一作业（受 macOS runner
-          # 容量约束，全部 macOS 腿共用一个 job，见该作业注释）。
+          # macOS「默认装配 + 能力全开」腿已并入 2m. macos (clang, unified) 作业；
+          # full 的 macOS 判定按阶段拆为六个独立作业（unified / asan / coverage / tsan / lint 两遍）。
 
     steps:
       - uses: actions/checkout@v7
@@ -629,7 +627,7 @@ jobs:
             cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
             sccache: true
             e2e-expect: "win32,d3d11"
-          # macOS 的 AppKit/GLFW/WGPU 真实后端腿已并入 2m. macos 统一作业。
+          # macOS 的 AppKit/GLFW/WGPU 真实后端腿已并入 2m. macos (clang, unified) 作业。
 
     steps:
       - uses: actions/checkout@v7
@@ -716,7 +714,7 @@ jobs:
       # Windows 运行器无 libclang（bindgen 构建期硬依赖）；Linux 经上方 apt.llvm.org 的
       # libclang1-22 满足。此处下载 LLVM 官方 tarball 取 libclang，并把其 bin 入 PATH——cmake
       # 探测到 clang 在 PATH 即定位同目录 libclang（见 AuroraBackends.cmake）。仅此处用于构建，
-      # 不用于 clang-tidy（macOS 侧的同类安装已随该腿并入 2m. macos 统一作业）。
+      # 不用于 clang-tidy（macOS 侧的同类安装由独立 macos-lint 矩阵作业承担）。
       - name: Install LLVM 22 (libclang for wgpu bindgen)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -765,7 +763,7 @@ jobs:
       # 真机验收探针（EXCLUDE_FROM_ALL，默认构建不含）：VERIFY_TOOLS 打开后本平台所有可用探针
       # 在此显式编出，证明它们对当前 API/平台的编译面——此前仅 lint 静态分析、从不编二进制。
       # 探针不进 ctest、需真实设备/窗口；Linux/Windows 腿只编不跑（运行期判据由人工验收）；
-      # macOS 腿的探针编译与串跑（run_macos_probes.sh）已移入 2m. macos 统一作业。
+      # macOS 腿的探针编译与串跑（run_macos_probes.sh）已移入 2m. macos (clang, unified) 作业。
       - name: Build verify probes
         if: contains(matrix.cmake-flags, 'AURORA_BUILD_VERIFY_TOOLS')
         run: cmake --build build --config Release --target aurora_verify --parallel
@@ -836,24 +834,18 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
-  # 2m. macOS 统一作业：一个 runner 顺序跑完全部 macOS 判定
+  # 2m. macOS full 作业组：unified 构建/测试、ASan、coverage、TSan 与 clang-tidy 两遍
+  #     各自独立成 job（均在 full 模式并行展开）。
   # ---------------------------------------------------------------------------
-  # macOS 托管 runner 容量稀缺（排队未获取即被 GitHub 取消，见 run 50049578379），
-  # 把原 core(macos-clang) / backends(macos-appkit-glfw) / tls(macOS) / asan-macos /
-  # coverage-macos / tsan-macos / lint-macos 七个 macOS job 合并成 1 个 job：只占一个
-  # macOS 并发位，也只付一遍 checkout / 工具链安装 / LLVM 下载。
-  # 阶段顺序（full 模式全部执行）：unified 构建/测试（core + backends + TLS 共存）→ ASan →
-  # coverage → TSan → lint。
-  # 每阶段独立 continue-on-error，末尾「Enforce macOS stage results」汇总判定：
-  # 任一阶段失败整 job 红，但后续阶段仍会执行、失败归因不丢。阶段间删除 build 目录
-  # 控制磁盘占用。LLVM 22 只装一次（wgpu libclang 与 clang-tidy 共用），只在末尾
-  # lint 阶段把其 bin 前置到 PATH，避免改变前面各腿原来的默认编译器解析。
+  # 原先为节省 macOS 并发位把原 7 个 macOS 作业串成一个 job；full 不常跑，且单 job
+  # 串行把墙钟拉长到数小时、任一阶段失败都只能整 job 重跑。现按阶段拆成独立 job：
+  # 并发位不足时由 CI Retry 看门狗按白名单重试失败腿，失败归因与重跑范围也都收敛到单阶段。
+  # LLVM 22 仅在需要它的 job（unified 与 lint 两遍）内安装；unified 之外的插桩/覆盖率
+  # 作业不装 Rust / LLVM / OpenSSL，只付各自构建本身需要的工具链与缓存。
   macos:
     name: macos (clang, unified)
     runs-on: macos-latest
-    # 单 job 串行覆盖原先 7 个 macOS 作业；上限按 GitHub 托管 runner 最大值 360 预留。
-    # 各阶段另设 timeout-minutes：任一步卡住时尽快收敛，不把整条 job 拖到 360 分钟。
-    timeout-minutes: 360
+    timeout-minutes: 90
     needs: legs
     if: ${{ !cancelled() && needs.legs.outputs.mode == 'full' }}
     env:
@@ -867,9 +859,8 @@ jobs:
         id: net-flags
         uses: ./.github/actions/setup-net-capability-flags
 
-      # 所有阶段共用一个 ccache 目录（key 家族 macos-unified）：原先 5 个 macOS 构建 job
-      # 各自保存 1.5–2G 缓存挤占 10G 配额；合并后只有一个 key 家族，由 housekeeping 清理。
-      # 各阶段统一 -DAURORA_CCACHE_MAX_SIZE=4G，避免不同上限在共享目录上互相裁剪。
+      # unified 构建单独使用 macos-unified 家族（与快车道 fast-macos 共享同一个 key），
+      # 4G 上限对应统一后仍最重的平台构建面；插桩/覆盖率作业各自使用独立 key 与 1.5G 上限。
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2.25
         with:
@@ -903,8 +894,8 @@ jobs:
           restore-keys: |
             cargo-wgpu-${{ runner.os }}-${{ env.RUST_VER }}-
 
-      # LLVM 22 官方 tarball：libclang 供 wgpu bindgen，clang-tidy 供末尾 macOS 全量 lint。
-      # 只导出 LIBCLANG_PATH / LLVM22_BIN 到环境，不写入 GITHUB_PATH（前序各腿保持原编译器）。
+      # LLVM 22 官方 tarball：libclang 供 wgpu bindgen；clang-tidy 由独立的 macos-lint
+      # 作业使用。只导出 LIBCLANG_PATH / LLVM22_BIN 到环境，不写入 GITHUB_PATH。
       - name: Install LLVM 22 (libclang + clang-tidy)
         shell: bash
         run: |
@@ -946,15 +937,14 @@ jobs:
       # DEBUG + VERIFY_TOOLS + 探针）与原 TLS 两遍中的 provider 共存面合并为一次配置 / 构建 /
       # 全量 ctest / 探针运行：
       #   - SecureTransport 系统栈与 Homebrew OpenSSL provider 同时编译，utest_net_tls_backend /
-      #     utest_net_tls 在完整 ctest 中一次覆盖共存形态；系统栈单栈的编译面由末尾 lint 阶段
-      #     （无 provider）与 Release 打包腿兜底。
-      #   - DEBUG=ON 纳入统一构建（与旧 backends 一致）；DEBUG=OFF 的编译面由末尾 clang-tidy
-      #     的 DEBUG OFF 遍与 Linux / Windows Release 腿覆盖，不再单独付一遍 macOS 构建。
+      #     utest_net_tls 在完整 ctest 中一次覆盖共存形态；系统栈单栈的编译面由独立
+      #     macos-lint 作业（无 provider）与 Release 打包腿兜底。
+      #   - DEBUG=ON 纳入统一构建（与旧 backends 一致）；DEBUG=OFF 的编译面由独立
+      #     macos (clang-tidy, debug-off) 作业与 Linux / Windows Release 腿覆盖。
       #   - demos-smoke 与 aurora_verify 探针各构建一次并真实运行。
       - name: Unified build/test - AppKit + GLFW + WGPU + capabilities + TLS providers, probes, full ctest
         id: unified_stage
         timeout-minutes: 45
-        continue-on-error: true
         shell: bash
         env:
           AURORA_E2E_EXPECT: ""
@@ -1008,16 +998,45 @@ jobs:
         shell: bash
         run: rm -rf build
 
-      # 原 backends（AppKit + GLFW + WGPU + VERIFY_TOOLS）与原 TLS provider 两遍已合并进
-      # 上方 unified_stage：一次配置同时打开全部后端、DEBUG、能力开关与 SecureTransport +
-      # Homebrew OpenSSL provider 共存，不再重复构建与重复跑 ctest。
+      - name: ccache stats
+        if: always()
+        shell: bash
+        run: ccache --show-stats --verbose || ccache --show-stats
 
-      # AddressSanitizer + UBSan（原 asan-macos；仅在非分支 push 的全量事件运行）。
+      # 收尾同步裁剪到统一预算：保存进仓库配额的体积由这一步决定。
+      - name: Trim ccache to unified budget
+        if: always()
+        shell: bash
+        run: ccache --max-size=4G && ccache --cleanup
+
+  # ---------------------------------------------------------------------------
+  # 2m-a. macOS ASan + UBSan（原统一作业的 ASan 阶段，拆成独立作业）
+  # ---------------------------------------------------------------------------
+  macos-asan:
+    name: macos (clang, asan)
+    runs-on: macos-latest
+    timeout-minutes: 75
+    needs: legs
+    if: ${{ !cancelled() && needs.legs.outputs.mode == 'full' }}
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Setup network capability flags (Inspector + TLS provider)
+        id: net-flags
+        uses: ./.github/actions/setup-net-capability-flags
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.25
+        with:
+          key: macos-asan
+          max-size: 1.5G
+
       - name: ASan + UBSan - unit tests, no e2e
-        id: asan_stage
         timeout-minutes: 60
-        if: ${{ !cancelled() }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -1025,29 +1044,56 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DAURORA_ENABLE_ASAN=ON -DAURORA_ENABLE_DEBUG=ON \
             -DAURORA_BUILD_DEMOS=OFF -DAURORA_BUILD_DOCS=OFF \
-            -DAURORA_CCACHE_MAX_SIZE=4G \
+            -DAURORA_CCACHE_MAX_SIZE=1.5G \
             ${{ steps.net-flags.outputs.flags }}
           # 只建 runner + ctest -LE e2e 会调用的生成器（静态校验类用例直接调用真实构建产物）。
           cmake --build build --config Release --parallel \
             --target aurora_test_runner aurora_api_json gen_error_codes gen_debug_api gen_i18n gen_contrast_tools
           ctest --test-dir build --output-on-failure -C Release -LE e2e -j "$(sysctl -n hw.ncpu)"
 
-      - name: Clean build directory after ASan stage
+      - name: ccache stats
         if: always()
         shell: bash
-        run: rm -rf build
+        run: ccache --show-stats --verbose || ccache --show-stats
 
-      # LLVM source-based 覆盖率（原 coverage-macos；仅在非分支 push 的全量事件运行）。
+      - name: Trim ccache to per-leg budget
+        if: always()
+        shell: bash
+        run: ccache --max-size=1.5G && ccache --cleanup
+
+  # ---------------------------------------------------------------------------
+  # 2m-c. macOS LLVM source-based coverage（原统一作业的 coverage 阶段）
+  # ---------------------------------------------------------------------------
+  macos-coverage:
+    name: macos (clang, coverage)
+    runs-on: macos-latest
+    timeout-minutes: 75
+    needs: legs
+    if: ${{ !cancelled() && needs.legs.outputs.mode == 'full' }}
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Setup network capability flags (Inspector + TLS provider)
+        id: net-flags
+        uses: ./.github/actions/setup-net-capability-flags
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.25
+        with:
+          key: macos-coverage
+          max-size: 1.5G
+
       - name: LLVM source-based coverage - coverage target
-        id: coverage_stage
         timeout-minutes: 50
-        if: ${{ !cancelled() }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DAURORA_ENABLE_COVERAGE=ON -DAURORA_CCACHE_MAX_SIZE=4G \
+            -DAURORA_ENABLE_COVERAGE=ON -DAURORA_CCACHE_MAX_SIZE=1.5G \
             ${{ steps.net-flags.outputs.flags }}
           cmake --build build --target coverage --parallel
 
@@ -1061,17 +1107,40 @@ jobs:
             build/coverage.html
           if-no-files-found: ignore
 
-      - name: Clean build directory after coverage stage
+      - name: ccache stats
         if: always()
         shell: bash
-        run: rm -rf build
+        run: ccache --show-stats --verbose || ccache --show-stats
 
-      # TSan 定点四例（原 tsan-macos，只在 PR 与 master(+main) 推送跑）。
+      - name: Trim ccache to per-leg budget
+        if: always()
+        shell: bash
+        run: ccache --max-size=1.5G && ccache --cleanup
+
+  # ---------------------------------------------------------------------------
+  # 2m-t. macOS TSan 定点四例（原统一作业的 TSan 阶段）
+  # ---------------------------------------------------------------------------
+  macos-tsan:
+    name: macos (clang, tsan)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    needs: legs
+    if: ${{ !cancelled() && needs.legs.outputs.mode == 'full' }}
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.25
+        with:
+          key: macos-tsan
+          max-size: 1.5G
+
       - name: TSan targeted race gates
-        id: tsan_stage
         timeout-minutes: 45
-        if: ${{ !cancelled() }}
-        continue-on-error: true
         shell: bash
         env:
           AURORA_TSAN_REPORT_DIR: ${{ runner.temp }}/aurora-tsan
@@ -1088,101 +1157,110 @@ jobs:
             -DCMAKE_SHARED_LINKER_FLAGS='-fsanitize=thread' \
             -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
             -DAURORA_BUILD_DEMOS=OFF -DAURORA_BUILD_DOCS=OFF \
-            -DAURORA_CCACHE_MAX_SIZE=4G \
+            -DAURORA_CCACHE_MAX_SIZE=1.5G \
             -DAURORA_ENABLE_ASAN=OFF -DAURORA_ENABLE_COVERAGE=OFF
           cmake --build build --target aurora_test_runner --parallel
           bash tools/check/tsan_gate.sh build
-
-      - name: Clean build directory after TSan stage
-        if: always()
-        shell: bash
-        run: rm -rf build
-
-      # macOS 全量 clang-tidy 两遍 DEBUG=OFF / ON（原 lint-macos，非分支 push 才跑）。
-      # 到本阶段才把 LLVM 22 bin 前置到 PATH，使 `clang`/`clang++`/`clang-tidy` 解析一致；
-      # 此前的阶段保持各自原来的编译器解析。
-      - name: Full macOS clang-tidy - DEBUG OFF / ON passes
-        id: lint_stage
-        timeout-minutes: 75
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          export PATH="$LLVM22_BIN:$PATH"
-          # 只 configure 不 build 业务目标；clang-tidy 需要无 PCH 的编译库（同原 lint-macos）。
-          # 显式关 ccache，保持编译库里的 clang 命令行形态与原 lint-macos（无 ccache 动作）一致。
-          cmake -S . -B build-lint ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
-            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
-            -DAURORA_ENABLE_CCACHE=OFF -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=OFF \
-            -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON \
-            -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON \
-            -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON \
-            -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON \
-            -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON \
-            -DAURORA_BUILD_VERIFY_TOOLS=ON
-          cmake --build build-lint --target lint-prereq
-          cmake --build build-lint --target lint
-          # 第二遍只换 AURORA_ENABLE_DEBUG=ON（真实后端调试能力全部在宏门后）。
-          cmake -S . -B build-lint-dbg ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
-            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
-            -DAURORA_ENABLE_CCACHE=OFF -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=ON \
-            -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON \
-            -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON \
-            -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON \
-            -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON \
-            -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON \
-            -DAURORA_BUILD_VERIFY_TOOLS=ON
-          cmake --build build-lint-dbg --target lint
-
-      - name: Upload tidy findings (macOS)
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: tidy-findings-macos${{ needs.legs.outputs.artifact_suffix }}
-          path: |
-            build-lint/lint-findings.json
-            build-lint-dbg/lint-findings.json
-          if-no-files-found: warn
-
-      - name: Clean build directories after lint stage
-        if: always()
-        shell: bash
-        run: rm -rf build-lint build-lint-dbg
 
       - name: ccache stats
         if: always()
         shell: bash
         run: ccache --show-stats --verbose || ccache --show-stats
 
-      # 收尾同步裁剪到统一预算：保存进仓库配额的体积由这一步决定。
-      - name: Trim ccache to unified budget
+      - name: Trim ccache to per-leg budget
         if: always()
         shell: bash
-        run: ccache --max-size=4G && ccache --cleanup
+        run: ccache --max-size=1.5G && ccache --cleanup
 
-      - name: Enforce macOS stage results
-        if: always()
+  # ---------------------------------------------------------------------------
+  # 2m-l. macOS 全量 clang-tidy：DEBUG=OFF / ON 两遍各占一个矩阵作业，互不串行、
+  #       可独立重跑；每个作业只承担一遍的 setup 与 lint，避免单 job 墙钟叠加。
+  #       LLVM 22 bin 前置到 PATH，使 clang/clang++/clang-tidy 解析一致；只 configure
+  #       不 build 业务目标，显式关 ccache 与 PCH。
+  # ---------------------------------------------------------------------------
+  macos-lint:
+    name: macos (clang-tidy, ${{ matrix.label }})
+    runs-on: macos-latest
+    timeout-minutes: 90
+    needs: legs
+    if: ${{ !cancelled() && needs.legs.outputs.mode == 'full' }}
+    env:
+      PYTHONUTF8: 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: debug-off
+            dir: build-lint
+            debug: "OFF"
+          - label: debug-on
+            dir: build-lint-dbg
+            debug: "ON"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Setup Rust toolchain (wgpu configure probe)
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Install LLVM 22 (clang + clang-tidy + libclang)
         shell: bash
-        env:
-          UNIFIED_OUTCOME: ${{ steps.unified_stage.outcome }}
-          ASAN_OUTCOME: ${{ steps.asan_stage.outcome }}
-          COVERAGE_OUTCOME: ${{ steps.coverage_stage.outcome }}
-          TSAN_OUTCOME: ${{ steps.tsan_stage.outcome }}
-          LINT_OUTCOME: ${{ steps.lint_stage.outcome }}
         run: |
           set -euo pipefail
-          failed=0
-          for name in UNIFIED_OUTCOME ASAN_OUTCOME COVERAGE_OUTCOME TSAN_OUTCOME LINT_OUTCOME; do
-            outcome="${!name}"
-            case "$outcome" in
-              success|skipped) ;;
-              *) echo "::error::macOS stage $name ended with $outcome"; failed=1 ;;
-            esac
-          done
-          exit "$failed"
+          url="https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-macOS-ARM64.tar.xz"
+          curl -fsSL "$url" -o "$RUNNER_TEMP/llvm.tar.xz"
+          tar -xJf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP"
+          # LLVM 官方包装的 bin/clang 是指向 clang-22 的符号链接（真实二进制带版本后缀），
+          # 故 find 不限定 -type f；落到 -x 复核可执行性（跟随符号链接判定）。
+          bindir="$(dirname "$(find "$RUNNER_TEMP" \( -type f -o -type l \) -name clang -path '*/bin/*' | head -1)")"
+          if [ -z "$bindir" ] || [ "$bindir" = "." ] || [ ! -x "$bindir/clang" ] \
+            || [ ! -x "$bindir/clang++" ] || [ ! -x "$bindir/clang-tidy" ]; then
+            echo "::error::clang / clang++ / clang-tidy not found after extracting $url"
+            exit 1
+          fi
+          # macOS 上 libclang.dylib 在 <extract>/lib（不在 bin）；文件名精确匹配
+          # libclang.dylib，避免命中 lib/clang/*/lib/darwin 下的编译器运行时。
+          libdir="$(dirname "$(find "$RUNNER_TEMP" \( -type f -o -type l \) -name 'libclang.dylib' | head -1)")"
+          if [ -z "$libdir" ] || [ ! -e "$libdir/libclang.dylib" ]; then
+            echo "::error::libclang.dylib not found after extracting $url"
+            exit 1
+          fi
+          echo "LIBCLANG_PATH=$libdir" >> "$GITHUB_ENV"
+          echo "LLVM22_BIN=$bindir" >> "$GITHUB_ENV"
+          "$bindir/clang" --version
+          "$bindir/clang-tidy" --version
+
+      - name: Full macOS clang-tidy - ${{ matrix.label }}
+        timeout-minutes: 75
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$LLVM22_BIN:$PATH"
+          # 只 configure 不 build 业务目标；clang-tidy 需要无 PCH 的编译库。
+          # 显式关 ccache，保持编译库里的 clang 命令行形态稳定。
+          cmake -S . -B ${{ matrix.dir }} ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DAURORA_ENABLE_CCACHE=OFF -DAURORA_ENABLE_CLANG_TIDY=ON -DAURORA_ENABLE_DEBUG=${{ matrix.debug }} \
+            -DAURORA_BACKEND_MACOS=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_BACKEND_GPU_WGPU=ON \
+            -DAURORA_ENABLE_AUDIO=ON -DAURORA_ENABLE_STORAGE_SQLITE=ON \
+            -DAURORA_ENABLE_IMAGE_JPEG=ON -DAURORA_ENABLE_IMAGE_WEBP=ON -DAURORA_ENABLE_IMAGE_PNG=ON \
+            -DAURORA_ENABLE_WEBVIEW=ON -DAURORA_ENABLE_PROFILING=ON -DAURORA_ENABLE_TRACING=ON \
+            -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON \
+            -DAURORA_BUILD_VERIFY_TOOLS=ON
+          cmake --build ${{ matrix.dir }} --target lint-prereq
+          cmake --build ${{ matrix.dir }} --target lint
+
+      - name: Upload tidy findings (macOS, ${{ matrix.label }})
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tidy-findings-macos-${{ matrix.label }}${{ needs.legs.outputs.artifact_suffix }}
+          path: ${{ matrix.dir }}/lint-findings.json
+          if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
   # 3. feature 宏极性矩阵（ubuntu/gcc，Release）：
@@ -1348,7 +1426,7 @@ jobs:
   #     Windows 腿带 `AURORA_BUILD_TESTS=OFF`：动态 OpenSSL 的 DLL 不在测试可执行的检索路径上，
   #     运行测试会红成加载失败而不是构建失败——链接面由库与工具目标证明即可。
   #     macOS（SecureTransport 系统栈 + Homebrew OpenSSL provider 一次配置共存）已并入
-  #     2m. macos 统一作业的 unified 构建阶段并随全量 ctest 跑两套件；判据一条不丢。
+  #     2m. macos (clang, unified) 作业的 unified 构建阶段并随全量 ctest 跑两套件；判据一条不丢。
   #     Linux 的双引擎共存**不在这里单列腿**：它与 toggles 的 `tls-openssl-shared` 腿是同一份
   #     cache 值（内置 mbedTLS + `shared:/usr`），而后者跑全量 ctest（含上面两套件），单列只会把
   #     同一个库重编一遍。mbedTLS-linux 这条组合由公共网络串与那条腿承担，本作业只留下
@@ -1375,7 +1453,7 @@ jobs:
             vcpkg: true
             cmake-flags: -DAURORA_BUILD_TESTS=OFF -DAURORA_ENABLE_NET_TLS_SYSTEM=ON
           # macOS（SecureTransport 系统栈 + Homebrew OpenSSL provider 一次配置共存）已并入
-          # 2m. macos 统一作业的 unified 构建阶段。
+          # 2m. macos (clang, unified) 作业的 unified 构建阶段。
 
     steps:
       - uses: actions/checkout@v7
@@ -2471,7 +2549,7 @@ jobs:
     name: timing report + cache prune (housekeeping)
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    needs: [legs, core, backends, toggles, tls-providers, asan, asan-graphics, tsan, coverage, macos, wasm, install-consumer, fast-linux-gcc, fast-linux-backends, fast-windows-mingw, fast-windows-clang-cl, fast-macos, fast-tidy]
+    needs: [legs, core, backends, toggles, tls-providers, asan, asan-graphics, tsan, coverage, macos, macos-asan, macos-coverage, macos-tsan, macos-lint, wasm, install-consumer, fast-linux-gcc, fast-linux-backends, fast-windows-mingw, fast-windows-clang-cl, fast-macos, fast-tidy]
     # 任一上游失败/跳过都要出表与清理（always），但整次运行被取消时不再起。
     if: ${{ always() && !cancelled() }}
     permissions:
