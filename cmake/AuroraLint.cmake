@@ -12,7 +12,7 @@
 # 分片（AURORA_LINT_SHARD）：runner 侧 `--shard=i/n` 把已排序的 TU 清单切成 n 份、本目标只跑
 # 第 i 份。存在的唯一理由是**墙钟**：CI runner 只有 4 vCPU，一遍 498 TU 实测 5172s（86 分钟），
 # 而门禁要跑 DEBUG=OFF / ON 两遍——串跑 3 小时量级，分片把两遍 × n 片摊成矩阵作业，
-# 总核时不变而墙钟近线性下降。当前 CI 主遍用 6 片（见 `.github/workflows/ci.yml` 的 lint 矩阵）。
+# 总核时不变而墙钟近线性下降。当前 CI 主遍用 6 片（见 `.github/workflows/ci-matrix.yml` 的 lint 矩阵）。
 # ⚠️ 分片不减覆盖面，也不改变判据：每片各自 red 即整门 red，
 # 缺片等于缺覆盖面——故格式非法/索引越界在 configure 期 FATAL_ERROR，片内选中 0 个 TU 在
 # runner 期 exit 2，两层都不允许「跑到了但没活儿」被读成「跑过且干净」。

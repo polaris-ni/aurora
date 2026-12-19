@@ -276,7 +276,7 @@ jobs:
               jobs='["core","backends","macos","toggles","tls-providers","asan","asan-graphics","tsan","coverage","wasm","install-consumer","lint","lint-aux","lint-polarity","lint-windows","housekeeping"]'
               ;;
             fast)
-              jobs='["fast-linux-gcc","fast-linux-backends","fast-windows-mingw","fast-windows-clang-cl","fast-windows-d3d11","fast-macos","fast-wasm","fast-tidy","housekeeping"]'
+              jobs='["fast-linux-gcc","fast-linux-backends","fast-windows-mingw","fast-windows-clang-cl","fast-macos","fast-tidy","housekeeping"]'
               ;;
             *)
               echo "::error::unsupported ci-matrix mode: $mode (supported: full, fast)"
@@ -2464,7 +2464,7 @@ jobs:
     name: timing report + cache prune (housekeeping)
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    needs: [legs, core, backends, toggles, tls-providers, asan, asan-graphics, tsan, coverage, macos, wasm, install-consumer, fast-linux-gcc, fast-linux-backends, fast-windows-mingw, fast-windows-clang-cl, fast-windows-d3d11, fast-macos, fast-wasm, fast-tidy]
+    needs: [legs, core, backends, toggles, tls-providers, asan, asan-graphics, tsan, coverage, macos, wasm, install-consumer, fast-linux-gcc, fast-linux-backends, fast-windows-mingw, fast-windows-clang-cl, fast-macos, fast-tidy]
     # 任一上游失败/跳过都要出表与清理（always），但整次运行被取消时不再起。
     if: ${{ always() && !cancelled() }}
     permissions:
@@ -2493,7 +2493,7 @@ jobs:
         run: python3 tools/ci/prune_actions_caches.py --keep 2 --apply
 
 # ---------------------------------------------------------------------------
-  # Fast lane (mode: fast): eight legs that mirror full-lane configure flags,
+  # Fast lane (mode: fast): six legs that mirror full-lane configure flags,
   # cache key families and max-size, so a branch push warms the caches the PR
   # full matrix consumes. Same-SHA open PR dedup for the macOS leg is decided
   # in the ci-fast caller and passed as inputs.skip_macos.
@@ -2914,159 +2914,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
 
-  fast-windows-d3d11:
-    name: fast-windows-d3d11
-    runs-on: windows-latest
-    timeout-minutes: 120
-    needs: legs
-    if: ${{ !cancelled() && needs.legs.outputs.mode == 'fast' }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-
-      - name: Setup network capability flags (Inspector + TLS provider)
-        id: net-flags
-        uses: ./.github/actions/setup-net-capability-flags
-
-      - name: Setup MSVC dev environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
-
-      - name: Ensure Rust toolchain (retry)
-        uses: ./.github/actions/retry-command
-        with:
-          command: |
-            set -euo pipefail
-            if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
-              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o rustup-init.sh
-              sh rustup-init.sh -y --profile minimal --default-toolchain stable
-              if command -v cygpath >/dev/null 2>&1; then
-                echo "$(cygpath -w "$HOME/.cargo/bin")" >> "$GITHUB_PATH"
-              else
-                echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-              fi
-            fi
-
-      - name: Export resolved Rust version
-        shell: bash
-        run: echo "RUST_VER=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_ENV"
-
-      - name: Cache cargo registry
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-registry-${{ hashFiles('third_party/wgpu-native/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-
-
-      - name: Cache wgpu-native build
-        uses: actions/cache@v6
-        with:
-          path: third_party/wgpu-native/target
-          key: cargo-wgpu-${{ runner.os }}-${{ env.RUST_VER }}-${{ hashFiles('third_party/wgpu-native/Cargo.lock') }}
-          restore-keys: |
-            cargo-wgpu-${{ runner.os }}-${{ env.RUST_VER }}-
-
-      - name: Fetch wgpu-native crates (retry)
-        uses: ./.github/actions/retry-command
-        with:
-          command: cargo fetch --locked --manifest-path third_party/wgpu-native/Cargo.toml
-
-      - name: Install LLVM 22 (libclang for wgpu bindgen)
-        shell: pwsh
-        run: |
-          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz"
-          $out = Join-Path $env:RUNNER_TEMP "llvm.tar.xz"
-          $downloaded = $false
-          for ($i = 1; $i -le 3; $i++) {
-            try {
-              Invoke-WebRequest -Uri $url -OutFile $out -ErrorAction Stop
-              $downloaded = $true
-              break
-            } catch {
-              if ($i -eq 3) { throw }
-              $delay = $i * 10
-              Write-Host "::warning::LLVM download attempt $i/3 failed; retrying in ${delay}s"
-              Start-Sleep -Seconds $delay
-            }
-          }
-          if (-not $downloaded) { throw "LLVM download failed: $url" }
-          $dest = Join-Path $env:RUNNER_TEMP "llvm"
-          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
-          & $sevenZip x $out "-o$dest" -y | Out-Null
-          & $sevenZip x (Join-Path $dest "llvm.tar") "-o$dest" -y | Out-Null
-          $bin = (Get-ChildItem -Path $dest -Recurse -Filter "clang.exe" | Select-Object -First 1).DirectoryName
-          if (-not $bin) { throw "clang.exe not found after extracting $url" }
-          $libpath = (Get-ChildItem -Path $dest -Recurse -Filter "libclang.dll" | Select-Object -First 1).DirectoryName
-          if (-not $libpath) { throw "libclang.dll not found after extracting $url" }
-          Add-Content -Path $env:GITHUB_ENV -Value "LIBCLANG_PATH=$libpath"
-          Add-Content -Path $env:GITHUB_PATH -Value $bin
-          & (Join-Path $bin "clang.exe") --version
-
-      - name: Configure
-        shell: bash
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON ${{ steps.net-flags.outputs.flags }}
-
-      - name: Build (library + tools + tests)
-        shell: bash
-        run: |
-          set -euo pipefail
-          vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
-          if [ -x "$vswhere" ]; then
-            link_exe=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
-              -find 'VC\Tools\MSVC\**\bin\HostX64\x64\link.exe' | head -n 1)
-            if [ -n "$link_exe" ]; then
-              export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$link_exe"
-            fi
-          fi
-          cmake --build build --config Release --parallel
-
-      - name: Build verify probes
-        run: cmake --build build --config Release --target aurora_verify --parallel
-
-      - name: sccache stats
-        run: sccache --show-stats
-
-      - name: Test
-        env:
-          PYTHONUTF8: 1
-          AURORA_E2E_EXPECT: "win32,d3d11"
-        shell: bash
-        run: ctest --test-dir build --output-on-failure -C Release -j "$(nproc)"
-
-      - name: Build/test timing baseline
-        if: always()
-        continue-on-error: true
-        shell: bash
-        run: |
-          python3 tools/check/build_baseline.py --build-dir build --json build/build-baseline.json --top 20
-          {
-            echo "### Build/Test timing baseline (fast-windows-d3d11)"
-            echo '```json'
-            cat build/build-baseline.json
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload timing artifacts
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: build-timing-fast-windows-d3d11${{ needs.legs.outputs.artifact_suffix }}
-          path: |
-            build/.ninja_log
-            build/Testing/Temporary/LastTest.log
-            build/build-baseline.json
-          include-hidden-files: true
-          if-no-files-found: warn
-
   fast-macos:
     name: fast-macos
     runs-on: macos-latest
@@ -3227,109 +3074,6 @@ jobs:
             build/.ninja_log
             build/Testing/Temporary/LastTest.log
             build/build-baseline.json
-          include-hidden-files: true
-          if-no-files-found: warn
-
-  fast-wasm:
-    name: fast-wasm
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    needs: legs
-    if: ${{ !cancelled() && needs.legs.outputs.mode == 'fast' }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-
-      - name: Setup clang-format (repo-parseable)
-        uses: ./.github/actions/setup-clang-format
-
-      - name: Setup Emscripten 6.0.9 (retry)
-        shell: bash
-        run: |
-          set -uo pipefail
-          retry() {
-            local n=1
-            until "$@"; do
-              if [ "$n" -ge 3 ]; then
-                echo "::error::command failed after 3 attempts: $*"
-                return 1
-              fi
-              local delay=$((n * 10))
-              echo "::warning::attempt ${n}/3 failed; retrying in ${delay}s: $*"
-              sleep "$delay"
-              n=$((n + 1))
-            done
-          }
-          rm -rf "$HOME/emsdk"
-          retry git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
-          cd "$HOME/emsdk"
-          retry ./emsdk install 6.0.9
-          retry ./emsdk activate 6.0.9
-          export EMSDK_QUIET=1
-          set +u
-          source ./emsdk_env.sh >/dev/null 2>&1 || true
-          set -u
-          echo "EMSDK=${EMSDK:-}" >> "$GITHUB_ENV"
-          echo "EMSDK_NODE=${EMSDK_NODE:-}" >> "$GITHUB_ENV"
-          echo "EMSDK_PYTHON=${EMSDK_PYTHON:-}" >> "$GITHUB_ENV"
-          printf '%s\n' "$PATH" | tr ':' '\n' | grep -F "$HOME/emsdk" >> "$GITHUB_PATH"
-          command -v emcc
-          emcc --version | head -n 1
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
-        with:
-          key: wasm
-          max-size: 1.5G
-
-      - name: Setup network capability flags (wasm flavor)
-        id: net-flags
-        uses: ./.github/actions/setup-net-capability-flags
-        with:
-          flavor: wasm
-
-      - name: Configure (default, single-thread)
-        run: emcmake cmake -S . -B build-wasm ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_BUILD_TYPE=Release -DAURORA_BACKEND_WASM=ON -DAURORA_BUILD_TESTS=ALL -DAURORA_BUILD_DEMOS=OFF -DAURORA_ENABLE_AUDIO=ON ${{ steps.net-flags.outputs.flags }}
-
-      - name: Build (default)
-        run: cmake --build build-wasm --parallel
-
-      - name: Install ws (default, retry)
-        continue-on-error: true
-        uses: ./.github/actions/retry-command
-        with:
-          command: npm install ws --no-save --prefix build-wasm
-
-      - name: Test (default)
-        run: ctest --test-dir build-wasm --output-on-failure -j"$(nproc)"
-
-      - name: ccache stats
-        run: ccache --show-stats --verbose || ccache --show-stats
-
-      - name: Build/test timing baseline
-        if: always()
-        continue-on-error: true
-        shell: bash
-        run: |
-          python3 tools/check/build_baseline.py --build-dir build-wasm --json build-wasm/build-baseline.json --top 20
-          {
-            echo "### Build/Test timing baseline (fast-wasm)"
-            echo '```json'
-            cat build-wasm/build-baseline.json
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload timing artifacts
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: build-timing-fast-wasm${{ needs.legs.outputs.artifact_suffix }}
-          path: |
-            build-wasm/.ninja_log
-            build-wasm/Testing/Temporary/LastTest.log
-            build-wasm/build-baseline.json
           include-hidden-files: true
           if-no-files-found: warn
 

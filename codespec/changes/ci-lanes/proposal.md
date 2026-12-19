@@ -6,7 +6,7 @@
 | 提出日期 | 2026-12-19 |
 | 当前状态 | 实施中 |
 | 关联需求 | 无 |
-| 影响面 | 只动 CI 编排与其文档，不涉及公共 API、`aurora_api.json`、构建开关取值语义与 CMake 装配。① 把 `.github/workflows/ci.yml` 的全量矩阵抽取为可复用工作流 `.github/workflows/ci-matrix.yml`（`workflow_call`，输入 `mode: full\|fast` 与 `ref`），full 模式覆盖面对现状逐条保留（唯一增强：周遍与手动也获得 `tsan` 与 `asan-graphics`，见变更内容）；② 三个入口工作流分流触发：`ci-full.yml`（任意目标分支的 PR、push master、手动）、`ci-fast.yml`（push 非 master、非 master 手动）、`ci-weekly.yml`（每周定时枚举 `dev-*` 分支，逐分支调 full，并含 master 一次）；③ 新增分支快车道（8 腿：三平台快速测试 + 增量 lint，镜像全量腿的旗标、缓存 key 与 `max-size`）；④ 新增 `ci-retry.yml`（`workflow_run` 按工作流名监听 full 失败，白名单腿自动重跑一次）与周遍失败 issue 通报；⑤ 删除 push/PR 查重 `gate` 作业（不再有全量双跑；open PR 分支 push 的 fast 仍并行，见取舍）。回写 `codespec/ARCHITECTURE.md` §14.4 / §14.6、`codespec/BUILD_OPTIONS.md` §4.5、`codespec/specification/08-tooling.md` §8.2 及其中旧 `ci.yml` / `gate` / 作业编号指针。外围工作流（codeql / sca / fuzz / release / nightly-bench / e2e-probe）不在本次范围。 |
+| 影响面 | 只动 CI 编排与其文档，不涉及公共 API、`aurora_api.json`、构建开关取值语义与 CMake 装配。① 把 `.github/workflows/ci.yml` 的全量矩阵抽取为可复用工作流 `.github/workflows/ci-matrix.yml`（`workflow_call`，输入 `mode: full\|fast` 与 `ref`），full 模式覆盖面对现状逐条保留（唯一增强：周遍与手动也获得 `tsan` 与 `asan-graphics`，见变更内容）；② 三个入口工作流分流触发：`ci-full.yml`（任意目标分支的 PR、push master、手动）、`ci-fast.yml`（push 非 master、非 master 手动）、`ci-weekly.yml`（每周定时枚举 `dev-*` 分支，逐分支调 full，并含 master 一次）；③ 新增分支快车道（6 腿：三平台快速测试 + 增量 lint，镜像全量腿的旗标、缓存 key 与 `max-size`；实测后从初版 8 腿裁出 `fast-windows-d3d11` 与 `fast-wasm`）；④ 新增 `ci-retry.yml`（`workflow_run` 按工作流名监听 full 失败，白名单腿自动重跑一次）与周遍失败 issue 通报；⑤ 删除 push/PR 查重 `gate` 作业（不再有全量双跑；open PR 分支 push 的 fast 仍并行，见取舍）。回写 `codespec/ARCHITECTURE.md` §14.4 / §14.6、`codespec/BUILD_OPTIONS.md` §4.5、`codespec/specification/08-tooling.md` §8.2 及其中旧 `ci.yml` / `gate` / 作业编号指针；旧 `.github/workflows/ci.yml` 已删除。外围工作流（codeql / sca / fuzz / release / nightly-bench / e2e-probe）不在本次范围。 |
 
 ## 动机
 
@@ -42,7 +42,7 @@
 
 ### 分支快车道（三平台快速测试，镜像全量腿共享缓存）
 
-快车道 8 腿，每腿**镜像一条全量腿的 configure 旗标、缓存 key 家族与 `max-size`**，差异只在测试选择与是否跑重阶段。镜像同腿意味着分支推送暖的缓存被 PR 全量直接命中（ccache key 本就按腿名分桶、与事件无关），无需跨腿合桶——前序专项已评估通用跨腿共享仅对 Linux gcc Release 族有意义、收益与维护负担相抵，本提案不做合桶，只靠「镜像同腿」达成快/全量复用。
+快车道 6 腿（初版 8 腿，实测后裁出 `fast-windows-d3d11` 与 `fast-wasm`），每腿**镜像一条全量腿的 configure 旗标、缓存 key 家族与 `max-size`**，差异只在测试选择与是否跑重阶段。镜像同腿意味着分支推送暖的缓存被 PR 全量直接命中（ccache key 本就按腿名分桶、与事件无关），无需跨腿合桶——前序专项已评估通用跨腿共享仅对 Linux gcc Release 族有意义、收益与维护负担相抵，本提案不做合桶，只靠「镜像同腿」达成快/全量复用。
 
 | 快车道腿 | 镜像的全量腿 | 测试面 | 缓存 key 家族 / max-size |
 |:---|:---|:---|:---|
@@ -50,15 +50,13 @@
 | fast-linux-backends | backends(`linux-x11-wayland-glfw`) | 全量 ctest + xvfb E2E（期望 `x11,glfw`） | `backends-linux-x11-wayland-glfw` / 2G |
 | fast-windows-mingw | core(`windows-mingw`) | MinGW + ccache + unity（Release），全量 ctest + E2E（期望集空：与全量 Release 腿同镜像；`win32` 读回需 `AURORA_ENABLE_DEBUG`，由 Debug 型 `fast-windows-clang-cl` / 全量 `windows-msvc-debug` 承担） | `core-windows-mingw` / 2G |
 | fast-windows-clang-cl | core(`windows-llvm`) | clang-cl Debug、PCH 关、ccache，全量 ctest + E2E（期望 `win32`） | `core-windows-llvm` / 2G |
-| fast-windows-d3d11 | backends(`windows-d3d11-glfw`) | cl + sccache，全量 ctest + E2E（期望 `win32,d3d11`） | sccache（GHA 后端） |
 | fast-macos | macos 统一作业阶段① | 默认装配+能力全开+AppKit/GLFW/WGPU，全量 ctest + 探针 + demos-smoke；不跑②③④⑤重阶段；同 SHA 已有 open PR 则本腿跳过（需 `pull-requests: read`，API 查询失败照跑，fail-open） | `macos-unified` / 4G（configure 同传 `AURORA_CCACHE_MAX_SIZE=4G`） |
-| fast-wasm | wasm 默认遍 | 单线程遍全量 ctest（pthreads 遍留全量） | `wasm` / 1.5G |
 | fast-tidy | lint-aux 增量分支 | native DEBUG=OFF/ON + wasm 三套编译库，`--changed-only`：只扫改动集里「本身即 TU」的文件，**不展开 include 闭包**；改公共头 → `idle` 留痕，闭包与间接宏覆盖留给 PR/master/周遍全量 tidy（实测约 2.5 min） | `.tidy-cache-*` 结果缓存家族 |
 
-- 增量 lint 的覆盖语义沿用现有分支增量契约（`codespec/BUILD_OPTIONS.md` §4.5、`tools/check/select_lint_tus.py:17-20`、`ci.yml:2269/2291/2311`）：`--changed-only` 不展开 include 闭包，只扫改动集中本身是 TU 的文件；头文件或全局配置改动在增量口径下记 `idle: true` 留痕，由 PR/master/周遍的全量 tidy 兜底。快车道不改变这一语义（闭包模式 CI 未使用，不引入）。
-- 快车道**不覆盖**的面（全量车道兜底，分支快车道不要求 100% 覆盖的显式取舍）：MSVC VS 生成器两腿（无缓存、冷建约 40/15 min，且 cl 前端已由 d3d11 腿覆盖）、`linux-gcc-debug`/`linux-clang-release` 编译器盲区腿、toggles、tls-providers、asan/asan-graphics/tsan/coverage、install-consumer、全量 lint（主遍 6 片 / polarity / windows / macos 阶段）、wasm pthreads 遍、demos 全量。
+- 增量 lint 的覆盖语义沿用现有分支增量契约（`codespec/BUILD_OPTIONS.md` §4.5、`tools/check/select_lint_tus.py:17-20`；原 `ci.yml` 增量分支已迁入 `fast-tidy`）：`--changed-only` 不展开 include 闭包，只扫改动集中本身是 TU 的文件；头文件或全局配置改动在增量口径下记 `idle: true` 留痕，由 PR/master/周遍的全量 tidy 兜底。快车道不改变这一语义（闭包模式 CI 未使用，不引入）。
+- 快车道**不覆盖**的面（全量车道兜底，分支快车道不要求 100% 覆盖的显式取舍）：MSVC VS 生成器两腿（无缓存、冷建约 40/15 min）、`backends (windows-d3d11-glfw)` 真后端腿、wasm 两遍（默认单线程 + pthreads）、`linux-gcc-debug`/`linux-clang-release` 编译器盲区腿、toggles、tls-providers、asan/asan-graphics/tsan/coverage、install-consumer、全量 lint（主遍 6 片 / polarity / windows / macos 阶段）、demos 全量。原 `fast-windows-d3d11` 与 `fast-wasm` 两腿在热缓存实测中仍耗时 35.6 / 11.1 min 且缓存命中率低，已裁出快车道，由 full 车道兜底。
 - fast 模式同样包含 `housekeeping`：快车道各腿保留/补齐 `build-timing-*` 工件上传，收尾 job 汇总墙钟并做 `--keep 2` 清理；否则落地顺序依赖的「用 timing-report 采集快车道墙钟与命中率」不成立。
-- WGPU 进快车道（Linux 腿无 adapter 只验编译、Windows/macOS 腿真像素），靠既有 `cargo-wgpu-*` 缓存压冷构建；它是快车道最贵单项，列为实测后第一裁剪候选。`fast-windows-d3d11` 冷建 27–43 min，同为第一批裁剪候选。
+- WGPU 进快车道（Linux 腿无 adapter 只验编译、Windows/macOS 腿真像素），靠既有 `cargo-wgpu-*` 缓存压冷构建；实测热缓存下 `fast-linux-backends` 0.5–1.0 min、`fast-macos` 1.4 min，予以保留。`fast-windows-d3d11`（冷建 27–43 min）与 `fast-wasm` 已按实测裁出快车道。
 - 所有 setup/网络步（apt/brew/cargo fetch/emsdk/vcpkg）包步骤级重试（3 次退避），吸收基础设施抖动。
 - 快车道墙钟目标：热缓存 ≤15 min（待一周实测校准）；冷构建不设硬线。
 
@@ -79,7 +77,7 @@
 ## 验收判据
 
 1. **全量覆盖面不削弱（含一处有意增强）**：`mode: full` 展开的 job/腿集合与改前 `ci.yml` 全量事件逐条对账：core 7 腿、backends 2 腿、macos 五阶段（full 下无条件）、toggles 四阶段、tls Windows 腿、asan、asan-graphics、tsan、coverage、wasm 两遍、install-consumer、lint 主遍 6 片、lint-polarity、lint-aux（wasm 全量）、lint-windows、housekeeping；各腿 configure 旗标与 E2E 期望集不变（以 `codespec/specification/08-tooling.md` §8.2 期望集表为准）；ctest 注册用例数以 core(`linux-gcc-release`) 为参照不变。**有意增强**：tsan 与 asan-graphics 在 full 模式所有入口（含周遍、手动）运行；lint-polarity / lint-windows 在 schedule（周遍）下走全量 `lint`、其余 full 入口保持定向选集。
-2. **触发分流**：push 非 master 只展开 fast 清单（8 腿）；任意目标分支的 PR 与 push master 只展开 full 清单；`ci-matrix.yml` 中 `gate` 作业零残留（旧 `ci.yml` 在切换必需检查清单后再删除，本批暂留并行）；`ci-fast` 的 dispatch 在 master 上为空操作。open PR 分支 push 时 fast 8 腿（mac 腿除外）与 PR full 并行属预期，成本按取舍记录。
+2. **触发分流**：push 非 master 只展开 fast 清单（6 腿）；任意目标分支的 PR 与 push master 只展开 full 清单；`ci-matrix.yml` 中 `gate` 作业零残留；旧 `ci.yml` 已删除（master 当前未设分支保护，后续真实 PR 实跑后再登记 `full / …` 必需检查）；`ci-fast` 的 dispatch 在 master 上为空操作。open PR 分支 push 时 fast 6 腿（mac 腿命中查重时跳过）与 PR full 并行属预期，成本按取舍记录。
 3. **检查名与必需**：真实 PR 的 check 名形态符合 `full / <job>`（实测后逐一登记 required，缺一不可），调用方 job 名固定 `full`。
 4. **缓存共享与 fast 观测**：每条快车道腿与对应全量腿的 ccache/sccache key 家族与 `max-size` 相同；连续「分支 push → 开 PR」运行中，镜像腿命中率不低于同腿历史热跑水平（以 `ccache --show-stats` / `sccache --show-stats` 读数为准）；fast 模式的 `housekeeping` 产出包含快车道腿的 timing 汇总，prune 为 `--keep 2`。
 5. **周遍**：schedule 触发后按 commit 时间排序得到 master + ≤5 个 `dev-*` 分支（不使用远端 `ls-remote --sort`）；`max-parallel: 1`、`fail-fast: false`；任一分支红/超时开或更新 `weekly-ci` issue，绿后自动关闭，`cancelled` 不通报；标签不存在时自动创建；分支删除时关闭对应 issue。
@@ -99,15 +97,15 @@
 
 - 公共 API、`aurora_api.json`、构建开关默认值、`CMakePresets.json` 均无差异；本地构建与 `add_subdirectory` 消费方不受影响。
 - 变更记录按 AGENTS.md 硬规则 5 记入仓库根 `CHANGELOG.md`。
-- 分支保护必需检查清单需整体换名（旧裸 job 名 → `full / <job>` 形态）；切换窗口内新旧工作流并行、新清单先登记再摘旧清单，避免保护空窗；实施第一步用一次真实 PR 的 check 名集合核对前缀形态。
+- 分支保护必需检查清单需整体换名（旧裸 job 名 → `full / <job>` 形态）；master 当前未设分支保护，无切换窗口空窗风险，旧 `ci.yml` 已直接删除，待首次真实 PR 核对 `full / <job>` 后再登记必需项。
 - 入口调用方 job 名（`full` / `fast` / `weekly`）与 `ci-full.yml` 的工作流 `name` 是跨文件契约（分支保护 / `ci-retry.yml` 的 `workflow_run`），改名即破坏，需在文件头注释与文档写死。
 - 缓存 key 家族不变（快车道镜像腿复用既有桶），prune 由 `--keep 1` 改 `--keep 2`（多留一代，配额水位需观测）；无其他缓存状态迁移。
 - 旧 `ci.yml` 删除后，仓库内所有对 `.github/workflows/ci.yml` 的文档与工具注释引用按回写落点同步。
 
 ## 风险与取舍
 
-- **open PR 分支 push 的 fast + full 并行**：旧 `gate` 会整轮跳过 push 重作业；新设计保留快车道（除 mac 腿）以换约 10 分钟级早信号，代价是同一 SHA 上 7 条 fast 腿与 PR full 的镜像腿重复跑（同配置、同测试、同缓存桶），并在账户并发 20 内与 full 抢槽位、多存 ccache 代际。若实测发现拖慢 full 排队，回退旋钮是：同 SHA 有 open PR 时整条 fast 跳过（回到旧 gate 语义）或只保留轻量腿；当前以早信号优先，成本由 timing-report 量化。
-- **快车道墙钟与「不是 mini-full」**：8 腿里 7 条跑全量 ctest（仅 fast-tidy 不跑 ctest），按「先理论最大值、再实测裁剪」是有意选择；墙钟目标热缓存 ≤15 min（待校准），不达标时按 timing 裁：第一候选 WGPU（fast-linux-backends / fast-macos 的 Rust 构建）与 fast-windows-d3d11 冷建。
+- **open PR 分支 push 的 fast + full 并行**：旧 `gate` 会整轮跳过 push 重作业；新设计保留快车道（除 mac 腿）以换分钟级早信号，代价是同一 SHA 上 6 条 fast 腿（mac 腿命中查重时 5 条）与 PR full 的镜像腿重复跑（同配置、同测试、同缓存桶），并在账户并发 20 内与 full 抢槽位、多存 ccache 代际。若实测发现拖慢 full 排队，回退旋钮是：同 SHA 有 open PR 时整条 fast 跳过（回到旧 gate 语义）或只保留轻量腿；当前以早信号优先，成本由 timing-report 量化。
+- **快车道墙钟与「不是 mini-full」**：6 腿里 5 条跑全量 ctest（仅 fast-tidy 不跑 ctest），按「先理论最大值、再实测裁剪」是有意选择；墙钟目标热缓存 ≤15 min，首轮实测后已裁掉 `fast-windows-d3d11`（35.6 min）与 `fast-wasm`（11.1 min），当前其余腿热缓存墙钟约 0.3–1.7 min，继续观察 WGPU 冷/热波动。
 - **macOS 排队**：mac fast 腿与全量 macos 作业同 SHA 查重跳过；周遍 `max-parallel: 1` + 周末凌晨错峰。macOS 账户级并发上限 5 是硬约束，三车道叠加时仍以全量 PR 优先。
 - **runner 硬件方差**：前序专项实测同腿墙钟可差数倍（10 ↔ 59 min），故墙钟只看「同轮相对基线」与逐腿可复现改动，沿用 timing-report 观测口径，不设硬红门禁。
 - **可复用工作流与必需检查名**：full 清单静态枚举保名稳定；实际检查名带调用方前缀 `full / …`，以一次真实 PR 核对后逐一登记，避免动态矩阵导致必需检查名漂移。
@@ -120,13 +118,13 @@
 
 1. 抽取 `ci-matrix.yml`（full 模式）+ `ci-full.yml` 入口，与旧 `ci.yml` 并行跑（新工作流暂不进必需），逐腿对账覆盖面与真实 check 名。
 2. fast 模式（含 housekeeping）+ `ci-fast.yml` 上线，采集各腿墙钟与命中率（timing-report 覆盖两种模式），据此裁剪快车道。
-3. `ci-weekly.yml` + `ci-retry.yml` + issue 通报上线；切换分支保护必需检查清单（`full / …`）；删除旧 `ci.yml` 与 `gate` 作业。
+3. `ci-weekly.yml` + `ci-retry.yml` + issue 通报上线；切换分支保护必需检查清单（`full / …`）；删除旧 `ci.yml` 与 `gate` 作业（实际执行：master 未设分支保护且旧 `ci.yml` 在 `push **` 上持续重复触发，已直接删除旧 `ci.yml`；PR/master 实跑仍待手动触发后验收）。
 
 回滚 = 恢复旧 `ci.yml` + 还原必需检查清单；CI 无持久状态，缓存 key 家族不变、新旧互不污染。
 
 ## 待实测项
 
-- 快车道各腿真实墙钟与缓存命中率（墙钟目标 ≤15 min 热缓存）：采集一周后裁剪，WGPU 与 fast-windows-d3d11 冷建为第一批；裁剪后同步更新验收判据。
+- 快车道各腿真实墙钟与缓存命中率（墙钟目标 ≤15 min 热缓存）：2026-12-19 两轮实测后已裁掉 `fast-windows-d3d11`（35.6 min、sccache 8.57%）与 `fast-wasm`（11.1 min、ccache 0%）；继续观察其余腿与 WGPU 冷/热波动。
 - 公开仓 larger runner 可用性：试开一条 8 vCPU tidy 腿，可用则主遍分片 6 → 3/4。
 - macos 增量平台 tidy 是否进 fast-macos（现仅由全量 macos 阶段⑤承担）：按该腿实测耗时定。
 - `dev-*` 周遍 cap、cron 时点与饥饿策略：按实际分支数与排队情况调整。
@@ -135,8 +133,9 @@
 
 ## 验收记录
 
-- **2026-12-19 实现与静态门禁**：`ci-matrix.yml`（25 job：legs + 16 full + 8 fast）、`ci-full.yml`、`ci-fast.yml`、`ci-weekly.yml`、`ci-retry.yml`、`retry-command` 复合动作、`weekly_issue_report.py` 与文档回写全部落地；`check_workflow_yaml`（13 个工作流）、`check_change_proposals`（174 份提案）、`check_codespec_xref`（212 篇文档）、`check_code_doc_sync`、`check_no_hardcoded_paths`、`check_no_cjk_literals`、`check_version_consistency` 全绿，5 个新增工作流经 `yaml.safe_load` 解析通过。本提案原占用 `CHG-173` 与既有 `result-error-contract-hardening` 重复，已改为 `CHG-176`。
+- **2026-12-19 实现与静态门禁**：`ci-matrix.yml`（初版 25 job：legs + 16 full + 8 fast；清理后 23 job：legs + 16 full + 6 fast）、`ci-full.yml`、`ci-fast.yml`、`ci-weekly.yml`、`ci-retry.yml`、`retry-command` 复合动作、`weekly_issue_report.py` 与文档回写全部落地；`check_workflow_yaml`（当前 11 个工作流，旧 `ci.yml` 已删除）、`check_change_proposals`（174 份提案）、`check_codespec_xref`（212 篇文档）、`check_code_doc_sync`、`check_no_hardcoded_paths`、`check_no_cjk_literals`、`check_version_consistency` 全绿，新增工作流经 `yaml.safe_load` 解析通过。本提案原占用 `CHG-173` 与既有 `result-error-contract-hardening` 重复，已改为 `CHG-176`。
 - **实现期修正**：`fast-windows-mingw`（Release 型）E2E 期望集为空而非 `win32`；`fast-wasm` 的 ccache `max-size` 对齐全量 `wasm` 腿为 1.5G（本表原写 4G 为笔误）；`ci-matrix.yml` 调用方 job（`full` / `fast` / `weekly`）必须显式授予 `actions: write` 才能让被调用的 `housekeeping` 清理缓存（可复用工作流不能提权）；周遍多分支调用时全量工件名与 tidy 结果缓存键追加分支 suffix 隔离；`fast-wasm` / `fast-tidy` 的 `emsdk_env.sh` 在 `set -u` 下因 `EMSDK_PYTHON` 未绑定失败，改为 `set +u` 包裹 source 并对环境变量用 `${VAR:-}` 兜底（首轮 run 50480450553 实测暴露后修复）。
 - **2026-12-19 dev 分支快车道实跑**：`dev-1.0.0-alpha.12` 推送 commit `7256043a` 触发 `CI Fast` run `50481049899`（<https://github.com/polaris-ni/aurora/actions/runs/50481049899>），**整轮 success**：`mac-dedup`、`fast / legs (fast manifest)`、8 条 fast 腿与 `fast / timing report + cache prune (housekeeping)` 全绿；`housekeeping` 下载 8 份 `build-timing-fast-*` 工件并产出逐腿表，prune 执行 `--keep 2 --apply`（首轮无可清理代际）。逐腿墙钟（`ci_time_report.py` 读数）：`fast-windows-d3d11` 21.5 min（冷 sccache，首次建缓存）、`fast-wasm` 11.6、`fast-linux-gcc` 7.0、`fast-tidy` 1.7、`fast-macos` 1.4、`fast-windows-clang-cl` 0.6、`fast-linux-backends` 0.5、`fast-windows-mingw` 0.4；p50 1.7 min，观测预算不红。`fast-tidy` 三遍增量 lint 通过，`fast-windows-mingw` / `fast-windows-clang-cl` 全量 ctest 507 项全过（含 `check_change_proposals`）。
-- **尚未实跑（待手动触发 PR / master 后收尾）**：`ci-full.yml` 真实 PR / master 运行的 check 名（`full / <job>`）核对与分支保护必需检查切换；周遍 `ci-weekly.yml`（`schedule` 仅在默认分支生效，`prepare` 本地已用真实 `git ls-remote` 验证有 `dev-1.0.0-alpha.12`）与 `weekly_issue_report.py` 的真实开 / 关 issue；`ci-retry.yml` 的 `workflow_run` 实跑与 fork PR 场景；`mac-dedup` 同 SHA open PR 跳过 `fast-macos` 的命中分支；切换必需检查后再删除旧 `ci.yml`。
-- **快车道热缓存复核与裁剪**：`fast-windows-d3d11` 冷建 21.5 min 超过 ≤15 min 的热缓存目标，待下一轮推送观察 sccache 命中后的墙钟；仍超标的按待实测项第一候选裁剪。
+- **尚未实跑（待手动触发 PR / master 后收尾）**：`ci-full.yml` 真实 PR / master 运行的 check 名（`full / <job>`）核对与分支保护必需检查切换；周遍 `ci-weekly.yml`（`schedule` 仅在默认分支生效，`prepare` 本地已用真实 `git ls-remote` 验证有 `dev-1.0.0-alpha.12`）与 `weekly_issue_report.py` 的真实开 / 关 issue；`ci-retry.yml` 的 `workflow_run` 实跑与 fork PR 场景；`mac-dedup` 同 SHA open PR 跳过 `fast-macos` 的命中分支。旧 `ci.yml` 已删除（master 未设分支保护），分支保护必需检查登记待首次真实 PR 触发后完成。
+- **快车道热缓存复核与裁剪**：第二轮 `CI Fast` run `50483778008`（commit `cddf58f8`）整轮 success，`fast-windows-d3d11` 35.6 min（sccache 18 hits / 192 misses ≈ 8.57%）、`fast-wasm` 11.1 min（ccache 恢复成功但 0 hits / 908 misses），其余腿 0.3–1.7 min；两腿超过 ≤15 min 热缓存目标且拖慢开发迭代，已从快车道裁出。
+- **2026-12-19 精简与旧工作流清理**：① 删除旧 `.github/workflows/ci.yml`——其 `push.branches: ['**']` 导致每次 dev 推送同时展开旧全量矩阵（约 19 个活动 job，含旧 `gate` 查重后全套 core 7 腿 / backends 2 腿 / macos / toggles / tls-providers / asan / coverage / wasm / install-consumer / lint-aux / housekeeping）与 `CI Fast`，master 当前未设分支保护，删除无保护空窗；② `ci-matrix.yml` 删除 `fast-windows-d3d11` 与 `fast-wasm` 两条 job 定义，fast 清单改为 `fast-linux-gcc`、`fast-linux-backends`、`fast-windows-mingw`、`fast-windows-clang-cl`、`fast-macos`、`fast-tidy` + `housekeeping`，`housekeeping.needs` 同步精简；D3D11 真后端与 wasm 两遍仍由 `CI Full` / `CI Weekly` 覆盖；③ 同步更新 `ARCHITECTURE.md`、`08-tooling.md`、`CHANGELOG.md` 与本提案。

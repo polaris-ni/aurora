@@ -15,8 +15,8 @@ on:
 permissions:
   contents: read
 
-# This workflow is deliberately separate from ci.yml. ci.yml owns the full
-# 11-job lint gate matrix and its four fixed exits (push / PR / weekly / manual);
+# This workflow is deliberately separate from ci-matrix.yml / CI Full. CI Full
+# owns the full CI matrix and its fixed exits (PR / master push / weekly / manual);
 # adding a job there would change that matrix and need a change proposal.
 # The fuzz targets are EXCLUDE_FROM_ALL, need a Clang-only runtime and a
 # dedicated build directory, and are not registered as CTest cases.

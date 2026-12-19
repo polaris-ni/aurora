@@ -2,7 +2,7 @@
 # ============================================================================
 # check_workflow_yaml.py - guard GitHub Actions YAML scalar hazards
 # ----------------------------------------------------------------------------
-# ci.yml documents (near its env: block) a trap that had no enforcement: a `#`
+# The CI workflow documents (near its env: block) a trap that had no enforcement: a `#`
 # line inside a FOLDED (> / >-) scalar under `env:` is CONTENT, not a YAML
 # comment. Such a scalar is expanded through ${{ env.* }} into a shell command;
 # the `#` then comments out the rest of that line and its trailing `\`

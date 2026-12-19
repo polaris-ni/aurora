@@ -3,7 +3,7 @@
 #
 # Contract: the caller job is named `fast` (checks appear as
 # `fast / <job>`), push to any branch except master and manual dispatch on
-# any non-master ref run the eight-leg fast lane. Master is handled by
+# any non-master ref run the six-leg fast lane. Master is handled by
 # CI Full; the workflow_dispatch guard keeps master manual runs empty.
 # ---------------------------------------------------------------------------
 name: CI Fast

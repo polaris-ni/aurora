@@ -19,7 +19,7 @@ concurrency:
   group: nightly-runtime-bench
   cancel-in-progress: false
 
-# Deliberately separate from ci.yml: the nightly job is observational, adds no
+# Deliberately separate from ci-matrix.yml / CI Full: the nightly job is observational, adds no
 # gate, and must not change the pull request status or the existing job matrix.
 # Both arms are built on the same runner so wall-clock noise affects them alike.
 env:

@@ -837,18 +837,18 @@ fast 模式共用同一份展开定义，镜像腿沿用对应 full 腿的期望
 | core 的 windows Debug（`windows-msvc-debug` / `windows-llvm`） | full（`fast-windows-clang-cl` 镜像 `windows-llvm`：Debug、PCH 关、ccache） | Win32 默认编译，Debug 下 DEBUG 宏生效 | `win32` | Win32 读回受 `AURORA_ENABLE_DEBUG` 门控——Release 型作业（DEBUG=AUTO→OFF）若声明期望必误红，win32 的 E2E 运行覆盖由 Debug 型作业承担；`windows-msvc-debug` 与 `windows-msvc` 同为 VS 多配置生成器、各自声明期望集 |
 | 统一 `macos` 作业 · unified 构建阶段（一次配置：默认装配 + 真实后端 + TLS provider 共存） | full（`fast-macos` 镜像该阶段） | MacOS/GLFW/WGPU 编译，DEBUG=ON，能力开关开满（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing + wgpu 宿主）+ VERIFY_TOOLS；含 `demos-smoke` 与全量 ctest（含 SecureTransport 系统栈与 Homebrew OpenSSL provider 共存套件） | 空 | 合并原 core 默认装配、backends 真实后端/探针与 TLS provider 两遍，只付一次配置/构建与一套全量 ctest；以 `tools/verify/run_macos_probes.sh` 串跑全部 macOS 自动探针（含 `aurora_verify_macos_wgpu`，0 PASS / 2 或 3 SKIP / 1 FAIL）；无人值守会话无窗口系统，窗口类探针如实记 SKIP，故 E2E 期望集留空——全部 skipped by policy，编译与注册面仍被覆盖 |
 | backends `linux-x11-wayland-glfw` | full（`fast-linux-backends` 镜像同腿） | X11+GLFW+Wayland + 显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw` | Release 作业须显式 DEBUG=ON 使 X11 读回可用；xvfb + llvmpipe 实测可建 GLX 3.3 上下文（GLFW 可跑）；Wayland 无 compositor 不期望 |
-| backends `windows-d3d11-glfw` | full（`fast-windows-d3d11` 镜像同腿） | D3D11+GLFW + 显式 DEBUG=ON（Win32 随平台默认编译） | `win32,d3d11` | DEBUG=ON 使 Win32 读回可用；D3D11 读回无条件可用；GLFW 在该 runner 无 GL 环境实测不可建窗，不期望 |
+| backends `windows-d3d11-glfw` | full | D3D11+GLFW + 显式 DEBUG=ON（Win32 随平台默认编译） | `win32,d3d11` | DEBUG=ON 使 Win32 读回可用；D3D11 读回无条件可用；GLFW 在该 runner 无 GL 环境实测不可建窗，不期望；快车道不设镜像腿，由 full 车道覆盖 |
 | fast-windows-mingw | fast | 同 core `windows-mingw`（Release、MinGW + ccache + unity） | 空 | 与全量 Release 腿同镜像，纯 Headless 无真实后端编译；`win32` 读回需 `AURORA_ENABLE_DEBUG`，由 Debug 型腿承担——期望集必须是空而不是 `win32` |
 | asan / coverage | full | 纯 Headless 默认面 | —（ctest 带 `-LE e2e` 排除） | 无真实后端可跑、全 skip 无信息量，排除以省 ctest 时间；coverage 聚合目标内置的 ctest 同口径排除 |
 | 统一 `macos` 作业 · asan / coverage 阶段（full 模式无条件运行） | full | macOS 腿，能力开关按各阶段 configure；`-LE e2e` 排除 | —（`-LE e2e`） | 与 Linux 同口径的 macOS ASan+UBSan / LLVM 覆盖率覆盖；coverage 阶段经 `tools/coverage/coverage_report_llvm.sh` 汇总 profraw 产 CSV/HTML artifact |
 | 统一 `macos` 作业 · tsan 阶段（full 模式无条件运行） | full | macOS 腿，头文件注入 `-fsanitize=thread -O1 -g` | —（`tsan_gate.sh` 定点四例） | 与 `tsan` 同口径与同一判据脚本，补 macOS 平台竞态覆盖 |
 | asan-graphics | full（无条件运行） | X11+GLFW 编入且 `AURORA_ENABLE_ASAN=ON`，显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw`（只跑 `-L e2e`） | 真实图形栈 × 插桩的专用通道：平台 TU（X11Surface 建窗/上屏/输入、GlfwSurface 的 GLX 上下文）只在这里被 ASan+UBSan 覆盖。期望集与 backends `linux-x11-wayland-glfw` 同镜像同依赖，故照抄；`ASAN_OPTIONS=detect_leaks=0` 仅限本作业——GLX/llvmpipe 与 Xlib 未被插桩，其退出期分配属噪声，泄漏检测仍由纯 Headless 的 asan 作业承担 |
 | tsan | full（无条件运行） | 纯 Headless 默认面，C/C++ 全量插入 `-fsanitize=thread` | —（`-R` 定点四例，不跑 E2E） | 竞态定点红线，只跑四个网络用例；不装配网络能力公共前缀，避免扩大插桩面与第三方噪声 |
-| fast-wasm | fast | 同 `wasm` 默认遍（单线程；emcmake + `AURORA_BACKEND_WASM=ON`） | —（CMake 层无 E2E 面） | 只跑默认单线程遍的全量 ctest（能力缺失用例走 SKIP）；`-pthread` 遍留 full |
 | fast-tidy | fast | native(DEBUG OFF/ON) 与 wasm 三套编译库，增量选集 | —（不跑 ctest） | `--changed-only` 只扫改动集中本身即 TU 的文件；头文件或全局配置改动记 `idle: true`，闭包与间接宏覆盖留给 full 全量 tidy |
 
-full 模式不含 `fast-*` 腿；fast 模式不含 MSVC VS 两腿、sanitizers（asan / asan-graphics / tsan / macos 各插桩阶段）、
-coverage、install-consumer、toggles、tls-providers、wasm pthreads、全量 lint（主遍 6 片 / polarity / aux / windows / macos 阶段）与 demos 全量。
+full 模式不含 `fast-*` 腿；fast 模式不含 MSVC VS 两腿、`windows-d3d11-glfw` 真后端腿、wasm 两遍（默认与 pthreads）、
+sanitizers（asan / asan-graphics / tsan / macos 各插桩阶段）、coverage、install-consumer、toggles、tls-providers、
+全量 lint（主遍 6 片 / polarity / aux / windows / macos 阶段）与 demos 全量。
 
 **demo 编译面按腿分档**（CHG-170；`demos` 的全量语义不变）：
 

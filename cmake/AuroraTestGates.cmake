@@ -229,7 +229,7 @@
         add_test(NAME check_third_party_versions
                 COMMAND ${PYTHON3_EXE} "${_check_dir}/check_third_party_versions.py" --root "${AURORA_SOURCE_DIR}"
                 WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
-        # workflow YAML 守护：ci.yml 只在注释里写「env 折叠标量内禁 # 注释行」这条纪律，
+        # workflow YAML 守护：ci-matrix.yml 只在注释里写「env 折叠标量内禁 # 注释行」这条纪律，
         # 无任何强制（release.yml 的 run: | 里 # 是合法 shell 注释，不能一刀切）。此门禁把
         # 危险组合钉死：只查 env: 下折叠标量的 # 行，另做不依赖 PyYAML 的结构自检（顶层键、
         # tab 缩进、重复键、零命中守卫）；PyYAML 可用时追加 safe_load 解析。
