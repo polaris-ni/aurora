@@ -1251,7 +1251,7 @@ AURORA_TEST_CASE(a_short_circuit_can_carry_a_failure) {
     allow_test_cleartext(client);
     auto hook = std::make_shared<ScriptHook>("failing-mock");
     hook->hook_delivery =
-        Result<Response>{aurora::make_error(ErrorCode::NetConnectFailed, "the mock could not connect")};
+        Result<Response>{aurora::make_error_raw(ErrorCode::NetConnectFailed, "the mock could not connect")};
     const auto handle = client.use(hook);
 
     const auto delivered = send_and_drive(client, Request::get(loopback_url(peer.port())).request_id("rid-failing"));

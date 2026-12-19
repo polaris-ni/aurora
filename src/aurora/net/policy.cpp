@@ -115,24 +115,24 @@ auto NetPolicy::evaluate(const Url &target, const ProxyConfig &proxy, const TlsC
     const std::string host = comparable_host(target.host());
     if (!target.is_secure() && !allows_cleartext_host(target.host())) {
         // detail 里只放目标本身的文本：清单可能很长，整份抄进错误消息既不现实也可能泄露内部主机名。
-        return Result<void>{make_error(ErrorCode::NetPolicyViolated, "cleartext target " +
-                                                                         std::string{target.scheme()} + "://" + host +
-                                                                         " is not listed in allow_cleartext_hosts")};
+        return Result<void>{
+            make_error_raw(ErrorCode::NetPolicyViolated, "cleartext target " + std::string{target.scheme()} + "://" +
+                                                             host + " is not listed in allow_cleartext_hosts")};
     }
     if (target.is_secure() && (tls.min_version < min_tls_version ||
                                (tls.max_version.has_value() && tls.max_version.value() < min_tls_version))) {
         // 只判不改：上下文允许的版本集合整个必须落在下限之上，否则「这次握手谈到的版本」取决于对端，
         // 策略就无法在发起前给出承诺。两枚配置都点名，冲突现场一眼可读。
-        return Result<void>{make_error(
+        return Result<void>{make_error_raw(
             ErrorCode::NetPolicyViolated,
             "TlsContext permits " + std::string{version_text(tls.min_version)} +
                 (tls.max_version.has_value() ? " to " + std::string{version_text(tls.max_version.value())} : "") +
                 " while the policy floor is " + std::string{version_text(min_tls_version)})};
     }
     if (require_proxy && proxy.is_direct()) {
-        return Result<void>{make_error(ErrorCode::NetPolicyViolated, "policy requires a proxy but the hop to " +
-                                                                         std::string{target.scheme()} + "://" + host +
-                                                                         " resolves direct")};
+        return Result<void>{make_error_raw(ErrorCode::NetPolicyViolated, "policy requires a proxy but the hop to " +
+                                                                             std::string{target.scheme()} + "://" +
+                                                                             host + " resolves direct")};
     }
     return Result<void>{};
 }

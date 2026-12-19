@@ -258,10 +258,11 @@ class FakeEngine final : public aurora::net::Engine {
         std::scoped_lock lock(mutex_);
         if (refusing_) {
             ++posts_refused_;
-            return aurora::make_error(aurora::ErrorCode::NetPlatformUnavailable, "post: fake engine is refusing work");
+            return aurora::make_error_raw(aurora::ErrorCode::NetPlatformUnavailable,
+                                          "post: fake engine is refusing work");
         }
         if (!task) {
-            return aurora::make_error(aurora::ErrorCode::NetPlatformUnavailable, "post: empty task");
+            return aurora::make_error_raw(aurora::ErrorCode::NetPlatformUnavailable, "post: empty task");
         }
         const auto due = now_ + std::max(delay, std::chrono::milliseconds{0});
         queue_.push_back(Item{.due = due.count(), .seq = ++sequence_, .task = std::move(task)});

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <map>
+#include <memory>
 #include <string_view>
 #include <tuple>
 
@@ -33,7 +35,9 @@
 #include "aurora/widget/lazy_list.h"
 #include "aurora/widget/lazy_row.h"
 #include "aurora/widget/line_chart.h"
+#include "aurora/widget/list_tile.h"
 #include "aurora/widget/menu_bar.h"
+#include "aurora/widget/nav_item.h"
 #include "aurora/widget/pickers.h"
 #include "aurora/widget/pie_chart.h"
 #include "aurora/widget/placeholder.h"
@@ -73,9 +77,9 @@ namespace serialization {
 auto WidgetRegistry::make(const std::string &type, const Json &props) const -> Result<std::shared_ptr<Widget>> {
     auto it = factories_.find(type);
     if (it == factories_.end()) {
-        return make_error(ErrorCode::WidgetUnknownType, "serialization: unregistered widget type '" + type +
-                                                            "' (please first use "
-                                                            "registerFactory to register)");
+        return make_error_raw(ErrorCode::WidgetUnknownType, "serialization: unregistered widget type '" + type +
+                                                                "' (please first use "
+                                                                "registerFactory to register)");
     }
     auto w = it->second(props);
     if (!w) {
@@ -84,7 +88,7 @@ auto WidgetRegistry::make(const std::string &type, const Json &props) const -> R
     // 构建期约束校验：控件可在 validate_props() 中报告非法内部属性状态；
     // 失败以 degraded 上报（严格模式下由 Diagnostics 升级为硬失败，debug 下 AURORA_ASSERT 触发）。
     if (auto vr = w.value()->validate_props(); !vr) {
-        Diagnostics::degraded("Property validation failed: " + vr.error().message, type, vr.error().code);
+        Diagnostics::degraded("Property validation failed: " + vr.error().message, type, vr.error().code());
     }
     return w;
 }
@@ -171,13 +175,16 @@ auto reg_fresh(const char *name, Make make) -> void {
 auto reg_error(const char *name, ErrorCode code, std::string msg) -> void {
     WidgetRegistry::instance().register_factory(
         name, [code, msg = std::move(msg)](const Json & /*props*/) -> Result<std::shared_ptr<Widget>> {
-            return make_error(code, msg);
+            return make_error_raw(code, msg);
         });
 }
 
 }  // namespace
 
-auto register_core_widgets() -> void {
+namespace {
+
+/// @brief 实际填充注册表；只经 `register_core_widgets` 的首次调用执行一次。
+auto register_core_widgets_impl() -> void {
     // ---- 默认构造 + 属性反序列化（绝大多数库控件）----
     reg_default<Text>("Text");
     // TextInput 的标量属性（占位符、字号、配色、`value` 等）全部可 JSON 往返；焦点、选区、
@@ -245,6 +252,8 @@ auto register_core_widgets() -> void {
     reg_default<Badge>("Badge");
     reg_default<SegmentedControl>("SegmentedControl");
     reg_default<Stepper>("Stepper");
+    reg_default<ListTile>("ListTile");
+    reg_default<NavItem>("NavItem");
     // 图表控件族：属性完整可序列化（含 series 对象数组），默认构造后回填属性即可重建。
     reg_default<BarChart>("BarChart");
     reg_default<LineChart>("LineChart");
@@ -298,6 +307,19 @@ auto register_core_widgets() -> void {
               "(register a factory for the concrete type, e.g. ThemeProvider)");
 }
 
+}  // namespace
+
+auto register_core_widgets() -> void {
+    // 各公开入口（from_json / describe / search / list）都先调本函数；每次重放近百个工厂会重复
+    // 构造 std::function 与被捕获的构造参数。注册表没有清空入口，首建后的重复注册只是同名覆盖
+    // 同实现，故用函数内静态哨兵只走一次；魔法静态保证首个调用线程完成注册后才放行其它线程。
+    static const bool REGISTERED = []() -> bool {
+        register_core_widgets_impl();
+        return true;
+    }();
+    (void)REGISTERED;
+}
+
 namespace {
 
 /// @brief `from_json` 的递归实现，带深度上限。
@@ -308,17 +330,20 @@ namespace {
 /// 上限与 `validate_ui` / `Repeater` 一致取 `AURORA_DEFAULT_MAX_WIDGET_DEPTH`。
 auto from_json_impl(const Json &j, std::size_t depth) -> Result<std::shared_ptr<Widget>> {
     if (depth > AURORA_DEFAULT_MAX_WIDGET_DEPTH) {
-        return make_error(ErrorCode::WidgetDepthExceeded, "serialization: widget tree nesting depth exceeds limit (" +
-                                                              std::to_string(AURORA_DEFAULT_MAX_WIDGET_DEPTH) + ")");
+        return make_error_raw(ErrorCode::WidgetDepthExceeded,
+                              "serialization: widget tree nesting depth exceeds limit (" +
+                                  std::to_string(AURORA_DEFAULT_MAX_WIDGET_DEPTH) + ")");
     }
     const auto *t = j.at("type");
     if (!j.is_object() || t == nullptr || !t->is_string()) {
-        return make_error(ErrorCode::IOParseFailed,
-                          "serialization: node JSON must be an object with a string 'type' field");
+        return make_error_raw(ErrorCode::IOParseFailed,
+                              "serialization: node JSON must be an object with a string 'type' field");
     }
     const auto type = t->as_or<std::string>("");
     const Json *pp = j.at("props");
-    const Json props = pp != nullptr ? *pp : Json::object();
+    // 属性只读地转交工厂，按引用取用即可；缺失时共享进程级空对象，避免每节点深拷贝一份 props。
+    static const Json EMPTY_PROPS = Json::object();
+    const Json &props = pp != nullptr ? *pp : EMPTY_PROPS;
 
     auto wres = WidgetRegistry::instance().make(type, props);
     if (!wres) {
@@ -350,35 +375,49 @@ auto from_json(const Json &j) -> Result<std::shared_ptr<Widget>> {
 namespace {
 
 // 对象差异：新增键 add、消失键 remove、共同键递归。
+//
+// 两处成本控制都在本层：① 路径串用同一块缓冲 `assign(path) + append` 复用容量，而不是每键
+// 拼一次 `path + "/" + key` 的临时串；② 共同键先判子树相等再拼路径（相等子树不产出补丁，
+// 拼接与随后的递归判等都省掉）。`find` 只查一次——原先 `contains` + `at` 是两次线性扫描。
 auto diff_objects(const Json &a, const Json &b, const std::string &path, std::vector<JsonPatchOp> &out) -> void {
+    std::string child;
     for (const auto &e : b.entries()) {
-        if (!a.contains(e.key)) {
-            out.push_back(JsonPatchOp{.op = "add", .path = path + "/" + std::string(e.key), .value = e.value});
+        if (a.find(e.key) == nullptr) {
+            child.assign(path).append(1, '/').append(e.key);
+            out.push_back(JsonPatchOp{.op = "add", .path = child, .value = e.value});
         }
     }
     for (const auto &e : a.entries()) {
-        if (!b.contains(e.key)) {
-            out.push_back(JsonPatchOp{.op = "remove", .path = path + "/" + std::string(e.key), .value = Json{}});
+        if (b.find(e.key) == nullptr) {
+            child.assign(path).append(1, '/').append(e.key);
+            out.push_back(JsonPatchOp{.op = "remove", .path = child, .value = Json{}});
         }
     }
     for (const auto &e : b.entries()) {
-        if (a.contains(e.key)) {
-            diff_into(*a.at(e.key), e.value, path + "/" + std::string(e.key), out);
+        const Json *sub = a.find(e.key);
+        if (sub != nullptr && *sub != e.value) {
+            child.assign(path).append(1, '/').append(e.key);
+            diff_into(*sub, e.value, child, out);
         }
     }
 }
 
 // 数组差异：按索引对齐，越界侧 add/remove，其余递归。
+//
+// 两处成本控制与 `diff_objects` 同形：① 下标路径复用同一块缓冲 `assign(path) + append`，
+// 不再为每个元素拼一次 `path + "/" + to_string(i)` 的临时串；② 两侧都存在时先判子树相等，
+// 相等元素不拼路径、不递归。路径文本与补丁顺序不变。
 auto diff_arrays(const Json &a, const Json &b, const std::string &path, std::vector<JsonPatchOp> &out) -> void {
+    std::string child;
     const std::size_t n = std::max(a.size(), b.size());
     for (std::size_t i = 0; i < n; ++i) {
-        const std::string ip = path + "/" + std::to_string(i);
+        child.assign(path).append(1, '/').append(std::to_string(i));
         if (i >= a.size()) {
-            out.push_back(JsonPatchOp{.op = "add", .path = ip, .value = *b.at(i)});
+            out.push_back(JsonPatchOp{.op = "add", .path = child, .value = *b.at(i)});
         } else if (i >= b.size()) {
-            out.push_back(JsonPatchOp{.op = "remove", .path = ip, .value = Json{}});
-        } else {
-            diff_into(*a.at(i), *b.at(i), ip, out);
+            out.push_back(JsonPatchOp{.op = "remove", .path = child, .value = Json{}});
+        } else if (*a.at(i) != *b.at(i)) {
+            diff_into(*a.at(i), *b.at(i), child, out);
         }
     }
 }
@@ -478,7 +517,28 @@ auto is_container_type(const std::string &t) -> bool {
 /// `default` 一律为 `serialize_props` 的
 /// **原生 JSON 值**（修复回填与 prompt 投影的可信源）；描述符里 C++ 风格的显示串（`auto` /
 /// `theme.primary` / `{8,8,8,8}`…）只在无原生值可依时以 `default_expr` 落盘。
-auto component_schema(const std::string &name) -> Json {
+namespace {
+
+// 缓存访问器：函数内 static 保持惰性构造（文件级对象会触发静态初始化检查），单线程 UI 路径。
+// 提升出函数体的必要性——头文件内联的 `register_factory` 无法跨 TU 访问其他函数体内的 static。
+// 缓存持有共享只读视图：命中查询只做一次引用计数递增，不再深拷贝整份 schema。
+auto component_schema_cache() -> std::map<std::string, std::shared_ptr<const Json>> & {
+    // NOLINTNEXTLINE(bugprone-dynamic-static-initializers)
+    static std::map<std::string, std::shared_ptr<const Json>> cache;
+    return cache;
+}
+
+}  // namespace
+
+auto invalidate_component_schema(const std::string &name) -> void { component_schema_cache().erase(name); }
+
+namespace {
+
+/// @brief 构建单个组件的 schema（不含缓存判定）。
+/// @param name 组件类型名。
+/// @param registered 回填是否命中已注册工厂。
+/// @return 新建的 schema JSON。
+auto build_component_schema(const std::string &name, bool &registered) -> Json {
     Json w = Json::object();
     w.set("type", name);
     // 稀疏布尔：恒 false 与恒同值的键不再逐控件输出（读取侧 as_or 默认 false 语义不变）。
@@ -494,7 +554,6 @@ auto component_schema(const std::string &name) -> Json {
 
     Json serialized = Json::object();  // serialize_props 实测输出：原生默认值 + 布局公共键
     WidgetDescriptor desc;  // 默认：无描述（未注册类型走既有的空段口径）
-    bool registered = false;
     if (auto inst = WidgetRegistry::instance().make(name, Json::object()); inst) {
         registered = true;
         inst.value()->serialize_props(serialized);
@@ -578,6 +637,34 @@ auto component_schema(const std::string &name) -> Json {
     return w;
 }
 
+}  // namespace
+
+/// @brief 组件 schema 的只读视图：缓存持有者共享同一份 JSON，命中时不复制。
+///
+/// 已注册类型的 schema 只由类型名决定（工厂表在注册后固定），而 search/list 会按类型反复取同一份；
+/// 缓存改为持有共享只读视图后，只读调用方不必再付一次整棵树深拷贝。未注册类型不入缓存：其构建
+/// 代价低，也避免任意调用名把缓存撑大。注册与缓存失效联动：同名重注册会失效本类型的缓存项，
+/// 此后新查询拿到新内容，已取得的视图继续指向当时的快照。
+/// @param name 组件类型名。
+/// @return 共享只读视图；命中缓存时与缓存同一对象。
+auto component_schema_view(const std::string &name) -> std::shared_ptr<const Json> {
+    auto &cache = component_schema_cache();
+    if (const auto it = cache.find(name); it != cache.end()) {
+        return it->second;
+    }
+    bool registered = false;
+    auto view = std::make_shared<const Json>(build_component_schema(name, registered));
+    if (registered) {
+        cache.emplace(name, view);
+    }
+    return view;
+}
+
+/// @brief 返回单个组件的 schema（按值，调用方持有独立对象）。
+/// @param name 组件类型名。
+/// @return 组件 schema JSON。
+auto component_schema(const std::string &name) -> Json { return *component_schema_view(name); }
+
 }  // namespace serialization
 
 namespace serialization {
@@ -599,18 +686,48 @@ auto describe_component(const std::string &name) -> Json {
     return serialization::component_schema(name);
 }
 
+/// @brief 返回单个组件 schema 的只读视图（与缓存共享同一份 JSON，不做深拷贝）。
+/// @param name 组件类型名。
+/// @return 共享只读视图；未知类型返回空对象视图。
+auto describe_component_view(const std::string &name) -> std::shared_ptr<const Json> {
+    serialization::register_core_widgets();
+    return serialization::component_schema_view(name);
+}
+
+namespace {
+
+/// @brief 单字节小写化（与 `<cctype>` 的 `std::tolower` 同口径，先转 `unsigned char` 防负数下标）。
+auto lower_byte(char c) -> char { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+
+/// @brief 大小写不敏感的子串判断，等价于「两头各转小写后 `find`」，但只为每对字符做一次转换，
+/// 不为每个候选类型名分配临时串。
+auto contains_ci(std::string_view haystack, std::string_view needle) -> bool {
+    if (needle.empty()) {
+        return true;
+    }
+    if (needle.size() > haystack.size()) {
+        return false;
+    }
+    const std::size_t last = haystack.size() - needle.size();
+    for (std::size_t i = 0; i <= last; ++i) {
+        std::size_t j = 0;
+        while (j < needle.size() && lower_byte(haystack[i + j]) == lower_byte(needle[j])) {
+            ++j;
+        }
+        if (j == needle.size()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
 auto search_components(const std::string &query) -> std::vector<Json> {
     serialization::register_core_widgets();
-    auto lower = [](std::string s) -> std::string {
-        for (char &c : s) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        return s;
-    };
-    const std::string needle = lower(query);
     std::vector<Json> out;
     for (const std::string &t : serialization::WidgetRegistry::instance().list_types()) {
-        if (lower(t).find(needle) != std::string::npos) {
+        if (contains_ci(t, query)) {
             out.push_back(serialization::component_schema(t));
         }
     }
@@ -621,7 +738,18 @@ auto list_all_schemas() -> std::vector<Json> {
     serialization::register_core_widgets();
     std::vector<Json> out;
     for (const std::string &t : serialization::WidgetRegistry::instance().list_types()) {
-        out.push_back(serialization::component_schema(t));
+        out.push_back(*serialization::component_schema_view(t));
+    }
+    return out;
+}
+
+/// @brief 返回所有已注册组件的 schema 只读视图（与 `list_all_schemas` 同序，不复制）。
+/// @return 共享只读视图列表。
+auto list_all_schema_views() -> std::vector<std::shared_ptr<const Json>> {
+    serialization::register_core_widgets();
+    std::vector<std::shared_ptr<const Json>> out;
+    for (const std::string &t : serialization::WidgetRegistry::instance().list_types()) {
+        out.push_back(serialization::component_schema_view(t));
     }
     return out;
 }

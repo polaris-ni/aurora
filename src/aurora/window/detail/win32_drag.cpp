@@ -19,6 +19,7 @@
 #include <cstring>
 #include <cwchar>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -59,12 +60,13 @@ class DragOutEngine;
 namespace {
 
 // 首批可兑现的剪贴板格式：**formats 清单声明即能兑现**，故只列本桥真正能取到字节的格式。
-// `CF_DIBV5` → `image/png` 需要 DIBV5 → PNG **转码**（编码侧），本桥取不到，落地前不列——
-// 声明了却取不到等于谎报。折算层的映射表已备好该档；拖出侧方向相反（PNG 解码 → DIBV5，
-// stb 后端始终注册）已可兑现，见下方拖出数据对象的 `make_dibv5_global`。
+// `CF_DIBV5` 经折算层的 `png_bytes_from_dibv5` 转码（DIBV5 → RGBA8 → PNG，两步都是仓内
+// 纯函数/注册表能力，所有构建可兑现）后兑现为 `image/png`；清单顺序即优先级，位图排最后。
+// 拖出侧方向相反（PNG 解码 → DIBV5，`make_dibv5_global`）。
 constexpr std::uint16_t AURORA_DROP_IN_CLIP_FORMATS[] = {
     static_cast<std::uint16_t>(drag::Win32ClipFormat::Hdrop),
     static_cast<std::uint16_t>(drag::Win32ClipFormat::UnicodeText),
+    static_cast<std::uint16_t>(drag::Win32ClipFormat::DibV5),
 };
 
 /// @brief 枚举数据对象上的可用格式（只取本桥能兑现的那几档，顺序按数组声明 = 优先级）。
@@ -262,6 +264,22 @@ class DataObjectRef {
     if (mime == AURORA_MIME_TEXT_PLAIN) {
         const auto text = read_unicode_text(data);
         return text.has_value() ? std::vector<std::uint8_t>(text->begin(), text->end()) : std::vector<std::uint8_t>{};
+    }
+    if (mime == AURORA_MIME_IMAGE_PNG) {
+        // `image/png` 在 Win32 数据对象上以 `CF_DIBV5` 承载：取出位图块后经折算层转码成 PNG
+        // 容器字节（DIBV5 → RGBA8 → PNG，两步都是仓内能力，所有构建可兑现）。转码失败按
+        // 本函数其余格式同款的**空口径**交出——把「广告了却取不出」升级为
+        // `system-drag-read-failed` 是判据变更，仍另行安排（见上方函数头注记），本批不夹带。
+        const auto format = drag::win32_clip_format_from_mime(mime);
+        if (!format.has_value()) {
+            return std::vector<std::uint8_t>{};
+        }
+        const auto dib = read_clip_bytes(data, static_cast<CLIPFORMAT>(*format));
+        if (dib.empty()) {
+            return std::vector<std::uint8_t>{};
+        }
+        auto png = drag::png_bytes_from_dibv5(dib);
+        return png.ok() ? std::move(png.value()) : std::vector<std::uint8_t>{};
     }
     const auto format = drag::win32_clip_format_from_mime(mime);
     if (!format.has_value()) {
@@ -558,6 +576,64 @@ struct DragOutSession {
     return out;
 }
 
+/// @brief 虚拟文件延迟渲染的三枚格式 id（首次调用注册；同一进程内稳定）。
+/// @return `CFSTR_FILEDESCRIPTORW` 的剪贴板格式号。
+[[nodiscard]] auto file_group_descriptor_format() -> CLIPFORMAT {
+    static const auto FILE_DESCRIPTOR_FORMAT = static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_FILEDESCRIPTORW));
+    return FILE_DESCRIPTOR_FORMAT;
+}
+
+/// @brief `CFSTR_FILECONTENTS` 的剪贴板格式号（按 `lindex` 逐文件索取）。
+/// @return 格式号。
+[[nodiscard]] auto file_contents_format() -> CLIPFORMAT {
+    static const auto FILE_CONTENTS_FORMAT = static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_FILECONTENTS));
+    return FILE_CONTENTS_FORMAT;
+}
+
+/// @brief `CFSTR_PREFERREDDROPEFFECT` 的剪贴板格式号。
+/// @return 格式号。
+[[nodiscard]] auto preferred_drop_effect_format() -> CLIPFORMAT {
+    static const auto PREFERRED_DROP_EFFECT_FORMAT =
+        static_cast<CLIPFORMAT>(RegisterClipboardFormatA(CFSTR_PREFERREDDROPEFFECT));
+    return PREFERRED_DROP_EFFECT_FORMAT;
+}
+
+/// @brief 构造 `FILEGROUPDESCRIPTORW` 全局内存（虚拟文件清单）。
+/// @param files 虚拟文件清单。
+/// @return 全局内存句柄；空清单或分配失败为 nullptr（调用方按「给不出」处理）。
+[[nodiscard]] auto make_file_group_descriptor(const std::vector<DragOfferFile> &files) -> HGLOBAL {
+    if (files.empty()) {
+        return nullptr;
+    }
+    const SIZE_T bytes = sizeof(UINT) + (files.size() * sizeof(FILEDESCRIPTORW));
+    HGLOBAL handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes);
+    if (handle == nullptr) {
+        return nullptr;
+    }
+    auto *group = static_cast<FILEGROUPDESCRIPTORW *>(GlobalLock(handle));
+    if (group == nullptr) {
+        GlobalFree(handle);
+        return nullptr;
+    }
+    group->cItems = static_cast<UINT>(files.size());
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        // fgd 是 SDK 定长数组（cItems 由 files.size() 写入），索引已受循环约束。
+        FILEDESCRIPTORW &fd = group->fgd[i];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
+        fd.dwFlags = FD_FILESIZE | FD_ATTRIBUTES;
+        fd.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+        const std::int64_t size = std::max<std::int64_t>(0, files[i].size);
+        fd.nFileSizeLow = static_cast<DWORD>(size & 0xFFFFFFFFLL);
+        fd.nFileSizeHigh = static_cast<DWORD>((size >> 32) & 0xFFFFFFFFLL);
+        const std::wstring wide = internal::utf8_to_wstr(files[i].name);
+        std::wcsncpy(fd.cFileName, wide.c_str(),
+                     std::size(fd.cFileName) - 1U);  // NOLINT(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
+        // 截断后补 NUL：wcsncpy 在源超长时不会写终止符。
+        *std::prev(std::end(fd.cFileName)) = L'\0';
+    }
+    GlobalUnlock(handle);
+    return handle;
+}
+
 /// @brief 源侧可协商的落放动作：Copy | Link 恒可，Move 仅在提供了删除确认回调时可。
 ///
 /// Move 需要源侧在落放后删除原数据；没有 `on_move_confirmed` 的源无法兑现该语义，
@@ -568,6 +644,39 @@ struct DragOutSession {
         effects |= DROPEFFECT_MOVE;
     }
     return effects;
+}
+
+/// @brief 把字节包成 `IStream`（`CFSTR_FILECONTENTS` 的介质形态）：内存所有权交给流对象。
+/// @param bytes 文件内容。
+/// @return 流指针；分配失败为 nullptr（错误码由调用方按 `E_OUTOFMEMORY` 报）。
+[[nodiscard]] auto build_hglobal_stream(const std::vector<std::uint8_t> &bytes) -> IStream * {
+    const SIZE_T size = std::max<SIZE_T>(bytes.size(), 1U);
+    HGLOBAL handle = GlobalAlloc(GMEM_MOVEABLE, size);
+    if (handle == nullptr) {
+        return nullptr;
+    }
+    void *locked = GlobalLock(handle);
+    if (locked == nullptr) {
+        GlobalFree(handle);
+        return nullptr;
+    }
+    if (!bytes.empty()) {
+        std::memcpy(locked, bytes.data(), bytes.size());
+    }
+    GlobalUnlock(handle);
+    IStream *stream = nullptr;
+    if (FAILED(CreateStreamOnHGlobal(handle, TRUE, &stream))) {
+        GlobalFree(handle);  // 失败时所有权不转移（TRUE 只在成功后接管）
+        return nullptr;
+    }
+    return stream;
+}
+
+/// @brief 空虚拟文件表（无会话时给 `GetData` 一个稳定引用）。
+/// @return 静态空表。
+[[nodiscard]] auto empty_files() -> const std::vector<DragOfferFile> & {
+    static const std::vector<DragOfferFile> EMPTY_FILES;
+    return EMPTY_FILES;
 }
 
 /// @brief 复制全局内存块（`SetData` 非接管形态与 `GetData` 交出副本共用）。
@@ -898,6 +1007,11 @@ class DragOutDataObject final : public IDataObject {
     /// @brief 取某个 MIME 的字节：自拖放同步应答，否则经跨线程索取 + 墙钟超时。
     [[nodiscard]] auto fetch_from_offer(const std::string &mime) -> Result<std::vector<std::uint8_t>>;
 
+    /// @brief 取某个虚拟文件的内容：自拖放同步应答，否则经跨线程索取 + 墙钟超时。
+    /// @param index `DragOffer::files` 下标。
+    /// @return 文件字节；越界 / 无回调 / 超时按失败。
+    [[nodiscard]] auto fetch_file_contents(std::size_t index) -> Result<std::vector<std::uint8_t>>;
+
     /// @brief 找 `SetData` 登记的条目（按格式数值）。
     [[nodiscard]] auto find_stored(CLIPFORMAT cf) const -> const StoredEntry *;
 
@@ -941,18 +1055,64 @@ auto DragOutDataObject::fetch_from_offer(const std::string &mime) -> Result<std:
     return future.get();
 }
 
+auto DragOutDataObject::fetch_file_contents(std::size_t index) -> Result<std::vector<std::uint8_t>> {
+    if (session_ == nullptr || index >= session_->offer.files.size()) {
+        return make_error(ErrorCode::SystemDragReadFailed,
+                          ErrorParams{{"mime", "FileContents"}, {"detail", "virtual file index out of range"}});
+    }
+    const DragOfferFile &file = session_->offer.files[index];
+    if (!file.contents) {
+        return make_error(ErrorCode::SystemDragReadFailed,
+                          ErrorParams{{"mime", file.name}, {"detail", "virtual file has no contents callback"}});
+    }
+    if (session_->ui_thread == std::this_thread::get_id()) {
+        return file.contents();  // 自拖放同单元兜底：同 `fetch_from_offer`
+    }
+    auto promise = std::make_shared<std::promise<Result<std::vector<std::uint8_t>>>>();
+    auto future = promise->get_future();
+    detail::post_provide_request(detail::ProvideRequest{
+        .mime = file.name,
+        .file_index = static_cast<int>(index),
+        .fulfill = [promise](Result<std::vector<std::uint8_t>> answer) { promise->set_value(std::move(answer)); }});
+    if (future.wait_for(detail::system_drag_read_timeout()) != std::future_status::ready) {
+        return make_error(ErrorCode::SystemDragReadFailed,
+                          ErrorParams{{"mime", file.name}, {"detail", "virtual file request timed out"}});
+    }
+    return future.get();
+}
+
 auto STDMETHODCALLTYPE DragOutDataObject::QueryGetData(FORMATETC *format) -> HRESULT {
     if (format == nullptr) {
         return E_POINTER;
     }
-    if (format->dwAspect != DVASPECT_CONTENT || format->lindex != -1) {
+    if (format->dwAspect != DVASPECT_CONTENT) {
+        return DV_E_FORMATETC;
+    }
+    if (format->lindex == -1 && (format->tymed == TYMED_NULL || (format->tymed & TYMED_HGLOBAL) != 0) &&
+        find_stored(format->cfFormat) != nullptr) {
+        return S_OK;  // `SetData` 登记的条目（拖拽影像私有格式）
+    }
+    const std::vector<DragOfferFile> &files = (session_ != nullptr) ? session_->offer.files : empty_files();
+    if (format->cfFormat == file_group_descriptor_format()) {
+        return (!files.empty() && format->lindex == -1) ? S_OK : DV_E_FORMATETC;
+    }
+    if (format->cfFormat == file_contents_format()) {
+        if (format->tymed != TYMED_NULL && (format->tymed & TYMED_ISTREAM) == 0) {
+            return DV_E_TYMED;
+        }
+        if (format->lindex == -1) {
+            return files.empty() ? DV_E_FORMATETC : S_OK;  // 枚举阶段只问「有没有这类」
+        }
+        return (!files.empty() && static_cast<std::size_t>(format->lindex) < files.size()) ? S_OK : DV_E_LINDEX;
+    }
+    if (format->cfFormat == preferred_drop_effect_format()) {
+        return (format->lindex == -1) ? S_OK : DV_E_LINDEX;
+    }
+    if (format->lindex != -1) {
         return DV_E_FORMATETC;
     }
     if (format->tymed != TYMED_NULL && (format->tymed & TYMED_HGLOBAL) == 0) {
         return DV_E_TYMED;
-    }
-    if (find_stored(format->cfFormat) != nullptr) {
-        return S_OK;  // `SetData` 登记的条目（拖拽影像私有格式）
     }
     for (const auto cf : advertised_clip_formats(session_ == nullptr ? DragOffer{} : session_->offer)) {
         if (cf == format->cfFormat) {
@@ -1006,14 +1166,23 @@ auto STDMETHODCALLTYPE DragOutDataObject::EnumFormatEtc(DWORD direction, IEnumFO
         return E_NOTIMPL;  // 只支持取方向（本对象不接受目标侧回写）
     }
     std::vector<FORMATETC> formats;
-    for (const auto cf : advertised_clip_formats(session_ == nullptr ? DragOffer{} : session_->offer)) {
+    const auto add = [&formats](CLIPFORMAT cf, TYMED tymed, LONG index) {
         FORMATETC entry{};
         entry.cfFormat = cf;
         entry.ptd = nullptr;
         entry.dwAspect = DVASPECT_CONTENT;
-        entry.lindex = -1;
-        entry.tymed = TYMED_HGLOBAL;
+        entry.lindex = index;
+        entry.tymed = tymed;
         formats.push_back(entry);
+    };
+    for (const auto cf : advertised_clip_formats(session_ == nullptr ? DragOffer{} : session_->offer)) {
+        add(cf, TYMED_HGLOBAL, -1);
+    }
+    if (session_ != nullptr && !session_->offer.files.empty()) {
+        // 延迟渲染面：描述符组 + 逐文件内容 + 首选落放动作（Explorer 需要三件套才走虚拟文件）。
+        add(file_group_descriptor_format(), TYMED_HGLOBAL, -1);
+        add(file_contents_format(), TYMED_ISTREAM, -1);
+        add(preferred_drop_effect_format(), TYMED_HGLOBAL, -1);
     }
     // NOLINTNEXTLINE(*-owning-memory) COM 契约：所有权经 Release 交还调用方
     *enum_out = new DragOutFormatEnum(std::move(formats));
@@ -1024,25 +1193,93 @@ auto STDMETHODCALLTYPE DragOutDataObject::GetData(FORMATETC *format, STGMEDIUM *
     if (format == nullptr || medium == nullptr) {
         return E_POINTER;
     }
-    if (format->dwAspect != DVASPECT_CONTENT || format->lindex != -1) {
+    if (format->dwAspect != DVASPECT_CONTENT) {
+        return DV_E_FORMATETC;
+    }
+    // ① `SetData` 登记的条目（拖拽影像私有格式）：复制介质后交出（调用方持副本所有权）。
+    if (format->lindex == -1 && (format->tymed == TYMED_NULL || (format->tymed & TYMED_HGLOBAL) != 0)) {
+        if (const auto *entry = find_stored(format->cfFormat); entry != nullptr) {
+            STGMEDIUM copy{};
+            copy.tymed = TYMED_HGLOBAL;
+            copy.hGlobal = duplicate_hglobal(entry->medium.hGlobal);
+            copy.pUnkForRelease = nullptr;
+            if (copy.hGlobal == nullptr) {
+                return E_OUTOFMEMORY;
+            }
+            *medium = copy;
+            return S_OK;
+        }
+    }
+    const std::vector<DragOfferFile> &files = (session_ != nullptr) ? session_->offer.files : empty_files();
+    // ② 虚拟文件：文件描述符组（`CFSTR_FILEDESCRIPTORW`，HGLOBAL）。
+    if (format->cfFormat == file_group_descriptor_format()) {
+        if (format->tymed != TYMED_NULL && (format->tymed & TYMED_HGLOBAL) == 0) {
+            return DV_E_TYMED;
+        }
+        if (format->lindex != -1) {
+            return DV_E_LINDEX;
+        }
+        HGLOBAL handle = make_file_group_descriptor(files);
+        if (handle == nullptr) {
+            return DV_E_FORMATETC;  // 未广告虚拟文件 / 分配失败：按「给不出」报
+        }
+        medium->tymed = TYMED_HGLOBAL;
+        medium->hGlobal = handle;
+        medium->pUnkForRelease = nullptr;
+        return S_OK;
+    }
+    // ③ 虚拟文件：按 `lindex` 逐文件取内容（`CFSTR_FILECONTENTS`，TYMED_ISTREAM）。
+    if (format->cfFormat == file_contents_format()) {
+        if (format->tymed != TYMED_NULL && (format->tymed & TYMED_ISTREAM) == 0) {
+            return DV_E_TYMED;
+        }
+        if (format->lindex < 0 || static_cast<std::size_t>(format->lindex) >= files.size()) {
+            return DV_E_LINDEX;
+        }
+        const auto bytes = fetch_file_contents(static_cast<std::size_t>(format->lindex));
+        if (!bytes) {
+            return E_FAIL;  // 内容给不出：如实失败（会话不因此终结，其余文件仍可索取）
+        }
+        IStream *stream = build_hglobal_stream(bytes.value());
+        if (stream == nullptr) {
+            return E_OUTOFMEMORY;
+        }
+        medium->tymed = TYMED_ISTREAM;
+        medium->pstm = stream;
+        medium->pUnkForRelease = nullptr;
+        return S_OK;
+    }
+    // ④ 首选落放动作：只报 Copy（源侧不承诺 Move / Link 的删除语义）。
+    if (format->cfFormat == preferred_drop_effect_format()) {
+        if (format->tymed != TYMED_NULL && (format->tymed & TYMED_HGLOBAL) == 0) {
+            return DV_E_TYMED;
+        }
+        if (format->lindex != -1) {
+            return DV_E_LINDEX;
+        }
+        HGLOBAL handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD));
+        if (handle == nullptr) {
+            return E_OUTOFMEMORY;
+        }
+        auto *value = static_cast<DWORD *>(GlobalLock(handle));
+        if (value == nullptr) {
+            GlobalFree(handle);
+            return E_OUTOFMEMORY;
+        }
+        *value = static_cast<DWORD>(DROPEFFECT_COPY);
+        GlobalUnlock(handle);
+        medium->tymed = TYMED_HGLOBAL;
+        medium->hGlobal = handle;
+        medium->pUnkForRelease = nullptr;
+        return S_OK;
+    }
+    // ⑤ 要约声明的 MIME 格式：跨线程索取字节 → 按格式构造介质。
+    if (format->lindex != -1) {
         return DV_E_FORMATETC;
     }
     if (format->tymed != TYMED_NULL && (format->tymed & TYMED_HGLOBAL) == 0) {
         return DV_E_TYMED;
     }
-    // ① `SetData` 登记的条目（拖拽影像私有格式）：复制介质后交出（调用方持副本所有权）。
-    if (const auto *entry = find_stored(format->cfFormat); entry != nullptr) {
-        STGMEDIUM copy{};
-        copy.tymed = TYMED_HGLOBAL;
-        copy.hGlobal = duplicate_hglobal(entry->medium.hGlobal);
-        copy.pUnkForRelease = nullptr;
-        if (copy.hGlobal == nullptr) {
-            return E_OUTOFMEMORY;
-        }
-        *medium = copy;
-        return S_OK;
-    }
-    // ② 要约声明的格式：跨线程索取字节 → 按格式构造介质。
     const auto mime = drag::mime_from_win32_clip_format(static_cast<std::uint16_t>(format->cfFormat));
     if (!mime.has_value()) {
         return DV_E_FORMATETC;
@@ -1180,9 +1417,14 @@ struct DragImageBitmap {
         return nullptr;
     }
     IDragSourceHelper *helper = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&helper)))) {
+    // 显式 IID（等价于 IID_IDragSourceHelper），避免 IID_PV_ARGS 展开出的 __uuidof 扩展 token
+    // （clang + -Wpedantic 报 -Wlanguage-extension-token；d3d11_surface.cpp 同口径）。
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): COM 出参只接受 void**
+    if (FAILED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_ALL, IID_IDragSourceHelper,
+                                reinterpret_cast<void **>(&helper)))) {
         return nullptr;  // 旧系统无拖拽影像 helper：静默降级
     }
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
     const DragImageBitmap image = create_drag_image_bitmap(session->offer.icon);
     HBITMAP handed_off = nullptr;
     if (image.bitmap != nullptr) {

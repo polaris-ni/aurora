@@ -5,21 +5,12 @@
 /// 本类仅负责 GDI 上屏（SetDIBitsToDevice 把软件 Painter 帧缓冲拷到窗口）。
 /// 重构后须保证行为与抽取前逐位等价：WM_SIZE/WM_PAINT 触发同步重渲染、白闪修复刷不变。
 #ifdef AURORA_BACKEND_WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
-/// @brief Windows SDK 精简包含宏：阻断 Winsock/DDE 等旧子系统头文件，缩减 windows.h 包含面。
-/// @param naming 非真实形参：门禁解析把本宏行尾行内豁免标记中的括号误当参数表；宏本身无参数。
-#define WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
-#endif
-#include <windows.h>
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
 
+#include "aurora/core/accessibility.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/media_query.h"
@@ -49,10 +40,9 @@ class Win32Surface final : public Surface {
     /// @param style 窗口样式选项（标题栏/边框等）。
     /// @param visibility 初始可见性（Normal/Hidden 等）。
     Win32Surface(int w, int h, const std::string &title, const WindowStyleOptions &style,
-                 WindowVisibility visibility = WindowVisibility::Normal)
-        : win_(std::make_unique<Win32Host>(w, h, title, style, visibility)) {}
+                 WindowVisibility visibility = WindowVisibility::Normal);
     /// @brief 析构：释放常驻 DIB section 与内存 DC（窗口本体由宿主析构销毁）。
-    ~Win32Surface() override { release_dib(); }
+    ~Win32Surface() override;
 
     /// @brief 禁用拷贝构造：本类持有唯一 OS 窗口/DIB 资源，拷贝会产生双重所有者。
     Win32Surface(const Win32Surface &) = delete;
@@ -106,21 +96,10 @@ class Win32Surface final : public Surface {
     auto set_cursor(CursorShape shape) -> void override;
 
     /// @brief 控件发起窗口拖拽移动（Win32：伪装 NC 拖拽 HTCAPTION）。
-    auto begin_window_move() -> void override {
-        PostMessageW(static_cast<HWND>(win_->hwnd()), WM_NCLBUTTONDOWN, HTCAPTION, 0);
-    }
-
+    auto begin_window_move() -> void override;
     /// @brief 控件发起窗口边缘缩放（Win32：伪装 NC 拖拽对应 HT 边缘码）。
     /// @param edge 拖拽的窗口边缘，按枚举值序映射到 HT 码；None 越界值忽略。
-    auto begin_window_resize(WindowResizeEdge edge) -> void override {
-        // 序对应 WindowResizeEdge 枚举值序：None/Top/Bottom/Left/Right/TopLeft/TopRight/BottomLeft/BottomRight。
-        static constexpr std::array<int, 9> HT = {HTNOWHERE, HTTOP,      HTBOTTOM,     HTLEFT,       HTRIGHT,
-                                                  HTTOPLEFT, HTTOPRIGHT, HTBOTTOMLEFT, HTBOTTOMRIGHT};
-        const auto idx = static_cast<std::size_t>(edge);
-        if (idx != 0 && idx < HT.size()) {
-            PostMessageW(static_cast<HWND>(win_->hwnd()), WM_NCLBUTTONDOWN, static_cast<WPARAM>(HT.at(idx)), 0);
-        }
-    }
+    auto begin_window_resize(WindowResizeEdge edge) -> void override;
 
     /// @brief 程序化最小化（Win32：经宿主 `SC_MINIMIZE`，结果由 `WM_SIZE` 上报，与系统菜单同路径）。
     auto minimize() -> void override { win_->set_window_mode(WindowMode::Minimized); }
@@ -129,10 +108,7 @@ class Win32Surface final : public Surface {
     ///
     /// 不读宿主缓存 `mode`：缓存由 `WM_SIZE` 回报刷新，请求与回报之间隔着消息窗口期，
     /// 判档用 OS 实值才与用户连点标题栏钮的行为一致。
-    auto toggle_maximize() -> void override {
-        const bool zoomed = IsZoomed(static_cast<HWND>(win_->hwnd())) != FALSE;
-        win_->set_window_mode(zoomed ? WindowMode::Normal : WindowMode::Maximized);
-    }
+    auto toggle_maximize() -> void override;
 
     /// @brief 程序化设定几何态（Win32：原样转发宿主 `SC_*` 目标态语义，不做翻转）。
     ///
@@ -293,54 +269,23 @@ class Win32Surface final : public Surface {
     }
 
   private:
-    /// @brief 释放常驻 DIB section 与内存 DC（析构/尺寸变化重建时）。
-    auto release_dib() -> void;
-    /// @brief 确保常驻 BGRA DIB section 与帧缓冲同尺寸（不同则重建）；失败返回 false。
-    [[nodiscard]] auto ensure_dib(int w, int h) -> bool;
-    /// @brief 全量上屏：整幅 swizzle + 整窗 BitBlt。
-    auto present_full(HDC hdc, int w, int h) const -> void;
-    /// @brief 增量上屏：逐脏矩形 swizzle + BitBlt。
-    auto present_dirty(HDC hdc, int w, int h) const -> void;
-
-    std::unique_ptr<Win32Host> win_;
-    Painter painter_;
+    /// @brief GDI 上屏实现：常驻 BGRA DIB section 与内存 DC，连同取屏、重建、blit 细节。
+    /// 定义于 `src/aurora/window/win32_surface.cpp`，公共头零平台头依赖。
+    struct Impl;
+    std::unique_ptr<Impl> impl_;  ///< GDI 上屏资源与实现（pimpl）。
+    std::unique_ptr<Win32Host> win_;  ///< 共享窗口宿主（自身亦为 pimpl 句柄）。
+    Painter painter_;  ///< 本帧 RGBA 软件缓冲。
     int presented_frames_ = 0;  ///< 已上屏帧数（见 frame_count()）。
     std::vector<Rect> present_dirty_;  ///< 本帧增量上屏脏区（设备坐标；空=全量 blit）。
-    // 常驻上屏资源：BGRA（GDI 原生序）DIB section，present 时 swizzle+BitBlt。
-    HDC mem_dc_ = nullptr;  ///< 内存 DC（DIB 选入其中，BitBlt 源）。
-    HBITMAP dib_ = nullptr;  ///< 常驻 BGRA DIB section。
-    HGDIOBJ dib_old_ = nullptr;  ///< 选入前的旧位图（释放时换回）。
-    std::uint32_t *dib_bits_ = nullptr;  ///< DIB 像素内存（BGRA，top-down，行跨 = 宽×4）。
-    int dib_w_ = 0;  ///< DIB 当前宽（物理像素）。
-    int dib_h_ = 0;  ///< DIB 当前高（物理像素）。
 };
 
 /// @brief 从 Win32 Surface 构造 `MediaQuery`（含系统 DPI/屏幕/减弱动效）。
-/// 内联定义：由 `media_query.cpp` 在 `AURORA_BACKEND_WIN32` 下调用。
+/// 实现位于 `src/aurora/window/win32_surface.cpp`：屏幕尺寸经 `GetSystemMetrics` 取物理分辨率，
+/// 故平台头依赖随实现隔离；由 `media_query.cpp` 在 `AURORA_BACKEND_WIN32` 下调用。
 /// @param s 提供缩放因子与逻辑尺寸的 Win32 Surface（基类引用）。
-/// @return 组装好的 MediaQuery：屏幕尺寸由 `GetSystemMetrics` 物理分辨率按缩放折算，
-///         减弱动效取自 `SPI_GETCLIENTAREAANIMATION`。
-inline auto win32_media_query(const Surface &s) -> MediaQuery {
-    MediaQuery mq;
-    const float scale = s.scale_factor();
-    mq.scale_factor = scale;
-    mq.size = s.size();  // 逻辑尺寸（设备无关像素）
-    const int phys_w = GetSystemMetrics(SM_CXSCREEN);
-    const int phys_h = GetSystemMetrics(SM_CYSCREEN);
-    mq.screen_size = Size{
-        .width = scale > 0.0F ? static_cast<float>(phys_w) / scale : static_cast<float>(phys_w),
-        .height = scale > 0.0F ? static_cast<float>(phys_h) / scale : static_cast<float>(phys_h),
-    };
-    mq.orientation =
-        (mq.screen_size.width >= mq.screen_size.height) ? ScreenOrientation::Landscape : ScreenOrientation::Portrait;
-    mq.platform = PlatformKind::Windows;
-    mq.device = DeviceKind::Desktop;
-    BOOL animations_enabled = FALSE;
-    if (SystemParametersInfoA(SPI_GETCLIENTAREAANIMATION, 0, &animations_enabled, 0) != 0) {
-        mq.prefer_reduced_motion = (animations_enabled == FALSE);
-    }
-    return mq;
-}
+/// @return 组装好的 MediaQuery：屏幕尺寸由物理分辨率按缩放折算，
+///         减弱动效取进程级无障碍单例（与 `Window::sync_accessibility_fold` 同源）。
+auto win32_media_query(const Surface &s) -> MediaQuery;
 
 }  // namespace aurora
 

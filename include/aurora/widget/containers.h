@@ -316,8 +316,8 @@ class Column : public Container, public ColumnProps {
     /// @return gap 为负时返回 WidgetInvalidProp 错误；否则返回成功。
     [[nodiscard]] auto validate_props() const -> Result<void> override {
         if (gap() < 0.0F) {
-            return make_error(ErrorCode::WidgetInvalidProp, "Layout gap must be >= 0, got " + std::to_string(gap()),
-                              "Use non-negative spacing");
+            return make_error_raw(ErrorCode::WidgetInvalidProp, "Layout gap must be >= 0, got " + std::to_string(gap()),
+                                  {.hint = "Use non-negative spacing"});
         }
         return Result<void>{};
     }
@@ -614,8 +614,8 @@ class Row : public Container, public RowProps {
     /// @return gap 为负时返回 WidgetInvalidProp 错误；否则返回成功。
     [[nodiscard]] auto validate_props() const -> Result<void> override {
         if (gap() < 0.0F) {
-            return make_error(ErrorCode::WidgetInvalidProp, "Layout gap must be >= 0, got " + std::to_string(gap()),
-                              "Use non-negative spacing");
+            return make_error_raw(ErrorCode::WidgetInvalidProp, "Layout gap must be >= 0, got " + std::to_string(gap()),
+                                  {.hint = "Use non-negative spacing"});
         }
         return Result<void>{};
     }

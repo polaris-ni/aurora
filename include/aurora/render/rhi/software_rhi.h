@@ -56,6 +56,19 @@ class SoftwareRhi final : public RhiBackend {
     /// @return 静态字符串视图 `"software"`。
     [[nodiscard]] auto name() const -> std::string_view override { return "software"; }
 
+    /// @brief 能力位：软件路径可兑现全部效果命令。
+    /// 效果位（backdrop_filter / refraction / color_matrix / noise）恒 `true`——软件路径
+    /// 是这些命令的像素基准；硬件类位（gpu / native_surface_import / compute）保持 false。
+    /// @return 效果四位置 true 的能力位。
+    [[nodiscard]] auto capabilities() const -> RhiCapabilities override {
+        RhiCapabilities caps;
+        caps.backdrop_filter = true;
+        caps.refraction = true;
+        caps.color_matrix = true;
+        caps.noise = true;
+        return caps;
+    }
+
     /// @brief 执行一条命令（未绑定绘制器时为 no-op）。
     /// @param cmd 待执行的绘制命令（几何/颜色/标量已内联）。
     /// @param data 命令引用的变长数据（文本/字体/渐变/图像/矩阵/点集；不引用者字段为 nullptr）。

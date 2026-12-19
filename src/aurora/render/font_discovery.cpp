@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <ranges>
@@ -16,6 +17,8 @@
 #include "aurora/render/cascadia_font_data.h"
 #include "aurora/render/freetype_library.h"
 #include "aurora/render/noto_font_data.h"
+
+#include FT_MULTIPLE_MASTERS_H  // FT_Get_MM_Var / FT_Set_Var_Design_Coordinates（可变字体变轴）
 
 namespace aurora::render {
 
@@ -31,11 +34,37 @@ int g_next_id = 1;
 std::unordered_map<std::string, std::vector<std::shared_ptr<FontFace>>> g_resolve_cache;
 // 裸指针缓存：命中时直接返回已构造好的 vector<FontFace*>，零分配。
 std::unordered_map<std::string, std::vector<FontFace *>> g_resolve_ptr_cache;
+
+// 变轴派生面：键 = 基础面 id 序列 + 轴取值摘要。
+//
+// 派生面不在 g_registry 里（它没有族名，也不参与按字重排序），故必须先于所在缓存被显式
+// 释放 FT_Face：FontFace 本身不拥有 face 句柄（句柄由 registry / 平台字体管理器持有），
+// 派生面没有这样的持有者，只能自持一份。
+std::unordered_map<std::string, std::vector<std::shared_ptr<FontFace>>> g_variation_cache;
+std::unordered_map<std::string, std::vector<FontFace *>> g_variation_ptr_cache;
+std::vector<std::shared_ptr<FontFace>> g_variation_owned;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables, bugprone-throwing-static-initialization)
+
+/// @brief 释放全部派生面并清空变轴缓存。
+///
+/// 释放顺序：先 `FT_Done_Face` 再清容器。派生面的 FT_Face 只由本模块持有，漏掉这一步就是
+/// 每换一次轴泄漏一个 face（字体字节共用，face 结构本身几十 KB）。
+auto clear_variation_cache() -> void {
+    for (auto &ff : g_variation_owned) {
+        if (ff && (ff->face != nullptr)) {
+            FT_Done_Face(ff->face);
+            ff->face = nullptr;
+        }
+    }
+    g_variation_owned.clear();
+    g_variation_cache.clear();
+    g_variation_ptr_cache.clear();
+}
 
 auto invalidate_resolve_cache() -> void {
     g_resolve_cache.clear();
     g_resolve_ptr_cache.clear();
+    clear_variation_cache();
 }
 
 auto make_face_from_memory(std::vector<std::uint8_t> bytes) -> std::shared_ptr<FontFace> {
@@ -67,6 +96,8 @@ auto make_face_from_file(const std::string &path) -> std::shared_ptr<FontFace> {
     if (err != 0) {
         return nullptr;
     }
+    // 记住来源路径：变轴派生需要按同一来源另开一个 face 实例（同 file → 再 FT_New_Face 一次）。
+    ff->path = path;
     // 偏好 Unicode 字符映射，确保 FT_Get_Char_Index 对 CJK/Unicode 码点正确命中。
     if (FT_Select_Charmap(ff->face, FT_ENCODING_UNICODE) != 0) {
         ff->face->charmap = (ff->face->charmaps != nullptr) ? *ff->face->charmaps : nullptr;
@@ -296,6 +327,8 @@ auto shutdown_font_discovery() -> void {
         }
     }
     g_registry.clear();
+    // 派生面先于注册表释放：它们的 FT_Face 只由本模块持有，注册表里没有它们的条目。
+    clear_variation_cache();
     g_resolve_cache.clear();
     g_resolve_ptr_cache.clear();
     // 目录 catalog 的**自然失效点**：与注册表一起清空，下次调用重新扫描。调用方无需手动刷新。
@@ -482,6 +515,183 @@ auto resolve_faces(const std::string &family, int weight, std::span<const std::s
 
     g_resolve_cache[cache_key] = uniq;  // uniq 已按最终段序排好，拷贝一份持有 shared_ptr 保活
     return seen;
+}
+
+namespace {
+/// @brief 按四字符标签在轴表里定位轴下标。
+/// @param mm 轴表。
+/// @param tag 四字符标签（如 "wght"）。
+/// @return 轴下标；标签长度不为 4 或该轴上不存在时为 -1。
+auto axis_index_of(const FT_MM_Var &mm, const std::string &tag) -> int {
+    if (tag.size() != 4) {
+        return -1;
+    }
+    const FT_ULong want = FT_MAKE_TAG(tag[0], tag[1], tag[2], tag[3]);
+    // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): `FT_MM_Var::axis` 是受
+    // `num_axis` 约束的 C 侧定长数组（同 `derive_variable_face` 处的口径）。
+    for (FT_UInt i = 0; i < mm.num_axis; ++i) {
+        if (mm.axis[i].tag == want) {
+            return static_cast<int>(i);
+        }
+    }
+    // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    return -1;
+}
+
+/// @brief 由基础面派生一个带设计坐标的同源 face。
+/// @param base 基础面（须为可变字体）。
+/// @param variations 请求的轴取值。
+/// @return 派生面；非可变字体 / 无一条轴匹配 / 重开或设坐标失败时为空（调用方按原面直通）。
+auto derive_variable_face(const FontFace &base, std::span<const FontVariation> variations)
+    -> std::shared_ptr<FontFace> {
+    if (base.face == nullptr || !FT_HAS_MULTIPLE_MASTERS(base.face)) {
+        return nullptr;
+    }
+    FT_MM_Var *mm = nullptr;
+    if (FT_Get_MM_Var(base.face, &mm) != 0 || mm == nullptr) {
+        return nullptr;
+    }
+    const FT_UInt axis_count = mm->num_axis;
+    // 未指定的轴取字体默认值而不是 0：0 对多数轴（如 wght）是越界值，会得到与「不指定」不同的结果。
+    // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): `FT_MM_Var::axis` 是 C 侧的
+    // `axis[num_axis]`，下标由 `axis_count` 界内约束；FreeType 没有给出带边界的容器形态可换。
+    std::vector<FT_Fixed> coords(axis_count);
+    for (FT_UInt i = 0; i < axis_count; ++i) {
+        coords[i] = mm->axis[i].def;
+    }
+    bool matched = false;
+    int weight_axis_value = -1;
+    for (const FontVariation &v : variations) {
+        const int idx = axis_index_of(*mm, v.tag);
+        if (idx < 0) {
+            continue;
+        }
+        const auto &axis = mm->axis[static_cast<std::size_t>(idx)];
+        const auto fixed = static_cast<FT_Fixed>(std::lround(static_cast<double>(v.value) * 65536.0));
+        // 越界夹到轴声明范围：与 FT_Set_Var_Design_Coordinates 的容错口径一致，且不让调用方
+        // 因「滑杆拖过头」拿到一个静默失效的坐标。
+        coords[static_cast<std::size_t>(idx)] = std::clamp(fixed, axis.minimum, axis.maximum);
+        if (v.tag == "wght") {
+            weight_axis_value = static_cast<int>(std::lround(static_cast<double>(v.value)));
+        }
+        matched = true;
+    }
+    // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    const FT_Library lib = ft_library();  // NOLINT
+    FT_Done_MM_Var(lib, mm);
+    if (!matched) {
+        return nullptr;  // 请求的轴这根字体一条都没有：不派生，调用方直通
+    }
+    auto ff = std::make_shared<FontFace>();
+    ff->mem = base.mem;
+    ff->path = base.path;
+    const FT_Error err =
+        (base.mem != nullptr)
+            ? FT_New_Memory_Face(lib, base.mem->data(), static_cast<FT_Long>(base.mem->size()), 0, &ff->face)
+            : FT_New_Face(lib, base.path.c_str(), 0, &ff->face);
+    if (err != 0) {
+        return nullptr;
+    }
+    if (FT_Select_Charmap(ff->face, FT_ENCODING_UNICODE) != 0) {
+        ff->face->charmap = (ff->face->charmaps != nullptr) ? *ff->face->charmaps : nullptr;
+    }
+    if (FT_Set_Var_Design_Coordinates(ff->face, axis_count, coords.data()) != 0) {
+        FT_Done_Face(ff->face);
+        ff->face = nullptr;
+        return nullptr;
+    }
+    // 字重：请求了 `wght` 轴时按轴取值记（该面此时**就是**目标字重），否则沿用基础面。
+    // 上层用它判断「是否已有粗体面」以决定要不要叠合成粗体——若这里仍记基础面（多为 400），
+    // 请求 weight>=600 的可变字体就会被「真实字重 + 合成加粗」双重加粗。
+    ff->weight = (weight_axis_value >= 0) ? weight_axis_value : base.weight;
+    ff->id = g_next_id++;
+    return ff;
+}
+}  // namespace
+
+auto resolve_variable_faces(const std::vector<FontFace *> &base, std::span<const FontVariation> variations)
+    -> const std::vector<FontFace *> & {
+    if (base.empty() || variations.empty()) {
+        // 返回的就是上游 `resolve_faces` 的缓存条目本身（调用方传左值引用），生命周期由那份缓存
+        // 保证；直通语义要求「同指针同序」，故不能按值返回一份拷贝。
+        // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
+        return base;
+    }
+    // 键 = 基础面 id 序列 + 轴取值摘要。id 由本模块单调分配、不复用，故「同来源同轴取值」
+    // 必然命中同一条目；不同轴取值得到不同 id 序列之外的摘要，各自成条。
+    std::string key;
+    for (const FontFace *fc : base) {
+        key += std::to_string(fc->id);
+        key += ',';
+    }
+    key += '|';
+    for (const FontVariation &v : variations) {
+        key += v.tag;
+        key += '=';
+        key += std::to_string(v.value);
+        key += ';';
+    }
+    const auto pit = g_variation_ptr_cache.find(key);
+    if (pit != g_variation_ptr_cache.end()) {
+        return pit->second;
+    }
+    std::vector<std::shared_ptr<FontFace>> owned;
+    std::vector<FontFace *> ptrs;
+    owned.reserve(base.size());
+    ptrs.reserve(base.size());
+    for (FontFace *fc : base) {
+        auto derived = derive_variable_face(*fc, variations);
+        if (derived) {
+            ptrs.push_back(derived.get());
+            g_variation_owned.push_back(derived);  // 自持引用：派生面没有别的持有者
+            owned.push_back(std::move(derived));
+        } else {
+            ptrs.push_back(fc);  // 静态字体 / 无匹配轴：原样直通，不改任何输出
+        }
+    }
+    if (owned.empty()) {
+        // 一条轴都没匹配上：不建条目，直接返回上游列表——与「根本没请求变轴」逐位一致，
+        // 也避免为每种无效请求各留一份缓存；生命周期同样由上游缓存保证。
+        // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
+        return base;
+    }
+    g_variation_cache.emplace(key, std::move(owned));
+    auto &slot = g_variation_ptr_cache[key];
+    slot = std::move(ptrs);
+    return slot;
+}
+
+auto font_variation_axes(const std::string &family, int weight) -> std::vector<FontAxisInfo> {
+    const auto &faces = resolve_faces(family, weight);
+    std::vector<FontAxisInfo> out;
+    for (const FontFace *fc : faces) {
+        if (fc == nullptr || fc->face == nullptr || !FT_HAS_MULTIPLE_MASTERS(fc->face)) {
+            continue;  // 首个可变面即足够：同族各字重文件的轴集合通常相同
+        }
+        FT_MM_Var *mm = nullptr;
+        if (FT_Get_MM_Var(fc->face, &mm) != 0 || mm == nullptr) {
+            continue;
+        }
+        out.reserve(mm->num_axis);
+        // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): 同 `derive_variable_face`
+        // 处的口径——`FT_MM_Var::axis` 是受 `num_axis` 约束的 C 侧定长数组。
+        for (FT_UInt i = 0; i < mm->num_axis; ++i) {
+            const auto &axis = mm->axis[i];
+            FontAxisInfo info;
+            info.tag =
+                std::string{static_cast<char>((axis.tag >> 24) & 0xFFU), static_cast<char>((axis.tag >> 16) & 0xFFU),
+                            static_cast<char>((axis.tag >> 8) & 0xFFU), static_cast<char>(axis.tag & 0xFFU)};
+            info.name = (axis.name != nullptr) ? axis.name : "";
+            info.min_value = static_cast<float>(axis.minimum) / 65536.0F;
+            info.default_value = static_cast<float>(axis.def) / 65536.0F;
+            info.max_value = static_cast<float>(axis.maximum) / 65536.0F;
+            out.push_back(std::move(info));
+        }
+        // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        FT_Done_MM_Var(ft_library(), mm);
+        break;
+    }
+    return out;
 }
 
 auto list_font_families(bool monospace_only) -> std::vector<FontFamilyInfo> {

@@ -48,8 +48,8 @@ auto run_at_login(const AppIdentity &identity) -> RunAtLoginState {
 
 auto set_run_at_login(bool enabled, const AppIdentity &identity) -> Result<void> {
     if (identity.executable_path.empty() && identity.bundle_identifier.empty()) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "run-at-login: AppIdentity needs an executable path or a bundle identifier");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "run-at-login: AppIdentity needs an executable path or a bundle identifier");
     }
     const auto *backend = run_at_login_backend();
     if (backend == nullptr) {

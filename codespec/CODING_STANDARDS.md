@@ -9,9 +9,9 @@
 
 - **统一错误类型**：全部可失败操作返回 `Result<T>`，不要用裸 `std::optional` 或抛异常表示业务错误。
 - **构造即校验**：可失败构造（如 `ImageView::load`、`serialization::from_json`）提供 `make_*()` 工厂，构造时即校验，非法输入立即返回 `Result` 而非延迟崩溃。
-- **携带修复建议**：`Error` 必须包含 `suggestion` 字段（人类 / AI 可读的「怎么改」）；`docs` 指向相关文档锚点。
-- **部分生成容错**：AI 生成的局部代码片段（单文件 / 单函数）应能独立编译；不要把必须的前置声明 / 类型散落在不可见的上文。`Error` 的 `suggestion` 直接给出缺失件。
-- **调试可定位**：`Error::where` 精确到 `文件:行`；`AURORA_CHECK` 常开（所有构建下失败即 abort，用于继续执行必 UB 的硬不变量）；`AURORA_ASSERT` debug-only（NDEBUG 下裁切，用于参数契约与热路径校验）。
+- **携带修复建议**：`Error::hint()` 取 [`errors.toml`](errors.toml) 表驱动的默认修复提示；静态表无法表达的调用点特化建议（did-you-mean、合法值枚举等）经 `make_error(..., hint)` 或 `ErrorOverrides.hint` 覆盖，只有 `hint` 单一通道。
+- **部分生成容错**：AI 生成的局部代码片段（单文件 / 单函数）应能独立编译；不要把必须的前置声明 / 类型散落在不可见的上文。`Error` 的 `hint()` 直接给出缺失件。
+- **调试可定位**：`Error::where()` 由 `make_error` / `make_error_raw` 通过 `std::source_location` 默认参数记录调用点 `文件名:行号`，配置路径 / 资源定位等由 `ErrorOverrides.where` 显式覆盖；日志调用点由 `AURORA_LOG_*` 宏自动附加 `文件:行`；`AURORA_CHECK` 常开（所有构建下失败即 abort，用于继续执行必 UB 的硬不变量）；`AURORA_ASSERT` debug-only（NDEBUG 下裁切，用于参数契约与热路径校验）。
 
 错误的设计模型、分类与生成管线见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §12；错误码全量清单见 [`ERROR_CATALOG.md`](ERROR_CATALOG.md)。
 
@@ -28,6 +28,7 @@
 - **常量命名**：命名空间 / 文件级与类内 `static constexpr` 常量统一 `AURORA_` 前缀 + `UPPER_CASE` 全大写下划线（如 `AURORA_DEFAULT_MAX_WIDGET_DEPTH`）；禁止 `k` 前缀 CamelCase。**豁免**：镜像外部标准 API 枚举值的常量按官方名原样保留（`AURORA_` 前缀会破坏与外部文档 / 官方头的逐名对照），前提是收敛在专属命名空间内隔离作用域——现有两例：`colors` 命名空间的色板常量（`core/color.h`）与 `rhi::gl` 命名空间的 GL 枚举镜像（`src/aurora/render/gpu/gl_core.h`，如 `TEXTURE_2D` / `RGBA8`，值逐一取自 GL 官方规范）。`FALSE_` / `TRUE_` 的尾部下划线为规避平台宏碰撞的例外，不作为成员命名惯例。
 - **生命周期回调强类型**：`au::Lifecycle` 的 `on_mount` / `on_unmount`、窗口级 `WindowState` / `WindowMode` 的 `set_on_*` 回调均为具名 `std::function` 强类型（`MountCb = std::function<void(const BuildContext&)>`、`UnmountCb = std::function<void()>`，`WindowStateHandler` / `WindowModeHandler` 同理）；枚举取值穷尽且按「可见性 / 几何态」正交划分（`WindowState` 不并入 `Maximized`），AI 无需猜测「是否还有隐藏状态」。回调均可空（无副作用时不传），且不走异常捕获（与主线程事件回调一致）。
 - **图标语义名**：`IconRegistry` 的键是 ASCII `snake_case`、表达**含义而非位置或尺寸**（`settings` / `close` / `chevron_right`，而非 `icon_1` / `left_24px` / `red_star`）。语义名由应用注册、库不预置条目；引用未注册名字在运行期返回 `icon-name-not-registered` 结构化错误（message 回带已注册名候选），库侧**不做**静默占位或字符串模糊匹配纠偏。
+- **资产逻辑路径**：`asset::AssetPath` 只用 ASCII 小写 `[a-z0-9._-]` 与 `/` 分隔，无绝对路径 / 盘符 / 反斜杠 / `.` / `..` / 空段 / 首尾 `/`；表达**含义与用途而非物理位置或尺寸**（`images/logo.png`、`fonts/ui/regular.ttf`）；变体段（`@2x`、`dark`、locale、平台）保留在文件名尾部由扫描器剥离为变体轴，不并入逻辑路径，也不手写重复变体目录。
 
 ---
 
@@ -39,7 +40,7 @@
 - **源—示例—测试 1:1 映射**：每个公共源文件（widget / 子系统头）原则上对应一个 `demo_*.cpp`（`examples/demos/`）与一个 `utest_*.cpp`（`tests/unit/`）。允许少量「复杂场景」demo / test（跨控件集成、端到端流程）作为例外，但须明确标注其跨源性质（跨控件集成用例放 `tests/integration/`，以 `itest_` 前缀命名）。所有 demo 收敛到 `examples/demos/`（CMake 仅 GLOB 该目录，新增组件 demo 放到此处即自动纳入构建，无需改 CMake）。测试头部「目标单元」与单元头之间的严格 1:1 声明约束由 §3.2 `TEST-R3` 界定。
 - **文件夹区分**：demo 与 test 以目录区分——示例在 `examples/`，测试在 `tests/`（单元 `tests/unit/`、集成 `tests/integration/`、真实后端端到端 `tests/e2e/`）；二者不混放。
 - **test 文件前缀**：测试文件统一以 `utest`（单元）/ `itest`（集成）/ `etest`（真实后端端到端）为前缀（`utest_xxx.cpp` / `itest_xxx.cpp` / `etest_xxx.cpp`），与示例的 `demo` 前缀风格一致；每个测试 TU 的用例包裹在 `namespace aurora::test_cases::utest_<名>`（集成用例为 `itest_<名>`，端到端用例为 `etest_<名>`）内。聚合多个不相关控件的「catch-all」测试文件视为反模式，应拆为各 `utest_<控件>.cpp`（正式编号见 §3.2 `TEST-R10`）。
-- **`itest_` 与 `etest_` 的归属判据**：需要真实 OS 窗口 + 真实上屏链路（真实建窗 / 帧推进 / 像素读回）的用例放 `tests/e2e/`（`etest_`，受 `AURORA_BUILD_E2E` 门控）；其余跨控件 / 子系统集成——含经离屏后端（`HeadlessSurface`、`WgpuRhi` 离屏模式）验证渲染的——一律放 `tests/integration/`（`itest_`）。判据是**是否依赖真实窗口系统**，不是「测试是否重要」。
+- **`itest_` 与 `etest_` 的归属判据**：需要真实 OS 窗口 + 真实上屏链路（真实建窗 / 帧推进 / 像素读回）的用例放 `tests/e2e/`（`etest_`，`AURORA_BUILD_TESTS=ALL` 时纳入）；其余跨控件 / 子系统集成——含经离屏后端（`HeadlessSurface`、`WgpuRhi` 离屏模式）验证渲染的——一律放 `tests/integration/`（`itest_`）。判据是**是否依赖真实窗口系统**，不是「测试是否重要」。
 - **E2E 场景纪律**：被 E2E 引用的组件 UI 在 `examples/demos/scenes/` 下建 header-only 场景头，与 `demo_<组件>.cpp` **同源**（单一来源），**禁止**在测试里复制 demo 布局代码（复制品会随 demo 演进静默漂移）；进入 golden 用例集的场景须满足确定性渲染契约：不依赖墙钟时间、不依赖随机数（或固定种子）、动画在捕获前推进到静止态（契约细节见 `specification/08-tooling.md` §8.2）。
 
 ### 3.1 注册式测试 runner
@@ -201,12 +202,12 @@
 
 ## 4 元数据与可观测
 
-- **错误可机读**：`Error::to_json()` 输出结构化错误（`code` / `message` / `suggestion` / `docs` / `where`），供 AI 解析。
+- **错误可机读**：`Error::to_json()` 输出结构化错误（`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 及非空的 `where` / `hint`，字符串按 RFC 8259 完整转义），供 AI 解析。
 - **快照可比对**：`HeadlessSurface` 输出确定性 PNG，CI 用 golden test 比对（见 `tests/unit/utest_offscreen.cpp` 的 golden 基准段）。
 - **降级而非中止**：非法输入 / 缺失类型产出 `Diagnostics` 并降级到安全默认；`from_json` 含不可重建控件（如 `Repeater` / `Canvas`）时返回预期错误而非崩溃。
 - **可观测**：`Logger` 双通道（诊断 `AURORA_LOG_*` / 功能 `AURORA_LOG_RAW`）输出，`Diagnostics` 汇总「做了什么降级」。
 - **增量编译友好**：头文件尽量只放声明，实现下沉 `src/aurora/*.cpp`；非模板纯逻辑类实现移 `.cpp`，减少 TU 重编。
-- **错误定位**：错误信息精确到 `文件:行`（`Error::where`）；`AURORA_CHECK` / `AURORA_ASSERT` 输出 FATAL 上下文后 abort（前者常开，后者仅 debug）。
+- **错误定位**：`Error::where()` 默认由构造入口的 `std::source_location` 默认参数记录调用点 `文件名:行号`，配置路径 / 资源定位用 `ErrorOverrides.where` 覆盖；诊断日志的 `文件:行` 由 `AURORA_LOG_*` 自动附加；`AURORA_CHECK` / `AURORA_ASSERT` 输出 FATAL 上下文后 abort（前者常开，后者仅 debug）。
 
 ### 4.1 统一日志与输出纪律
 
@@ -298,7 +299,7 @@
 
 ### 6.1 部分生成容错
 
-当 AI 生成的代码片段（单文件 / 单函数 / 局部片段）单独编译 / 运行时，应「部分生成也能容错」：缺失的前置声明、类型别名、include 不应导致不可理解的错误。库须保证「复制任一 widget 的构造片段即可独立编译」（`Error::suggestion` 直接给出缺失件）。
+当 AI 生成的代码片段（单文件 / 单函数 / 局部片段）单独编译 / 运行时，应「部分生成也能容错」：缺失的前置声明、类型别名、include 不应导致不可理解的错误。库须保证「复制任一 widget 的构造片段即可独立编译」（`Error::hint()` 直接给出缺失件）。
 
 ### 6.2 默认参数
 
@@ -356,7 +357,8 @@
 - **动机**：① 头依赖收敛——消费者 TU 不因「某后端被开启」而被拉入数万行平台头；② 宏污染隔离——`<windows.h>` 的 `min` / `max` / `ERROR`、Xlib 的 `None` / `Bool` / `Status` 不再泄漏到用户命名空间；③ 增量编译——改后端实现只重编 1 个 TU。
 - **句柄暴露**：确需向外暴露原生句柄时，返回 **`void*`** 而非平台类型（如 `hwnd() -> void*`），调用方在自身已含平台头的 TU 内 `static_cast<HWND>(...)` 还原。此类访问器属「平台逃生舱」，其静态类型不计入 API 稳定性承诺。
 - **回调归属**：平台 C 回调（GLFW callback、Win32 `WNDPROC`）声明为 `Impl` 的**静态成员**而非文件级自由函数，以便直接访问私有 `Impl`；用户指针（`glfwSetWindowUserPointer` / `GWLP_USERDATA`）存 `Impl*`。
-- **现状**：`Win32Host`、`GlfwSurface`、`X11Surface`、`WaylandSurface` 均已合规；新增后端须遵循同一形态。
+- **现状**：`Win32Host`、`Win32Surface`、`D3D11Surface`、`GlfwSurface`、`X11Surface`、`WaylandSurface`、`MacOSSurface`、`TuiSurface` 均已合规；新增后端须遵循同一形态。`WasmSurface` 为登记例外：平台头被 `AURORA_PLATFORM_WASM && AURORA_BACKEND_WASM` 守卫，非 wasm 消费者不受污染，热路径 `EM_ASM` 外置另案处理。
+- **机械判据**：`check_pimpl_isolation` 扫描 `include/aurora/window/` 下全部 `*_surface.h` / `*_host.h`，判重型平台头 include（P1）、非注释区原生类型（P2）、内联 SDK 调用（P3）；例外须在脚本 `EXEMPTIONS` 逐文件登记理由，登记失效或扫描集异常一律判红。
 
 ### 6.8 SIMD 双实现同步修改（硬规则）
 
@@ -365,11 +367,12 @@
 - **动机**：① 双实现随时间演化漂移会产生「SIMD 开启 / 关闭给出不同像素」的静默正确性 bug；② parity 测试覆盖不到的边界输入（alpha = 0 / 255、非 8 倍数宽、负坐标、裁剪边界）是漂移高发区。
 - **约束**：SIMD 路径须沿用标量浮点运算序列（同序、`-ffp-contract=off` 禁 FMA），整型截断统一用 `cvtt`（`_mm_cvttps_epi32` / `_mm256_cvttps_epi32`），sRGB 转换沿用同一 LUT；禁止为「提速」引入标量未做的近似或重排。
 - **验收**：每次改动后 `utest_simd_parity` 必须 0 failure（一票否决）；若某函数无法在保持逐位一致前提下向量化，停下来单独提出，不擅自放宽。实物在 `tests/unit/utest_simd_parity.cpp`，五组三元组逐字节比对且每例以非空缓冲为前提；新写一条「现役门禁」声明时同步 `tools/check/declared_gates.txt`，由 `check_declared_gates` 核对它真的注册在 CTest 里——**声明现役即须真实注册**，示例 / 历史 / 规划名进带理由的豁免表，不进清单。
-- **开关**：`AURORA_ENABLE_SIMD` 默认 ON，OFF 时仅编译标量路径；双实现均属 `aurora::detail` 内部，不计入 `aurora_api.json`。
+- **恒开**：SIMD 双实现（标量参考 + SSE2/AVX2 快路径）无开关、恒编入，由运行期 CPUID 分发；双实现均属 `aurora::detail` 内部，不计入 `aurora_api.json`。
+- **三实现逐位**：同一内核的标量参考、SSE2 与 AVX2 三份实现必须对同一输入逐字节一致，新增内核同批纳入 `utest_simd_parity`；非 x86 架构时同名用例在体内以 `AURORA_TEST_SKIP` 退让（用例声明不删、`registry_integrity` 不漂移），不得整段注释掉。
 
 ### 6.9 错误可机读与局部修复建议
 
-`Error` 提供 `to_json()`，结构含 `code` / `message` / `suggestion` / `docs` / `where`；`Error::suggestion` 直接给出「改哪一行 / 加哪个 include」级别的可执行建议。
+`Error` 提供 `to_json()`，结构含 `code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 与非空的 `where` / `hint`；修复建议只有 `hint()` 单一通道（表驱动默认值或调用点覆写），不再有独立的 `suggestion` / `docs`。`Diagnostic` 继承 `Error` 并复用同一字段与序列化。
 
 ### 6.10 无障碍 lint
 
@@ -397,6 +400,17 @@
 ### 6.13 评分方法
 
 以「AI 在有限上下文窗口内能否一次生成可编译、可运行代码」为验收标准，而非仅人类可读。
+
+### 6.14 热路径分配纪律
+
+主帧路径上的函数（绘制原语、布局测量与定位、事件分发、响应式提交）**不得每次调用新建固定临时容器或闭包捕获的堆对象**。可复用的缓冲提升为成员并在 `begin` / 帧入口复位；小规模临时量优先栈上 `std::array` 或定长数组。
+
+- **判据**：同一输入重复调用时，该路径的堆分配次数为 0（或为测试内可断言的确定数量）；做不到时须在**代码注释里写明原因与量级**，不能只在提交信息里提。
+- **理由**：这类成本与窗口内容无关，随指针事件频率、控件数量与图层深度线性放大；一次 `std::function` 构造或一次 `std::vector` 新建就是一次堆往返。
+- **例外**：首帧与容量增长（`reserve` 不足）、以及淘汰 / 诊断导出这类冷路径不受此约束，但要让**热路径本身**不再分配。改裁剪、渐变这类像素路径时仍受 §6.8 与 `ARCHITECTURE.md` §10.5 的逐位约束。
+- **几何快路径的自证**：把逐像素计算改为批量写入 / 提前剔除 / 单调推进前，须有一条同画布的逐位对照用例——一条路径走快路径，另一条走与实现正交的逐像素基准（测试内独立采样或 golden 基线），逐像素差异必须为 0；并至少注入一次**会改变输出**的变异（区间放宽、索引不推进、阈值越过边界），确认该用例转红后还原。绿不算证据、转红才算；「退回逐像素」这类等价改写不是有效变异。像素 golden 不得靠放宽容差或重生成基线掩盖差异。
+- **缓存命中返回只读视图**：进程级缓存（schema、描述表一类）在命中路径上返回共享只读视图（`std::shared_ptr<const Json>`）而不是按值深拷贝；按值入口保留给需要独立对象的边界，其实现即对视图解引用。视图的失效语义要写进文档：失效只影响之后的查询，已取得的视图保持当时快照。
+- **登记唯一性不做热路径防御扫描**：以「调用方保证唯一 + Debug 断言」替代每次登记时的线性查重。热路径上反复出现的、为吸收上游重复而做的 O(n) 扫描，应先消除上游的重复来源（预登记标记、身份索引），而不是在入口处再发现一次；唯一性违约在 Release 下不静默去重，在 Debug 下立即中止。
 
 ---
 

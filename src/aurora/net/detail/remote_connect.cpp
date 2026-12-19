@@ -50,12 +50,14 @@ auto run_on_origin(std::thread::id origin, Work work) -> void {
 /// @brief 构造「入参不合用」形态的失败（端口 0、空主机名）。
 /// @param detail 现场细节。
 /// @return `net-endpoint-invalid` 错误。
-auto invalid_reason(const std::string &detail) -> Error { return make_error(ErrorCode::NetEndpointInvalid, detail); }
+auto invalid_reason(const std::string &detail) -> Error {
+    return make_error_raw(ErrorCode::NetEndpointInvalid, detail);
+}
 
 /// @brief 构造「隧道没能 usable」形态的失败（对端提前关闭、头部块越上限）。
 /// @param detail 现场细节。
 /// @return `net-proxy-protocol` 错误。
-auto protocol_reason(const std::string &detail) -> Error { return make_error(ErrorCode::NetProxyProtocol, detail); }
+auto protocol_reason(const std::string &detail) -> Error { return make_error_raw(ErrorCode::NetProxyProtocol, detail); }
 
 /// @brief 组装诊断文本里的 `host:port`（绝不含凭据，与 `wire` 层同口径）。
 /// @param host 主机文本。
@@ -512,7 +514,7 @@ auto connect_by_name(std::string_view host, std::uint16_t port, const StreamOpti
                 race->origin = std::this_thread::get_id();
                 if (race->candidates.empty()) {
                     // 解析回报里一条可连接的 TCP 端点都没有（全是本机 IPC 形态）：按「查不到可用地址」收尾。
-                    finish_race(race, Result<StreamTransport>{make_error(
+                    finish_race(race, Result<StreamTransport>{make_error_raw(
                                           ErrorCode::NetDnsFailed, "resolved name has no connectable TCP endpoint")});
                     return;
                 }

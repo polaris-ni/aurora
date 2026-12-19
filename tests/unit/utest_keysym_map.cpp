@@ -3,7 +3,8 @@
 /// 测试说明: X11 / Wayland 共用的 keysym → KeyCode 映射全表。字母 / 数字 / 功能键 / 导航 / 标点的
 ///           既有条目逐个锁定，以及**数字小键盘**（KP_0-9 连号区间 + 导航六键 + 运算键 +
 ///           小数点 / 分隔符）的新增条目、`KP_Enter` 并入 `KeyCode::Enter` 的既有决定、
-///           `KP_Equal` 因无对应码位而落 Unknown
+///           `KP_Equal` 因无对应码位而落 Unknown；以及**反向表**（`keycode_to_keysym`）与正向表
+///           的全枚举往返（反向服务的消费方是 OS 级全局热键的 `XKeysymToKeycode`）
 /// 平台门控: 无（该头是纯常量表，不含任何平台头依赖，故任何平台都可编译与断言）
 
 #include "aurora/window/keysym_map.h"
@@ -145,6 +146,48 @@ AURORA_TEST_CASE(remaining_named_and_punctuation_keys_map) {
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_period) == KeyCode::Period);
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_slash) == KeyCode::Slash);
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_grave) == KeyCode::Backquote);
+}
+
+// 反向表（`keycode_to_keysym`）与正向表必须互逆：正向服务事件翻译，反向服务「把组合键交给
+// 一条独立通道去认键」（OS 级全局热键的 `XKeysymToKeycode` 入参）。两份表漂移的症状是
+// 「组合注册成功但永远不触发」，在真机上极难归因，故对全枚举跑往返。
+AURORA_TEST_CASE(reverse_table_round_trips_through_the_forward_table) {
+    // 枚举里 0..123 是现有全部取值区间（`Insert = 123` 是当前最大码位）。逐值扫，
+    // 凡反向表给出非 0 的都必须能被正向表原样还原——这条不依赖手写清单，新增键位自动纳入。
+    int mapped = 0;
+    for (int raw = 0; raw <= static_cast<int>(KeyCode::Insert); ++raw) {
+        const auto key = static_cast<KeyCode>(raw);
+        const unsigned long sym = aurora::detail::keycode_to_keysym(key);
+        if (sym == 0UL) {
+            continue;
+        }
+        ++mapped;
+        AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(sym) == key);
+    }
+    // 可映射的码位数量下限：A-Z(26) + D0-D9(10) + F1-F12(12) + 编辑/导航/标点(26) + KP_* 段(23)
+    // = 97（修饰键与 `Unknown` 不计）。断言下限而非精确值：新增键位时用例不因「多了一个」而红，
+    // 但少一个（漏写反向分支）必定红。
+    AURORA_TEST_CHECK(mapped >= 97);
+}
+
+// 反向表**刻意**留给 0 的五类：`Unknown` 与四个修饰键（它们只作修饰位，不能当被注册的主键，
+// 与 Win32 / macOS 两条后端的口径一致）。这条锁住「不把修饰键当主键」这个决定。
+AURORA_TEST_CASE(reverse_table_leaves_unknown_and_modifiers_unmapped) {
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Unknown), 0UL);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Shift), 0UL);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Control), 0UL);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Alt), 0UL);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Meta), 0UL);
+
+    // 有代表性的非 0 返回值：字母取小写 keysym（与正向表的两区间同解），
+    // 回车取主键盘 Return（`KP_Enter` 并入 `Enter` 的既有决定），小键盘各占独立码点。
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::A), ks::AURORA_KEYSYM_a);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Z), ks::AURORA_KEYSYM_z);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Enter), ks::AURORA_KEYSYM_Return);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Insert), ks::AURORA_KEYSYM_Insert);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::KP_Insert), ks::AURORA_KEYSYM_KP_Insert);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::KP_0), ks::AURORA_KEYSYM_KP_0);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::PageUp), ks::AURORA_KEYSYM_Prior);
 }
 
 }  // namespace aurora::test_cases::utest_keysym_map

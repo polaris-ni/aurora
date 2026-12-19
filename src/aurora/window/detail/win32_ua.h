@@ -34,7 +34,7 @@
 //  2. 单引 client 会因 TreeTraversalOptions / ConnectionRecoveryBehaviorOptions /
 //     CoalesceEventsOptions 未前置声明而编译失败（总头内部顺序才正确）。
 #include <uiautomation.h>
-#include <uiautomationcoreapi.h>
+#include <uiautomationcoreapi.h> // NOLINT
 // clang-format on
 
 #include <atomic>
@@ -48,7 +48,6 @@
 #include <vector>
 
 #include "aurora/core/a11y_provider.h"
-#include "aurora/core/a11y_text.h"
 #include "aurora/widget/a11y_diff.h"
 #include "aurora/widget/a11y_tree.h"
 
@@ -86,13 +85,12 @@ struct UiaApi {
     LRESULT(WINAPI *return_raw_element_provider)(HWND, WPARAM, LPARAM, IRawElementProviderSimple *) = nullptr;
     HRESULT(WINAPI *raise_automation_event)(IRawElementProviderSimple *, EVENTID) = nullptr;
     HRESULT(WINAPI *raise_property_changed)(IRawElementProviderSimple *, PROPERTYID, VARIANT, VARIANT) = nullptr;
-    HRESULT(WINAPI *raise_structure_changed)(IRawElementProviderSimple *, enum StructureChangeType, int *,
-                                             int) = nullptr;
+    HRESULT(WINAPI *raise_structure_changed)(IRawElementProviderSimple *, StructureChangeType, int *, int) = nullptr;
     HRESULT(WINAPI *disconnect_provider)(IRawElementProviderSimple *) = nullptr;
     HRESULT(WINAPI *host_provider_from_hwnd)(HWND, IRawElementProviderSimple **) = nullptr;
     HRESULT(WINAPI *get_reserved_not_supported)(IUnknown **) = nullptr;
     HRESULT(WINAPI *raise_notification_event)
-    (IRawElementProviderSimple *, enum NotificationKind, enum NotificationProcessing, BSTR, BSTR) = nullptr;
+    (IRawElementProviderSimple *, NotificationKind, NotificationProcessing, BSTR, BSTR) = nullptr;
 
     /// @brief 进程级加载（幂等；失败时 `loaded == false`）。
     [[nodiscard]] static auto instance() -> const UiaApi &;
@@ -243,7 +241,7 @@ class Win32UiaBridge final : public a11y::Provider {
     [[nodiscard]] auto root_widget() const -> Widget * { return root_; }
     /// @brief 窗口宿主 provider（`UiaHostProviderFromHwnd` 结果）。
     /// `activate()` 于主人线程一次性赋值，此后只读；返回缓存借用（不增计数）。
-    [[nodiscard]] auto host_provider() -> IRawElementProviderSimple *;
+    [[nodiscard]] auto host_provider() const -> IRawElementProviderSimple *;
     /// @brief 根 provider（回投主人线程取/建，返回缓存借用）。
     [[nodiscard]] auto root_provider() -> IRawElementProviderSimple *;
     /// @brief 节点 provider（**保对象同一性**：Qt/Chromium 实践；回投创建，返回缓存借用）。
@@ -309,10 +307,10 @@ class Win32UiaBridge final : public a11y::Provider {
     /// 其余情形一律入队；队列项真正执行前还要再过三道闸：桥未被析构、调用方未超时放弃、
     /// 当前线程确是主人线程。
     /// @return true = `work` 已在主人线程跑完且未抛异常；false = 无在岗循环 / 超时 / 抛异常 / 被任一道闸拒绝。
-    /// @note 入队之后本口只碰局部的 promise/future，不再解引用 `this`，因此**桥可以在等待方仍在途
+    /// @note 入队之后本口只碰局部的等待槽位，不再解引用 `this`，因此**桥可以在等待方仍在途
     ///       时被析构**（窗口拆除与 RPC 在途是两条时间线）；存活闸保证队列项同样不碰树。
     [[nodiscard]] auto wait_on_main(std::function<void()> work, const std::shared_ptr<std::atomic<bool>> &abandoned,
-                                    unsigned long timeout_ms) -> bool;
+                                    unsigned long timeout_ms) const -> bool;
     /// @brief 主人线程专用：消费脏位后按 id 解析活 widget（先 `sync_if_dirty` 再查映射）。
     /// @warning 只在 `eval_on_main` / `eval_widget_on_main` 的闭包内调用；返回的裸指针不得离开主人线程。
     [[nodiscard]] auto widget_on_main(std::uint64_t id) -> Widget *;

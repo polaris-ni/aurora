@@ -198,6 +198,16 @@ class FontEngine {
     static auto register_font_from_memory(const std::string &family, const std::vector<std::uint8_t> &ttf_bytes)
         -> void;
 
+    /// @brief 查询字体族支持的设计轴（可变字体的 `fvar` 表）。
+    ///
+    /// 供「字重 / 宽度滑杆」这类 UI 取范围与默认值：轴的标签、名字与设计坐标范围全部原样
+    /// 取自字体。非可变字体、或族解析不到面时返回空列表——**不是错误**，「没有轴」就是结果，
+    /// 调用方据此决定是否显示滑杆（`Font::variations` 在无轴的字体上同样是静默无效果）。
+    /// @param family 字体族名（与 `register_font` 的键同口径）。
+    /// @param weight 请求字重；用于选出读轴表的主面。
+    /// @return 轴列表（顺序同字体内部顺序）；非可变字体为空。
+    [[nodiscard]] static auto variation_axes(const std::string &family, int weight = 400) -> std::vector<FontAxisInfo>;
+
     /// @brief 设置文本抗锯齿策略（影响 FreeType 渲染模式；默认 `TextAAMode::Supersample`）。
     ///
     /// 会自增 `raster_generation()`：控件缓存（Display List / 离屏层）在录制时固化了光栅

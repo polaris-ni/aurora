@@ -115,7 +115,7 @@ struct WsCloseInfo {
     std::optional<std::uint16_t> code;  ///< 抵达的线上状态码；对端没带码、或压根没走到 close 交换时为空
     std::string reason;  ///< 随码抵达的原因文本（可能为空）
     bool by_peer{false};  ///< 这条结局是否由对端的 close 帧开启（假 = 本端发起或本地判定掐断）
-    Error failure{};  ///< 非干净收尾的原因；`code_enum == ErrorCode::GeneralUnknown` 且文本为空即「正常关闭」
+    Error failure;  ///< 非干净收尾的原因；`code_enum == ErrorCode::GeneralUnknown` 且文本为空即「正常关闭」
 };
 
 /// @brief 会话侧的宿主对象：逐条收下消息并回报是否继续听，外加三种控制帧与收尾的出口。

@@ -12,15 +12,11 @@
 #include <utility>
 #include <vector>
 
-#ifdef AURORA_ENABLE_COMPRESSION
-
 // wuffs 官方单文件集成约定：整份 .c 当头包含（此处只取声明，WUFFS_IMPLEMENTATION 由
 // cmake 的 aurora_wuffs OBJECT 库在唯一 TU 定义、链接进 aurora 提供实现）。就地豁免：
 // 这是 wuffs 唯一支持的集成用法，非误包含 C 源文件（图片编解码同此约定）。
 // NOLINTNEXTLINE(bugprone-suspicious-include)
 #include "wuffs/release/c/wuffs-v0.3.c"
-
-#endif
 
 namespace aurora {
 
@@ -30,17 +26,12 @@ namespace {
 constexpr std::size_t AURORA_OUTPUT_CHUNK_BYTES = std::size_t{64} * 1024;
 
 auto corrupt_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::CompressionDataCorrupt, std::string(detail));
+    return make_error_raw(ErrorCode::CompressionDataCorrupt, std::string(detail));
 }
 
-/// @brief 「格式无任何编解码器」的 detail：点名格式 ID；宏关闭的构建追加内置缺席成因字样
-///        （HTTP 侧既有两例的 message 文本断言依赖 `AURORA_ENABLE_COMPRESSION` 字样）。
+/// @brief 「格式无任何编解码器」的 detail：点名格式 ID。
 auto unavailable_detail(std::string_view format) -> std::string {
-    std::string detail = "no codec registered for format '" + std::string(format) + "'";
-#ifndef AURORA_ENABLE_COMPRESSION
-    detail += " (builtin decoders not compiled in: AURORA_ENABLE_COMPRESSION=OFF)";
-#endif
-    return detail;
+    return "no codec registered for format '" + std::string(format) + "'";
 }
 
 /// @brief 注册表交出的每个解压器都经本装饰器包裹：越 `max_output_bytes` 即止交并落
@@ -71,9 +62,9 @@ class GuardedDecompressor final : public Decompressor {
                 return;  // 越限之后的字节丢弃，绝不交调用方
             }
             if (max_output_bytes_.has_value() && produced_ + chunk.size() > *max_output_bytes_) {
-                over_limit = make_error(ErrorCode::CompressionOutputTooLarge,
-                                        "decompressed output exceeds max_output_bytes (" +
-                                            std::to_string(*max_output_bytes_) + " bytes) for format " + format_);
+                over_limit = make_error_raw(ErrorCode::CompressionOutputTooLarge,
+                                            "decompressed output exceeds max_output_bytes (" +
+                                                std::to_string(*max_output_bytes_) + " bytes) for format " + format_);
                 return;
             }
             produced_ += chunk.size();
@@ -96,9 +87,9 @@ class GuardedDecompressor final : public Decompressor {
                 return;
             }
             if (max_output_bytes_.has_value() && produced_ + chunk.size() > *max_output_bytes_) {
-                over_limit = make_error(ErrorCode::CompressionOutputTooLarge,
-                                        "decompressed output exceeds max_output_bytes (" +
-                                            std::to_string(*max_output_bytes_) + " bytes) for format " + format_);
+                over_limit = make_error_raw(ErrorCode::CompressionOutputTooLarge,
+                                            "decompressed output exceeds max_output_bytes (" +
+                                                std::to_string(*max_output_bytes_) + " bytes) for format " + format_);
                 return;
             }
             produced_ += chunk.size();
@@ -121,8 +112,6 @@ class GuardedDecompressor final : public Decompressor {
     mutable std::uint64_t produced_{0};  ///< 已交付的解压产物累计（跨 push / finish 单调）
     mutable bool finished_{false};  ///< 流是否已完整终结（push-after-finish 与 finish 幂等在此收口）
 };
-
-#ifdef AURORA_ENABLE_COMPRESSION
 
 /// @brief wuffs 家族枚举：注册表以字符串 ID 分派，进入实现侧收敛为三族之一。
 enum class WuffsFamily : std::uint8_t { Gzip, Zlib, Deflate };
@@ -250,9 +239,9 @@ class WuffsDecompressor final : public Decompressor {
         if (max_output_bytes_.has_value()) {
             const auto cap = *max_output_bytes_;
             if (produced_ + static_cast<std::uint64_t>(len) > cap) {
-                return make_error(ErrorCode::CompressionOutputTooLarge,
-                                  "decompressed output exceeds max_output_bytes (" + std::to_string(cap) +
-                                      " bytes) for format " + format_name_);
+                return make_error_raw(ErrorCode::CompressionOutputTooLarge,
+                                      "decompressed output exceeds max_output_bytes (" + std::to_string(cap) +
+                                          " bytes) for format " + format_name_);
             }
         }
         produced_ += static_cast<std::uint64_t>(len);
@@ -336,8 +325,8 @@ class WuffsCodec final : public CompressionCodec {
         const auto family = wuffs_family_of(format);
         auto decoder = std::unique_ptr<void, WuffsDecoderDeleter>(wuffs_decoder_alloc(family));
         if (decoder == nullptr) {
-            return make_error(ErrorCode::CompressionUnavailable,
-                              "decoder allocation failed for format " + std::string(format));
+            return make_error_raw(ErrorCode::CompressionUnavailable,
+                                  "decoder allocation failed for format " + std::string(format));
         }
         auto work = std::vector<std::uint8_t>(wuffs_decoder_workbuf_len(family, decoder.get()));
         std::unique_ptr<Decompressor> instance = std::make_unique<WuffsDecompressor>(
@@ -346,8 +335,6 @@ class WuffsCodec final : public CompressionCodec {
     }
 };
 
-#endif  // AURORA_ENABLE_COMPRESSION
-
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -355,7 +342,7 @@ class WuffsCodec final : public CompressionCodec {
 // ---------------------------------------------------------------------------
 
 struct CompressionCodecRegistry::Impl {
-    /// 内置表：`instance()` 构造时按宏懒注册（宏关即空表，注入路径不受影响）。
+    /// 内置表：`instance()` 构造时注册内置 wuffs 三族解码器。
     std::map<std::string, std::shared_ptr<CompressionCodec>, std::less<>> builtin;
     /// 覆盖表：应用经 register_codec 写入、unregister_codec 清除（覆盖语义）。
     std::map<std::string, std::shared_ptr<CompressionCodec>, std::less<>> overrides;
@@ -377,19 +364,17 @@ struct CompressionCodecRegistry::Impl {
 };
 
 auto CompressionCodecRegistry::instance() -> CompressionCodecRegistry & {
-    // 函数内静态：首次访问即构造并按宏注册内置实现；进程单例（与 ImageCodecRegistry 同形态）。
+    // 函数内静态：首次访问即构造并注册内置实现；进程单例（与 ImageCodecRegistry 同形态）。
     static CompressionCodecRegistry registry;
     return registry;
 }
 
 CompressionCodecRegistry::CompressionCodecRegistry() : impl_(std::make_shared<Impl>()) {
-#ifdef AURORA_ENABLE_COMPRESSION
     // 内置 wuffs 编解码器：一份实现注册到三族格式槽，族间分派经槽位格式透传完成。
     const auto wuffs = std::make_shared<WuffsCodec>();
     impl_->builtin.emplace(std::string(AURORA_COMPRESS_FORMAT_GZIP), wuffs);
     impl_->builtin.emplace(std::string(AURORA_COMPRESS_FORMAT_ZLIB), wuffs);
     impl_->builtin.emplace(std::string(AURORA_COMPRESS_FORMAT_DEFLATE), wuffs);
-#endif
 }
 
 auto CompressionCodecRegistry::register_codec(std::string_view format, std::shared_ptr<CompressionCodec> codec) const
@@ -403,7 +388,7 @@ auto CompressionCodecRegistry::register_codec(std::string_view format, std::shar
 
 auto CompressionCodecRegistry::unregister_codec(std::string_view format) const -> void {
     const std::scoped_lock lock(impl_->mutex);
-    impl_->overrides.erase(std::string(format));  // 只清覆盖；内置槽位恒在（宏开的构建），注销即回落
+    impl_->overrides.erase(std::string(format));  // 只清覆盖；内置槽位恒在，注销即回落
 }
 
 auto CompressionCodecRegistry::registered() const -> std::vector<RegisteredCodec> {
@@ -443,13 +428,13 @@ auto CompressionCodecRegistry::compress(std::string_view format, std::span<const
                                         const CompressOptions &options) const -> Result<std::vector<char>> {
     const auto codec = impl_->find(format);
     if (codec == nullptr) {
-        return make_error(ErrorCode::CompressionUnavailable, unavailable_detail(format));
+        return make_error_raw(ErrorCode::CompressionUnavailable, unavailable_detail(format));
     }
     if (!codec->can_compress()) {
         // 「有编解码器但方向缺席」与「格式无实现」是两种 detail：这里点名实现名与缺失的方向。
-        return make_error(ErrorCode::CompressionUnavailable, "codec '" + std::string(codec->name()) +
-                                                                 "' registered for format '" + std::string(format) +
-                                                                 "' does not support compression");
+        return make_error_raw(ErrorCode::CompressionUnavailable, "codec '" + std::string(codec->name()) +
+                                                                     "' registered for format '" + std::string(format) +
+                                                                     "' does not support compression");
     }
     return codec->compress(format, input, options);  // 锁外调用；实现错误原样透传
 }
@@ -477,7 +462,7 @@ auto CompressionCodecRegistry::create_decompressor(std::string_view format, cons
     -> Result<std::unique_ptr<Decompressor>> {
     const auto codec = impl_->find(format);
     if (codec == nullptr) {
-        return make_error(ErrorCode::CompressionUnavailable, unavailable_detail(format));
+        return make_error_raw(ErrorCode::CompressionUnavailable, unavailable_detail(format));
     }
     auto created = codec->create_decompressor(format, options);  // 锁外调用；实现错误原样透传
     if (!created) {
@@ -485,9 +470,9 @@ auto CompressionCodecRegistry::create_decompressor(std::string_view format, cons
     }
     if (created.value() == nullptr) {
         // 成功态携空指针是「说谎的实现」：如实报能力缺席，而不是让调用方拿到必错的实例。
-        return make_error(ErrorCode::CompressionUnavailable, "codec '" + std::string(codec->name()) +
-                                                                 "' returned a null decompressor for format '" +
-                                                                 std::string(format) + "'");
+        return make_error_raw(ErrorCode::CompressionUnavailable, "codec '" + std::string(codec->name()) +
+                                                                     "' returned a null decompressor for format '" +
+                                                                     std::string(format) + "'");
     }
     // 框架层兜底护栏：计数装饰器包裹（限额单一事实源仍是 DecompressOptions）。
     return std::unique_ptr<Decompressor>(std::make_unique<GuardedDecompressor>(

@@ -122,7 +122,12 @@ auto LibDbus::instance() -> const LibDbus & {
             h = ::dlopen("libdbus-1.so", RTLD_NOW | RTLD_LOCAL);
         }
         if (h == nullptr) {
-            return a;  // 无 libdbus：loaded=false，桥整体降级
+            // 无 libdbus：桥整体降级。这条必须留痕——握手失败那几处都有 degraded 诊断，唯独
+            // 「库根本加载不了」原本是静默返回，宿主只看到 accessibility_provider() 恒 nullptr，
+            // 分不清「缺运行库」与「没有读屏在线」。打一次就够（`instance()` 是进程级单例）。
+            Diagnostics::warn("AtspiBridge: libdbus-1 not loadable (dlopen failed), accessibility bridge degraded",
+                              "aurora.atspi", {});
+            return a;  // loaded=false，桥整体降级
         }
         bool ok = true;
         const auto bind = [&ok, h](const char *name, auto &dst) {
@@ -901,7 +906,7 @@ struct AtspiBridge::Impl {
             return reply_so(m, model.application());
         }
         if (member == "GetRelationSet") {
-            return reply_empty_typed(m, "(ua(ii))");  // 关系集：本增量申报为空（申报见头注）
+            return reply_relation_set(m, model.relations(id));
         }
         if (member == "GetAttributes") {
             return reply_empty_typed(m, "{ss}");
@@ -1111,6 +1116,38 @@ struct AtspiBridge::Impl {
         if (dbus.iter_open_container(&top, AURORA_TY_ARRAY, "s", &arr) != 0) {
             for (const std::string &s : vals) {
                 put_string(dbus, arr, AURORA_TY_STRING, s);
+            }
+            dbus.iter_close_container(&top, &arr);
+        }
+        return reply_end(r);
+    }
+
+    /// @brief 关系集回复（签名 `a(ua(so))`：关系类型 + 目标引用数组）。
+    ///
+    /// 元素 struct 的业务含义见 `AtspiModel::relations`：空表是合法结果（无关系），故本函数对空
+    /// 输入照常写一个空数组 —— 客户端区分的是「有关系集接口但为空」与「接口缺失」，不是错误。
+    [[nodiscard]] auto reply_relation_set(Msg call, const std::vector<AtspiRelationRow> &rows) -> bool {
+        Iter top{};
+        Msg r = reply_begin(call, top);
+        if (r == nullptr) {
+            return false;
+        }
+        Iter arr{};
+        if (dbus.iter_open_container(&top, AURORA_TY_ARRAY, "(ua(so))", &arr) != 0) {
+            for (const AtspiRelationRow &row : rows) {
+                Iter st{};
+                if (dbus.iter_open_container(&arr, AURORA_TY_STRUCT, nullptr, &st) == 0) {
+                    continue;  // 开不了 struct 就跳过该行：已开数组必须保持合法，不能半途退出
+                }
+                put_uint(dbus, st, row.type);
+                Iter refs{};
+                if (dbus.iter_open_container(&st, AURORA_TY_ARRAY, "(so)", &refs) != 0) {
+                    for (const AtspiRef &t : row.targets) {
+                        put_so(dbus, refs, t);
+                    }
+                    dbus.iter_close_container(&st, &refs);
+                }
+                dbus.iter_close_container(&arr, &st);
             }
             dbus.iter_close_container(&top, &arr);
         }

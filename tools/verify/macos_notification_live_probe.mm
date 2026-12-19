@@ -149,7 +149,8 @@ auto main() -> int {
             const auto result = aurora::NotificationCenter::notify(bare);
             check(!result.ok(), "bare executable reports a structured failure");
             check(!result.ok() && result.error().code_enum == aurora::ErrorCode::NotificationPostFailed,
-                  "failure code is NotificationPostFailed", result.ok() ? std::string{} : result.error().code);
+                  "failure code is NotificationPostFailed",
+                  result.ok() ? std::string{} : std::string{result.error().code()});
             AURORA_LOG_RAW("verify", "PENDING: run the bundled executable for real delivery checks\n");
             return 3;
         }
@@ -174,7 +175,7 @@ auto main() -> int {
         first.urgency = aurora::NotificationUrgency::Critical;
         first.timeout_ms = 1200;
         const auto sent = aurora::NotificationCenter::notify(first);
-        check(sent.ok(), "notify() returns Ok", sent.ok() ? std::string{} : sent.error().code);
+        check(sent.ok(), "notify() returns Ok", sent.ok() ? std::string{} : std::string{sent.error().code()});
 
         const auto recorded = aurora::NotificationCenter::last_notification();
         check(recorded.has_value() && recorded->tag == first.tag, "last_notification() keeps the tag");

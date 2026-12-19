@@ -223,12 +223,15 @@ constexpr char AURORA_B64_URL[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrs
 
 }  // namespace
 
-FilesystemBackend::FilesystemBackend(FilesystemOptions opts) : opts_(std::move(opts)) {
-    if (opts_.root.empty()) {
-        root_ = aurora::preferences::Preferences::default_config_dir() / "aurora_storage";
-    } else {
-        root_ = opts_.root;
+auto FilesystemBackend::resolve_root(const FilesystemOptions &opts) -> std::filesystem::path {
+    if (!opts.root.empty()) {
+        return opts.root;
     }
+    return aurora::preferences::Preferences::default_config_dir() / "aurora_storage";
+}
+
+FilesystemBackend::FilesystemBackend(FilesystemOptions opts) : opts_(std::move(opts)) {
+    root_ = resolve_root(opts_);
 
     std::error_code ec;
     if (opts_.auto_create_dir) {
@@ -289,7 +292,8 @@ FilesystemBackend::FilesystemBackend(FilesystemOptions opts) : opts_(std::move(o
 
 auto FilesystemBackend::put_record(const std::string &id, const StorageRecord &rec) -> Result<void> {
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "Filesystem backend not opened: " + id)};
+        return Result<void>{
+            make_error_raw(ErrorCode::StorageBackendUnavailable, "Filesystem backend not opened: " + id)};
     }
     const auto enc = b64url_encode(id);
     const auto json_path = root_ / (enc + ".json");
@@ -298,16 +302,19 @@ auto FilesystemBackend::put_record(const std::string &id, const StorageRecord &r
     env.set("id", rec.id.empty() ? id : rec.id);
     env.set("type", rec.type);
     env.set("version", static_cast<std::int64_t>(rec.version));
-    env.set("encoding", (rec.encoding == StorageEncoding::Binary) ? "binary" : "json");
+    env.set("encoding", (rec.encoding == StorageEncoding::Binary)   ? "binary"
+                        : (rec.encoding == StorageEncoding::Sealed) ? "sealed"
+                                                                    : "json");
     env.set("mtime", mtime_to_ms(rec.mtime));
 
-    if (rec.encoding == StorageEncoding::Binary) {
+    // Sealed 与 Binary 同为字节载荷：都走 sidecar，信封只记 blob_ref。
+    if (rec.encoding != StorageEncoding::Json) {
         const auto bin_path = root_ / (enc + ".bin");
         const auto &bytes = std::get<StorageBytes>(rec.payload);
         std::error_code ec;
         if (!atomic_write_bytes(bin_path, bytes, ec)) {
             return Result<void>{
-                make_error(ErrorCode::StorageIoError, "Failed to write binary sidecar: " + ec.message())};
+                make_error_raw(ErrorCode::StorageIoError, "Failed to write binary sidecar: " + ec.message())};
         }
         env.set("blob_ref", enc + ".bin");
     } else {
@@ -324,7 +331,7 @@ auto FilesystemBackend::put_record(const std::string &id, const StorageRecord &r
     }
     std::error_code ec;
     if (!atomic_write_text(json_path, text.value(), ec)) {
-        return Result<void>{make_error(ErrorCode::StorageIoError, "Failed to write record file: " + ec.message())};
+        return Result<void>{make_error_raw(ErrorCode::StorageIoError, "Failed to write record file: " + ec.message())};
     }
     return Result<void>{};
 }
@@ -332,30 +339,33 @@ auto FilesystemBackend::put_record(const std::string &id, const StorageRecord &r
 auto FilesystemBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     if (!open_) {
         return Result<StorageRecord>{
-            make_error(ErrorCode::StorageBackendUnavailable, "Filesystem backend not opened: " + id)};
+            make_error_raw(ErrorCode::StorageBackendUnavailable, "Filesystem backend not opened: " + id)};
     }
     const auto enc = b64url_encode(id);
     const auto json_path = root_ / (enc + ".json");
 
     std::error_code ec;
     if (!std::filesystem::exists(json_path, ec)) {
-        return Result<StorageRecord>{make_error(ErrorCode::StorageRecordNotFound, "Record file does not exist: " + id)};
+        return Result<StorageRecord>{
+            make_error_raw(ErrorCode::StorageRecordNotFound, "Record file does not exist: " + id)};
     }
 
     std::ifstream f(json_path, std::ios::binary);
     if (!f) {
-        return Result<StorageRecord>{make_error(ErrorCode::StorageIoError, "Failed to open record file: " + id)};
+        return Result<StorageRecord>{make_error_raw(ErrorCode::StorageIoError, "Failed to open record file: " + id)};
     }
     std::stringstream ss;
     ss << f.rdbuf();
 
     auto parsed = json::parse(ss.str());
     if (!parsed) {
-        return Result<StorageRecord>{make_error(ErrorCode::StorageRecordCorrupt, "Record JSON parse failed: " + id)};
+        return Result<StorageRecord>{
+            make_error_raw(ErrorCode::StorageRecordCorrupt, "Record JSON parse failed: " + id)};
     }
     const json::Value &env = parsed.value();
     if (!env.is_object()) {
-        return Result<StorageRecord>{make_error(ErrorCode::StorageRecordCorrupt, "Record structure invalid: " + id)};
+        return Result<StorageRecord>{
+            make_error_raw(ErrorCode::StorageRecordCorrupt, "Record structure invalid: " + id)};
     }
 
     StorageRecord rec;
@@ -363,13 +373,16 @@ auto FilesystemBackend::get_record(const std::string &id) -> Result<StorageRecor
     rec.type = env.as_or<std::string>("type", "");
     rec.version = static_cast<std::uint32_t>(env.as_or<std::int64_t>("version", 1));
     const auto enc_str = env.as_or<std::string>("encoding", "json");
-    rec.encoding = enc_str == "binary" ? StorageEncoding::Binary : StorageEncoding::Json;
+    rec.encoding = enc_str == "binary"   ? StorageEncoding::Binary
+                   : enc_str == "sealed" ? StorageEncoding::Sealed
+                                         : StorageEncoding::Json;
     rec.mtime = ms_to_mtime(env.as_or<std::int64_t>("mtime", 0));
 
-    if (rec.encoding == StorageEncoding::Binary) {
+    if (rec.encoding != StorageEncoding::Json) {
         const auto bin_path = root_ / (enc + ".bin");
         if (!std::filesystem::exists(bin_path, ec)) {
-            return Result<StorageRecord>{make_error(ErrorCode::StorageRecordCorrupt, "Binary sidecar missing: " + id)};
+            return Result<StorageRecord>{
+                make_error_raw(ErrorCode::StorageRecordCorrupt, "Binary sidecar missing: " + id)};
         }
         // 与 image::read_file_bytes 同理：POSIX 下打开目录会成功、读取时才报 EISDIR，而
         // libstdc++ 的 basic_filebuf::underflow 对此无条件抛 ios_base::failure（不看流异常
@@ -378,17 +391,19 @@ auto FilesystemBackend::get_record(const std::string &id) -> Result<StorageRecor
         std::error_code dir_ec;
         if (std::filesystem::is_directory(bin_path, dir_ec)) {
             return Result<StorageRecord>{
-                make_error(ErrorCode::StorageIoError, "Binary sidecar is not a regular file: " + id)};
+                make_error_raw(ErrorCode::StorageIoError, "Binary sidecar is not a regular file: " + id)};
         }
         std::ifstream bf(bin_path, std::ios::binary);
         if (!bf) {
-            return Result<StorageRecord>{make_error(ErrorCode::StorageIoError, "Failed to open binary sidecar: " + id)};
+            return Result<StorageRecord>{
+                make_error_raw(ErrorCode::StorageIoError, "Failed to open binary sidecar: " + id)};
         }
         std::string content;
         try {
             content.assign(std::istreambuf_iterator<char>(bf), std::istreambuf_iterator<char>{});
         } catch (const std::ios_base::failure &) {
-            return Result<StorageRecord>{make_error(ErrorCode::StorageIoError, "Failed to read binary sidecar: " + id)};
+            return Result<StorageRecord>{
+                make_error_raw(ErrorCode::StorageIoError, "Failed to read binary sidecar: " + id)};
         }
         std::vector<std::byte> bytes(content.size());
         for (std::size_t i = 0; i < content.size(); ++i) {
@@ -402,7 +417,7 @@ auto FilesystemBackend::get_record(const std::string &id) -> Result<StorageRecor
         const json::Value *payload = env.at("payload");
         if (payload == nullptr) {
             return Result<StorageRecord>{
-                make_error(ErrorCode::StorageRecordCorrupt, "JSON record missing payload: " + id)};
+                make_error_raw(ErrorCode::StorageRecordCorrupt, "JSON record missing payload: " + id)};
         }
         rec.payload = *payload;
     }
@@ -411,7 +426,8 @@ auto FilesystemBackend::get_record(const std::string &id) -> Result<StorageRecor
 
 auto FilesystemBackend::remove(const std::string &id) -> Result<void> {
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "Filesystem backend not opened: " + id)};
+        return Result<void>{
+            make_error_raw(ErrorCode::StorageBackendUnavailable, "Filesystem backend not opened: " + id)};
     }
     const auto enc = b64url_encode(id);
     std::error_code ec;
@@ -423,7 +439,7 @@ auto FilesystemBackend::remove(const std::string &id) -> Result<void> {
 auto FilesystemBackend::list() -> Result<std::vector<std::string>> {
     if (!open_) {
         return Result<std::vector<std::string>>{
-            make_error(ErrorCode::StorageBackendUnavailable, "Filesystem backend not opened")};
+            make_error_raw(ErrorCode::StorageBackendUnavailable, "Filesystem backend not opened")};
     }
     std::vector<std::string> ids;
     std::error_code ec;
@@ -439,7 +455,7 @@ auto FilesystemBackend::list() -> Result<std::vector<std::string>> {
     }
     if (ec) {
         return Result<std::vector<std::string>>{
-            make_error(ErrorCode::StorageIoError, "Failed to enumerate directory: " + ec.message())};
+            make_error_raw(ErrorCode::StorageIoError, "Failed to enumerate directory: " + ec.message())};
     }
     return Result<std::vector<std::string>>{std::move(ids)};
 }

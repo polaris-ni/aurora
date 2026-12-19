@@ -99,19 +99,30 @@ struct Constraints {
 
 ### 3.1 Error
 
-`Error`（`core/result.h`）是结构化错误值，字段如下：
+`Error`（`core/result.h`）是结构化错误值，采用紧凑布局（`sizeof(Error) <= 64`），只暴露三个可读字段，其余信息按需派生：
 
-`code`（冻结 slug）、`message`、`suggestion`、`docs`、`where`、`hint`、`code_enum`、`severity`、`domain`、`kind`、`retryable`。
+- 公开字段：`message`（人类可读描述）、`code_enum`（编译期枚举码，默认 `GeneralUnknown`）、`severity`（严重级，表驱动填充，默认 `Error`）。
+- 派生访问器：`code()` 返回表内冻结 slug 的 `std::string_view`（无码为空；未知 slug 保留调用方原文）；`domain()` / `kind()` / `retryable()` 按 `code_enum` 查生成表；`hint()` 返回调用点覆写或表内默认修复提示；`where()` 返回调用点 `文件名:行号` 或显式覆写（按需格式化）。
+- 内部存储：调用点只保存静态文件名指针与行号，可选覆写（`hint` / `where` / 未知 slug）收进按需分配的私有 `Detail`；常见错误不产生额外堆分配。拷贝会克隆 `Detail`，移动后被移走对象回到中性状态。
 
-`domain`（`ErrorDomain`）答「去哪个子系统排查」、`kind`（`ErrorKind`）答「坏了什么、因此下一步做什么」，两轴正交且互不派生；维度定义与取值清单见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §12.3。
+构造入口分工：
 
-其中 `retryable` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`06-app-platform.md`](06-app-platform.md) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
+- `make_error(code, params = {}, hint = {}, loc = std::source_location::current())`：模板路径。按 `errors.toml` 的 `message_tpl` 渲染 `message`，缺占位符参数在 debug 构建触发 `AURORA_ASSERT`（Release 保留占位符原文）；`hint` 非空时覆盖表内默认修复提示；`loc` 记录调用点位置。
+- `make_error_raw(code, message, overrides = {}, loc = std::source_location::current())`：自定义消息路径。调用方给出最终 `message`，其余表元数据照常填充；可选字段经 `ErrorOverrides{.hint, .where}` 具名传入，空 `hint` 回退表默认值，空 `where` 回退调用点 `文件名:行号`。两者分离，避免自定义消息与模板参数混传到同一重载产生歧义或静默丢参。
+
+`find_error_by_slug(slug)` 通过生成期按 slug 排序的索引表做 O(log N) 查找并返回对应的 `const ErrorMeta*`（未知返回 `nullptr`）；`Diagnostics` 的 code 元数据注入与 `explain_diagnostic()` 均走该入口，不再线性扫描 `AURORA_ERROR_TABLE`。
+
+`domain()`（`ErrorDomain`）答「去哪个子系统排查」、`kind()`（`ErrorKind`）答「坏了什么、因此下一步做什么」，两轴正交且互不派生；维度定义与取值清单见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §12.3。
+
+其中 `retryable()` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`06-app-platform.md`](06-app-platform.md) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
+
+`Error::to_json()` 输出单行 JSON，字符串字段做完整 RFC 8259 转义（引号、反斜杠与全部控制字符，与 `json::dump` 共用实现）；`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 恒输出，`where` / `hint` 非空才输出；不再输出 `suggestion` / `docs`。
 
 错误码的**单一声明源**是 [`errors.toml`](../errors.toml)，由 `tools/gen/gen_error_codes.cpp` 生成 `error_codes.gen.h`、[`ERROR_CATALOG.md`](../ERROR_CATALOG.md) 与 `aurora_api.json`。新增或修改错误码只改 `errors.toml` 后重跑生成器，不手改产物。
 
 ### 3.2 Result\<T\>
 
-`Result<T>`（`core/result.h`）是值语义的成功/失败二选一，构造 `Result(T value)` 与 `Result(Error err)` 均为隐式。
+`Result<T>`（`core/result.h`）是值语义的成功/失败二选一，构造 `Result(T value)` 与 `Result(Error err)` 均为隐式。`Result<T>` 与 `Result<void>` 均为类级 `[[nodiscard]]`：调用方必须检查返回值，确需显式丢弃时写 `(void)` 并注明理由。
 
 | 成员 | 签名 |
 |:---|:---|
@@ -119,9 +130,14 @@ struct Constraints {
 | `operator bool` | `explicit operator bool() const`（无 `[[nodiscard]]`，`result.h`） |
 | `error()` | `[[nodiscard]] auto error() const -> const Error&`（`result.h`） |
 | `value()` | `const T&` 与 `T&` 两个重载（`result.h`） |
-| `unwrap()` | `[[nodiscard]] auto unwrap() const -> T`（`result.h`） |
+| `unwrap()` | `[[nodiscard]] auto unwrap() const & -> T`（失败抛 `ErrorException`，携带 Error 拷贝）与 `[[nodiscard]] auto unwrap() && -> T`（失败 move Error，成功 move 出值，支持 move-only `T`） |
+| `value_or()` | `[[nodiscard]] auto value_or(T fallback) const & -> T` 与 `&& -> T`（成功取值 / move，失败回退） |
+| `operator*()` | `[[nodiscard]] auto operator*() const & -> const T&` / `& -> T&` / `&& -> T&&`（失败抛 `std::bad_variant_access`） |
+| `operator->()` | `[[nodiscard]] auto operator->() const -> const T*` / `-> T*`（失败抛 `std::bad_variant_access`） |
 
-`Result<void>` 为特化（`result.h`），提供 `ok()` / `error()` / `operator bool`，**不提供** `value()` 与 `unwrap()`。
+失败态调用 `unwrap()` 抛 `ErrorException`（`core/result.h`，继承 `std::runtime_error`）：`what()` 等于 `Error::message`，`error()` 返回完整的 `const Error&`，既有 `catch (const std::runtime_error&)` 保持兼容；`unwrap()` 仅用于不可恢复场景，业务边界仍以 `ok()` 分支处理。
+
+`Result<void>` 为特化（`result.h`），提供 `ok()` / `error()` / `operator bool`，**不提供** `value()` 与 `unwrap()`。成功态调用 `Result<void>::error()` 属契约违例：debug 构建触发 `AURORA_ASSERT`，Release 返回默认构造 `Error`（调用方只应在 `!ok()` 分支读取）。
 
 `Result<T>` 是成功/失败二态的唯一载体，公共 API 一律返回它；不再提供第二套等价的二态包装类型——同义并存只会让读者在两条出口间做无谓选择。
 
@@ -129,12 +145,12 @@ struct Constraints {
 
 ### 3.3 使用约定
 
-失败是值，不是异常：涉及外部输入（反序列化、文件、构造工厂）的函数返回 `Result<T>`，调用方必须先判 `ok()` 再取 `value()`。
+失败是值，不是异常：涉及外部输入（反序列化、文件、构造工厂）的函数返回 `Result<T>`，调用方必须先判 `ok()` 再取 `value()`。构造错误优先用表模板 `make_error(code, params)`；需要调用方拼接最终 message（如附带路径或底层库原文）时用 `make_error_raw(code, message, ErrorOverrides{...})`，不要为了覆写 message 绕过表元数据。`unwrap()` / `operator*()` / `value_or()` 属不可恢复或兜底场景的便捷入口，业务边界仍应显式分支处理 `Error`。
 
 ```cpp
 auto restored = au::serialization::from_json(json);
 if (!restored.ok()) {
-    au::Diagnostics::report(restored.error().message, "main.cpp", restored.error().code);
+    au::Diagnostics::report(restored.error());
     return;
 }
 auto widget = restored.value();
@@ -146,23 +162,13 @@ auto widget = restored.value();
 
 ### 4.1 Diagnostic
 
-`Diagnostic`（`core/diagnostics.h`）是库在「输入非法 / 部分代码缺失」时产出的结构化记录，而非崩溃或白屏。
+`Diagnostic`（`core/diagnostics.h`）是库在「输入非法 / 部分代码缺失」时产出的结构化记录，而非崩溃或白屏。它直接继承 `Error`（`struct Diagnostic final : Error`），不再声明独立字段：
 
-| 字段 | 说明 |
-|:---|:---|
-| `severity` | 与 `Error::severity` 对齐的 `ErrorSeverity`（默认 `Warning`） |
-| `domain` | 与 `Error::domain` 对齐的 `ErrorDomain`（默认 `General`） |
-| `kind` | 与 `Error::kind` 对齐的 `ErrorKind`（默认 `Internal`） |
-| `message` | 人类可读描述 |
-| `where` | 位置（`file:line` 或控件类型） |
-| `code` | 机器可读 slug（可为空） |
-| `code_enum` | 与 `code` 对应的 `ErrorCode`（无码时 `GeneralUnknown`） |
+- 默认构造：仅把 `severity` 设为 `Warning`，其余元数据取零值哨兵 `ErrorCode::GeneralUnknown` 那一行的中性值（`General` / `Internal`），不引入第三种 `(domain, kind)` 组合。
+- `Diagnostic(const Error&)` / `Diagnostic(Error&&)`：由结构化错误构造，保留 `message` / `code` / `where` / `hint` / `severity` 与全部表驱动元数据。
+- 序列化直接继承 `Error::to_json()`（统一键面，不再有单独的 `to_json_line()`）；字段读取使用 `Error` 的公开字段与派生访问器。
 
-默认值恒等于零值哨兵 `ErrorCode::GeneralUnknown` 那一行的表元数据，故默认构造的 `Diagnostic` 不引入第三种 `(domain, kind)` 组合。
-
-修复指引只有一个来源：[`errors.toml`](../errors.toml) 的 `hint`，经 `explain_diagnostic()` 出码。诊断记录**不携带**独立的修复载荷——库只上报错误信息与机器码，代调用方决定怎么修会把「库知道你的代码」这一不存在的前提写进契约。
-
-`Diagnostic::to_json_line()` 输出 JSON 行，供工具链消费（键：`severity` / `domain` / `kind` / `message`，`where` / `code` 非空才输出）。`severity_str()` / `domain_str()` / `kind_str()` 供遗留代码与测试按字符串比较，新代码应直接用枚举比较（`DiagnosticSeverity` 别名仍标 `[[deprecated]]`）。
+修复指引只有一个来源：[`errors.toml`](../errors.toml) 的 `hint`（或 `Error` 携带的调用点覆写），经 `explain_diagnostic()` 出码。诊断记录**不携带**独立的修复载荷——库只上报错误信息与机器码，代调用方决定怎么修会把「库知道你的代码」这一不存在的前提写进契约。
 
 ### 4.2 Diagnostics 收集器
 
@@ -170,9 +176,10 @@ auto widget = restored.value();
 
 | 方法 | 说明 |
 |:---|:---|
-| `report(message, where, code, is_degraded)` | 上报一条诊断。元数据由 `code` 对应的错误码表驱动注入；`code` 为空时退化为 `Warning` / `General` / `Internal`，并由 `is_degraded` 决定日志级别（`degraded` → `Error`，否则 `Warn`） |
-| `warn(message, where, code)` | 便捷：普通警告 |
-| `degraded(message, where, code)` | 便捷：降级渲染。严格模式下升级为硬失败 |
+| `report(message, where, code, is_degraded)` | 字符串路径：上报一条诊断。元数据由 `code` 经 `find_error_by_slug()` 表驱动注入，未知 slug 保留原文；`code` 为空或未知且无表项时退化为 `Warning` / `General` / `Internal`，并由 `is_degraded` 决定日志级别（`degraded` → `Error`，否则 `Warn`） |
+| `report(error, is_degraded)` | 结构化路径：保留 `Error` 的 `message` / `code` / `where` / `hint` / `severity` 与派生元数据；仅当 `code_enum == GeneralUnknown` 时按 `is_degraded` 退化 severity。与字符串路径共用内部收尾入口 `record()` |
+| `warn(message, where, code)` / `warn(error)` | 便捷：普通警告（字符串或结构化 `Error` 重载） |
+| `degraded(message, where, code)` / `degraded(error)` | 便捷：降级渲染（字符串或结构化 `Error` 重载）。严格模式下升级为硬失败 |
 | `take()` | 取出并清空累计诊断（测试 / 工具用） |
 | `count()` | 当前累计诊断数 |
 | `get_last_diagnostics()` | 最近诊断环形缓冲（上限 `AURORA_RECENT_CAP` = 64） |
@@ -338,7 +345,9 @@ btn.set_on_click(au::TODO("handle_click"));   // 编译通过，运行时留可�
 - `set_stable_key` / `set_labelled_by` 同样「未声明不写键」，键名 `stable_key` / `labelled_by` 随基类 props 往返（可过 `to_json` / `from_json`）；`set_stable_key` 不动名字故不上报事件，`set_labelled_by` 变化上报 `NameChanged`。名字跟随的失效面：目标改名 ⇒ 引用者的 `name` 随之变化，`TreeDiff` 对**两侧节点各报一次** `FieldChange::Name`（判据在 `utest_a11y_diff.referenced_label_rename_propagates_name_to_dependent`）。
 - **动态性的边界（如实申报）**：名字跟随发生在「下一次语义树投影」，而投影是拉取式惰性的（事件只 `mark_dirty()`）。`Text::content` 等控件自带文案的变化**不上报** a11y 事件，故若一帧内再无其他脏源，读屏读到的仍是旧名。要即时跟随，请用 `set_accessibility_label()` 改标签源（上报 `NameChanged`）或让目标随任一已接线事件（取值 / 焦点 / 结构变化）一起更新。
 
-**剩余缺口（如实申报）**：`set_labelled_by` 的**关系对象**只在 Windows UIA（`UIA_LabeledByPropertyId`，真机判据见 `tools/verify/win32_ua_live_probe.cpp` #21）与浏览器 ARIA（`aria-labelledby` IDREF）两桥投影；Linux AT-SPI 的 `GetRelationSet` 仍申报为空——其 `(ii)` 索引对须由 a11y 注册表分配的应用序号推出，属独立增量。名字本身在三桥一致（语义树内已解析完毕），故 Linux 读屏念到的仍是目标标签文案，缺的只是「由 … 标注」这条可导航关系。
+**三桥投影口径**：`set_labelled_by` 的关系对象在三条平台桥**均已投影**——Windows UIA（`UIA_LabeledByPropertyId`，真机判据见 `tools/verify/win32_ua_live_probe.cpp` #21）、浏览器 ARIA（`aria-labelledby` IDREF）、Linux AT-SPI（`GetRelationSet` 的 `LABELLED_BY` 与 `LABEL_FOR` 两项，签名 `a(ua(so))`）。两向都投影：**前向** `LABELLED_BY`（引用方 → 目标）取 `labelled_by_id` 对应的对象路径；**反向** `LABEL_FOR`（目标 → 引用方）由折算层在快照同步时建的目标 → 引用方索引应答，不逐查询全树扫描。同一关系按类型聚成一行，类型升序（反向 1 在前、前向 2 在后），多个引用方聚成一行多目标。
+
+名字与关系共用同一判据 `labelled_by_id`，故不会出现「名字跟随了但关系说没有」的分叉。一处平台差异：AT-SPI 折算会裁剪装饰节点（`!is_control && !is_content`），没有可解析对象路径的节点不参与关系——前向看目标是否被裁剪、反向看引用方是否被裁剪，涉及它的那一侧整条不投影（投影出去就是客户端无法解析的坏链）；此时引用方的 `name` 仍是目标的文案，只是失去「由 … 标注」这条可导航边。
 
 **事件通道（两条并列，互不覆盖）。** 事件处理器在 `accessibility.h` 内是**进程级单槽**（`current_accessibility_event_handler()`，宿主用）；桥另经 `detail::a11y_broadcast_hook` 独立接收同一批事件。两条通道**并列**而非链式：宿主处理器永远被调用，桥广播独立生效，安装顺序无关（历史上「保存旧处理器 + 链式包裹」会让先安装者失效）。另有第三条并列通道 `detail::a11y_widget_destroy_hook`：控件实例销毁前**带上其指针**广播一次，供桥判定「我缓存的根是不是没了」（语义树事件只能给出宿主容器，无法承载这一判定）。
 
@@ -410,7 +419,7 @@ auto node = au::find_node_by_path(root, path);  // widget/inspect.h，位于 aur
 
 **主线程队列与值班租约**（`core/main_queue.h` 的 `MainQueue`，不变量）
 
-跨线程回投只有一个进程级队列：全静态门面，队列、值班位、世代计数与唤醒通道同址同锁，「投进谁家队列」与「叫谁起床」不再由安装者决定。消费权经 `on_duty(wake)` 领取 RAII 租约 `Lease`；同一时刻至多一个循环在岗，CAS 只拒**并发**（归还后重入的循环可再次领取，覆盖 WASM `raf_tick` 后重跑 `run()` 的形态）。
+跨线程回投只有一个进程级队列：全静态门面，队列、值班位、世代计数与唤醒通道同址同锁，「投进谁家队列」与「叫谁起床」不再由安装者决定。世代号与打烊标记在锁内判定并落值、以原子发布，`current_epoch()` / `is_closing()` 免锁读取（发起路径不必为读这两个标量各加一次锁）。消费权经 `on_duty(wake)` 领取 RAII 租约 `Lease`；同一时刻至多一个循环在岗，CAS 只拒**并发**（归还后重入的循环可再次领取，覆盖 WASM `raf_tick` 后重跑 `run()` 的形态）。
 
 - **世代号**：`on_duty` 成功时单调分配（自 1 起，永不重置 / 复用 / 回退）。`current_epoch()` 是值班世代的全函数——在岗返回当前世代号，否则恒为 `0`；`has_on_duty()` 只是该式的可读别名，判据单源。接受判据（与入队原子）：`current_epoch() != 0 && (expected_epoch == 0 || expected_epoch == current_epoch())`。三条推论：打烊期一切投递（含代际无关的网络 / 协程）拒绝；重入 run 领到更大的新世代 ⇒ 上一世在途任务拒绝；同世在途任务放行。`expected_epoch == 0` 是「代际无关」哨兵，发起时捕获世代的追踪任务恒为 ≥1。
 - **两相失败**：**发起时**（`au::async` / `Task<T>::then`）按时间相三分——在岗 ⇒ 正常发起并捕获本世世代；打烊窗口（`is_closing()`）⇒ **出生即取消**（不排工，立即返回 `is_cancelled()` 的 Task，`then` 恒不执行、`on_cancel` 登记即触发）；其余无值班 ⇒ 纯编程错误，经 `on_contract_violation` 硬失败（FATAL 日志 + 默认 terminate，与线程局部 strict 开关无关，故 worker 线程上的违规同样被拦）。**落地时**（`MainQueue::post` / `try_post`）无值班或世代失配 ⇒ 合法生命周期事实：不投递、不 terminate，记 ERROR 诊断并累加 `dropped_count()`；`post` 返回 void（失败无可行动作），契约边界需要失败知识处走 `try_post`（返回 false，且不触发失败处理器）。**不存在「空槽就地执行」的回退**——旧语义会让回调在 worker 线程写 `State`，正是本机制要根除的跨线程写入。
@@ -509,6 +518,11 @@ JSON 库的全量依赖。四条边界约束：
 `is_string()` / `is_array()` / `is_object()`，外加合成谓词 `is_number()`（Int ∪ UInt ∪ Double ∪
 RawNumber）与 `is_integer()`（Int ∪ UInt）。
 
+**对象键查找是线性扫描，不加并行键索引**：`Object` 是公共类型别名（`std::vector<std::pair<std::string, Value>>`），
+调用方可直接构造、持有并按 `std::vector` 语义改动它；任何旁挂索引都会与别名的可写语义脱钩（经别名改键时
+索引不更新），而把别名换成带索引的类型属公共 API 变更。本层对象是描述符 / 属性表一类小对象（十余键），
+线性扫描的常数与缓存局部性优于哈希查找；插入序仍是序列化与 `diff` 的唯一顺序依据。
+
 ### 9.3 读出口三族
 
 | 族 | 入口 | 缺失 / 类型不符时的行为 |
@@ -583,6 +597,11 @@ struct ParseOptions {
 | 空输入 / 仅空白 | 拒绝 |
 | 嵌套深度超限 | `json-depth-exceeded` |
 
+**字符串零拷贝**：无转义的字符串（常态）直接以输入文本的视图交出，不再逐字节搬进复用缓冲；遇到
+`\` 才把已扫描前缀整体搬入缓冲并走解码路径。两条路径对未闭合、控制字符与 UTF-8 序列的校验、以及
+交出内容逐字节一致（`tests/unit/utest_json.cpp` 的 `parses_unescaped_strings_without_rebuilding_them`
+锚定内容、键序与 dump 文本）。
+
 **数字分派（三判别 + 保真）**：整数字面量先试 `int64`、再试 `uint64`，两者皆溢出则存为
 `RawNumber`；小数字面量经 `std::from_chars` 解析为 `double`，若域外（如 `1e999`）或
 `std::to_chars` 最短往返与原文不一致（忽略符号、小数点、指数与前后零后比对）则同样存为
@@ -608,6 +627,7 @@ auto dump_into(const Value &v, std::string &out, DumpOptions opts = {}) -> Resul
   不宽容转 `null`；
 - 转义：`"` 与 `\` 必转，`< 0x20` 控制字符转 `\u00XX`，`/` 不转；`ensure_ascii` 时非 ASCII 转
   `\uXXXX`（BMP 之外经代理对）；
+- 字符串写入按「无需转义的连续字节」整段追加（非逐字节 `push_back`），输出与逐字节写法逐字节一致；
 - `dump_into` 复用调用方缓冲，供响应帧热路径避免每帧分配。
 
 ### 9.8 错误码
@@ -689,7 +709,8 @@ class SaxHandler {
   停止解析并返回**成功**——这是消费者的决定而非错误。DOM 路径的装配器恒返回 `true`，故 DOM 出口
   永不触发该分支。
 - **视图仅在回调期间有效**：`on_string` / `on_object_key` / `on_raw_number` 收到的 `string_view`
-  别名引擎内部的可复用缓冲，下一次回调即被覆写；需要留存必须自行拷贝。
+  在无转义时**别名输入文本**，含转义时别名引擎内部的可复用缓冲（下一次回调即被覆写）；两种情况都
+  只保证回调期间有效，需要留存必须自行拷贝。
 - **失败口径与 DOM 出口逐字一致**：非法文档的 `Error`（code / message）与 `parse` 完全相同，由
   `tests/unit/utest_json_sax.cpp` 对同一批非法输入逐字比对 message 守住。
 
@@ -711,6 +732,9 @@ class SaxHandler {
 | `find_pointer`（const / 非 const 重载） | 只读寻址。命中返回子值指针；未命中返回 `nullptr` |
 | `resolve_for_write` | 写路径寻址：**自动补齐缺失的中间容器**，返回可写槽位 |
 | `erase_pointer` | 删除末段所指成员；成功时 `bool` 表示**是否命中**（未命中不是错误） |
+
+段查找不做无谓拷贝：不含 `~` 的段（常态）直接以视图查键，含 `~` 时才构造反转义副本；`erase_pointer`
+单趟切段定位父容器，不预先收集全部段。
 
 **路径语法**：段以 `/` 分隔（`"/a/0/b"`）；**空串指向 `root` 自身**；段内 `~1` 还原为 `/`、`~0`
 还原为 `~`。**非空且不以 `/` 开头即语法非法**——不存在「相对路径」或省略前导斜杠的宽容形式。
@@ -942,7 +966,7 @@ initial bias 72 / initial n 0x80，前缀 `xn--`、定界符 `-`。
 - **格式 ID 是小写字符串，显式入参，不做内容嗅探**：格式与线上包装的对应是精确的——`AURORA_COMPRESS_FORMAT_GZIP` = RFC 1952 包装、`AURORA_COMPRESS_FORMAT_ZLIB` = RFC 1950 包装、`AURORA_COMPRESS_FORMAT_DEFLATE` = RFC 1951 裸 DEFLATE。内置三格式经头文件预定义常量暴露（先例：`net/detail/http_encoding.h` 的 `AURORA_HTTP_ACCEPT_ENCODING`）；自定义格式（zstd / brotli / 应用私有 ID）由应用自选字符串注册。格式 ID 按字节精确匹配、大小写敏感：拼错的 ID 在运行期落 `compression-unavailable` 且 detail 点名（诚实失败，不静默回落）。HTTP 的 `Content-Encoding: deflate` 名义上是 zlib 格式但存在历史服务器发裸流的歧义，该歧义的消解（先试 zlib、失败回落裸流）属 HTTP 层编排，不进本通用 API。
 - **实现可替换、注册即用**：全部入口经 `CompressionCodecRegistry` 按格式 ID 分派；`register_codec` 为**覆盖语义**（同格式 ID 后注册者替换先注册者，内置 wuffs 实现即被覆盖对象），`unregister_codec` 清除覆盖并回落内置（若有）——注销即回默认态，测试隔离因此确定。编解码器只写流式解压即自动获得一次性入口（框架派生）；编解码器方法返回的错误原样透传（不包装、不改码）。
 - **解压炸弹防护双层**：实现层收到的 `DecompressOptions::max_output_bytes` 即产出上限，实现应自行止步（CPU 视角不白烧）；框架层再以计数装饰器兜底——越限即止交并落 `compression-output-too-large`，不依赖实现是否自觉。限额的单一事实源是 `DecompressOptions`，装饰器是兜底而非第二真源；是否注入限额由各消费面决定，HTTP 流式入口在未显式设定 `max_decompressed_bytes()` 时逐层不限。
-- **注入路径恒在**：`AURORA_ENABLE_COMPRESSION`（默认 ON）只门控内置 wuffs 编解码器的**注册**；编解码器抽象、注册表与自由函数恒编入——关闭宏的构建里注册自定义编解码器即可用（诚实降级不静默把压缩字节当明文交出）。
+- **内置实现恒在、可替换**：内置 wuffs 编解码器随库恒编入并注册三族格式槽，编解码器抽象、注册表与自由函数同样恒在；应用经注册表按格式 ID 覆盖或新增实现即可（失败时诚实报错，不静默把压缩字节当明文交出）。
 
 ### 12.2 接口契约
 
@@ -951,9 +975,9 @@ initial bias 72 / initial n 0x80，前缀 `xn--`、定界符 `-`。
 - `class Decompressor`（抽象基类）：`push` / `finish` 流式契约与逐字语义不变（const 限定、可空跨段、单条流作用域）；实例经 `unique_ptr` 持有，moved-from 即空指针（经其调用属调用方用法错误，库不设「已移动」状态）。push-after-finish 落 `compression-data-corrupt`、finish 幂等由注册表交出的装饰器**统一收口**，编解码器实现可免于自行维护流态。经基类指针删除，析构虚。
 - `DecompressSink`：解压产物消费回调（`std::function<void(std::span<const char>)>`），同步调用，不得在回调内再驱动同一实例。
 - `CompressOptions{level}`：单旋钮 `optional<int>`，nullopt = 实现自定义默认，数值语义由实现定义（如 zlib 0–9 / zstd 1–22），框架只透传不解释——不为猜测中的编码器预造旋钮阵。
-- `CompressionCodecRegistry`（进程单例，`instance()` 首次访问按宏懒注册内置三族）：内置 + 覆盖两张表、互斥量护槽位、全部方法 const（与 `ImageCodecRegistry` 同形态）；分派时锁内取 `shared_ptr` 副本、锁外调用实现——不在持锁期间运行实现方代码，与实现内重入注册也不会互锁。`registered()` 诊断列表逐格式给出当前生效实现（覆盖优先），条目形态 `RegisteredCodec{format, name}`，按格式 ID 字典序。
+- `CompressionCodecRegistry`（进程单例，`instance()` 首次访问即注册内置三族）：内置 + 覆盖两张表、互斥量护槽位、全部方法 const（与 `ImageCodecRegistry` 同形态）；分派时锁内取 `shared_ptr` 副本、锁外调用实现——不在持锁期间运行实现方代码，与实现内重入注册也不会互锁。`registered()` 诊断列表逐格式给出当前生效实现（覆盖优先），条目形态 `RegisteredCodec{format, name}`，按格式 ID 字典序。
 - 自由函数 `register_codec` / `unregister_codec` / `compress` / `decompress` / `create_decompressor`：一行转调单例同名方法，第一参数均为格式 ID；一次性 `decompress` 在框架侧由流式派生（create → push 全量 → finish 收集），语义与流式逐字等价。
-- 不可用口径分两种 detail（码同为 `compression-unavailable`）：格式无任何编解码器 → 点名格式 ID（宏关闭的构建追加内置缺席成因字样）；有编解码器但 `can_compress()` 为假 → 点名实现名与缺失的方向（由注册表压缩分派前预检产生）。
+- 不可用口径分两种 detail（码同为 `compression-unavailable`）：格式无任何编解码器 → 点名格式 ID；有编解码器但 `can_compress()` 为假 → 点名实现名与缺失的方向（由注册表压缩分派前预检产生）。
 
 ### 12.3 wuffs 驱动口径（跨轮协程）
 
@@ -964,4 +988,4 @@ initial bias 72 / initial n 0x80，前缀 `xn--`、定界符 `-`。
 - 公共头只依赖标准库与 `core/result.h`；wuffs 只在实现 `src/aurora/core/compression.cpp` 出现（对齐 `core/image.cpp` 桥接编解码器的先例），`tools/check/check_core_layer_boundary.py` 守护头层不反向依赖。
 - 头随伞头 `aurora/aurora.h` 收录；压缩格式已非枚举，`tools/include/known_enums.h` 与 `tests/integration/itest_known_enums.cpp` 相应移除 `CompressionFormat` 登记（格式 ID 走字符串，不进 `aurora_api.json` 的 `enums` 段）。
 - 错误码三枚（`codespec/errors.toml` 登记 → 生成 `error_codes.gen.h` 与 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)）：`compression-data-corrupt`（流损坏 / 截断 / trailing garbage）、`compression-output-too-large`（越 `max_output_bytes`）、`compression-unavailable`（格式无注册实现——detail 点名 ID；或注册实现不支持该方向——detail 点名实现与方向）。
-- 回归 `utest_core_compression` 按用例分腿（TEST-R6 纪律两腿逐名可比）：**注册表契约用例双腿实跑**——三枚常量取值、路由与调用计数、覆盖 / 注销回落、方向独立、未知格式与大小写敏感口径、框架护栏对不限额桩兜底、一次性与流式对拍、装饰器流态收口、诊断列表、压缩预检 detail、宏宏观数值（体内分岔）；**内置 golden 用例仅宏开腿实跑**——三格式小载荷逐值往返、截断与中部损坏落 corrupt、炸弹上限差一字节即拒（等于即放）、流式逐字节喂入对拍且大产物经 Sink 多段交出（三格式大载荷各一遍）、trailing garbage、finish 后再 push、finish 幂等、`compress` 恒 unavailable、空输入落 corrupt、覆盖 gzip 槽后改走桩且注销逐字节回落内置。
+- 回归 `utest_core_compression`（压缩能力随库恒编入，全部用例实跑）：**注册表契约**——三枚常量取值、路由与调用计数、覆盖 / 注销回落、方向独立、未知格式与大小写敏感口径、框架护栏对不限额桩兜底、一次性与流式对拍、装饰器流态收口、诊断列表、压缩预检 detail、内置三槽恒注册；**内置 golden**——三格式小载荷逐值往返、截断与中部损坏落 corrupt、炸弹上限差一字节即拒（等于即放）、流式逐字节喂入对拍且大产物经 Sink 多段交出（三格式大载荷各一遍）、trailing garbage、finish 后再 push、finish 幂等、`compress` 恒 unavailable、空输入落 corrupt、覆盖 gzip 槽后改走桩且注销逐字节回落内置。

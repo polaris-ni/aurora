@@ -83,7 +83,7 @@ auto Win32MenuBarBridge::install(const std::vector<menu_bar_translate::FlatMenuI
 auto Win32MenuBarBridge::build_menu(const std::vector<menu_bar_translate::FlatMenuItem> &items) -> Result<void> {
     const HMENU hmenubar = CreateMenu();
     if (hmenubar == nullptr) {
-        return make_error(ErrorCode::NativeMenuInstallFailed, "CreateMenu failed");
+        return make_error_raw(ErrorCode::NativeMenuInstallFailed, "CreateMenu failed");
     }
     // submenu_of[i]：项 i 若是子菜单，则记它的弹出 HMENU；其 children 据此挂入。
     std::vector<HMENU> submenu_of(items.size(), nullptr);
@@ -105,7 +105,7 @@ auto Win32MenuBarBridge::build_menu(const std::vector<menu_bar_translate::FlatMe
             const HMENU child = CreatePopupMenu();
             if (child == nullptr) {
                 DestroyMenu(hmenubar);
-                return make_error(ErrorCode::NativeMenuInstallFailed, "CreatePopupMenu failed");
+                return make_error_raw(ErrorCode::NativeMenuInstallFailed, "CreatePopupMenu failed");
             }
             // Win32 把子菜单句柄塞进菜单项 id 字段（MF_POPUP 语义），只能经
             // reinterpret_cast 传递，别无类型安全通路。
@@ -121,7 +121,7 @@ auto Win32MenuBarBridge::build_menu(const std::vector<menu_bar_translate::FlatMe
     }
     if (SetMenu(hwnd_, hmenubar) == 0) {
         DestroyMenu(hmenubar);
-        return make_error(ErrorCode::NativeMenuInstallFailed, "SetMenu failed (invalid window handle?)");
+        return make_error_raw(ErrorCode::NativeMenuInstallFailed, "SetMenu failed (invalid window handle?)");
     }
     // 替换语义：先挂新树，再销毁旧树（旧树已被新 SetMenu 摘离窗口，销毁安全）。
     if (hmenu_ != nullptr) {

@@ -68,7 +68,7 @@ void install_fake_backend(FakeUrlScheme &state) {
         state.last_name = std::string(display_name);
         state.last_path = identity.executable_path;
         if (state.register_fails) {
-            return make_error(ErrorCode::UrlSchemeFailed, state.failure_message);
+            return make_error_raw(ErrorCode::UrlSchemeFailed, state.failure_message);
         }
         return Result<void>{};
     };
@@ -77,7 +77,7 @@ void install_fake_backend(FakeUrlScheme &state) {
         state.last_scheme = std::string(scheme);
         state.last_path = identity.executable_path;
         if (state.unregister_fails) {
-            return make_error(ErrorCode::UrlSchemeFailed, state.failure_message);
+            return make_error_raw(ErrorCode::UrlSchemeFailed, state.failure_message);
         }
         return Result<void>{};
     };
@@ -85,7 +85,7 @@ void install_fake_backend(FakeUrlScheme &state) {
         ++state.owner_calls;
         state.last_scheme = std::string(scheme);
         if (state.owner_fails) {
-            return make_error(ErrorCode::UrlSchemeFailed, state.failure_message);
+            return make_error_raw(ErrorCode::UrlSchemeFailed, state.failure_message);
         }
         return state.owner_value;
     };

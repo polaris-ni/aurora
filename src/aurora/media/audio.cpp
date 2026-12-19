@@ -246,13 +246,13 @@ AudioStreamSourceNode::AudioStreamSourceNode(AudioContext &ctx, std::size_t ring
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-type-reinterpret-cast)
 auto AudioStreamSourceNode::push(std::span<const std::int16_t> pcm, int sample_rate, int channels) -> Result<void> {
     if (sample_rate <= 0 || (channels != 1 && channels != 2) || pcm.size() % static_cast<std::size_t>(channels) != 0) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          std::string("invalid PCM packet (sample_rate/channels/frame alignment)"));
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              std::string("invalid PCM packet (sample_rate/channels/frame alignment)"));
     }
     if (src_rate_ == 0) {
         src_rate_ = sample_rate;
     } else if (src_rate_ != sample_rate) {
-        return make_error(ErrorCode::GeneralInvalidArgument, std::string("stream sample rate changed mid-stream"));
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, std::string("stream sample rate changed mid-stream"));
     }
     const std::size_t in_frames = pcm.size() / static_cast<std::size_t>(channels);
     if (in_frames == 0) {
@@ -857,7 +857,8 @@ auto create_default_device_backend() -> std::unique_ptr<AudioDeviceBackend> {
 // disabled 桩 start 恒 false → create_microphone_source 显式报错，录制不静默降级。
 [[maybe_unused]] auto create_default_capture_backend() -> std::unique_ptr<AudioCaptureBackend> {
 #ifdef AURORA_PLATFORM_WASM
-    return std::make_unique<WebAudioCaptureBackend>();  // 采集未接线（见 audio_webaudio.h 申报）
+    return std::make_unique<WebAudioCaptureBackend>();  // 采集已接线（getUserMedia 异步授权口径见 audio_webaudio.h
+                                                        // 类注）
 #elif defined(AURORA_ENABLE_AUDIO_COREAUDIO)
     return std::make_unique<CoreAudioCaptureBackend>();  // 需宿主声明 NSMicrophoneUsageDescription（见同名头）
 #elif defined(AURORA_ENABLE_AUDIO_ALSA)
@@ -897,7 +898,7 @@ AudioContext::AudioContext(std::unique_ptr<AudioDeviceBackend> device_backend,
 // NOLINTNEXTLINE(bugprone-exception-escape)
 AudioContext::~AudioContext() {
     if (!closed_.load(std::memory_order_acquire)) {
-        close();
+        (void)close();  // 析构期无调用方可回报，按上方注释显式丢弃
     }
 }
 
@@ -937,31 +938,31 @@ auto AudioContext::connect(const std::shared_ptr<AudioNode> &src, const std::sha
         return make_error(ErrorCode::AudioContextClosed, ErrorParams{});
     }
     if (src == nullptr || dst == nullptr) {
-        return make_error(ErrorCode::GeneralInvalidArgument, std::string("null audio node"));
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, std::string("null audio node"));
     }
     if (src.get() == dst.get()) {
-        return make_error(ErrorCode::AudioGraphCycle, std::string("connecting a node to itself"));
+        return make_error_raw(ErrorCode::AudioGraphCycle, std::string("connecting a node to itself"));
     }
     if (!owns_node(src.get()) || !owns_node(dst.get())) {
-        return make_error(ErrorCode::GeneralInvalidArgument, std::string("node not owned by this context"));
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, std::string("node not owned by this context"));
     }
     if (src.get() == destination_.get()) {
-        return make_error(ErrorCode::GeneralInvalidArgument, std::string("destination is a terminal node"));
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, std::string("destination is a terminal node"));
     }
     if (would_cycle(src.get(), dst.get())) {
-        return make_error(ErrorCode::AudioGraphCycle, std::string("connection would create a cycle"));
+        return make_error_raw(ErrorCode::AudioGraphCycle, std::string("connection would create a cycle"));
     }
     const bool exists =
         std::ranges::any_of(edges_, [&](const auto &e) { return e.first == src.get() && e.second == dst.get(); });
     if (exists) {
-        return make_error(ErrorCode::GeneralInvalidArgument, std::string("nodes already connected"));
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, std::string("nodes already connected"));
     }
     if (direct_graph_) {
         apply_connect(src.get(), dst.get());
     } else {
         const std::uint64_t w = cmd_write_.load(std::memory_order_relaxed);
         if (w - cmd_read_.load(std::memory_order_acquire) >= AURORA_COMMAND_RING_CAPACITY) {
-            return make_error(ErrorCode::GeneralUnknown, std::string("audio command queue full; retry"));
+            return make_error_raw(ErrorCode::GeneralUnknown, std::string("audio command queue full; retry"));
         }
         command_ring_[w % AURORA_COMMAND_RING_CAPACITY] =
             GraphCommand{.kind = GraphCommand::Kind::Connect, .src = src, .dst = dst};
@@ -988,7 +989,7 @@ auto AudioContext::disconnect(const std::shared_ptr<AudioNode> &src, const std::
         const std::uint64_t w = cmd_write_.load(std::memory_order_relaxed);
         if (w - cmd_read_.load(std::memory_order_acquire) >= AURORA_COMMAND_RING_CAPACITY) {
             edges_.emplace_back(src.get(), dst.get());  // 回滚 UI 视角
-            return make_error(ErrorCode::GeneralUnknown, std::string("audio command queue full; retry"));
+            return make_error_raw(ErrorCode::GeneralUnknown, std::string("audio command queue full; retry"));
         }
         command_ring_[w % AURORA_COMMAND_RING_CAPACITY] =
             GraphCommand{.kind = GraphCommand::Kind::Disconnect, .src = src, .dst = dst};
@@ -1136,8 +1137,8 @@ auto AudioContext::create_microphone_source() -> Result<std::shared_ptr<AudioMic
     if (!node->capture_->start(std::move(on_pcm))) {
         node->capture_->stop();  // 失败即停采集（stop_calls==1）
         capture_backend_ = std::move(node->capture_);  // 保留后端，避免悬垂；析构时不再重复 stop
-        return make_error(ErrorCode::AudioDeviceUnavailable,  // NOLINT
-                          std::string("audio capture device unavailable or permission denied"));  // NOLINT
+        return make_error_raw(ErrorCode::AudioDeviceUnavailable,  // NOLINT
+                              std::string("audio capture device unavailable or permission denied"));  // NOLINT
     }
     nodes_.push_back(node);
     return node;  // NOLINT

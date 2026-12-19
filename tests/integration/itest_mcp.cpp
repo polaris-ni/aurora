@@ -81,7 +81,20 @@ auto run_mcp_smoke() -> int {
     return std::system(cmd.c_str());
 }
 
-#ifdef AURORA_BUILD_INSPECTOR_SERVER
+#if defined(AURORA_BUILD_INSPECTOR_SERVER) && AURORA_CAP_THREADS && !defined(AURORA_PLATFORM_WASM)
+
+/// @brief pclose / _pclose 的 deleter。
+/// 直接用 `decltype(&pclose)` 作 unique_ptr 的模板实参，会把 glibc 给函数挂的属性也带进
+/// 模板参数，GCC 报 `-Wignored-attributes`（-Werror 下即失败）；独立函数对象规避该形态。
+struct PipeCloser {
+    auto operator()(FILE *pipe) const noexcept -> void {
+#ifdef AURORA_PLATFORM_WINDOWS
+        (void)_pclose(pipe);
+#else
+        (void)pclose(pipe);
+#endif
+    }
+};
 
 /// @brief 每例前后把进程级活动存储与配置清回缺省（Release 下两枚函数是 no-op）。
 class ScopedActivityReset {
@@ -141,12 +154,12 @@ auto run_mcp_batch(const std::string &exe, const std::string &requests) -> std::
     const std::string command = "call \"" + exe + "\" < \"" + input.string() + "\" 2>nul";
     // 测试用意拉起自构建二进制，命令固定且不含外部输入。
     // NOLINTNEXTLINE(bugprone-command-processor)
-    std::unique_ptr<FILE, decltype(&_pclose)> pipe{_popen(command.c_str(), "rb"), &_pclose};
+    std::unique_ptr<FILE, PipeCloser> pipe{_popen(command.c_str(), "rb")};
 #else
     const std::string command = "\"" + exe + "\" < \"" + input.string() + "\" 2>/dev/null";
     // 测试用意拉起自构建二进制，命令固定且不含外部输入。
     // NOLINTNEXTLINE(bugprone-command-processor)
-    std::unique_ptr<FILE, decltype(&pclose)> pipe{popen(command.c_str(), "r"), &pclose};
+    std::unique_ptr<FILE, PipeCloser> pipe{popen(command.c_str(), "r")};
 #endif
     AURORA_TEST_REQUIRE(pipe != nullptr);
     std::string output;

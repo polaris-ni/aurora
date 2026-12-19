@@ -106,7 +106,8 @@ auto main() -> int {
         bool fired = false;
         const aurora::KeyCombo first{aurora::ModifierKey::Control | aurora::ModifierKey::Alt, aurora::KeyCode::K};
         const auto handle = registry.add(first, [&fired]() -> void { fired = true; });
-        check(handle.ok(), "add(Ctrl+Alt+K) returns Ok", handle.ok() ? std::string{} : handle.error().code);
+        check(handle.ok(), "add(Ctrl+Alt+K) returns Ok",
+              handle.ok() ? std::string{} : std::string{handle.error().code()});
         check(handle.ok() && handle.value().id != 0U, "handle carries a nonzero id");
         check(registry.count() == 1, "registered count is 1", aurora_verify::format_uint(registry.count()));
 
@@ -144,7 +145,8 @@ auto main() -> int {
         std::size_t added = 0;
         for (const auto &combo : others) {
             const auto result = registry.add(combo, []() -> void {});
-            check(result.ok(), "add " + combo.to_string(), result.ok() ? std::string{} : result.error().code);
+            check(result.ok(), "add " + combo.to_string(),
+                  result.ok() ? std::string{} : std::string{result.error().code()});
             if (result.ok()) {
                 ++added;
             }

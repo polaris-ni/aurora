@@ -51,7 +51,7 @@ namespace {
 /// @param detail 平台侧原因文本（ASCII）。
 /// @return 表驱动 Error。
 auto unreadable(std::string detail) -> Error {
-    return make_error(ErrorCode::NetProxyConfigUnreadable, "detail=system proxy: " + std::move(detail));
+    return make_error_raw(ErrorCode::NetProxyConfigUnreadable, "detail=system proxy: " + std::move(detail));
 }
 
 /// @brief 宽字符配置文本转 UTF-8（WinINet / WinHTTP 的设置一律以 UTF-16 存放）。
@@ -126,7 +126,7 @@ namespace {
 /// @param detail 平台侧原因文本（ASCII）。
 /// @return 表驱动 Error。
 auto unreadable(std::string detail) -> Error {
-    return make_error(ErrorCode::NetProxyConfigUnreadable, "detail=system proxy: " + std::move(detail));
+    return make_error_raw(ErrorCode::NetProxyConfigUnreadable, "detail=system proxy: " + std::move(detail));
 }
 
 /// @brief CF 对象的手动释放器（本文件按非 ARC 的 C++ TU 编译，`Copy`/`Create` 规则须自己收尾）。

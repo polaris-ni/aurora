@@ -160,14 +160,14 @@ using ListenerPointer = std::shared_ptr<detail::ListenerState>;
 /// @param what 操作描述，进 message 便于现场定位。
 /// @return `net-cancelled` 错误。
 auto cancelled_reason(std::string what) -> Error {
-    return make_error(ErrorCode::NetCancelled, std::move(what) + " was cancelled before completion");
+    return make_error_raw(ErrorCode::NetCancelled, std::move(what) + " was cancelled before completion");
 }
 
 /// @brief 构造「句柄已不存在」形态的失败（空态句柄上的成员调用）。
 /// @param what 操作描述。
 /// @return `net-socket-failed` 错误。
 auto no_stream_reason(std::string what) -> Error {
-    return make_error(ErrorCode::NetSocketFailed, std::move(what) + " has no live connection");
+    return make_error_raw(ErrorCode::NetSocketFailed, std::move(what) + " has no live connection");
 }
 
 /// @brief 按登记次序执行一批回调（回调为空则跳过：被移空的槽位不该产生调用）。
@@ -698,7 +698,7 @@ auto StreamTransport::connect(const Endpoint &endpoint, const StreamOptions &opt
     }
 
     if (!state->runtime.ok()) {
-        fail(make_error(ErrorCode::NetRuntimeFailed, std::string{"network runtime could not be initialised"}));
+        fail(make_error_raw(ErrorCode::NetRuntimeFailed, std::string{"network runtime could not be initialised"}));
         return;
     }
     const auto target = endpoint.to_string();
@@ -1097,7 +1097,7 @@ auto StreamListener::bind(const Endpoint &endpoint, int backlog, const StreamOpt
     state->options = options;
     if (!state->runtime.ok()) {
         return Result<StreamListener>{
-            make_error(ErrorCode::NetRuntimeFailed, std::string{"network runtime could not be initialised"})};
+            make_error_raw(ErrorCode::NetRuntimeFailed, std::string{"network runtime could not be initialised"})};
     }
     auto opened = detail::open_nonblocking_listener(endpoint, backlog, options.native);
     if (!opened) {

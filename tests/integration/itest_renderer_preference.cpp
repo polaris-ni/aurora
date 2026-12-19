@@ -71,13 +71,13 @@ AURORA_TEST_CASE(renderer_preference_selects_backend) {
         if (res) {
             AURORA_TEST_CHECK(dynamic_cast<au::D3D11Surface *>(&res.value()->surface()) != nullptr);
         } else {
-            AURORA_TEST_CHECK_EQ(res.error().code, std::string("renderer-unavailable"));
+            AURORA_TEST_CHECK_EQ(res.error().code(), std::string("renderer-unavailable"));
         }
 #else
         // 未编译：必须报错，不得静默降级为 GDI。
         AURORA_TEST_CHECK_FALSE(static_cast<bool>(res));
         if (!res) {
-            AURORA_TEST_CHECK_EQ(res.error().code, std::string("renderer-unavailable"));
+            AURORA_TEST_CHECK_EQ(res.error().code(), std::string("renderer-unavailable"));
         }
 #endif
     }

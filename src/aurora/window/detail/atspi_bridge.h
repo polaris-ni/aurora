@@ -17,10 +17,14 @@
 //    做 TreeDiff 并按 atk-adaptor 发送侧线格式广播；播报经 `on_announcement` 直译。
 //    **余下空位（申报）**：window:* 窗口态事件、Text 细粒度事件
 //    （text-changed/text-caret-moved）、Bounds/Range/Actions 变化（AT-SPI 无规范事件词汇，
-//    客户端重读恒取新值）、关系集与键绑定 —— 均不影响「可见性 + 浏览 + 操作」主链路。
-//    关系集一项补充口径：`set_labelled_by` 的**名字已在本库语义树内解析完毕**，故 Linux 下
-//    读屏念到的仍是目标标签文案（Name 跟随正确）；缺的只是 `GetRelationSet` 里那条
-//    `LABELLED_BY` 关系对象本身（其 `(ii)` 索引对须由注册表分配的应用序号推出，属独立增量）。
+//    客户端重读恒取新值）、键绑定 —— 均不影响「可见性 + 浏览 + 操作」主链路。
+//    关系集口径：`GetRelationSet` 两向都投影（签名 `a(ua(so))`：关系类型 + 目标对象引用）。
+//    **前向** `LABELLED_BY`（类型 2）取语义树解析出的 `labelled_by_id`；**反向** `LABEL_FOR`
+//    （类型 1）由模型在每次快照同步时建的目标 → 引用方索引给出——反关系无法从单节点字段读出，
+//    只能全树反查，故索引随存活表一起重建，查询侧仍是 O(1)。两侧共用同一条裁剪判据：涉及被
+//    AT-SPI 树裁掉的装饰节点时，那一侧整条不投影。
+//    `LABELLED_BY` 与 Name 跟随是两条独立通道：前者供客户端「由 X 标注」导航，后者是读屏念出
+//    的文案，两者共用 `labelled_by_id` 这一判据，故不会出现「名字跟随了但关系说没有」的分叉。
 
 #include "aurora/core/platform.h"
 

@@ -372,7 +372,8 @@ auto WsSession::make_sinks(WsSession *self) -> WsFrameSinks {
     };
 }
 
-auto WsSession::read_loop([[maybe_unused]] std::shared_ptr<WsSession> self) -> CoroTask<void> {
+// NOLINTBEGIN(bugprone-exception-escape): wasm 协程 noexcept 绕过（见 `ws_session.h` 说明）
+auto WsSession::read_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void> {
     // 明文 / TLS 两条流经捕获 shared_ptr 的类型擦除闭包收敛到同一枚 awaiter 型（口径同 `open_stream` 的
     // 「建连并统一读写口」）：闭包持有的是与 `plain_` / `secure_` 同一份连接状态，随本帧存活。
     std::function<CallbackAwaiter<std::size_t>(std::span<char>)> read_one;
@@ -431,9 +432,10 @@ auto WsSession::read_loop([[maybe_unused]] std::shared_ptr<WsSession> self) -> C
         }
         // 喂入成功时 `on_close` 也可能已记下定局事实；下一轮循环开头据此退出。
     }
-}
+}  // NOLINTEND(bugprone-exception-escape)
 
-auto WsSession::write_loop([[maybe_unused]] std::shared_ptr<WsSession> self) -> CoroTask<void> {
+// NOLINTBEGIN(bugprone-exception-escape): wasm 协程 noexcept 绕过（见 `ws_session.h` 说明）
+auto WsSession::write_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void> {
     std::function<CallbackAwaiter<std::size_t>(std::span<const char>)> write_one;
     if (secure_ != nullptr) {
         write_one = [holder = secure_](std::span<const char> data) { return await_write(*holder, data); };
@@ -482,13 +484,14 @@ auto WsSession::write_loop([[maybe_unused]] std::shared_ptr<WsSession> self) -> 
             co_return;
         }
     }
-}
+}  // NOLINTEND(bugprone-exception-escape)
 
-auto WsSession::heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self) -> CoroTask<void> {
+// NOLINTBEGIN(bugprone-exception-escape): wasm 协程 noexcept 绕过（见 `ws_session.h` 说明）
+auto WsSession::heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void> {
     const auto interval = options_.heartbeat_interval.value_or(std::chrono::milliseconds{0});
     const auto pong_window = options_.pong_timeout.value_or(std::chrono::milliseconds{0});
     for (;;) {
-        co_await await_sleep(interval, lifecycle_);
+        (void)co_await await_sleep(interval, lifecycle_);
         if (settled_ || detached_) {
             co_return;
         }
@@ -506,7 +509,7 @@ auto WsSession::heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self)
         if (pong_window.count() <= 0) {
             continue;  // 没给 pong 窗口 = 发 ping 只为让中间设备看到流量，不据它判失联
         }
-        co_await await_sleep(pong_window, lifecycle_);
+        (void)co_await await_sleep(pong_window, lifecycle_);
         if (settled_ || detached_) {
             co_return;
         }
@@ -516,7 +519,7 @@ auto WsSession::heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self)
             co_return;
         }
     }
-}
+}  // NOLINTEND(bugprone-exception-escape)
 
 }  // namespace aurora::net::detail
 

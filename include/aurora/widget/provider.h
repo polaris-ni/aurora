@@ -4,6 +4,7 @@
 #include "aurora/environment/environment.h"
 #include "aurora/environment/media_query.h"
 #include "aurora/i18n/locale.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/state/state.h"
 #include "aurora/theming/theme.h"
 #include "aurora/widget/widget.h"
@@ -36,6 +37,12 @@ template <>
 inline auto provider_type_name<MediaQuery>() -> const char * {
     return "MediaQueryProvider";
 }
+/// @brief `MessageCatalog *` 特化：返回词表作用域 Provider 的类型名。
+/// @return "MessageCatalogProvider"。
+template <>
+inline auto provider_type_name<MessageCatalog *>() -> const char * {
+    return "MessageCatalogProvider";
+}
 
 /// @brief 注入值的类型名（描述符的载荷格）：默认无载荷，未特化的 `T` 发空串。
 ///
@@ -65,6 +72,12 @@ inline auto provider_payload_type<Locale>() -> const char * {
 template <>
 inline auto provider_payload_type<MediaQuery>() -> const char * {
     return "MediaQuery";
+}
+/// @brief `MessageCatalog *` 特化：词表作用域 Provider 的载荷类型名。
+/// @return "MessageCatalog"。
+template <>
+inline auto provider_payload_type<MessageCatalog *>() -> const char * {
+    return "MessageCatalog";
 }
 
 /// @brief 载荷的传入通道显示串：三枚已登记 Provider 同形（注入值只占构造式第一个位置参数）。
@@ -210,5 +223,49 @@ using ThemeProvider = Provider<Theme>;
 using LocaleProvider = Provider<Locale>;
 /// @brief 便捷别名：注入设备度量（specification/07-environment-modifier.md §3.1 / 安卓 MediaQuery）。
 using MediaQueryProvider = Provider<MediaQuery>;
+/// @brief 便捷别名：注入词表作用域（specification/07-environment-modifier.md §6）。
+///
+/// 传入的目录须在子树生命周期内保持有效（`Provider` 只持有指针，不做所有权转移）；
+/// 未注入的子树回落进程级 `default_catalog()`。
+using MessageCatalogProvider = Provider<MessageCatalog *>;
+
+/// @brief 从构建上下文取当前消息目录。
+///
+/// 环境链上有 `MessageCatalogProvider` 注入（且指针非空）时用它，否则回落 `default_catalog()`。
+/// 控件在布局 / 绘制期解析文本一律走本函数，宿主因此可以按子树、按窗口切换词表，
+/// 而不必替换进程级单例。
+///
+/// @param ctx 构建上下文。
+/// @return 生效的消息目录引用（生命周期由注入方或进程级单例持有）。
+/// @note Thread: main-thread only
+/// @note Side-effects: none
+/// @note Rebuildable: no
+[[nodiscard]] inline auto catalog_of(const BuildContext &ctx) -> MessageCatalog & {
+    if (const auto *slot = ctx.environment<MessageCatalog *>(); slot != nullptr && *slot != nullptr) {
+        return **slot;
+    }
+    return default_catalog();
+}
+
+/// @brief 按当前作用域解析展示词条（布局 / 绘制期统一入口）。
+/// @param text 待解析的词条。
+/// @param ctx 构建上下文：提供词表作用域与区域设置。
+/// @return 当前 locale 下的显示文本；字面词条原样返回。
+/// @note Thread: main-thread only
+/// @note Side-effects: reads catalog
+[[nodiscard]] inline auto resolve_display_text(const LocalizedString &text, const BuildContext &ctx) -> std::string {
+    const auto *slot = ctx.environment<Locale>();
+    return text.resolve(&catalog_of(ctx), (slot != nullptr) ? *slot : Locale{});
+}
+
+/// @brief 取词条的跨语言稳定键（选项回调用，不随 locale 变化）。
+/// @param text 词条源：带 Id 时取 Id，否则取字面回退文本。
+/// @return 以 `msg:` 前缀标注的词条 Id 或原样字面文本。
+[[nodiscard]] inline auto stable_key_of(const LocalizedString &text) -> std::string {
+    if (text.localize && text.id != AURORA_INVALID_MESSAGE_ID) {
+        return "msg:" + std::to_string(text.id.value);
+    }
+    return text.text;
+}
 
 }  // namespace aurora

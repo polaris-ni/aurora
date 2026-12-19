@@ -81,8 +81,11 @@ constexpr auto operator|=(ClipboardEventKind &lhs, ClipboardEventKind rhs) noexc
 /// - 富格式（自定义 MIME / 文件清单 / HTML）：`set_payload` / `get_payload` 及其便利封装。
 /// 格式名一律取自 `app/mime_types.h` 的常量表。Windows 由剪贴板 owner 窗口承载（`CF_HDROP` /
 /// HTML Format / 自定义注册格式，惰性提供走 `WM_RENDERFORMAT`），macOS 由 `NSPasteboard`
-/// 承载（文件 URL / HTML / 自定义 type，惰性提供走 `NSPasteboardItemDataProvider`）；Linux
-/// 富格式机制尚未接线，读写如实报 `ClipboardFormatUnsupported`。
+/// 承载（文件 URL / HTML / 自定义 type，惰性提供走 `NSPasteboardItemDataProvider`）；Linux 由
+/// X11 的 `CLIPBOARD` selection 与 Wayland 的 `wl_data_device` 承载（惰性提供即 selection 的
+/// 声明式语义——数据在对方请求到达时才渲染）。Win32 / X11 / Wayland 三路以存活宿主为锚：
+/// 无宿主窗口（以及 Wasm / Headless）时富格式如实报 `ClipboardFormatUnsupported`、变更监听
+/// 报 `ClipboardListenUnsupported`。
 ///
 /// **失败口径**（一律机器可见，不再以空串 / 静默 no-op 冒充成功）：
 ///
@@ -100,7 +103,8 @@ constexpr auto operator|=(ClipboardEventKind &lhs, ClipboardEventKind rhs) noexc
 /// | 惰性提供：回调返回 `Error`，或回调为空而该格式被真正请求 | `ClipboardProviderFailed`（domain
 /// clipboard、kind io、`retryable = false`——同一笔数据是否重试由应用决定，库不代做重试） |
 /// | 变更监听：本平台无监听机制（注册即失败，**不谎报**） | `ClipboardListenUnsupported`（domain
-/// clipboard、kind unsupported、`retryable = false`——机制缺失是稳态） |
+/// clipboard、kind unsupported、`retryable = false`——机制缺失是稳态；macOS 已由 changeCount
+/// 轮询覆盖，Win32 / X11 / Wayland 走推送机制，见下「平台接线现状」） |
 ///
 /// 空文本与空图像是契约内的 no-op：不触碰剪贴板、保留既有内容，返回 `Ok`。富格式同口径：
 /// `set_payload` 写空字节、`set_files` 写空清单、`set_html` 写空串都为 no-op，保留既有内容。
@@ -125,7 +129,9 @@ constexpr auto operator|=(ClipboardEventKind &lhs, ClipboardEventKind rhs) noexc
 /// 退回立骨期口径，只列既有机制覆盖的档位（`text/plain`，Win32 另加 `image/png`）。`text/plain`
 /// 的读写在平台路径上仍走 `set_text` / `get_text`。惰性提供与变更监听按机制有无分部接线：
 /// `set_offer` 在 Win32 / macOS 可用、Linux 报 `ClipboardFormatUnsupported`；`on_event` 请求
-/// `ContentChanged` 时在 Win32 可用、macOS 因 `NSPasteboard` 无系统变更通知（库也不轮询）报
+/// `ContentChanged` 时在 Win32（`AddClipboardFormatListener`）、X11（XFIXES）、Wayland
+/// （selection 事件）与 macOS（`changeCount` 轮询——节拍重读 + 稳定一拍派发一次，典型派发延迟
+/// 不超过两个节拍，空闲期由事件等待收敛到节拍承担）均可用；机制确实缺位的平台照旧报
 /// `ClipboardListenUnsupported`（只请求 `OwnershipLost` 恒成功）。`clear()` 按平台到位程度分部接线（Win32
 /// `EmptyClipboard`、 Linux `xsel --clear`、macOS `pbcopy` 空输入重写 pasteboard；其余平台如实报
 /// `GeneralNotSupported`）。
@@ -220,7 +226,8 @@ class Clipboard {
     /// @param offer 惰性提供要约（格式清单 + 按 MIME 取字节的回调）；`formats` 为空或 `provide`
     /// 为空回调均为参数错。
     /// @return 成功为 `Ok`；要约不合法为 `GeneralInvalidArgument`；本平台无惰性提供机制为
-    /// `ClipboardFormatUnsupported`（Win32 / macOS 已接线；Linux 尚未接线）。
+    /// `ClipboardFormatUnsupported`（Win32 / macOS 与 Linux 的 X11、Wayland 桥均已接线；
+    /// Wasm / Headless 及无存活宿主窗口时如实缺位）。
     static auto set_offer(const ClipboardOffer &offer) -> Result<void>;
 
     /// @brief 订阅剪贴板通知（句柄形态）：`kinds` 位掩码指定要接收的类别。

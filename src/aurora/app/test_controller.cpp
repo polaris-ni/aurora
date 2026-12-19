@@ -13,8 +13,6 @@
 
 #include "aurora/app/test_controller.h"
 
-#ifdef AURORA_BACKEND_HEADLESS
-
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -232,9 +230,9 @@ auto TestController::pump_and_settle(int max_frames) -> int {
 
 auto TestController::set_viewport(int width, int height) -> Result<void> {
     if (width <= 0 || height <= 0) {
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument,
-                                       "set_viewport: viewport size must be positive "
-                                       "(both width and height must be > 0)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                           "set_viewport: viewport size must be positive "
+                                           "(both width and height must be > 0)")};
     }
     impl_->cfg.width = width;
     impl_->cfg.height = height;
@@ -314,9 +312,9 @@ auto TestController::tap(Widget &w) -> Result<void> {
 
 auto TestController::tap(const Node &n) -> Result<void> {
     if (!n) {
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument,
-                                       "tap: target node is empty (on lookup failure, check the finder semantics "
-                                       "and whether the node is already in the tree)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                           "tap: target node is empty (on lookup failure, check the finder semantics "
+                                           "and whether the node is already in the tree)")};
     }
     Node target = n;  // 拷贝即共享：仍是同一 widget 实例
     return tap(target.widget());
@@ -332,9 +330,9 @@ auto TestController::drag(Widget &w, const Point &delta) -> Result<void> {
 
 auto TestController::drag(const Node &n, const Point &delta) -> Result<void> {
     if (!n) {
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument,
-                                       "drag: target node is empty (on lookup failure, check the finder semantics "
-                                       "and whether the node is already in the tree)")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                           "drag: target node is empty (on lookup failure, check the finder semantics "
+                                           "and whether the node is already in the tree)")};
     }
     Node target = n;  // 拷贝即共享：仍是同一 widget 实例
     return drag(target.widget(), delta);
@@ -351,9 +349,9 @@ auto TestController::enter_text(Widget &w, std::string_view text) -> Result<void
 auto TestController::enter_text(const Node &n, std::string_view text) -> Result<void> {
     if (!n) {
         return Result<void>{
-            make_error(ErrorCode::GeneralInvalidArgument,
-                       "enter_text: target node is empty (on lookup failure, check the finder semantics "
-                       "and whether the node is already in the tree)")};
+            make_error_raw(ErrorCode::GeneralInvalidArgument,
+                           "enter_text: target node is empty (on lookup failure, check the finder semantics "
+                           "and whether the node is already in the tree)")};
     }
     Node target = n;  // 拷贝即共享：仍是同一 widget 实例
     return enter_text(target.widget(), text);
@@ -365,26 +363,26 @@ auto TestController::enter_text(const Node &n, std::string_view text) -> Result<
 
 auto TestController::expect_visible(const Node &n) -> Result<void> {
     if (!n) {
-        return Result<void>{make_error(ErrorCode::ValidationFailed,
-                                       "expect_visible: target node is empty "
-                                       "(find_by_* must return a non-null node before asserting)")};
+        return Result<void>{make_error_raw(ErrorCode::ValidationFailed,
+                                           "expect_visible: target node is empty "
+                                           "(find_by_* must return a non-null node before asserting)")};
     }
     const Json show = prop_of(n.widget(), "show");
     if (show.is_bool() && !show.as_or<bool>(false)) {
-        return Result<void>{
-            make_error(ErrorCode::ValidationFailed, "expect_visible: " + describe(n) +
-                                                        " has show=false (hidden nodes are not painted; confirm the "
-                                                        "widget was not set hidden before asserting)")};
+        return Result<void>{make_error_raw(ErrorCode::ValidationFailed,
+                                           "expect_visible: " + describe(n) +
+                                               " has show=false (hidden nodes are not painted; confirm the "
+                                               "widget was not set hidden before asserting)")};
     }
     // 几何非空：参与过布局（Node 几何权威）或绘制（paint_bounds）二者取其一即可判定「可见」。
     const Size node_size = n.bounds().size;
     const Rect painted = n.widget().paint_bounds();
     if (node_size.width <= 0.0F && node_size.height <= 0.0F && painted.size.width <= 0.0F &&
         painted.size.height <= 0.0F) {
-        return Result<void>{make_error(ErrorCode::ValidationFailed,
-                                       "expect_visible: " + describe(n) +
-                                           " has empty geometry (pump at least one frame so the tree finishes "
-                                           "mounting and layout, then assert visibility)")};
+        return Result<void>{make_error_raw(ErrorCode::ValidationFailed,
+                                           "expect_visible: " + describe(n) +
+                                               " has empty geometry (pump at least one frame so the tree finishes "
+                                               "mounting and layout, then assert visibility)")};
     }
     return Result<void>{};
 }
@@ -392,24 +390,22 @@ auto TestController::expect_visible(const Node &n) -> Result<void> {
 auto TestController::expect_prop(const Widget &w, std::string_view key, const Json &expected) -> Result<void> {
     const Json actual = prop_of(w, key);
     if (actual != expected) {
-        return Result<void>{make_error(ErrorCode::WidgetInvalidProp,
-                                       "expect_prop: " + std::string{key} + " expected " + json_dump(expected) +
-                                           " but got " + json_dump(actual) +
-                                           " (property names come from the widget self-description; "
-                                           "state-backed/localized properties read the current resolved value)")};
+        return Result<void>{make_error_raw(ErrorCode::WidgetInvalidProp,
+                                           "expect_prop: " + std::string{key} + " expected " + json_dump(expected) +
+                                               " but got " + json_dump(actual) +
+                                               " (property names come from the widget self-description; "
+                                               "state-backed/localized properties read the current resolved value)")};
     }
     return Result<void>{};
 }
 
 auto TestController::expect_prop(const Node &n, std::string_view key, const Json &expected) -> Result<void> {
     if (!n) {
-        return Result<void>{make_error(ErrorCode::ValidationFailed,
-                                       "expect_prop: target node is empty "
-                                       "(find_by_* must return a non-null node before asserting)")};
+        return Result<void>{make_error_raw(ErrorCode::ValidationFailed,
+                                           "expect_prop: target node is empty "
+                                           "(find_by_* must return a non-null node before asserting)")};
     }
     return expect_prop(n.widget(), key, expected);
 }
 
 }  // namespace aurora
-
-#endif  // AURORA_BACKEND_HEADLESS

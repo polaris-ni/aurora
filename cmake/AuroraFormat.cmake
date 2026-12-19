@@ -20,14 +20,36 @@
 #    generate_error_codes）取同一个判据，两处不会落在不同版本上。
 # ============================================================
 
-option(AURORA_ENABLE_CLANG_FORMAT "Provide the 'format' / 'format-check' aggregate targets (clang-format)" ON)
+# 默认值按依赖探测取：能解析本仓 `.clang-format` 的可执行（沿用 aurora_find_clang_format 的
+# 判据，主版本号 >= 20 不够）+ python 解释器 + runner 脚本三者齐备才默认开；缺任一项即默认关
+# 并把缺的那一项写进日志（显式 -D 打开时仍按下方既有分支打警告并跳过目标，不硬失败）。
+# 探测只做一次：结果直接落在 `AURORA_CLANG_FORMAT_BIN` / `PYTHON3_EXE` 上，默认值与下方目标
+# 共用同一份结论（重复调用会让 `--dump-config` 跑两遍，并把候选被拒日志打两遍）。
+# `PYTHON3_EXE` 若已被更早的模块（测试门禁 / lint）探测进 cache 则直接复用，不重复 find_program。
+set(_aurora_format_default OFF)
+set(_aurora_format_reason "no clang-format on PATH parses the repo .clang-format")
+aurora_find_clang_format(AURORA_CLANG_FORMAT_BIN)
+if (NOT PYTHON3_EXE)
+    aurora_probe_program(PYTHON3_EXE python3 python)
+endif ()
+if (AURORA_CLANG_FORMAT_BIN AND NOT PYTHON3_EXE)
+    set(_aurora_format_reason "clang-format found but no python interpreter on PATH")
+elseif (AURORA_CLANG_FORMAT_BIN AND PYTHON3_EXE)
+    if (EXISTS "${AURORA_SOURCE_DIR}/tools/check/run_clang_format.py")
+        set(_aurora_format_default ON)
+        set(_aurora_format_reason "clang-format + python + runner script present")
+    else ()
+        set(_aurora_format_reason "runner script tools/check/run_clang_format.py missing")
+    endif ()
+endif ()
+aurora_option(AURORA_ENABLE_CLANG_FORMAT "Provide the 'format' / 'format-check' aggregate targets (clang-format)"
+        ${_aurora_format_default} REASON "${_aurora_format_reason}")
+unset(_aurora_format_default)
+unset(_aurora_format_reason)
 if (NOT AURORA_ENABLE_CLANG_FORMAT)
     aurora_log("clang-format: disabled (AURORA_ENABLE_CLANG_FORMAT=OFF)")
     return ()
 endif ()
-
-aurora_find_clang_format(AURORA_CLANG_FORMAT_BIN)
-find_program(PYTHON3_EXE NAMES python3 python)
 
 if (NOT AURORA_CLANG_FORMAT_BIN)
     aurora_warn("AURORA_ENABLE_CLANG_FORMAT=ON but no clang-format on PATH parses the repo .clang-format "

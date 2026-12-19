@@ -6,20 +6,19 @@ namespace aurora::rhi {
 
 class RhiBackend;  // 前置声明：命令消费面（backend() 返回其引用；完整定义见 rhi_backend.h）
 
-/// @brief 帧调度契约：GPU 后端的帧生命周期挂点（与 `RhiBackend` 的命令消费正交）。
+/// @brief 帧调度契约：整帧命令汇的帧生命周期挂点（与 `RhiBackend` 的命令消费正交）。
 ///
 /// `RhiBackend::submit` 只定义「一条命令如何被消费」；本接口定义「一帧如何开始与结束」。
 /// 两者分离使 `DisplayList::replay` 保持单一命令语义，而帧调度由 Surface 驱动：
-/// `Window::present_root` 在 GPU 路径上按序调用 `begin_frame` → `replay(sink.backend())`
-/// → `end_frame`，随后经 `Surface::present()` 完成 swap（GL 上下文与窗口所有权在 Surface，
-/// present 不入本接口）。
+/// `Window::present_root` 在命令汇路径上按序调用 `begin_frame` → `replay(sink.backend())`
+/// → `end_frame`，随后经 `Surface::present()` 完成上屏（窗口/终端所有权在 Surface，
+/// present 不入本接口）。消费者不限于 GPU：终端单元格栅格（`TuiRhi`）是平级实现。
 ///
 /// 语义约定：
-/// - GPU 路径恒全量重绘（GPU 帧每帧整帧重建，不做部分裁剪）：`begin_frame` 将帧缓冲
-///   重置为**零基底**（透明黑）并复位裁剪/全局 alpha 状态，整帧内容完全由本次回放的
-///   命令建立（与软件路径 `begin` 后零基底语义同源）。
-/// - `end_frame` 后画面处于可呈现状态（管线 flush + blit 到默认帧缓冲；resolve 等中间
-///   步骤由实现按需执行）。
+/// - 命令汇路径恒全量重绘（每帧整帧重建，不做部分裁剪）：`begin_frame` 将帧目标
+///   重置为**零基底**并复位裁剪/全局 alpha 状态，整帧内容完全由本次回放的命令建立
+///   （与软件路径 `begin` 后零基底语义同源）。
+/// - `end_frame` 后画面处于可呈现状态（GPU 为管线 flush + blit；终端为网格定稿）。
 /// - `begin_frame` 返回 false 表示后端不可用（初始化失败 / 上下文丢失）；调用方本帧回退
 ///   软件路径，此后应视该后端为永久失效（实现方须保证 `valid()` 随之转 false）。
 ///

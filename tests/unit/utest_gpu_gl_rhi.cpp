@@ -1020,4 +1020,48 @@ AURORA_TEST_CASE(gpu_gl_layer_cache_lifecycle_and_miss_epoch) {
     AURORA_TEST_CHECK_TRUE(rhi_obj.valid());
 }
 
+AURORA_TEST_CASE(gpu_gl_geometry_effect_renders_into_layer) {
+    // 层重定向档与画布档共用同一几何管线：层内椭圆填充的批绘制落在层 FBO 上而非 MSAA 画布，
+    // DrawLayer 再把层合成回画布。
+    FakeGl fake;
+    rhi::GpuGlRhi rhi_obj(fake.fn);
+    AURORA_TEST_CHECK_TRUE(rhi_obj.valid());
+    rhi::RhiFrameSink &sink = rhi_obj;
+    constexpr std::uint64_t key = 11;
+
+    AURORA_TEST_CHECK_TRUE(rhi_obj.begin_frame(64, 48, 1.0F));
+    DisplayList dl;
+    DrawCmd begin;
+    begin.kind = CmdKind::BeginLayer;
+    begin.bounds = Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 64.0F, .height = 48.0F}};
+    begin.aux_key = key;
+    dl.push_cmd(begin);
+
+    DrawCmd ellipse;
+    ellipse.kind = CmdKind::Ellipse;
+    ellipse.bounds = Rect{.origin = Point{.x = 8.0F, .y = 8.0F}, .size = Size{.width = 32.0F, .height = 20.0F}};
+    ellipse.color = Color{60, 120, 220, 255};
+    dl.push_cmd(ellipse);
+
+    DrawCmd end;
+    end.kind = CmdKind::EndLayer;
+    dl.push_cmd(end);
+    DrawCmd draw_layer;
+    draw_layer.kind = CmdKind::DrawLayer;
+    draw_layer.aux_key = key;
+    draw_layer.matrix_idx = dl.add_matrix(Matrix2D{});
+    draw_layer.composite_scale = 1.0F;
+    dl.push_cmd(draw_layer);
+
+    dl.replay(sink.backend());
+    rhi_obj.end_frame();
+
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().skipped_cmds, 0U);
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 2U);  // 层内椭圆批 + DrawLayer 合成
+    const auto layer_fbo = fake.gen_fbo_ids.back();
+    AURORA_TEST_REQUIRE(fake.draw_fbo_targets.size() == 2U);
+    AURORA_TEST_CHECK_EQ(fake.draw_fbo_targets[0], layer_fbo);  // 椭圆批落在层 FBO
+    AURORA_TEST_CHECK_EQ(fake.draw_fbo_targets[1], fake.gen_fbo_ids[0]);  // 合成回 MSAA
+}
+
 }  // namespace aurora::test_cases::utest_gpu_gl_rhi

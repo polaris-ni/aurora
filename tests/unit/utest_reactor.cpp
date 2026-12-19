@@ -2,9 +2,11 @@
 /// 目标单元: include/aurora/state/detail/reactor.h
 /// 测试说明: 响应式内核的提交/等价停止/菱形去重/动态依赖裁剪/回调内写排队/取消/反馈环截断
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -93,7 +95,9 @@ AURORA_TEST_CASE(reactor_derived_is_lazy_on_first_read) {
         ++evaluations;
         return src->read() * 2;
     });
-    AURORA_TEST_CHECK_THROW(view->value(), std::logic_error);
+    // value() 是 [[nodiscard]]：异常判定只关心「未求值前调用即抛」，返回值在异常路径上无从消费，
+    // (void) 显式声明弃值（与 commands.cpp 对 invoke 的弃值同口径），消 -Wunused-result。
+    AURORA_TEST_CHECK_THROW((void)view->value(), std::logic_error);
     AURORA_TEST_CHECK_EQ(evaluations, 0);
     AURORA_TEST_CHECK_EQ(view->read(), 4);
     AURORA_TEST_CHECK_EQ(evaluations, 1);
@@ -272,6 +276,258 @@ AURORA_TEST_CASE(reactor_destroyed_terminal_unlinks) {
     AURORA_TEST_CHECK(weak.expired());
     src->assign(1);
     AURORA_TEST_CHECK_EQ(src->value(), 1);
+}
+
+AURORA_TEST_CASE(epoch_arrays_shrink_to_live_high_water) {
+#ifdef AURORA_ENABLE_DEBUG
+    // 判据①③：批量创建来源与订阅者，提交被多数订阅者共享的最高 id 来源一次，同时把两枚去重戳
+    // 数组抬过收缩阈值；销毁高 id / 高 seq 节点、只保留最低 id 来源与最低 seq 订阅者，两数组应
+    // 收敛到各自存活上界而非累计创建峰值。末尾再提交一次覆盖轮末兜底路径。
+    constexpr int batch_size = 100000;
+    auto &engine = aurora::detail::Engine::instance();
+
+    std::vector<std::shared_ptr<Source<int>>> sources;
+    sources.reserve(static_cast<std::size_t>(batch_size));
+    for (int i = 0; i < batch_size; ++i) {
+        sources.push_back(make_source(i));
+    }
+
+    // rec[0] 订阅最低 id 来源（保留）；rec[1..] 订阅最高 id 来源 sink（撑数组用，随后销毁）。
+    // 提交 sink 一次：mark 遍历其全部观察者，同时撑大来源戳数组（到 sink.id）与观察者戳数组（到最高 seq）。
+    std::shared_ptr<Source<int>> sink = sources.back();
+    auto *sink_ptr = sink.get();
+    auto *keep_ptr = sources.front().get();
+    std::vector<std::shared_ptr<RunRecord>> records;
+    records.reserve(static_cast<std::size_t>(batch_size));
+    auto keep_rec = std::make_shared<RunRecord>([keep_ptr] { (void)keep_ptr->read(); });
+    keep_rec->run_first();
+    records.push_back(std::move(keep_rec));
+    for (int i = 1; i < batch_size; ++i) {
+        auto rec = std::make_shared<RunRecord>([sink_ptr] { (void)sink_ptr->read(); });
+        rec->run_first();
+        records.push_back(std::move(rec));
+    }
+    sink_ptr->assign(sink_ptr->read() + 1);
+
+    AURORA_TEST_CHECK_GT(engine.seen_source_size(), 4096U);
+    AURORA_TEST_CHECK_GT(engine.seen_observer_size(), 4096U);
+
+    const auto kept_src = static_cast<std::size_t>(sources.front()->id());
+    const auto kept_obs = static_cast<std::size_t>(records.front()->seq());
+    records.erase(records.begin() + 1, records.end());  // 高 seq 订阅者析构，释放对 sink 的依赖引用
+    // 宽扇入源的退订按「身份 → 槽位」索引完成（越 64 条即在，回落到 32 条以下释放）：
+    // 全部订阅者析构后观察者表必须清空，索引不得留下指向已亡观察者的槽位。
+    AURORA_TEST_CHECK_EQ(sink_ptr->observer_count(), std::size_t{0});
+    sources.erase(sources.begin() + 1, sources.end());  // 高 id 来源析构（含 sink 的 vector 引用）
+    sink.reset();  // 释放本用例对 sink 的额外所有权，sink 真正析构
+
+    // 再提交保留来源一次走轮末兜底（deliver 后收缩），保留节点仍各自存活，收缩目标不变。
+    sources.front()->assign(sources.front()->read() + 1);
+
+    const std::size_t src_bound = std::max<std::size_t>(4096U, kept_src + 1U);
+    const std::size_t obs_bound = std::max<std::size_t>(4096U, kept_obs + 1U);
+    AURORA_TEST_CHECK_EQ(engine.seen_source_size(), engine.seen_source_capacity());
+    AURORA_TEST_CHECK_LE(engine.seen_source_size(), src_bound);
+    AURORA_TEST_CHECK_EQ(engine.seen_observer_size(), engine.seen_observer_capacity());
+    AURORA_TEST_CHECK_LE(engine.seen_observer_size(), obs_bound);
+#else
+    AURORA_TEST_SKIP("epoch-array observation ports are gated by AURORA_ENABLE_DEBUG");
+#endif
+}
+
+AURORA_TEST_CASE(epoch_arrays_shrink_on_destruct_without_commit) {
+#ifdef AURORA_ENABLE_DEBUG
+    // 判据①「纯创建/销毁、零写提交」段落：撑大两数组后销毁高 id / 高 seq 节点期间不再提交，
+    // 收缩只能由析构路径的注销检查完成（析构发生在交付之外，不受在途遍历守卫跳过）。
+    constexpr int batch_size = 100000;
+    auto &engine = aurora::detail::Engine::instance();
+
+    std::vector<std::shared_ptr<Source<int>>> sources;
+    sources.reserve(static_cast<std::size_t>(batch_size));
+    for (int i = 0; i < batch_size; ++i) {
+        sources.push_back(make_source(i));
+    }
+    std::shared_ptr<Source<int>> sink = sources.back();
+    auto *sink_ptr = sink.get();
+    auto *keep_ptr = sources.front().get();
+    std::vector<std::shared_ptr<RunRecord>> records;
+    records.reserve(static_cast<std::size_t>(batch_size));
+    auto keep_rec = std::make_shared<RunRecord>([keep_ptr] { (void)keep_ptr->read(); });
+    keep_rec->run_first();
+    records.push_back(std::move(keep_rec));
+    for (int i = 1; i < batch_size; ++i) {
+        auto rec = std::make_shared<RunRecord>([sink_ptr] { (void)sink_ptr->read(); });
+        rec->run_first();
+        records.push_back(std::move(rec));
+    }
+    sink_ptr->assign(sink_ptr->read() + 1);
+
+    AURORA_TEST_CHECK_GT(engine.seen_source_size(), 4096U);
+    AURORA_TEST_CHECK_GT(engine.seen_observer_size(), 4096U);
+
+    const auto kept_src = static_cast<std::size_t>(sources.front()->id());
+    const auto kept_obs = static_cast<std::size_t>(records.front()->seq());
+    // 销毁期间无任何提交：收缩只能由析构触发的注销检查完成。
+    records.erase(records.begin() + 1, records.end());
+    sources.erase(sources.begin() + 1, sources.end());
+    sink.reset();
+
+    const std::size_t src_bound = std::max<std::size_t>(4096U, kept_src + 1U);
+    const std::size_t obs_bound = std::max<std::size_t>(4096U, kept_obs + 1U);
+    AURORA_TEST_CHECK_EQ(engine.seen_source_size(), engine.seen_source_capacity());
+    AURORA_TEST_CHECK_LE(engine.seen_source_size(), src_bound);
+    AURORA_TEST_CHECK_EQ(engine.seen_observer_size(), engine.seen_observer_capacity());
+    AURORA_TEST_CHECK_LE(engine.seen_observer_size(), obs_bound);
+#else
+    AURORA_TEST_SKIP("epoch-array observation ports are gated by AURORA_ENABLE_DEBUG");
+#endif
+}
+
+AURORA_TEST_CASE(epoch_arrays_capacity_independent_of_cumulative) {
+#ifdef AURORA_ENABLE_DEBUG
+    // 判据③：两档累计创建量（10 万 / 20 万），各只保留最低 id 来源与最低 seq 订阅者，
+    // 两档收缩后的来源戳数组容量都收敛到各自「存活最高身份 + 1」而非各自累计峰值，
+    // 证明容量不随累计创建数增长。
+    auto &engine = aurora::detail::Engine::instance();
+
+    const auto run_one_tier = [&](int batch_size) -> std::tuple<std::size_t, std::size_t, std::size_t> {
+        std::vector<std::shared_ptr<Source<int>>> sources;
+        sources.reserve(static_cast<std::size_t>(batch_size));
+        for (int i = 0; i < batch_size; ++i) {
+            sources.push_back(make_source(i));
+        }
+        std::shared_ptr<Source<int>> sink = sources.back();
+        auto *sink_ptr = sink.get();
+        auto *keep_ptr = sources.front().get();
+        std::vector<std::shared_ptr<RunRecord>> records;
+        records.reserve(static_cast<std::size_t>(batch_size));
+        auto keep_rec = std::make_shared<RunRecord>([keep_ptr] { (void)keep_ptr->read(); });
+        keep_rec->run_first();
+        records.push_back(std::move(keep_rec));
+        for (int i = 1; i < batch_size; ++i) {
+            auto rec = std::make_shared<RunRecord>([sink_ptr] { (void)sink_ptr->read(); });
+            rec->run_first();
+            records.push_back(std::move(rec));
+        }
+        sink_ptr->assign(sink_ptr->read() + 1);
+        const std::size_t peak = engine.seen_source_size();
+        records.erase(records.begin() + 1, records.end());
+        sources.erase(sources.begin() + 1, sources.end());
+        sink.reset();
+        const std::size_t cap = engine.seen_source_size();
+        const std::size_t bound = std::max<std::size_t>(4096U, static_cast<std::size_t>(sources.front()->id()) + 1U);
+        return std::make_tuple(peak, cap, bound);
+    };
+
+    const auto [peak_small, cap_small, bound_small] = run_one_tier(100000);
+    const auto [peak_large, cap_large, bound_large] = run_one_tier(200000);
+    // 两档收缩前均为累计峰值，收缩后均落在各自存活上界内、且远小于各自累计峰值。
+    AURORA_TEST_CHECK_GT(peak_small, bound_small);
+    AURORA_TEST_CHECK_GT(peak_large, bound_large);
+    AURORA_TEST_CHECK_LE(cap_small, bound_small);
+    AURORA_TEST_CHECK_LE(cap_large, bound_large);
+    AURORA_TEST_CHECK_LT(cap_small, peak_small);
+    AURORA_TEST_CHECK_LT(cap_large, peak_large);
+#else
+    AURORA_TEST_SKIP("epoch-array observation ports are gated by AURORA_ENABLE_DEBUG");
+#endif
+}
+
+AURORA_TEST_CASE(epoch_arrays_empty_when_no_live_sources) {
+#ifdef AURORA_ENABLE_DEBUG
+    // 判据②：存活集合清空后两枚去重戳数组的 size 与 capacity 均归零。
+    constexpr int batch_size = 100000;
+    auto &engine = aurora::detail::Engine::instance();
+
+    std::vector<std::shared_ptr<Source<int>>> sources;
+    sources.reserve(static_cast<std::size_t>(batch_size));
+    for (int i = 0; i < batch_size; ++i) {
+        sources.push_back(make_source(i));
+    }
+    std::shared_ptr<Source<int>> sink = sources.back();
+    auto *sink_ptr = sink.get();
+    auto *keep_ptr = sources.front().get();
+    std::vector<std::shared_ptr<RunRecord>> records;
+    records.reserve(static_cast<std::size_t>(batch_size));
+    auto keep_rec = std::make_shared<RunRecord>([keep_ptr] { (void)keep_ptr->read(); });
+    keep_rec->run_first();
+    records.push_back(std::move(keep_rec));
+    for (int i = 1; i < batch_size; ++i) {
+        auto rec = std::make_shared<RunRecord>([sink_ptr] { (void)sink_ptr->read(); });
+        rec->run_first();
+        records.push_back(std::move(rec));
+    }
+    sink_ptr->assign(sink_ptr->read() + 1);
+
+    records.clear();  // 全部订阅者析构：观察者存活集清空，并释放对 sink / keep 的依赖引用
+    sources.clear();  // 全部来源 vector 引用释放
+    sink.reset();  // 释放本用例对 sink 的最后所有权：来源存活集清空，最后一次析构检查收缩到 0
+    AURORA_TEST_CHECK_EQ(engine.seen_source_size(), 0U);
+    AURORA_TEST_CHECK_EQ(engine.seen_source_capacity(), 0U);
+    AURORA_TEST_CHECK_EQ(engine.seen_observer_size(), 0U);
+    AURORA_TEST_CHECK_EQ(engine.seen_observer_capacity(), 0U);
+#else
+    AURORA_TEST_SKIP("epoch-array observation ports are gated by AURORA_ENABLE_DEBUG");
+#endif
+}
+
+AURORA_TEST_CASE(reactor_preregistered_source_registers_once) {
+    // 固定来源订阅的形态：先手动挂接，再首跑读取同一来源。
+    // 依赖替换必须跳过重复登记，否则来源的观察者表里会出现同一条记录两次。
+    auto src = make_source(5);
+    int runs = 0;
+    auto rec = std::make_shared<RunRecord>([&] {
+        ++runs;
+        (void)src->read();
+    });
+    src->add_observer(*rec);
+    rec->note_preregistered(*src);
+    rec->run_first();
+    AURORA_TEST_CHECK_EQ(runs, 1);
+#ifdef AURORA_ENABLE_DEBUG
+    AURORA_TEST_CHECK_EQ(src->observer_count(), std::size_t{1});
+#endif
+
+    src->assign(6);
+    AURORA_TEST_CHECK_EQ(runs, 2);  // 重复登记会让一次提交触发两轮交付
+
+    rec->cancel();
+#ifdef AURORA_ENABLE_DEBUG
+    AURORA_TEST_CHECK_EQ(src->observer_count(), std::size_t{0});
+#endif
+}
+
+AURORA_TEST_CASE(reactor_preregistered_source_unread_is_unlinked) {
+    // 回调没有读取其固定来源：依赖替换须摘掉预登记的观察者，后续提交不再触达该记录。
+    auto src = make_source(1);
+    int runs = 0;
+    auto rec = std::make_shared<RunRecord>([&] { ++runs; });
+    src->add_observer(*rec);
+    rec->note_preregistered(*src);
+    rec->run_first();
+    AURORA_TEST_CHECK_EQ(runs, 1);
+#ifdef AURORA_ENABLE_DEBUG
+    AURORA_TEST_CHECK_EQ(src->observer_count(), std::size_t{0});
+#endif
+
+    src->assign(2);
+    AURORA_TEST_CHECK_EQ(runs, 1);
+}
+
+AURORA_TEST_CASE(reactor_cancel_before_first_run_unlinks_preregistered) {
+#ifdef AURORA_ENABLE_DEBUG
+    // 首跑前取消：预登记的观察者尚未进入依赖边，取消须单独摘除，不留残留登记。
+    auto src = make_source(1);
+    auto rec = std::make_shared<RunRecord>([] {});
+    src->add_observer(*rec);
+    rec->note_preregistered(*src);
+    AURORA_TEST_CHECK_EQ(src->observer_count(), std::size_t{1});
+
+    rec->cancel();
+    AURORA_TEST_CHECK_EQ(src->observer_count(), std::size_t{0});
+#else
+    AURORA_TEST_SKIP("observer-count port is gated by AURORA_ENABLE_DEBUG");
+#endif
 }
 
 }  // namespace aurora::test_cases::utest_reactor

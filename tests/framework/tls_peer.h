@@ -436,6 +436,20 @@ inline auto openssl_available() -> bool {
     return PRESENT;
 }
 
+/// @brief 宿主 `openssl` 是否为 LibreSSL（macOS 自带 /usr/bin/openssl 即 LibreSSL）。
+///
+/// LibreSSL 的 `s_server -accept` 只认端口号（`-accept 54322`），不认 OpenSSL 3 的
+/// `host:port` 写法（会把整串当 service 丢给 getservbyname 并报 failure）——macOS 宿主上
+/// 不区分流派时所有 TlsPeer 都起不来，PEM 身份等真握手用例只能整片 skipped。
+inline auto openssl_is_libressl() -> bool {
+    // NOLINTNEXTLINE(bugprone-dynamic-static-initializers)
+    static const bool LIBRESSL = [] {
+        const auto result = run_and_wait({"openssl", "version"});
+        return result.spawned && result.exit_code == 0 && result.output.find("LibreSSL") != std::string::npos;
+    }();
+    return LIBRESSL;
+}
+
 /// @brief 签一张自签服务端证书（名字形态由 `shape` 决定）。
 /// @param certificate 证书落点。
 /// @param private_key 私钥落点。
@@ -467,12 +481,13 @@ inline auto openssl_issue(const std::filesystem::path &certificate, const std::f
     } else if (shape == NameShape::SanWithoutDns) {
         argv.insert(argv.end(), {"-addext", "subjectAltName=IP:127.0.0.1"});
     }
-    // 一张被当作「信任根」追加的自签证书，本就该是一张合法 CA（CA:TRUE）+ 服务器证书
-    // （serverAuth）。缺这两项时 OpenSSL / mbedTLS 仍宽松放行，但 SecureTransport 的
+    // 一张被当作「信任根」追加的自签证书，本就该是一张合法 CA（CA:TRUE）+ 同时允许服务器与
+    // 客户端用途。缺这两项时 OpenSSL / mbedTLS 仍宽松放行，但 SecureTransport 的
     // `SecPolicyCreateSSL` 会按 TLS 策略拒绝它（"certificate is not permitted for this
-    // usage"），于是 `appended_trust_root_*` / `pin_mismatch_*` / `client_identity_*` 在 macOS 腿
-    // 上无故失败。补全后所有后端行为一致。
-    argv.insert(argv.end(), {"-addext", "extendedKeyUsage=serverAuth", "-addext", "basicConstraints=CA:TRUE"});
+    // usage"）；而 OpenSSL 3 在校验客户端证书链时会按用途检查信任根，只带 serverAuth 的
+    // 根会得到 "unsuitable certificate purpose"。两端用途都声明后各后端行为一致。
+    argv.insert(argv.end(),
+                {"-addext", "extendedKeyUsage=serverAuth,clientAuth", "-addext", "basicConstraints=CA:TRUE"});
     if (lifetime == Lifetime::Expired) {
         // `-not_after` 覆盖 `-days`，两枚时刻一起回填才能让「现在」落到区间之外。
         argv.insert(argv.end(), {"-not_before", "20200101000000Z", "-not_after", "20200102000000Z"});
@@ -675,18 +690,51 @@ class TlsPeer {
             status_ = "no free loopback port";
             return;
         }
-        std::vector<std::string> argv{"openssl",
-                                      "s_server",
-                                      "-accept",
-                                      "127.0.0.1:" + std::to_string(port_),
-                                      "-cert",
-                                      assets.certificate().string(),
-                                      "-key",
-                                      assets.private_key().string(),
-                                      echo_reversed ? "-rev" : "-www",
-                                      "-quiet"};
-        for (auto &argument : extra_arguments) {
-            argv.push_back(std::move(argument));
+        // LibreSSL 的 s_server 只认裸端口且没有 `-rev` 反向回显：回落同目录的 Python
+        // 标准库 TLS echo 对端（脚本实现与 OpenSSL 3 分支相同的契约：反向回显 / ALPN /
+        // TLS1.2 锁定 / 可选客户端证书校验）。OpenSSL 3 宿主仍走 openssl 命令行原路径。
+        std::vector<std::string> argv;
+        if (detail::openssl_is_libressl()) {
+            const auto script = std::filesystem::path{__FILE__}.parent_path() / "tls_peer_server.py";
+            argv = {"python3", script.string(),
+                    "--port",  std::to_string(port_),
+                    "--cert",  assets.certificate().string(),
+                    "--key",   assets.private_key().string()};
+            for (std::size_t i = 0; i < extra_arguments.size(); ++i) {
+                const auto &arg = extra_arguments[i];
+                if (arg == "-alpn" && i + 1 < extra_arguments.size()) {
+                    argv.insert(argv.end(), {"--alpn", extra_arguments[++i]});
+                } else if (arg == "-tls1_2") {
+                    argv.emplace_back("--tls12");
+                } else if (arg == "-Verify" && i + 1 < extra_arguments.size()) {
+                    ++i;  // 深度参数不映射：测试只用 1，即必须出示客户端证书。
+                    argv.emplace_back("--require-client-cert");
+                } else if (arg == "-CAfile" && i + 1 < extra_arguments.size()) {
+                    argv.insert(argv.end(), {"--ca-file", extra_arguments[++i]});
+                } else if (arg == "-rev" || arg == "-quiet") {
+                    // 反向回显与静默是脚本默认行为。
+                } else {
+                    // 其它 s_server 旗标（-www / -cipher 等）在 LibreSSL 腿不映射：明确拒绝，
+                    // 让 TlsPeer 按历史口径记「对端不可用」而不是悄悄换了语义。
+                    status_ = "untranslated s_server option on the LibreSSL fallback peer: " + arg;
+                    port_ = 0;
+                    return;
+                }
+            }
+        } else {
+            argv = {"openssl",
+                    "s_server",
+                    "-accept",
+                    "127.0.0.1:" + std::to_string(port_),
+                    "-cert",
+                    assets.certificate().string(),
+                    "-key",
+                    assets.private_key().string(),
+                    echo_reversed ? "-rev" : "-www",
+                    "-quiet"};
+            for (auto &argument : extra_arguments) {
+                argv.push_back(std::move(argument));
+            }
         }
         log_path_ = detail::next_path("s_server", ".log");
         if (!child_.start(argv, log_path_)) {

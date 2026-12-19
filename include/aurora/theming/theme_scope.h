@@ -18,7 +18,9 @@ namespace aurora {
 ///
 /// @note Thread: main-thread only
 /// @note Side-effects: none
-/// @note Rebuildable: yes, via from_json
+/// @note Rebuildable: no（本作用域的重建依赖 Theme 本身可重建，而 `Theme` 尚无 `to_json` / `from_json`
+///       实现体，JSON 载入口属计划面——见 `theming/theme.h` 同口径与 specification/07-environment-modifier.md
+///       §5.4；序列化侧仅基类 `Provider<Theme>` 以 "ThemeProvider" 注册，结构可重建、注入值不携带）
 /// @note bugprone-exception-escape 豁免：本控件继承 Provider<Theme>，其构造/拷贝链持有 std::function 回调，
 ///       触发 .clang-tidy 已记录的系统性假告警面——「任何转入 std::function 的可调用对象一律判『不应抛出』」
 ///       （operator() 无 noexcept 规格）。抛出仅可能为 bad_alloc，回调实抛由上层帧循环 try/catch 兜底。

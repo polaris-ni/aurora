@@ -130,6 +130,18 @@ class WgpuX11Surface final : public Surface {
     /// @brief 注册窗口几何态上报句柄（转发内嵌宿主）。
     /// @param h 几何态回调，参数为计算后的窗口模式。
     auto set_window_mode_handler(WindowModeHandler h) -> void override { host_->set_window_mode_handler(std::move(h)); }
+
+    /// @brief 程序化最小化：转发内嵌宿主（X11：`XIconifyWindow` 经 WM 收走窗口）。
+    auto minimize() -> void override { host_->minimize(); }
+    /// @brief 程序化切换最大化：转发内嵌宿主（按宿主 mode 快照算目标态，幂等由宿主保证）。
+    auto toggle_maximize() -> void override { host_->toggle_maximize(); }
+    /// @brief 程序化设置全屏：转发内嵌宿主（EWMH 全屏原子，几何还原由 WM 接管）。
+    /// @param on true 进入全屏，false 退出全屏。
+    auto set_fullscreen(bool on) -> void override { host_->set_fullscreen(on); }
+    /// @brief 程序化设定几何态（幂等）：转发内嵌宿主，几何恢复腿的驱动点。
+    /// @param m 目标几何态。
+    auto set_window_mode(WindowMode m) -> void override { host_->set_window_mode(m); }
+
     /// @brief 同步重渲染请求（由 Window 注入 present_root；转发内嵌宿主）。
     /// @param h 重渲染请求回调，宿主在系统几何变化时同步调用。
     auto set_present_request(PresentRequest h) -> void override { host_->set_present_request(std::move(h)); }

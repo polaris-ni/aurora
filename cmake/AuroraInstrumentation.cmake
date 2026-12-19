@@ -44,7 +44,10 @@ endfunction()
 #   Clang → LLVM 原生 source-based（-fprofile-instr-generate -fcoverage-mapping，.profraw）
 # ⚠️ Clang 下禁止注入 --coverage：clang 的 gcov 兼容运行时（llvm_gcda_*）在 Windows
 # 进程退出刷写 .gcda 时稳定崩溃（0xC0000005，关闭窗口/测试退出即触发）。
-option(AURORA_ENABLE_COVERAGE "Build with coverage instrumentation (GCC gcov / Clang source-based)" OFF)
+# 默认保持 OFF：插桩改的是产物语义与性能口径（覆盖率 / 消毒器会让时间类硬门槛与像素 golden
+# 全部失真），不属于平台 / 特性 / 依赖三类，不做自动探测。
+aurora_option(AURORA_ENABLE_COVERAGE "Build with coverage instrumentation (GCC gcov / Clang source-based)"
+        OFF REASON "kept off: instrumentation changes codegen and timing baselines")
 if (AURORA_ENABLE_COVERAGE)
     _aurora_strip_optimization_flags()
     set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
@@ -75,25 +78,45 @@ if (AURORA_ENABLE_COVERAGE)
 
     # 覆盖率终端摘要：Linux/macOS 走 gcov + tools/coverage/coverage_report.sh；
     # Windows 走 tools/coverage/coverage_report.ps1；Clang 走 LLVM 原生
-    # source-based（llvm-profdata merge + llvm-cov report，tools/coverage/coverage_report_llvm.ps1）。
+    # source-based（llvm-profdata merge + llvm-cov report/export，Windows 用
+    # tools/coverage/coverage_report_llvm.ps1，POSIX 用 coverage_report_llvm.sh 产
+    # CSV + HTML）。
     # 用法：cmake -S . -B build -DAURORA_ENABLE_COVERAGE=ON ... && cmake --build build --target coverage
     # coverage target 必须先构建被测对象（runner + 静态校验所需的生成器/JSON 聚合），
     # 否则全新构建目录下 ctest 全部 Not Run（runner 不存在）、registry/校验类用例假红。
     # ctest 带 -LE e2e：覆盖率作业的默认后端面无真实后端（E2E 全部 skipped by policy），
     # 排除以省时；需要覆盖 E2E 时单独跑 ctest（不排除）再执行聚合脚本即可。
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        # LLVM_PROFILE_FILE 用 %p（pid）模板：ctest 并行多进程各写独立 .profraw，不互相覆盖。
+        # LLVM_PROFILE_FILE 用 %p（pid）模板：ctest 并行多进程各写独立 .profraw，不互相覆盖，
+        # 故 POSIX Clang 的 coverage 目标按宿主 CPU 数并行跑 ctest；GCC gcov 仍保持串行。
+        include(ProcessorCount)
+        ProcessorCount(_aurora_coverage_jobs)
+        if (NOT _aurora_coverage_jobs GREATER 0)
+            set(_aurora_coverage_jobs 1)
+        endif()
         get_filename_component(_aurora_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-        add_custom_target(coverage
-                COMMAND ${CMAKE_COMMAND} -E env "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/aurora-%p.profraw"
-                ${CMAKE_CTEST_COMMAND} --output-on-failure -LE e2e
-                COMMAND powershell -NoProfile -ExecutionPolicy Bypass
-                -File "${AURORA_SOURCE_DIR}/tools/coverage/coverage_report_llvm.ps1"
-                -BuildDir "${CMAKE_BINARY_DIR}"
-                -SrcRoot "${AURORA_SOURCE_DIR}"
-                -LlvmBin "${_aurora_llvm_bin}"
-                WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-                COMMENT "Running ctest then aggregating llvm-cov line coverage (terminal summary, no HTML)")
+        if (WIN32)
+            add_custom_target(coverage
+                    COMMAND ${CMAKE_COMMAND} -E env "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/aurora-%p.profraw"
+                    ${CMAKE_CTEST_COMMAND} --output-on-failure -LE e2e
+                    COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+                    -File "${AURORA_SOURCE_DIR}/tools/coverage/coverage_report_llvm.ps1"
+                    -BuildDir "${CMAKE_BINARY_DIR}"
+                    -SrcRoot "${AURORA_SOURCE_DIR}"
+                    -LlvmBin "${_aurora_llvm_bin}"
+                    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+                    COMMENT "Running ctest then aggregating llvm-cov line coverage (terminal summary, no HTML)")
+        else ()
+            # macOS / Linux Clang：脚本自行按 LlvmBin → PATH → xcrun 解析工具链
+            # （macOS 的 /usr/bin/c++ 旁边没有 llvm-profdata，须回落 CommandLineTools）。
+            add_custom_target(coverage
+                    COMMAND ${CMAKE_COMMAND} -E env "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/aurora-%p.profraw"
+                    ${CMAKE_CTEST_COMMAND} --output-on-failure -LE e2e -j ${_aurora_coverage_jobs}
+                    COMMAND bash "${AURORA_SOURCE_DIR}/tools/coverage/coverage_report_llvm.sh"
+                    "${CMAKE_BINARY_DIR}" "${AURORA_SOURCE_DIR}" "${_aurora_llvm_bin}"
+                    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+                    COMMENT "Running ctest then aggregating llvm-cov line coverage (terminal + CSV + HTML)")
+        endif ()
     else ()
         if (WIN32)
             add_custom_target(coverage
@@ -124,9 +147,10 @@ endif ()
 # 开启后注入 -fsanitize=address,undefined 插桩，运行时检测越界、use-after-free、
 # 整数溢出、空指针解引用等。与 AURORA_ENABLE_COVERAGE 互斥（二者都改写代码生成）。
 # clang/Windows（MSVC ABI）的 CRT 统一（release CRT）与 ASan 运行时 DLL 暂存是**前置决策**，
-# 位于顶层 CMakeLists 的 ASan 前置决策块——CMAKE_MSVC_RUNTIME_LIBRARY 只影响其后创建的
+# 位于 cmake/AuroraLLVM.cmake 的 ASan 前置决策——CMAKE_MSVC_RUNTIME_LIBRARY 只影响其后创建的
 # 目标，须先于三方 freetype/harfbuzz（_ITERATOR_DEBUG_LEVEL 混链约束），故不放在本模块。
-option(AURORA_ENABLE_ASAN "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+aurora_option(AURORA_ENABLE_ASAN "Build with AddressSanitizer and UndefinedBehaviorSanitizer"
+        OFF REASON "kept off: sanitizer runtime changes CRT, link surface and timing")
 if (AURORA_ENABLE_ASAN)
     if (AURORA_ENABLE_COVERAGE)
         aurora_error("AURORA_ENABLE_COVERAGE and AURORA_ENABLE_ASAN are mutually exclusive. "
@@ -180,7 +204,8 @@ endif ()
 
 # Chrome Trace Event 时间线导出：产出文件且开销显著，**两种构建下一律默认 OFF**。
 # 打开即隐含强制打开 PROFILING（TraceWriter 消费 Profiler 的 zone 样本，否则无数据可写）。
-option(AURORA_ENABLE_TRACING "Emit Chrome Trace Event timeline files (implies AURORA_ENABLE_PROFILING=ON)" OFF)
+aurora_option(AURORA_ENABLE_TRACING "Emit Chrome Trace Event timeline files (implies AURORA_ENABLE_PROFILING=ON)"
+        OFF REASON "kept off: implies PROFILING=ON and writes timeline files at runtime")
 if (AURORA_ENABLE_TRACING)
     aurora_define_feature(AURORA_ENABLE_TRACING)
     if (NOT AURORA_PROFILING_FORCED_ON)
@@ -223,17 +248,9 @@ endif ()
 # 注：AURORA_ENABLE_DEBUG 现已作为 aurora 的 PUBLIC 编译定义导出，所有链接 aurora 的消费者
 # （test / demo / 宿主应用）都会自动获得与库完全一致的宏取值，故无需再为测试目标单独注入。
 
-# ---- AURORA_ENABLE_TEST_HOOKS：测试注入点（test-only） ------------------------------------
+# ---- 测试注入点：并入 AURORA_ENABLE_DEBUG，无独立开关 ------------------------------------
 # 仓库私有测试设施（进程内 memory 剪贴板后端等）经公共类暴露的最小注入面。设计对齐 DEBUG API：
-# 注入 API 在头文件始终声明（消费端调用始终可编译），实现体按
-# `AURORA_ENABLE_DEBUG && AURORA_ENABLE_TEST_HOOKS` 双宏裁切，任一关闭返回 false / no-op。
-# 默认 ON：钩子本身无副作用，真正的行为开关是 AURORA_ENABLE_DEBUG（Release 下 AUTO 自动关闭
-# → 注入点自动失效 → 依赖注入的测试运行时 AURORA_TEST_SKIP，不产生竞态也不产生编译错误）。
+# 注入 API 在头文件始终声明（消费端调用始终可编译），实现体按 `AURORA_ENABLE_DEBUG` 单宏裁切，
+# 关闭时返回 false / no-op。真正的行为开关一直是 DEBUG（Release 下 AUTO 自动关闭 → 注入点
+# 自动失效 → 依赖注入的测试运行时 AURORA_TEST_SKIP，不产生竞态也不产生编译错误）。
 # PUBLIC 导出同理 DEBUG：消费者（tests / demo）须与库同值，避免不同 TU 对注入点判定不一致。
-option(AURORA_ENABLE_TEST_HOOKS
-        "Expose library test-injection points (in-memory clipboard backend etc.); inert unless AURORA_ENABLE_DEBUG is also enabled"
-        ON)
-if (AURORA_ENABLE_TEST_HOOKS)
-    aurora_define_feature(AURORA_ENABLE_TEST_HOOKS)
-endif ()
-aurora_log("Test hooks (AURORA_ENABLE_TEST_HOOKS): ${AURORA_ENABLE_TEST_HOOKS} (active only when AURORA_ENABLE_DEBUG is on)")

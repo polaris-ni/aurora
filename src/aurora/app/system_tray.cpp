@@ -87,6 +87,14 @@ struct SystemTray::Impl {
 
 // ---- SystemTray 公共方法（始终定义；无托盘后端的平台上 impl_ 为 null → no-op）----
 
+auto SystemTray::is_supported() -> bool {
+#if defined(AURORA_PLATFORM_WINDOWS) || defined(AURORA_PLATFORM_MACOS)
+    return true;
+#else
+    return false;
+#endif
+}
+
 SystemTray::SystemTray(std::string title, const std::string &icon_path) : tray_title_(std::move(title)) {
 #ifdef AURORA_PLATFORM_WINDOWS
     impl_ = std::make_unique<Impl>();
@@ -109,6 +117,15 @@ SystemTray::SystemTray(std::string title, const std::string &icon_path) : tray_t
     });
 #else
     (void)icon_path;
+    // 缺位平台：整套接口是 no-op，建了不会有任何可见结果。打一条一次性诊断，让「托盘没出现」
+    // 一眼归因到平台缺位而不是应用代码写错（宿主应先用 `is_supported()` 预判）。
+    static bool warned = false;
+    if (!warned) {
+        warned = true;
+        AURORA_LOG_WARN("system_tray",
+                        "system tray is not supported on this platform; SystemTray is a no-op "
+                        "(query SystemTray::is_supported() first)");
+    }
 #endif
 }
 
@@ -233,6 +250,26 @@ void SystemTray::set_context_menu(std::vector<MenuItem> items) {
         impl_->bridge->set_menu(context_menu_items_);  // 整体替换；空列表卸下菜单、恢复点击激活
     }
 #endif
+}
+
+namespace {
+
+/// @brief 递归把持词条源的托盘菜单项按给定目录 / locale 解析为展示文案。
+auto resolve_tray_items(std::vector<MenuItem> &items, const MessageCatalog &catalog, const Locale &locale) -> void {
+    for (auto &item : items) {
+        if (item.has_label_source) {
+            item.label = item.label_source.resolve(&catalog, locale);
+        }
+        resolve_tray_items(item.children, catalog, locale);
+    }
+}
+
+}  // namespace
+
+void SystemTray::set_context_menu(std::vector<MenuItem> items, const MessageCatalog &catalog, const Locale &locale) {
+    // 投影时解析：持词条源的项按给定 locale 落成 label 后再走同一存储路径（托盘菜单无布局期可刷新）。
+    resolve_tray_items(items, catalog, locale);
+    set_context_menu(std::move(items));
 }
 
 #ifdef AURORA_PLATFORM_WINDOWS

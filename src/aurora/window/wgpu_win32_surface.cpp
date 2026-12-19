@@ -21,6 +21,7 @@
 #include <cstdint>
 
 #include "aurora/core/log.h"
+#include "aurora/render/detail/frame_base.h"
 #include "aurora/window/swizzle.h"
 #include "aurora/window/win32_capture.h"
 #include "aurora/window/win32_cursor.h"
@@ -103,7 +104,9 @@ auto WgpuWin32Surface::begin_frame(int width, int height) -> Result<bool> {
     // GPU 模式下 Window 已先行 p.record(frame_dl)：底色 fill_rect 落入帧 DL（Glfw GPU 模式同构），
     // 软件回退模式下同一批调用直接光栅化进缓冲。
     painter_.set_scale(s);
-    painter_.begin(width, height);
+    // 本帧紧接着以 `clear_color()` 铺满整块缓冲，故同尺寸帧可跳过 `begin` 的整缓冲清零；
+    // 录制态（GPU 帧）下底色只入命令流不落像素，钩子会自动回到全零基底。
+    detail::begin_frame(painter_, width, height, detail::FrameBase{.color = clear_color()});
     painter_.fill_rect(Rect{.origin = Point{.x = 0.0F, .y = 0.0F},
                             .size = Size{.width = static_cast<float>(width), .height = static_cast<float>(height)}},
                        clear_color());
@@ -174,13 +177,20 @@ auto WgpuWin32Surface::capture_window(const std::string &path) -> Result<bool> {
 #else
     (void)path;
     return Result<bool>{
-        make_error(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
 #endif
 }
 
 // ---- 窗口行为（宿主转发）----
 
 auto WgpuWin32Surface::set_cursor(CursorShape shape) -> void { detail::set_win32_cursor(shape); }
+
+auto WgpuWin32Surface::toggle_maximize() -> void {
+    // 与 Win32Surface / D3D11Surface 同源：以 OS 实值 IsZoomed 判档，避免本地 mode 快照与
+    // 系统实际状态在异步 WM_SIZE 路径下错位。
+    const bool zoomed = IsZoomed(static_cast<HWND>(win_->hwnd())) != FALSE;
+    win_->set_window_mode(zoomed ? WindowMode::Normal : WindowMode::Maximized);
+}
 
 auto WgpuWin32Surface::begin_window_move() -> void {
     PostMessageW(static_cast<HWND>(win_->hwnd()), WM_NCLBUTTONDOWN, HTCAPTION, 0);

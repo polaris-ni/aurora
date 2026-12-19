@@ -18,6 +18,7 @@
 #include "aurora/theming/theme_scope.h"  // 派生档回落点：inherit_theme(ctx).type_scale
 #include "aurora/theming/type_scale.h"  // 非正字号兜底取字阶声明默认值，不另立常量
 #include "aurora/widget/props.h"
+#include "aurora/widget/provider.h"  // catalog_of：按环境取词表作用域
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -141,7 +142,7 @@ class TextProps : public AbstractProps<TextProps> {
             .note("Line height multiplier");
     }
 
-    /// @brief 可空值件：字形间距（FontEngine 暂不支持 → 优雅降级）。
+    /// @brief 可空值件：字形间距（FontEngine 度量与绘制两侧同步应用）。
     /// @return 本行的表行对象。
     [[nodiscard]] static constexpr auto letter_spacing_row() {
         return prop_row<&TextProps::letter_spacing_>("letter_spacing")
@@ -151,7 +152,7 @@ class TextProps : public AbstractProps<TextProps> {
             .note("Letter spacing");
     }
 
-    /// @brief 可空值件：词间距（FontEngine 暂不支持 → 优雅降级）。
+    /// @brief 可空值件：词间距（FontEngine 度量与绘制两侧同步应用）。
     /// @return 本行的表行对象。
     [[nodiscard]] static constexpr auto word_spacing_row() {
         return prop_row<&TextProps::word_spacing_>("word_spacing")
@@ -359,12 +360,12 @@ class TextProps : public AbstractProps<TextProps> {
     auto set_line_height(float value) -> TextProps & { return assign(line_height_row(), value); }
 
     /// @brief 装入字形间距。
-    /// @param value 字符间额外间距 dp；FontEngine 暂不支持时优雅降级（不生效）。
+    /// @param value 字符间额外间距 dp；绘制与度量（含命中/光标定位）两侧同源生效。
     /// @return 引用本属性对象，便于链式续写。
     auto set_letter_spacing(float value) -> TextProps & { return assign(letter_spacing_row(), value); }
 
     /// @brief 装入词间距。
-    /// @param value 词间额外间距 dp；FontEngine 暂不支持时优雅降级（不生效）。
+    /// @param value 词间额外间距 dp；绘制与度量（含命中/光标定位）两侧同源生效。
     /// @return 引用本属性对象，便于链式续写。
     auto set_word_spacing(float value) -> TextProps & { return assign(word_spacing_row(), value); }
 
@@ -574,7 +575,7 @@ class Text : public LeafWidget, public TextProps {
     /// @return 自身引用，便于链式调用。
     auto font_size(float pt) -> Text & {
         if (pt <= 0.0F) {
-            Diagnostics::degraded("widget", "Text font size is <= 0, degraded to 14pt");
+            Diagnostics::degraded("Text font size is <= 0, degraded to 14pt", "widget");
             set_font_size(14.0F);
         } else {
             set_font_size(pt);
@@ -638,7 +639,7 @@ class Text : public LeafWidget, public TextProps {
     /// @return 解析后的 UTF-8 文本；内容带 key 时查默认字符串表，否则为原文。
     [[nodiscard]] auto resolved_text(const BuildContext &ctx) const -> std::string {
         const auto *lp = ctx.environment<Locale>();
-        return content().resolve(&default_catalog(), (lp != nullptr) ? *lp : Locale{});
+        return content().resolve(&catalog_of(ctx), (lp != nullptr) ? *lp : Locale{});
     }
 
     /// @brief 解析生效文字色：未显式设色时经 ctx 取主题 `on_surface`（ThemeScope 换肤即生效），

@@ -40,14 +40,14 @@ auto load_image_stb(const std::vector<std::uint8_t> &buf, std::string_view path)
     stbi_uc *data =
         stbi_load_from_memory(buf.data(), static_cast<int>(buf.size()), &w, &h, &channels, 4);  // 强制 4 通道 RGBA8
     if (data == nullptr) {
-        return make_error(
+        return make_error_raw(
             ErrorCode::IOImageDecodeFailed,
             std::string("Image::load: stb decode failed (unsupported format or corrupted file): ") + std::string(path));
     }
     if (w <= 0 || h <= 0) {
         stbi_image_free(data);
-        return make_error(ErrorCode::IOImageInvalidDimensions,
-                          std::string("Image::load: decoded image has invalid dimensions: ") + std::string(path));
+        return make_error_raw(ErrorCode::IOImageInvalidDimensions,
+                              std::string("Image::load: decoded image has invalid dimensions: ") + std::string(path));
     }
 
     Image img;

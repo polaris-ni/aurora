@@ -27,7 +27,7 @@ auto fresh() -> ScrollStorage & {
 
 /// @brief 判定诊断列表中是否含「同键多认领」提示。
 auto has_claim_notice(const std::vector<Diagnostic> &diags) -> bool {
-    return std::ranges::any_of(diags, [](const auto &d) { return std::string{d.where} == "scroll_storage"; });
+    return std::ranges::any_of(diags, [](const auto &d) { return d.where() == "scroll_storage"; });
 }
 
 }  // namespace

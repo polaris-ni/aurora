@@ -236,7 +236,7 @@ auto append_hex(std::string &out, std::uint64_t value, std::size_t width) -> voi
 /// @param detail 现场细节（含路径与失败环节）。
 /// @return `io-file-not-found` 的错误对象。
 [[nodiscard]] auto file_unreadable(const std::string &detail) -> Error {
-    return make_error(ErrorCode::IOFileNotFound, detail);
+    return make_error_raw(ErrorCode::IOFileNotFound, detail);
 }
 
 /// @brief 第 `index` 个部件在失败细节里的名字。
@@ -247,7 +247,7 @@ auto append_hex(std::string &out, std::uint64_t value, std::size_t width) -> voi
 }  // namespace
 
 auto MultipartWriter::form_invalid(const std::string &detail) -> Error {
-    return make_error(ErrorCode::HttpRequestInvalid, detail);
+    return make_error_raw(ErrorCode::HttpRequestInvalid, detail);
 }
 
 auto MultipartWriter::file_length(std::string_view path) -> std::optional<std::uint64_t> {

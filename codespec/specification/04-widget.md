@@ -1,6 +1,6 @@
 # 控件（widget）
 
-> 覆盖 `include/aurora/widget/`（75 个头文件）、`include/aurora/ui/` 与根级 `todo.h`。
+> 覆盖 `include/aurora/widget/`（77 个头文件）、`include/aurora/ui/` 与根级 `todo.h`。
 > 本文件是控件清单、`Props` 约定、自描述契约与可定制性契约的**唯一权威**。
 > 绘制与文本内核见 [`03-layout-render.md`](03-layout-render.md) §8；序列化契约见 [`08-tooling.md`](08-tooling.md)；响应式属性见 [`02-state.md`](02-state.md) §2.2。
 
@@ -77,6 +77,8 @@ struct PropDescriptor {
 
 **批量发现**：`serialization::component_schema(name) -> Json`（`widget/serialization.h`，属 `aurora::serialization`）与 `list_all_schemas() -> std::vector<Json>`（`serialization.h`，属 `aurora` 命名空间）。`aurora::Inspector` 门面（`inspector/inspector_api.h`）另提供静态 `Inspector::component_schema(std::string_view)`（`inspector_api.h`）。
 
+**schema 缓存与注册失效联动**：`component_schema` 按类型名缓存构建结果（限 UI 线程，非线程安全），`WidgetRegistry::register_factory` 同名重注册时会失效该类型的缓存项——重注册后再取必为新工厂实例的属性面，杜绝反射面返回陈旧 schema。新类型注册不污染既有键；未注册类型不入缓存。
+
 `descriptor_to_json(...)` 把描述符序列化为 JSON（两个重载），供 `component_schema` 与 `gen_api` 消费。
 
 ```cpp
@@ -113,6 +115,7 @@ auto info = au::Button::describe_static();
 | `covers_extra_hit_box(local, ctx, ancestor_offset = {0,0}) -> bool` | 追加盒**聚合**判定入口（非虚）：祖先的下降闸调它，问的是「以本控件为根的**子树**是否覆盖此局部点」（自身申报 ∪ 逐子节点折算递归），故孙辈申报能穿过不申报的中间层上达；无任何覆写时恒 `false`，与改动前逐位等价。详见 `05-event-navigation.md` §3.2.2 | `widget.h` |
 | `covers_own_extra_hit_box(local, ctx, ancestor_offset = {0,0}) -> bool` | 只问**本控件自身**申报的追加盒（非虚，恒 O(1)）：`hit_test_chain` 判定自身是否入链用此入口，避免把中间容器一并拽进命中链 | `widget.h` |
 | `covers_descendant_extra_hit_box(local, ctx, ancestor_offset) -> bool` | 聚合的递归下降段（**protected virtual**，不含自身）：缺省遍历 `child_nodes()` 折算下探。仅两类控件覆写——子节点来源/坐标系与布局盒不一致者（`LazyList` / `GridView` 走 `live_`、`Popup` 按 `anchor_` 返回 `false`）、带视口裁剪者（`Scroll` / `LazyList` / `GridView` 必须加视口钳位，否则不可见区域变得可点） | `widget.h` |
+| `may_declare_extra_hit_box() -> bool` | 子树申报位（public 非虚，转发 protected virtual `may_declare_extra_hit_box_at`，缺省 `true`）：聚合入口据此整段跳过「注定全假」的子树扫描。`LeafWidget` 覆写 `false`（无子树），`Container` / `SingleChild` 按任一直接子节点聚合，**不缓存**（子表可被派生容器直接增删，失效点收不全）。⚠️ 覆写 `extra_hit_box` 的类**必须**返回 `true`，否则其追加盒会被祖先闸静默跳过 | `widget.h` |
 
 **可见性约定**：布局 / 绘制 / 命中测试类内部虚回调 `on_layout` / `on_paint` / `on_hit_test` / `on_mount` / `tick_gestures` 位于 `protected` 区（`widget.h` 起）；指针事件入口 `on_pointer_event` 的两个重载（`MouseEvent`，`widget.h`；`TouchEvent`，`widget.h`）与 `on_hover_change` / `wants_click` 位于 **public 区**且为虚函数——派发器与外部工具直接调用，子类按需要覆写；业务控件覆写 `tick_gestures` 以推进手势，框架容器基类（`Container` / `SingleChild`）可覆写公开 `tick` 以递归子树（见 `widget.h` / `widget.h`），而非经 NVI 模板方法。
 
@@ -171,7 +174,7 @@ auto info = au::Button::describe_static();
 
 ### 2.5 双模 API 与 Props 约定
 
-**部分控件**（布局 / 文本 / 图片 / 滚动 / 导航 / 图表 / 下拉刷新 / 输入 / Web 嵌入类）采用**继承式双模 API**：`class Xxx : public XxxProps`，属性声明只有 `XxxProps` 这一处，控件不再用私有 `m_*` 重复声明同一属性；`XxxProps` 的字段收为私有，公共面只留读件与链式写件（见下句）。采用此模式的控件（共 18 个）：`BarChart` / `BottomNavBar` / `Button` / `Column` / `Divider` / `Grid` / `ImageView` / `LazyRow` / `LineChart` / `PieChart` / `PullToRefresh` / `Row` / `ScatterChart` / `Scroll` / `Sparkline` / `Text` / `TextInput` / `WebView`（真身 `au::webview::WebView`，见各自头声明）。**迁移已收口到「私有字段 + 权威表 + 链式写件」**：这 18 型对应的 `*Props` 类没有任何可直写的公有成员，属性只经 `set_<键>()` 装入，生效值只经读件读取（无参 `x()` 或带上下文 `x(const BuildContext &)`，逐行由其回落点决定，见 §4.1）；库内已不存在「有聚合却仍可指定初始化」的中间形态。例外——`Checkbox` / `Switch` / `Slider` / `ProgressIndicator` / `Dropdown` / `RadioGroup` / `SpinBox` / `SegmentedControl` / `Chip` 等仍使用私有 `*_` 成员 + setter，未采用双模。
+**部分控件**（布局 / 文本 / 图片 / 滚动 / 导航 / 图表 / 下拉刷新 / 输入 / Web 嵌入类）采用**继承式双模 API**：`class Xxx : public XxxProps`，属性声明只有 `XxxProps` 这一处，控件不再用私有 `m_*` 重复声明同一属性；`XxxProps` 的字段收为私有，公共面只留读件与链式写件（见下句）。采用此模式的控件（共 20 个）：`BarChart` / `BottomNavBar` / `Button` / `Column` / `Divider` / `Grid` / `ImageView` / `LazyRow` / `LineChart` / `PieChart` / `PullToRefresh` / `Row` / `ScatterChart` / `Scroll` / `Sparkline` / `StatusBar` / `Text` / `TextInput` / `ToolBar` / `WebView`（真身 `au::webview::WebView`，见各自头声明）。**迁移已收口到「私有字段 + 权威表 + 链式写件」**：这 20 型对应的 `*Props` 类没有任何可直写的公有成员，属性只经 `set_<键>()` 装入，生效值只经读件读取（无参 `x()` 或带上下文 `x(const BuildContext &)`，逐行由其回落点决定，见 §4.1）；库内已不存在「有聚合却仍可指定初始化」的中间形态。例外——`Checkbox` / `Switch` / `Slider` / `ProgressIndicator` / `Dropdown` / `RadioGroup` / `SpinBox` / `SegmentedControl` / `Chip` / `ListTile` / `NavItem` 等仍使用私有 `*_` 成员 + setter，未采用双模；其中 `ListTile` / `NavItem` 提供 `describe_static` / `serialize_props` 并进控件注册表与 schema，但不属继承式双模。
 
 ```cpp
 // 形态一：*Props 具名聚合（推荐，可分块生成）
@@ -191,7 +194,7 @@ au::Text("Welcome").font_size(24).bold();
 - **控件类不是聚合类型**，不能用 `au::Button{ .label = ... }` 这类指定初始化器构造控件（编译失败）。指定初始化器**只适用于 `Theme` / `ChartSeries` 这类纯数据聚合**（库内已没有仍可直写字段的 `*Props`），其中字段顺序无关，遗漏字段回退默认值；已迁到链式形态的 `BarChart` / `BottomNavBar` / `Button` / `Column` / `Divider` / `Grid` / `ImageView` / `LazyRow` / `LineChart` / `PieChart` / `PullToRefresh` / `Row` / `ScatterChart` / `Scroll` / `Sparkline` / `Text` / `TextInput` / `WebView` 不在此列（`au::ButtonProps{ .label = ... }`、`au::SparklineProps{ .values = {...} }`、`au::LineChartProps{ .series = {...} }`、`au::ColumnProps{ .gap = ... }`、`au::GridProps{ .children = {...}, .columns = ... }`、`au::ImageViewProps{ .bitmap = ..., .source = ... }`、`au::PullToRefreshProps{ .child = ..., .threshold = ... }`、`au::ScrollProps{ .child = ..., .snap = ... }`、`au::TextProps{ .content = ... }`、`au::TextInputProps{ .placeholder = ... }`、`au::webview::WebViewProps{ .mode = ... }` 编译红，须写 `au::ButtonProps().set_label(...)`、`au::SparklineProps().set_values({...})`、`au::LineChartProps().set_series({...})`、`au::ColumnProps().set_gap(...)`、`au::Grid({ ... }, au::GridProps().set_columns(...))`、`au::ImageViewProps().set_source(...)`、`au::PullToRefresh(子节点, au::PullToRefreshProps().set_threshold(...))`、`au::ScrollProps().set_snap_paging(true)`、`au::TextProps().set_content(...)`、`au::TextInputProps().set_placeholder(...)`、`au::webview::WebViewProps().set_mode(au::webview::WebViewMode::Snapshot)`）。但**数组与结构体实参内部的指定初始化器仍可用**（`au::LineChartProps().set_series({{ .name = "A", .values = {1, 3, 2} }})`）——那是 `ChartSeries` 这类纯数据聚合的写法，链式形态只约束 `*Props` 本体的字段。
 - 初始化列表形式 `au::Column{ au::Text("A"), au::Text("B") }` 可用——`Column` / `Row` / `Grid` 接受 `std::initializer_list<Node>`；要同时给属性时写 `au::Column({ au::Text("A"), au::Text("B") }, au::ColumnProps().set_gap(8.0F))` 或 `au::Grid({ au::Text("A"), au::Text("B") }, au::GridProps().set_columns(2))`——子节点是构造首参、不入属性表（§3.3）。
 - 链式 setter 返回引用；作为子节点放入 `children` 时必须用 `std::move` 包裹（`Widget` 拷贝构造被删除，`Node` 仅移动派生对象）。
-- `Widget::defaults()` 不是虚成员；已迁到链式形态的控件各提供一枚静态 `defaults()`（如 `au::Button::defaults() -> ButtonProps`、`au::Column::defaults() -> ColumnProps`，见各头声明），返回该控件的默认 `Props`（全部非必填行未表态，生效值即各行回落点）；其余控件的默认属性来源待补。
+- `Widget::defaults()` 不是虚成员；18 型迁到链式形态的控件**各**提供一枚静态 `defaults()`（如 `au::Button::defaults() -> ButtonProps`、`au::Column::defaults() -> ColumnProps`，逐型见各头声明），返回该控件的默认 `Props`（全部非必填行未表态，生效值即各行回落点）。其余 58 型没有 `*Props` 聚合（`au::StackProps` 这类类型根本不存在），默认值就是控件自身字段的初值，没有快照入口——这是形态差异，不是待补项。
 - 别把控件的 `defaults()` 与 `Theme::defaults()` 混用：前者出**该控件的属性快照**（`ButtonProps`），后者出**本机风格档的整套标定主题**（`Theme`，只定风格轴、不定明暗档，见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）。两族同名不同主，返回类型也不同。
 
 `Node(W&&)` 是非 explicit 转换构造函数，值类型控件可隐式转为 `Node`。仅在两分支类型不同的 `?:` 三元、或需要连续两次用户转换的场景才显式包 `Node{...}`。
@@ -274,9 +277,11 @@ au::Text("Welcome").font_size(24).bold();
 | `Text` | `content`、`font_size`（未表态即取主题正文档 `type_scale.body_medium`，见 §4.1）、`color`、`bold()`、`family()`（注：斜体经 `font_style=Italic` 设置，由 FontEngine 施加合成斜体实现，见 `text.h`）。支持指针拖选、键盘扩选与复制 |
 | `RichText` / `TextSpan` | 富文本片段组合。片段来源是只读句柄 `ReadOnlyState<std::vector<TextSpan>>`（可由 `State<std::vector<TextSpan>>` 隐式降级或字面量自有来源承载） |
 | `RichTextEdit` | 富文本编辑器（`widget/rich_text_edit.h`）；序列化键 `text`（纯文本内容），回调 `on_text_input` |
-| `TextInput` | 全部 19 枚序列化键进 `TextInputProps` 权威表（`text_input.h`）：`value`（**必填可写来源行**，字段形状 `State<std::string>`）、`placeholder`、`font_size`、`corner_radius`、`padding`、`cursor_color`、`enabled`、`text_color`、`placeholder_color`、`background`、`focused_background`、`border_color`、`focused_border_color`、`border_width`、`selection_color`、`max_length`、`read_only`、`obscure_text`、`direction`。八枚色行与 `border_width` 未表态时回落主题令牌（`roles.on_surface` / `on_surface_variant` / `surface_container` / `surface_bright` / `outline` / `primary` 与 `controls.border_thickness`），`selection_color` 走派生档（`roles.primary` 加 90 透明度）。回调 `on_changed`（每次编辑）/`on_submit`（Enter） |
+| `TextInput` | 全部 20 枚序列化键进 `TextInputProps` 权威表（`text_input.h`）：`value`（**必填可写来源行**，字段形状 `State<std::string>`）、`placeholder`、`font_size`、`corner_radius`、`padding`、`box_height`、`cursor_color`、`enabled`、`text_color`、`placeholder_color`、`background`、`focused_background`、`border_color`、`focused_border_color`、`border_width`、`selection_color`、`max_length`、`read_only`、`obscure_text`、`direction`。八枚色行与 `border_width` / `box_height` 未表态时回落主题令牌（`roles.on_surface` / `on_surface_variant` / `surface_container` / `surface_bright` / `outline` / `primary` 与 `controls.border_thickness` / `controls.control_height`），`selection_color` 走派生档（`roles.primary` 加 90 透明度）。回调 `on_changed`（每次编辑）/`on_submit`（Enter） |
 
 `TextInput` 点击经 `FocusManager` 获焦；读当前文本用 `value()`（`text_input.h`），程序化改值用 `set_value()`（写穿当前来源，不换源）；换绑整只来源用同名的 `set_value(State<std::string>)` 重载——本库第一枚双向绑定面，见 §2.5.1；无 `.text()` 方法。
+
+**撤销 / 重做**：`TextInput` 自带一枚 `UndoStack` 并默认使用它（单行框的撤销是编辑固有语义，不要求宿主先接线）；宿主可经 `set_undo_stack(UndoStack *)` 换成自己的栈（不转移所有权，传 `nullptr` 回落内置），`undo_stack()` 读当前生效的那一只。键位与 `RichTextEdit` 同口径：主修饰键 + Z 撤销、主修饰键 + Shift + Z 或主修饰键 + Y 重做。记录粒度按**编辑动作**而非按键：连续的普通单字符输入合并为一条（一次撤销退掉整串输入），而 IME 上屏 / 粘贴这类多字符插入、退格、删选区各自独立成条；方向键 / Home / End 或点击把光标移走后，下一笔输入自动另起一条（判据是「光标仍在上一串的落点」，故无需在每个移动分支显式收尾）。选区替换算**一次**编辑——撤销点取在删除之前，不会拆成「删一条 + 插一条」。撤销/重做自身不记录撤销点；`max_length` 满额且无选区时的键入整次吞掉，也不留下空撤销条目。断言在 `utest_text_input`（合并粒度、多字符插入独立、光标移动断串、退格独立、外部栈注入、撤销重做不自嵌套）。
 
 窄盒 + 长文本：内容（选区 / 组合串 / 正文 / 光标）绘制时裁进自身盒，圆角盒按 `corner_radius` 走圆角裁剪；水平视口 `view_x_` 由 `ensure_caret_visible()` 随光标推进（键入、粘贴、删除、方向键、`Home` / `End`、点选与拖选、IME、无障碍选区与替换均收口于此），`Home` / `End` 各一次即把视口带回文本两端。绘制、指针命中、IME 候选窗与 `accessibility_char_bounds` 共用 `text_origin_offset`；RTL 未超宽仍右对齐，超宽由视口接管。
 
@@ -284,7 +289,7 @@ au::Text("Welcome").font_size(24).bold();
 
 | 控件 | 关键属性 |
 |:---|:---|
-| `Button` | `label`、`on_click`、`color`（背景色字段，链式 setter 为 `background()`）/ `on_color`（文字色字段，链式 setter 为 `text_color()`）、`corner_radius`（默认 6dp）、`padding`、`enabled`；状态样式 `hover_color` / `pressed_color`（缺省由背景色自动调暗 ×0.92 / ×0.80）、`border_color` + `border_width`（Outlined 风格）、`disabled_color` / `disabled_text_color`、`min_width` / `min_height` |
+| `Button` | `variant`（`Filled` / `Tonal` / `Outlined` / `Text`，缺省 `Filled`：底色 / 文字色 / 描边按档取回落点）、`size_tier`（`Small` / `Medium`，缺省 `Medium`：内边距与字号按档取主题规则）、`label`、`leading_icon` / `trailing_icon`（图标槽 `{name,size,gap}`，`data` 为代码侧字面不入 JSON）、`on_click`、`color` / `on_color`（两行都是来源行，可 `set_color(ReadOnlyState<Color>)` / `set_on_color(ReadOnlyState<Color>)` 换源）、`font_size`（未表态取字阶）、`font_weight`、`corner_radius`（未表态取 `theme.shapes.small`）、`padding`（未表态取 `theme.spacing`）、`enabled`；状态样式 `hover_color` / `pressed_color`（缺省取主题 `roles.hover` / `roles.pressed` 的半透明叠层）、`border_color` + `border_width`（表态优先；`Outlined` 档两行都未表态时取 `roles.outline_variant` 与 1dp）、`disabled_color` / `disabled_text_color`、`min_width` / `min_height`。写件一律 `set_<键>()`（`set_variant` / `set_size_tier` / `set_leading_icon` / `set_font_weight` …） |
 | `Checkbox` | `checked`、`on_changed`、`active_color`（缺省跟随主题 primary）、`border_color`、`check_color`、`size`、`corner_radius`（<0 自动 = 边长 ×0.2）、`border_width`、`enabled` |
 | `Switch` | `checked`、`on_changed`、`active_color`（缺省 = primary）、`inactive_color`、`thumb_color`、`track_width`、`track_height`、`thumb_inset`、`enabled` |
 | `Slider` | `value`、`min`、`max`、`on_changed`、`active_color`（缺省 = primary）、`inactive_color`、`thumb_color`、`track_height`、`thumb_size`（<0 自动）、`step`（>0 步进吸附）、`enabled` |
@@ -292,7 +297,7 @@ au::Text("Welcome").font_size(24).bold();
 | `RadioGroup` | `active_color`（主题回退）、`border_color`、`text_color`、`dot_size`、`row_height`、`font_size`、`enabled` |
 | `SpinBox` | `background`、`border_color`、`text_color`、`arrow_color`、`corner_radius`、`font_size`、`enabled`；获焦后 ArrowUp / ArrowDown 调节 |
 | `Dropdown` | `accent_color`（主题回退）、`box_color`、`border_color`、`text_color`、`arrow_color`、`box_height`、`item_height`、`font_size`、`corner_radius`、`placeholder`、`enabled` |
-| `SegmentedControl` | `active_color`（主题回退）、`text_color`、`selected_text_color`、`border_color`、`font_size`、`corner_radius`、`enabled`、`segments`（已序列化，支持完整重建） |
+| `SegmentedControl` | `active_color`（主题回退）、`text_color`、`selected_text_color`、`border_color`、`font_size`、`box_height`（未表态回落主题 `controls.control_height`）、`corner_radius`、`enabled`、`segments`（已序列化，支持完整重建） |
 | `Chip` | 胶囊圆角（`corner_radius` <0 自动）、`text_color`、`delete_color`、`font_size` |
 | `Badge` | 胶囊徽章；`badge_color`、`text_color` |
 | `DatePicker` | `year`、`month`（1..12）、`day`（1..31）；回调 `on_change`（`widget/pickers.h`） |
@@ -314,6 +319,18 @@ au::Text("Welcome").font_size(24).bold();
 
 字面档（`set_label("Save")`）不受影响：非本地化的 `LocalizedString` 经 `resolve()` 原样返回 `text`，与查表路径
 输出等价。宽度缓存按「上次测量所用的显示串」比对失效：显示串变化即重测，不复用另一 locale 下的旧宽。
+
+**词条入参的统一口径（属性面收 `LocalizedString` 的边界）**：`Text` / `Button` 的正文与标签以 `LocalizedString`
+入行、由控件在布局 / 绘制期按当前 locale 解析；其余属性面此前只收 `std::string`，调用点只能自行 `resolve()`。
+现已补齐同形重载：`TextInputProps::set_placeholder`、`Icon` / `IconButton::set_semantic_label`、
+`FormField` 的 `LocalizedValidator`（`std::function<LocalizedString(const std::string &)>`）、
+`SegmentedControl` / `RadioGroup` 的选项列表、`ExpansionPanel` 的标题，均可直接交词条。
+
+这些入口在**设置 / 构造 / 验证当时**按 `default_catalog()` 与 `Locale{}` 解析成字面文本，不保留词条句柄——
+因此语言热切换需重建控件或重新 `validate()`，与「启动期钉区域」的既有用法一致；需要随 locale 自动重解析的
+控件仍只有 `Text` / `Button`。为避免花括号初始化在 `std::vector<std::string>` 与 `std::vector<LocalizedString>`
+两个构造间产生歧义，同批补了 `const char *` 精确匹配重载（`SegmentedControl` / `RadioGroup` 用
+`std::initializer_list<const char *>`，`ExpansionPanel` / `set_placeholder` / `set_semantic_label` 用 `const char *`）。
 
 ### 3.3 布局容器
 
@@ -372,7 +389,7 @@ au::Text("Welcome").font_size(24).bold();
 | `LazyRow` | 主轴为水平；五枚属性 `item_count`、`item_extent`（子项固定宽度，默认 96）、`cache_extent`、`restore_key`、`padding`（表尾追加，schema 顺序即此序）已迁到属性单一声明形态（§2.5）：字段私有，写入 `set_item_count(...)` 一类链式写件，取值走无参读件（五行回落点都是库内常量提供者，故本型没有 `x(ctx)` 读件），撤表态走 `clear(LazyRowProps::item_extent_row())`；序列化只写已表态行，而运行时偏移键 `offset` 是**表外键**、不属任何行、恒输出（与 §4.1 的「未表态不序列化」不同源，见 `widget/lazy_row.h`）；条目构建器 `item_builder` 同样出表，是控件面的公有槽位（回调是运行时对象、不入 JSON，同 `Button::on_click` 的处置）；辅助 API `scroll_offset` / `max_scroll_offset` / `set_scroll_offset`（仅标绘制脏——可见窗口在 `on_paint` 现算，与 `LazyList` 需标布局脏不同）/ `set_item_builder`（JSON 重建后挂条目）/ `set_on_item_click`（`on_item_click` 事件，参数为索引）属本控件，`set_item_count` 在控件面被同名覆写一次以追加「清空已建条目」（转调属性面写件，值只有一份存储，§2.5）（`widget/lazy_row.h`） |
 | `Repeater` | `items`（信号驱动），按模板渲染每个元素 |
 | `ListView` | `items`（行数据）、`multi_select`（多选模式）；回调 `on_select` / `on_remove`（`widget/data_widgets.h`） |
-| `DataTable` | `columns`（列描述）、`row_count`（只读）、`selected_row`（-1 = 无）、`sort_column`（-1 = 无）；回调 `on_sort` / `on_select` |
+| `DataTable` | `columns`（列描述）、`row_count`（只读）、`selected_row`（-1 = 无）、`sort_column`（-1 = 无）；回调 `on_sort` / `on_select`。**列宽收口**：声明列宽之和超过父级可用宽度时按同一比例收口（`on_layout` 算出本帧生效列宽，绘制与表头命中同取这一份），盒子再 `constrain` 到父约束；绘制一律裁到自身 `bounds`，行数多于可达高度时同样不外溢 |
 | `TreeView` | 树形数据展示；`selected_row`（选中可见行，-1 = 无）；回调 `on_select` / `on_toggle` |
 | `ReorderableList<T>` | 可拖拽重排列表（全量实例化、可变行高、内建垂直滚动）：`gap`、`scroll_offset`、`restore_key`、`drag_handle`（是否限定右侧手柄带起拖）、`auto_scroll_threshold`、`keyboard_reorder`（键盘重排路径开关，默认 `true`）；回调 `on_reorder(from, new_index)`；辅助 API `reorder` / `slot_for_center` / `item_top` / `drag_index` / `drop_slot` / `is_dragging` / `is_settling`，键盘通道 `set_keyboard_reorder` / `set_keyboard_index` / `keyboard_index` / `is_keyboard_grabbed` / `keyboard_grab_index` / `grab_keyboard_item` / `drop_keyboard_item` / `cancel_keyboard_grab`（`widget/reorderable_list.h`） |
 
@@ -381,7 +398,7 @@ au::Text("Welcome").font_size(24).bold();
 - **控件直接改写数据**：构造注入 `State<std::vector<T>>` + `ItemBuilder`；松手落位后**控件自己**改写该 vector（`std::rotate` 语义）并重建子项，`on_reorder(from, new_index)` 在数据已改写之后触发（供宿主持久化）——避免「UI 动了数据没动」。`reorder(from, to)` 可程序化重排，`to` 为**落位后的最终下标**（与 `drop_slot()` 同语义）。
 - **手柄带边界**：条目若自带点击（`Clickable` / `Button`），其 Press 被子项消费（冒泡 stop-on-handled），列表收不到按下事件 ⇒ 必须 `set_drag_handle(true)`：右侧 48dp 手柄带内命中链**不下降给子项**，由列表自己起拖；纯展示型条目（无点击）则整项可拖。
 - **让位是绘制期偏移**：跟手 1:1；其余条目按「移除被拖项后的目标序」在 `on_paint` 位移、`on_hit_test_chain` 同步补偿 —— `Node::bounds` 保持不动（几何权威在 Node，逐帧改会击穿子控件 Display List 缓存）。换位判定取相邻项中点并带 **±2dp 滞回**（防边界抖动）。
-- **落位动画**：松手后 spring 收敛到目标槽位（初速度按帧间差分估计），静止才提交数据；`reduce_motion` 下直接落位（同 `Dismissible` / `AnimationController` 的短路语义）。自驱动 `tick_gestures`，不使用 `Animator`。
+- **落位动画**：松手后 spring 收敛到目标槽位（初速度按帧间差分估计），静止才提交数据；`reduce_motion` 下直接落位（同 `Dismissible` / `AnimationController` 的短路语义）。自驱动 `tick_gestures`，不使用 `Animator`。落位位移是 `State<double>` 句柄、弹簧驱动复用公共 `SpringAnimation`（不另持求解器与收敛判定，同 `DragToDismiss` 的收口口径）；该句柄不进信号采集面，逐帧写位移不触发重建。
 - **近边缘自动滚动**：被拖项进入视口上下 48dp（`auto_scroll_threshold`）带内时按侵入深度比例滚动；滚动量吃进跟手位移（被拖项**屏幕位置守恒**）。拖拽期间滚轮被吞（同轴冲突）。虚拟化列表的重排**不做**（`LazyList` 保持只读滚动）。
 - **键盘替代路径**（`keyboard_reorder`，默认开）：指针拖拽不是唯一取径，键盘操作者可经「移动光标 → 抓取 → 落位」完成同一次重排。获焦落在**首个可见项**（不是第 0 项，也不触发滚动——恢复滚动位置的控件获焦后位置不变），`↑` / `↓` 移光标、`Home` / `End` 跳首尾（越界自动 `scroll_to_item` 拉回可视），`Space` / `Enter` 抓取与落位（落位即走与拖拽同一条 `reorder(from, to)` 提交通道），`Esc` 取消。抓取项以「抬起态」重绘，光标环仅在该列表**持有焦点**时绘制（`inherit_theme(ctx).primary`，抓取时加粗）。鼠标拖拽进行中键盘路径整体让位（`drag_state_ != Idle`），两条通道不会互相踩。
 - **键盘路径的可访问性与可定制性**：光标移动 / 抓取 / 落位 / 取消四类节点各播报一次（`Widget::announce` → `AccessibilityEventKind::Announcement`，词条 Id `msg::AURORA_REORDER_POSITION` / `.GRABBED` / `.DROPPED` / `.DROPPED_IN_PLACE` / `.CANCELLED`，对应规范名 `aurora.reorder.position` 等五条，经 `default_catalog()` 按 Id 解析、缺失时回落控件内声明的英文串，故宿主可整表登记译文）；落位项与原位相同时播报「未移动」而非静默。方向键之所以能到达列表，依赖 `Widget::wants_navigation_keys()`（默认 `false`）这一控件级 opt-in：见 `05-event-navigation.md` §4.2。`set_keyboard_reorder(false)` 关闭该路径（进行中的抓取同时清除），光标状态可经 `keyboard_index()` / `is_keyboard_grabbed()` / `keyboard_grab_index()` 观测，也可用 `set_keyboard_index(i)` 程序化设定。
@@ -395,7 +412,7 @@ au::Text("Welcome").font_size(24).bold();
 | `Timer` | 组件级定时器 |
 | `Provider` | 环境注入（详见 [`07-environment-modifier.md`](07-environment-modifier.md)） |
 | `Hero` | 共享元素转场包装（`navigation/hero.h`）；`tag`（跨页配对键），单子节点 |
-| `Canvas` | 自定义绘制回调，用于高频绘制场景 |
+| `Canvas` | 自定义绘制回调，用于高频绘制场景（`widget/canvas.h`）。尺寸由自有 `width` / `height` 成员承担——`width()` / `height()` setter 与 `on_layout` 读同一套，序列化也以这两个键投影自有成员（覆盖基类那份对 Canvas 恒为 `auto` 的尺寸意图），反序列化写回同一真源；绘制回调不可序列化，故**不可从静态 JSON 重建**（工厂按已知类型报 `GeneralNotSupported`，快照以 `note` 键声明这一点） |
 | `Dismissible` | 滑动消除包装（`widget/dismissible.h`）：单子节点沿 `axis`（默认 Horizontal）拖拽至阈值后消除，对标 Flutter `Dismissible`；手势由每帧 `tick` 驱动 |
 | `CommandPalette` | 模态命令面板（`widget/command_palette.h`）：居中浮层，按关键字模糊检索并执行命令，依赖 `CommandRegistry`（未绑定时为空列表）；`open` / `close` 切换。搜索框占位符与空态提示是**控件内置**上屏文案，按词条 Id `msg::AURORA_COMMAND_PALETTE_PLACEHOLDER` / `.NO_RESULTS`（规范名 `command_palette.placeholder` / `.no_results`，见 [`07-environment-modifier.md`](07-environment-modifier.md) §6.2）查表，可经 `set_placeholder` / `set_empty_message` 覆盖为字面文本（覆盖后不再走 i18n），或经 `set_placeholder_key` / `set_empty_message_key` 换词条 Id（换 Id 会清掉此前的文本覆盖） |
 
@@ -412,12 +429,15 @@ au::Text("Welcome").font_size(24).bold();
 | `Skeleton` | 骨架屏加载占位（shimmer 动画，`width` / `height` / `color` / `highlight` / `duration` 五属性全量序列化往返） |
 | `BottomNavBar` | 导航项 `items`（每项含 icon 绘制器与 label）与回调 `on_select` 是控件本体的槽位（不可序列化）；属性表七行——`selected_index` / `bar_height`（常量档，无参读件）与 `background_color` / `divider_color` / `selected_color` / `unselected_color` / `pill_color`（活令牌档，带上下文读件）；按项等分宽度布局（已表态的行才进序列化，`items` 含绘制器故不入 JSON） |
 | `TitleBar` | 自绘标题栏 / CSD |
-| `ToolBar` / `MenuBar` / `TabBar` | 工具栏 / 菜单条 / 标签页 |
+| `WindowResizeGrip` | 无边框窗口的拖边缩放（`widget/window_resize_grip.h`）：单子容器，把「在窗口边缘按下」翻译成 `WindowChrome::begin_resize(edge)`；唯一属性 `band`（边缘带厚度 dp，默认 6，非正值关闭手势）。八档边档（四边 + 四角，角落取两倍带宽、优先于边缘）配四档光标，带内按下即发起系统级缩放并消费该事件、带外一律透传给子件；`WindowMode` 非 `Normal`（最大化 / 全屏 / 最小化）时整条不命中。自身零绘制 |
+| `ToolBar` / `MenuBar` / `TabBar` | 工具栏 / 菜单条 / 标签页。`ToolBar` 已迁到属性单一声明形态（§2.5）：六行 `bar_height`（默认 48dp）/ `gap`（8dp）/ `padding`（`EdgeInsets`，默认 `0/12/0/12`）/ `background_color`（活令牌档，回落 `roles.surface`）/ `divider_thickness`（0 = 不画，默认 0）/ `divider_color`（回落 `roles.outline_variant`，`requires_prop("divider_thickness")`）。底色与底边分隔线各由这两行决定，默认外观即设计稿口径（`surface` + 零描边 + `padding: 0 12px`），旧观感用 `.set_divider_thickness(1.0F)` 表态。子项按父宽有界测量，`flex_weight > 0` 的子项（`Spacer` / `.expand()`）瓜分剩余宽度，右端分组不会被推出可视区 |
 | `TabBody` | 标签内容体（`widget/recipes.h`，`detail` 命名空间）：按 `selected` 索引显示对应页，随状态刷新；与 `TabBar` 配套使用 |
-| `StatusBar` | 底部状态栏（`widget/toolbar.h`）；`bar_height`（默认 24dp）、`gap`（区域间距），多子节点 |
-| `Dialog` / `Popup` / `ToastHost` | 对话框 / 弹出层 / 轻提示宿主（`ToastHost::show(text, duration_ms)` 投放）。**Dialog 的几何与命中契约**：打开态 `on_layout` 把居中后的内容盒写入 `children_[0]`（几何权威唯一在 `Node::bounds_`），`on_paint` 直接读该盒落笔、遮罩按自身 bounds 铺满——两处各算一遍居中必然分叉。命中分两区：内容盒内下降到内容子树（按钮等可交互控件正常命中）；内容盒外（遮罩区）**本控件自身入链吸收该次点击、不下落穿透**到对话框下方的视口，且**不触发** `on_close_`（遮罩吸收 ≠ 取消）。关闭态命中链恒为空，即便上帧 `bounds` 仍有效。`show()` / `close()` / `set_content()` 均须标布局脏（`on_layout` 以 `open_` 为分支且布局缓存只看约束相等，不标脏则开/关切换与换内容都会被缓存跳过）。焦点作用域（`show`/`close` 经 `current_focus_manager()` push/pop）语义不受此影响 |
+| `StatusBar` | 底部状态栏（`widget/toolbar.h`）；已迁到属性单一声明形态，六行与 `ToolBar` 同形：`bar_height`（默认 34dp）、`gap`（16dp）、`padding`（`EdgeInsets`，默认 `2/16/10/16`）、`background_color`（回落 `roles.surface`）、`divider_thickness`（默认 0）、`divider_color`（回落 `roles.outline_variant`）；顶边分隔线只在厚度为正时上屏；子项在「栏高减上下内边距」的内容带内垂直居中（设计稿的不对称内边距因此可表达），按父宽有界测量并支持 flex（`Spacer` 把其后分组推到右端）；无弹性子项时尾项保留右对齐 |
+| `Dialog` / `Popup` / `ToastHost` | 对话框 / 弹出层 / 轻提示宿主（`ToastHost::show(text, duration_ms)` 投放）。**Dialog 的几何与命中契约**：打开态 `on_layout` 把居中后的内容盒写入 `children_[0]`（几何权威唯一在 `Node::bounds_`），`on_paint` 直接读该盒落笔、遮罩按自身 bounds 铺满——两处各算一遍居中必然分叉。命中分两区：内容盒内下降到内容子树（按钮等可交互控件正常命中）；内容盒外（遮罩区）**本控件自身入链吸收该次点击、不下落穿透**到对话框下方的视口，且**不触发** `on_close_`（遮罩吸收 ≠ 取消）。关闭态命中链恒为空，即便上帧 `bounds` 仍有效。`show()` / `close()` / `set_content()` 均须标布局脏（`on_layout` 以 `open_` 为分支且布局缓存只看约束相等，不标脏则开/关切换与换内容都会被缓存跳过），并**同时标绘制脏**：可见态由 `open_` 直接决定（不是响应式属性），只标布局脏时「不重排的局部重绘」路径会重放关闭态的旧显示列表，遮罩不出现或关不掉。焦点作用域：`show` / `close` 经 `resolve_focus_manager(*this)` push/pop（不是直读 `current_focus_manager()`——开关常在派发栈外发生，解析契约见 [`05-event-navigation.md`](05-event-navigation.md) §4.1），只弹**自己压过**的那一帧（未入树时 `show()` 跳过压栈，`close()` 也不得削掉宿主的既有作用域） |
 | `ProgressDialog` | 模态进度对话框（`widget/drawer.h`）；`message`、`progress`（0..1，-1 = 不确定态）、`open`、`cancellable`；回调 `on_cancel` |
 | `OverlayHost` | 浮层宿主（`widget/popup.h`）；`add_overlay(Node)` 追加浮层并返回**可移除序号**（`std::optional<std::size_t>`，宿主尚无基础内容时为 `std::nullopt`——此时新节点落在序号 0，而 0 恒被解释为**基础内容**、`remove_overlay` 拒收，返回它等于给调用方一个永远删不掉的下标），`remove_overlay(index)` 拒收 0 与越界序号；允许多子 |
+
+**无边框窗口的拖边缩放**（`WindowResizeGrip`）：`WindowChrome` 的五个动作里，`begin_move` / `minimize` / `toggle_maximize` / `set_fullscreen` / `close` 由 `TitleBar` 消费，`begin_resize` 的唯一消费方是本控件。**手势在按下时当场发起**：Wayland 的 `xdg_toplevel.resize` 带 serial、过期即被合成器丢弃，故不能「先记坐标、等 Move 再判断」——`on_pointer_event` 收到 `Press(Left)` 就按当前指针位置定档并调 `begin_resize`，与 `TitleBar` 空白区发起移动同一约束。**带宽钳制**：`band` 不超过最短边的四分之一，否则窄窗的边缘带会吃满内容、内容再也点不到；角落取 `min(2 × band, 最短边 / 2)`——只有 `band × band` 时指针必须落进 6×6 的格子，斜向缩放实测几乎抓不到。**命中链形态**：带内 `on_hit_test_chain` 返回空链（由基类按 `wants_click()` 补入自身），带外返回子件链并前置自身；带内不下降是必须的，否则拖动边缘会先落到内容里的按钮上。**光标按档给出**：五档边档映射 `ResizeNS` / `ResizeEW` / `ResizeNWSE` / `ResizeNESW`，带外返回 `nullopt` 把决定权交还更深处。档位在**命中测试阶段**写入（命中测试先于悬停光标解析发生），因此指针沿边框移动时形状即刻跟随；若改在 `Move` 事件里推光标，离开边缘后会留下粘住的上一个形状（派发器只在链上形状变化时下发）。**与 `WindowChrome` 的关系**：控件只做「命中 + 转发」，平台差异（Win32 `SC_SIZE` 模态循环、X11 `_NET_WM_MOVERESIZE`、Wayland 请求、GLFW / macOS 各自实现）全在 `Surface::begin_window_resize` 之后；D3D11 与 wgpu 面按既有缺口不转发，本控件在那些后端上是可观测的 no-op。
 
 `MenuBar`（自绘，`widget/menu_bar.h`）的数据侧是**应用级单一真源**：菜单项结构 `MenuItem`（`app/menu.h`）与顶级菜单结构 `Menu`（`widget/menu_bar.h`）既被自绘 `MenuBar` 消费，也被 `Modifier` 层的上下文菜单与 `SystemTray` 共用；纯数据模型 `MenuModel` 与投影函数（`to_menu_model` / `to_menu_models` / `from_menu_model`）从**同一批结构**投影出「无行为、无渲染提示」的数据视图，供原生菜单桥消费（契约与投影方向见 [`06-app-platform.md`](06-app-platform.md) §8.4）。控件自身不参与投影：`MenuBar` 存的仍是 `std::vector<Menu>`，其构造、绘制与命中逻辑与投影无关；`Menu` / `MenuItem` 为原生桥而增的 `id` 字段不参与自绘任何分支。自绘与原生是同一份模型的**二显一存**，不另立平行菜单 API（命令行入口在 [`GUIDELINE.md`](GUIDELINE.md)）。原生渲染路径的现状（契约见 [`06-app-platform.md`](06-app-platform.md) §8.4）：Win32（`HMENU` 桥）与 macOS（应用级 `NSMenu` 桥）均已落地，经 `app/native_menu_bar.h` 门面安装；Linux 无 OS 级菜单栏机制，能力位如实为 `false` 并**回落本自绘路径**——此时本控件即唯一渲染路径，行为不变；安装入口在桥缺位平台明确报错（`native-menu-unsupported`）而非静默。
 
@@ -462,14 +482,14 @@ au::Text("Welcome").font_size(24).bold();
 
 ### 4.1 主题回退
 
-强调色（`active_color` / `accent_color` / `focused_border_color` 等）一律为 `std::optional<Color>`。未显式设置时，绘制期经 `inherit_theme(ctx)` 解析对应角色（`ThemeScope` 换肤即生效），且**未设置不序列化**——保留「跟随主题」语义，`to_json` / `from_json` 往返不丢失意图。`Button` / `Divider` 遵同一契约，但已迁到属性单一声明形态（§2.5），「未设」不再由公有 `std::optional` 字段外泄表达，而是写在该行的回落点上：`Button` 的 `color` 回落 `roles.primary`、`on_color` 回落 `roles.on_primary`，`Divider` 的 `color` 回落 `roles.outline_variant`；表态位是 `*Props` 的私有 `std::optional`，故活令牌档行的解析点就是同名读件 `x(const BuildContext &)`（`color(ctx)` / `on_color(ctx)` / `thickness(ctx)`），受保护的 `resolve_background(ctx)` / `resolve_text_color(ctx)` 仍在，但只负责按状态档挑色后调用同名读件，不再是默认值的落点。响应式来源行另有一只同名写件收 `ReadOnlyState<Color>`（`Button::set_color`），句柄自身可空即「未表态」，不再有 `ReadOnlyState<std::optional<Color>>` 那种双重空态；`describe_static` 的 `default_value` 令牌路径串（`"theme.primary"` / `"theme.on_primary"`）由行上的回落点派生，仍是 AI/codegen 面文档值、不参与运行时。
+强调色（`active_color` / `accent_color` / `focused_border_color` 等）一律为 `std::optional<Color>`。未显式设置时，绘制期经 `inherit_theme(ctx)` 解析对应角色（`ThemeScope` 换肤即生效），且**未设置不序列化**——保留「跟随主题」语义，`to_json` / `from_json` 往返不丢失意图。`Button` / `Divider` 遵同一契约，但已迁到属性单一声明形态（§2.5），「未设」不再由公有 `std::optional` 字段外泄表达，而是写在该行的回落点上：`Button` 的 `color` / `on_color` / `disabled_color` 三行按 `variant` 档位回落（`Filled` 即 `roles.primary` / `roles.on_primary` / `roles.surface_container_high`，`Tonal` 取 `surface_container_high` / `on_surface`，`Outlined` 取透明底 / `primary` / 无底，`Text` 取透明底 / `on_surface_variant` / 无底；描边另由 `Outlined` 档在 `border_*` 两行均未表态时补 `roles.outline_variant` 与 1dp），`Divider` 的 `color` 回落 `roles.outline_variant`；表态位是 `*Props` 的私有 `std::optional`，故行解析点就是同名读件 `x(const BuildContext &)`（`color(ctx)` / `on_color(ctx)` / `thickness(ctx)`），受保护的 `resolve_background(ctx)` / `resolve_text_color(ctx)` 仍在，但只负责按状态档挑色后调用同名读件，不再是默认值的落点。响应式来源行另有一只同名写件收 `ReadOnlyState<Color>`（`Button::set_color` / `Button::set_on_color`），句柄自身可空即「未表态」，不再有 `ReadOnlyState<std::optional<Color>>` 那种双重空态；`describe_static` 的 `default_expr`（按档派生的行发 `"by_variant"`，仍未被表态固定）由行上的回落点派生，仍是 AI/codegen 面文档值、不参与运行时。
 
 **度量、形状与惯例同契约**——首批把颜色侧的两态语义推广到令牌层，逐控件落点清单如下：
 
 | 控件 / 面 | 属性（未显式设值时解算） | 令牌 | 解算点 |
 | :--- | :--- | :--- | :--- |
 | `Button` | `corner_radius` | `theme.shapes.small` | `corner_radius(ctx)`（读件即解析点；每帧由 `on_paint` 解算一次，再传给 `paint_background` / `paint_border`，避免背景与描边取到两个半径） |
-| `Button` | `padding` | `theme.spacing.large`（水平）与 `theme.spacing.small`（垂直） | `padding(ctx)`（布局与绘制同源） |
+| `Button` | `padding` / `font_size` | `theme.spacing.large`（`Medium` 档水平）/ `theme.spacing.medium`（`Small` 档水平）与 `theme.spacing.small`（垂直）；`type_scale.body_medium` / `type_scale.body_small`（按 `size_tier`） | `padding(ctx)` / `font_size(ctx)`（布局与绘制同源；两行的派生回落点都读 `size_tier` 行） |
 | `Divider` | `thickness` | `theme.controls.separator_thickness` | `thickness(ctx)`（`color` 同形，回落 `roles.outline_variant`；控件侧的 `resolve_thickness` / `resolve_color` 随迁移退役） |
 | `Checkbox` | `size` | `theme.controls.indicator_size` | `resolve_size(ctx)` |
 | `Dialog` 工厂 | 动作按钮排布、标题对齐、行距 | `theme.conventions.dialog_button_order` / `dialog_title_alignment`、`theme.spacing.medium` / `large` | `detail::dialog_actions` / `dialog_title_text` / `dialog_stretches_children`；两个工厂的末位形参是 `const Theme & = Theme::defaults()` |
@@ -477,7 +497,7 @@ au::Text("Welcome").font_size(24).bold();
 | 滚动容器（`Scroll` / `LazyList` / `GridView` / `LazyRow`） | 内容盒收缩带宽 | `theme.controls.scrollbar_thickness` | 布局期消费：`Classic` 档按 `thickness + 2×inset` 收缩内容盒、预留右侧 / 底侧带宽；`Overlay` 档不收缩，悬停 / 滚动后按同带宽浮层绘制（`widget/detail/scrollbar.h::reserve_band()` 两档共用） |
 | `Widget` | 焦点环环宽 / 环距 | `theme.controls.focus_ring_width` / `theme.controls.focus_ring_inset` | `paint_content` 取两值画环、`dirty_bounds()` 取两帧外扩并集（环宽由小变大不裁新环带、由大变小不留残影）；窗口脏区收集与 `Scroll` 离屏缓冲两读取方调同一入口、天然同源 |
 
-三行度量项与颜色面逐条同构：未表态即不序列化、`describe_static` 的 `default_value` 登记令牌路径串（`"theme.shapes.small"` / `"theme.spacing(large/small)"` / `"theme.controls.separator_thickness"` / `"theme.controls.indicator_size"`，均为 AI/codegen 面文档值，不参与运行时）——`Button` / `Divider` 迁移后这串由行上的回落点自动派生，不再手抄；`Checkbox` 仍是公有 `std::optional` 字段 + 手写 `default_value`。显式设值一律优先，两态语义见 §2.5。`Dialog` 那行的主题来自 `Theme::defaults()`（风格轴探测档），因此它是「惯例真实生效」的落点：`AcceptFirst` + `Leading` 档（Material / Windows / KDE）产出的节点树与接线前逐位同构，其余档位才多包一层右靠容器——右靠需要自由空间，故非默认档的动作行会被拉到 `Dialog` 给的内容盒宽（`Dialog::on_layout` 的 0.8× 上限），这是排布观感的取舍而非尺寸变化。
+三行度量项与颜色面逐条同构：未表态即不序列化、`describe_static` 的 `default_value` 登记令牌路径串（`"theme.shapes.small"` / `"theme.spacing.large" / "theme.spacing.medium" / "theme.spacing.small"` / `"theme.controls.separator_thickness"` / `"theme.controls.indicator_size"`，均为 AI/codegen 面文档值，不参与运行时）——`Button` / `Divider` 迁移后这串由行上的回落点自动派生，不再手抄；`Checkbox` 仍是公有 `std::optional` 字段 + 手写 `default_value`。显式设值一律优先，两态语义见 §2.5。`Dialog` 那行的主题来自 `Theme::defaults()`（风格轴探测档），因此它是「惯例真实生效」的落点：`AcceptFirst` + `Leading` 档（Material / Windows / KDE）产出的节点树与接线前逐位同构，其余档位才多包一层右靠容器——右靠需要自由空间，故非默认档的动作行会被拉到 `Dialog` 给的内容盒宽（`Dialog::on_layout` 的 0.8× 上限），这是排布观感的取舍而非尺寸变化。
 
 **滚动条几何、模式与交互（新增，CHG-075）**：四容器（`Scroll` / `LazyList` / `GridView` / `LazyRow`）共享 `widget/detail/scrollbar.h` 的纯函数内核，几何与绘制逐位同构。滑块长度 `thumb = clamp(track × viewport/content, min(24, track), track)`（`track = viewport − 2×inset`；`min` 取 `min(24, track)` 是为防 `std::clamp` 的 `lo ≤ hi` 前提违例；`track ≤ 0` 即不溢出、不绘制）；拖拽映射 `Δoffset = Δpointer × max_offset/(track − thumb)`，`track == thumb` 的退化几何（内容填满视口，本不该出现条）短路不响应拖拽；轨道点击翻一页（`±(viewport − thumb)`）。模式走 `theme.conventions.scrollbar_mode`：`Classic` 收缩内容盒预留带宽、条恒绘；`Overlay` 浮层、内容盒不变、指针进入即显、滚轮 / 程序化滚动后保持 1 秒再隐（显隐瞬时、无淡入淡出，便于基线逐像素判定；保持窗口由 `needs_gesture_tick_` 驱动，`LazyRow` 补该入口）。命中优先级：拖拽 / 轨道翻页只在条带内交自身、不下降给内容子树；其余区域照常命中内容。条带绘制经 `roles.scrollbar_thumb`（非文本档，对 `surface` ≥ 3:1）与 `roles.scrollbar_track`（纯装饰、登记为不适用、不标识状态）；绘制经 `draw_rounded_border` / 半透明 `fill_rect`，不出现数字色构造式（`check_no_theme_color_literals` 判零）。
 
@@ -499,7 +519,7 @@ hover / 按下统一是**半透明状态层叠加**：基色先按显式表态�
 
 | 控件 | 绘制钩子 |
 |:---|:---|
-| `Button` | `resolve_background` / `resolve_state_overlay` / `resolve_text_color` / `paint_background` / `paint_border` / `paint_label`（`resolve_state_overlay` 返回本帧要叠的半透明状态层，空即不叠；`paint_label` 多收一个 `const std::string &display` 形参 = 本帧显示串） |
+| `Button` | `resolve_background` / `resolve_state_overlay` / `resolve_text_color` / `paint_background` / `paint_border` / `paint_label`（`resolve_state_overlay` 返回本帧要叠的半透明状态层，空即不叠；`paint_border` 收本帧生效色与线宽——`Outlined` 档的主题描边由 `on_paint` 解算一次后传入；`paint_label` 多收一个 `const std::string &display` 形参 = 本帧显示串，其首个 `Rect` 形参是标签盒：无图标槽时即按钮区域，有槽时为槽间剩余盒） |
 | `Switch` | `paint_track` / `paint_thumb` |
 | `Slider` | `paint_track` / `paint_active_track` / `paint_thumb`；几何 `track_rect` / `value_fraction` |
 | `ProgressIndicator` | `paint_track` / `paint_fill` |
@@ -621,10 +641,22 @@ Aurora 的「真值来源」仍是声明式 `Node` 树加 `XxxProps` 聚合属�
 
 **返回空值的口径（不留未定义）**：`show == false`、从未布局过（`size()` 为零盒）、或不在任何已布局的树内（`layout_parent()` 为空且自身非根）时返回 `std::nullopt`。取空值而非零盒，是为了让调用方能区分「查不到有效窗口盒」与「盒恰好在窗口原点」——否则空盒会被「非空即采用」的几何判据（如 `a11y_tree.h` 的绘制盒回退）当成有效几何。
 
-**代价与使用边界**：O(树深 × 每层子节点数) 的上溯查找，每层需重算该层 Modifier 变换。故本入口面向平台桥 / 无障碍 / 调试观测这类**低频事后查询**，**不得引入每帧绘制路径**。它不缓存结果，与「`Widget` 上不存在任何几何字段」这一既有约定一致（见本节上文「几何权威在 `Node`」与 §6.1 验收标准中「`Widget` 上不存在任何几何字段」）。两个修正钩子同样只在这条查询路径上被问，不进绘制。
+**代价与使用边界**：每层除重算该层 Modifier 变换外，还要在父侧子表里定位本控件——兄弟定位先走「下标 + 地址比对」的可校验缓存（`sibling_index_hint_`），命中为 O(1)、失配（首次查询，或父容器增删兄弟导致位移）才退回线性扫描并回写，故稳态代价为 O(树深)。本入口面向平台桥 / 无障碍 / 调试观测这类**低频事后查询**，**不得引入每帧绘制路径**。它不缓存任何几何结果（缓存里只有一个兄弟下标），与「`Widget` 上不存在任何几何字段」这一既有约定一致（见本节上文「几何权威在 `Node`」与 §6.1 验收标准中「`Widget` 上不存在任何几何字段」）。两个修正钩子同样只在这条查询路径上被问，不进绘制。
 
 **验收**：`utest_scroll` 四条——滚后非零偏移下窗口盒逐位等于独立复算的真窗口位；未滚动 / 不在滚动容器内两种形态容差 0 逐位相等；Modifier 内容平移计入窗口盒；负守卫（`show == false` 与未布局）返回 `nullopt`。变异自证：把 `scroll_content_offset` 改成零 ⇒ 前两条转红；漏加 Modifier 平移 ⇒ 平移那条转红；负守卫改成返回零盒 ⇒ 负守卫那条转红。
 
 `utest_overlay_host` 四条（`Popup` 侧的坐标系重映射）——**Popup 内容**与**未挂 Popup 的普通子树**两形态，窗口盒均须与**命中链密集探针实测的可达框**相符（基准取自真实命中链：既不用 `window_bounds()` 自身输出，也不用 `HitNode.origin`——后者在滚动容器内本身不是窗口坐标）；`Popup` 绘制与命中的既有语义（`content_bounds()` 原点、盒内命中 / 盒外不命中、关闭态不命中且基准不被替换）逐位不变；按窗口盒读数取点派发必须落到内容控件、且 `local_position` 等于该点在盒内的偏移。
 
 变异自证（`Popup` 四条）：抽掉 `Popup::child_content_origin` 覆写 ⇒ Popup 形态那条与端到端那条转红，**普通子树那条与绘制命中基线那条保持绿**（证明修复只动事后查询路径）；把重映射改成**加性**（叠加且不终止上溯）⇒ Popup 形态那条转红，且其中「反向钉住不是叠加值」的断言同时转红；关闭态也返回 `anchor_`（去掉负守卫）⇒ 绘制命中基线那条的关闭态负守卫转红。
+
+### 6.4 SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001 材质效果节点：绘制管线归属与命中不变
+
+**核心目标：** 效果修饰节点进入修饰链后不改变布局语义与命中语义，绘制归属唯一。
+
+**绘制管线归属：** `BackdropFilterNode` / `RefractionNode` / `ColorMatrixNode` / `NoiseNode` / `ShadowSpecNode` / `BorderGradientNode` 均为 `Paint` 切片（`kind() == Kind::Paint`），不参与测量、不新增子节点，因此不触碰布局父链与 `child_nodes()` 的引用返回契约。`Widget::paint` 的三段式分派中（见 [`07-environment-modifier.md`](07-environment-modifier.md) §7.4）：背景滤镜 / 折影随外阴影归入「内容前」段（须在圆角裁剪之前，避免外扩羽化被切；`ShadowSpec::inner == true` 时归入内容后段）；颜色矩阵 / 噪声 / 渐变描边 / 内阴影归入「内容后」段。工厂入口：`Modifier::backdrop_filter(BackdropFilterSpec)` / `refraction(RefractionSpec)` / `color_matrix(ColorMatrix, strength)` / `noise(NoiseSpec)` / `shadow(ShadowSpec)` / `inner_shadow(ShadowSpec)` / `border(BorderSpec)`（均为既有同名工厂的 spec 重载或新增）。
+
+**命中仍按布局盒：** 效果参数不参与命中——`hit_test` 判定仍为布局盒 + `on_hit_test` 扩展点。背景模糊 / 折射只改变「背后已绘像素的观感」，不改自身盒；渐变描边宽度不外扩命中面（与既有单色边框口径一致）。
+
+**命令流归属：** 各效果节点绘制时经对应 `Painter` 原语进入 `DisplayList`（`PaintKind` 11–16 ↔ `CmdKind` 效果命令族），录制与直绘两条路径同源；像素级口径与降级见 [`03-layout-render.md`](03-layout-render.md) §11。
+
+**验收：** `utest_render_effects` 钉工厂 `PaintKind` 映射、内阴影标志强制与恒等颜色矩阵逐位不变；`utest_modifier_base` 钉 `PaintKind` 0–16 数值稳定；既有命中 / 布局用例（`utest_modifier` / `utest_modifier_paint` / `utest_modifier_transform`）逐位不变。

@@ -1,0 +1,142 @@
+# ---------------------------------------------------------------------------
+# CI Retry - automatic one-shot rerun for flaky infrastructure failures.
+#
+# Watches workflow_run by workflow NAME = `CI Full` (must stay identical to
+# the `name:` in ci-full.yml; renaming silently disables this watchdog).
+# Conditions: conclusion == failure, run_attempt == 1, and every failed job
+# (after stripping the `full / ` caller prefix) is in the flaky whitelist.
+# Only API metadata is read and `rerun-failed-jobs` is called: no checkout
+# and no execution of PR code. run_attempt == 1 prevents retry loops.
+# ---------------------------------------------------------------------------
+name: CI Retry
+
+on:
+  workflow_run:
+    workflows: ["CI Full"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  retry:
+    name: retry-watchdog
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Inspect run and rerun failed whitelisted jobs once
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          API = "https://api.github.com"
+          WHITELIST = {
+              "core (linux-gcc-release)",
+              "core (linux-gcc-debug)",
+              "core (linux-clang-release)",
+              "core (windows-llvm)",
+              "backends (linux-x11-wayland-glfw)",
+              "backends (windows-d3d11-glfw)",
+              "macos (clang, unified)",
+              "toggles (four feature polarity stages)",
+              "tls provider (windows-schannel-plus-openssl)",
+              "asan (ubuntu-gcc)",
+              "asan (ubuntu-gcc, x11+glfw)",
+              "coverage (ubuntu-gcc)",
+              "wasm (default + pthreads)",
+              "clang-tidy (main, shard 0/6)",
+              "clang-tidy (main, shard 1/6)",
+              "clang-tidy (main, shard 2/6)",
+              "clang-tidy (main, shard 3/6)",
+              "clang-tidy (main, shard 4/6)",
+              "clang-tidy (main, shard 5/6)",
+              "clang-tidy (aux - wasm full)",
+              "clang-tidy (debug-off, targeted TUs)",
+              "clang-tidy (windows, platform TUs)",
+          }
+          PREFIX = "full / "
+
+          token = os.environ.get("GITHUB_TOKEN", "")
+          repo = os.environ.get("REPO", "")
+          run_id = os.environ.get("RUN_ID", "")
+          attempt = os.environ.get("RUN_ATTEMPT", "")
+          conclusion = os.environ.get("CONCLUSION", "")
+
+          def api(method, path):
+              req = urllib.request.Request(
+                  API + path,
+                  method=method,
+                  headers={
+                      "Authorization": "Bearer " + token,
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "aurora-ci-retry",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      raw = resp.read()
+                      return resp.status, (json.loads(raw.decode("utf-8")) if raw else None)
+              except urllib.error.HTTPError as exc:
+                  return exc.code, None
+
+          if conclusion != "failure":
+              print("conclusion=%s; not a failure, skip" % conclusion)
+              sys.exit(0)
+          if attempt != "1":
+              print("run_attempt=%s; already retried or not first attempt, skip" % attempt)
+              sys.exit(0)
+
+          failed = []
+          page = 1
+          while True:
+              status, data = api(
+                  "GET",
+                  "/repos/%s/actions/runs/%s/jobs?per_page=100&filter=latest&page=%d" % (repo, run_id, page),
+              )
+              if status != 200 or not isinstance(data, dict):
+                  print("GET jobs failed: HTTP %s" % status)
+                  sys.exit(0)
+              batch = data.get("jobs", [])
+              for job in batch:
+                  if job.get("conclusion") == "failure":
+                      failed.append(job.get("name") or "")
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          if not failed:
+              print("no failed jobs found; skip")
+              sys.exit(0)
+
+          print("failed jobs: %s" % ", ".join(sorted(failed)))
+          legs = []
+          for name in failed:
+              if not name.startswith(PREFIX):
+                  print("failed job lacks '%s' prefix: %s; skip" % (PREFIX, name))
+                  sys.exit(0)
+              leg = name[len(PREFIX):]
+              if leg not in WHITELIST:
+                  print("failed job outside flaky whitelist: %s; skip" % leg)
+                  sys.exit(0)
+              legs.append(leg)
+
+          print("all failed jobs whitelisted: %s" % ", ".join(sorted(legs)))
+          status, _ = api("POST", "/repos/%s/actions/runs/%s/rerun-failed-jobs" % (repo, run_id))
+          if status in (200, 201):
+              print("rerun-failed-jobs requested for run %s" % run_id)
+          else:
+              print("rerun-failed-jobs failed: HTTP %s" % status)
+          sys.exit(0)
+          PY

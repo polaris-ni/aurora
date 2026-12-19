@@ -55,7 +55,7 @@ struct CoroShared<void> {
 /// au::CoroTask<void> load() {
 /// au::Result<Data> r = co_await au::co_async([] { return fetch(); });
 /// if (r) store->dispatch(au::Action{"loaded", r.value()});
-/// else   Diagnostics::report(r.error().message, {}, r.error().code);
+/// else   Diagnostics::report(r.error().message, {}, r.error().code());
 /// }
 /// au::launch(load());
 /// @endcode
@@ -100,9 +100,10 @@ class CoroTask {
                 throw;
             } catch (const std::exception &e) {
                 shared->result =
-                    make_error(ErrorCode::RuntimeCoroutineException, std::string("coroutine threw: ") + e.what());
+                    make_error_raw(ErrorCode::RuntimeCoroutineException, std::string("coroutine threw: ") + e.what());
             } catch (...) {
-                shared->result = make_error(ErrorCode::RuntimeCoroutineException, "coroutine threw unknown exception");
+                shared->result =
+                    make_error_raw(ErrorCode::RuntimeCoroutineException, "coroutine threw unknown exception");
             }
         }
         /// @brief promise 析构（帧收尾/销毁时触发）：置位 done 唤醒轮询方，并在锁外触发完成观察者。
@@ -248,9 +249,10 @@ class CoroTask<void> {
                 throw;
             } catch (const std::exception &e) {
                 shared->error =
-                    make_error(ErrorCode::RuntimeCoroutineException, std::string("coroutine threw: ") + e.what());
+                    make_error_raw(ErrorCode::RuntimeCoroutineException, std::string("coroutine threw: ") + e.what());
             } catch (...) {
-                shared->error = make_error(ErrorCode::RuntimeCoroutineException, "coroutine threw unknown exception");
+                shared->error =
+                    make_error_raw(ErrorCode::RuntimeCoroutineException, "coroutine threw unknown exception");
             }
         }
         /// @brief promise 析构（帧收尾/销毁时触发）：置位 done，供轮询方读取完成状态。

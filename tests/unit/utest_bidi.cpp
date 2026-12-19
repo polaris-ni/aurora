@@ -3,8 +3,8 @@
 /// 测试说明: 覆盖混排 UBA 切片的段落级 run 视觉重排：
 ///   - 纯函数：guess_paragraph_direction（首个强方向字符定基准，UBA P2/P3）与
 ///     bidi_visual_run_order（RTL 段落整体右→左翻转 run 顺序，LTR 恒等）。
-///   - 纯函数：完整逐字符 UBA（UAX #9）——uba_levels（X/W/N/I 规则 → 逐码点层级，
-///     经典向量：W2/W4/W5/W7、N1/N2、I1/I2、显式嵌入/隔离）与 uba_visual_order（L2）。
+///   - 纯函数：完整逐字符 UBA（UAX #9）——uba_levels（X/W/N/I + L1 规则 → 逐码点层级，
+///     经典向量：W2/W4/W5/W7、N1/N2、I1/I2、L1 行尾回落、显式嵌入/隔离）与 uba_visual_order（L2）。
 ///   - 集成：注册真实双字体 Roboto(拉丁)+Amiri(阿拉伯) 到同一 family（find_glyph 跨面回退，
 ///     自然形成两个 face-run），绘制「ab مرحبا」RTL 段落，按墨迹分布桶比对验证最左 run 为阿拉伯文
 ///     （即跨 run 重排生效；未重排时最左应为拉丁 "ab"，分布必不同）。
@@ -284,6 +284,40 @@ AURORA_TEST_CASE(uba_levels_n0_nsm_follows_changed_bracket) {
     // N0 附注：紧跟已改向括号之后的原始 NSM 随括号改向。闭括号经 N0c1 → L（层 2），
     // 其后 NSM 随之 L（层 2）；若不传播，NSM 与后随空格走 N1/N2（右侧 א=R，混合 → 段落 R → 层 1）。
     check_levels(U"ab (c)\u064E \u05D0", 1, {2, 2, 2, 2, 2, 2, 2, 1, 1});
+}
+
+// ---- L1：行尾空白与隔离格式符回落段落基准层级 ----
+AURORA_TEST_CASE(uba_levels_l1_trailing_whitespace_resets_to_base) {
+    // RLE 嵌入内的行尾空白：N2 会把它解析成嵌入方向 R（层 1），L1 把它拉回段落基准层级 0。
+    // 不重置的话，L2 层叠反转会把这个空格反到行首——RTL 嵌入里「行首多一个空格」就是这么来的。
+    check_levels(U"\u202Bab  ", 0, {0, 2, 2, 0, 0});
+}
+
+AURORA_TEST_CASE(uba_levels_l1_segment_separator_resets_itself_and_preceding_whitespace) {
+    // 段内分隔符（TAB）自身回落基准层级，且紧接其前的空白序列一并回落（UAX #9 L1 第 1、3 条）。
+    check_levels(U"\u202B\u05D0 \u0009", 0, {0, 1, 0, 0});
+}
+
+AURORA_TEST_CASE(uba_levels_l1_paragraph_separator_resets_itself_and_preceding_whitespace) {
+    // 段分隔符（LF）同口径；U+2029 亦归 B 类。
+    check_levels(U"\u202B\u05D0 \u000A", 0, {0, 1, 0, 0});
+    check_levels(U"\u202B\u05D0 \u2029", 0, {0, 1, 0, 0});
+}
+
+AURORA_TEST_CASE(uba_levels_l1_trailing_isolate_format_resets_to_base) {
+    // 行尾隔离格式符（PDI）同样回落基准层级——它落在 RLE 嵌入里时本会停在层 1。
+    check_levels(U"\u202B\u2067ab\u2069", 0, {0, 1, 2, 2, 0});
+}
+
+AURORA_TEST_CASE(uba_levels_l1_keeps_rtl_paragraph_trailing_whitespace_at_base) {
+    // RTL 段落（基准层 1）的行尾空白本就解析成层 1，L1 重置到基准层 1——值不变，
+    // 这条钉的是「重置目标是段落基准层级而不是 0」，避免把 L1 误实现成「行尾一律归 LTR」。
+    check_levels(U"\u05D0\u05D1 ", 1, {1, 1, 1});
+}
+
+AURORA_TEST_CASE(uba_levels_l1_does_not_touch_embedding_controls) {
+    // PDF 是显式嵌入控制符、不是隔离格式符，L1 不碰它（占位层级保持 pop 前层级）。
+    check_levels(U"\u202Babc\u202C", 0, {0, 2, 2, 2, 1});
 }
 
 // ---- L2：uba_visual_order ----

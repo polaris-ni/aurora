@@ -54,16 +54,16 @@ au::Text("Hi").color(ctx.environment<au::Theme>() ? ctx.environment<au::Theme>()
 | 字段 | 说明 |
 |:---|:---|
 | `size` | 当前窗口 / 子树可用逻辑尺寸（dp） |
-| `scale_factor` | 设备像素比（`dpi / 96`；由 `Window::present_root` 从 `Surface::scale_factor()` 注入到 `BuildContext::scale_factor`，是本地坐标缩放的**唯一权威来源**）。**Win32 已收敛为单点真值源**：宿主内 `Impl::scale` 一个成员经 `to_physical` / `to_logical` 两个换算函数供给全部坐标面（见 `03-layout-render.md` 的 DPI 感知条与 `08-tooling.md` §8.2）；**X11 / Wayland / GLFW 的缩放变化上报仍未实现**（`Surface::set_scale_change_handler` 未被它们 override），跨屏或改系统缩放时该值不会自动更新 |
+| `scale_factor` | 设备像素比（`dpi / 96`；由 `Window::present_root` 从 `Surface::scale_factor()` 注入到 `BuildContext::scale_factor`，是本地坐标缩放的**唯一权威来源**）。**Win32 已收敛为单点真值源**：宿主内 `Impl::scale` 一个成员经 `to_physical` / `to_logical` 两个换算函数供给全部坐标面（见 `03-layout-render.md` 的 DPI 感知条与 `08-tooling.md` §8.2）。**五条桌面后端的缩放变化上报均已接线**，共同收敛点是基类 `Surface::notify_scale_change()`——各后端覆写的是上报时机，而非 `set_scale_change_handler` 那个槽，故「有没有 override 该槽」不构成接线判据：Win32 在 `WM_DPICHANGED` 后按 `GetDpiForWindow` 重读，macOS 在 `windowDidChangeBackingProperties:` 重读 backing 比，X11 监听根窗口 `RESOURCE_MANAGER`（`Xft.dpi` 所在）的 `PropertyNotify`（X11 没有标准 DPI 事件，这是唯一可靠信号；也只认这一个全局值，无 per-monitor 协议），Wayland 由 `wl_output.scale` 经 `refresh_scale()` 汇出 buffer scale，GLFW 走 `glfwSetWindowContentScaleCallback`（平台递 `0` 表示输出缩放未知，此时保持旧值）。各后端同守「先把新真值写回、再上报」的次序——上报随即触发整帧强制重绘，滞后一帧就会用新 scale 渲染旧逻辑尺寸。裸 `Surface` 与无头后端无此通路，该值恒为构造期取值 |
 | `text_scale_factor` | 系统字体缩放（辅助功能） |
 | `orientation` | 由 `size`（未接屏幕的后端）/ `screen_size`（Win32、macOS）派生：宽 ≥ 高判为 `Landscape`，正方形归入 `Landscape`。枚举 `ScreenOrientation{Portrait, Landscape}`，与 `divider.h` 的 `Orientation` 语义不同，**不复用** |
 | `screen_size` | 物理屏幕的逻辑尺寸（dp）：Win32 取 `GetSystemMetrics(SM_CXSCREEN) ÷ scale`，macOS 取主显示器 `Display::bounds`（物理像素）÷ 本 Surface 的 dp 比；其余后端退化为 Surface 尺寸（拿窗口尺寸冒充屏幕尺寸，改窗口形状会连带改 `orientation` 判定） |
-| `platform` | 编译期常量——Win32 下为 `Windows`，其余 `Unknown`（不做运行时 OS 探测）。枚举含 `Unknown/Windows/MacOs/Linux/Web` |
-| `device` | 编译期常量——Win32 下为 `Desktop`，其余 `Unknown`。枚举含 `Unknown/Desktop/Mobile/Tablet` |
+| `platform` | 构建内探测后端的家族位折算：Win32/D3D11→`Windows`、X11/Wayland→`Linux`、MacOS→`MacOs`、Wasm→`Web`、GLFW→编译期 OS、Headless→`Unknown`。枚举含 `Unknown/Windows/MacOs/Linux/Web`；与 `platform().kind`（编译期 OS 家族）来源不同，风格解算只取后者 |
+| `device` | 真实桌面后端 + 编译期桌面 OS→`Desktop`，Web / Headless→`Unknown`，GLFW→编译期 OS 设备。枚举含 `Unknown/Desktop/Mobile/Tablet` |
 | `padding` | 安全区（刘海 / 状态栏）内边距（dp），默认 0 |
-| `prefer_reduced_motion` | 系统「减弱动效」偏好 |
+| `prefer_reduced_motion` | 系统「减弱动效」偏好：两支统一读进程级 `current_accessibility_settings().reduce_motion`（由宿主通知链播种），不在 `from_surface` 内直读 OS |
 
-`PlatformKind` / `DeviceKind` 反映**编译目标**平台（编译期常量），非运行期 OS 探测；运行期能力探测走 `au::platform().capabilities()`（见 [`06-app-platform.md`](06-app-platform.md) §5）。
+`MediaQuery` 的 `platform` / `device` 反映**构建内渲染后端折算**，经 `auto_detect_surface()` 的 `SurfaceKind` 与编译期 OS 共同确定；`au::platform().kind` / `.device` 才是纯编译期 OS 推断，运行期能力探测走 `au::platform().capabilities()`（见 [`06-app-platform.md`](06-app-platform.md) §5）。两者来源不同，不可互换。
 
 **客户端自绘装饰的安全区（框架自动下沉）**：Wayland 客户端自绘装饰（CSD）标题栏 / 边框占用的区域经 `Surface::content_inset()` 暴露，由 `Window::present_root` **自动下沉**——应用根统一挂到框架私有壳 `detail::ContentInsetRoot` 下，内缩量经其 `PaddingEdges` 修饰在布局期收紧约束、绘制/命中期平移内容盒，应用树无感知。位置类事件（鼠标/滚轮/触控/文件拖放）的命中与派发根**即该壳**（`Window::hit_root()`），事件坐标为**整幅表面逻辑坐标**（与 `content_inset()` 同域），下沉平移由壳的同一条 `PaddingEdges` 修饰在命中期承担——与绘制零漂移（窗口宿主侧见 [`06-app-platform.md`](06-app-platform.md) §2.4）。根注入的 `MediaQuery` 相应为**内容区口径**：`padding` 归零（占用区已被框架消费）、`size` 扣除内缩；应用**不应**再手动消费 `padding`（双重内缩）。需要「自绘进安全区」等特殊场景时，经 `Window::content_inset()` 读取原始占用区，并以空 `MediaQueryProvider` 覆盖根注入口径。inset 为零的后端（各后端的 SSD / 系统非客户区档与 Frameless 档）壳的修饰链为空，行为与无壳逐位一致；inset 变化（如进出全屏归零）下一帧重排生效。测试见 `tests/integration/itest_content_inset_sink.cpp`。
 
@@ -72,7 +72,7 @@ au::Text("Hi").color(ctx.environment<au::Theme>() ? ctx.environment<au::Theme>()
 | 工厂 | 说明 |
 |:---|:---|
 | `MediaQuery::of(float scale)` | 轻量构造，仅设缩放因子 |
-| `MediaQuery::from_surface(const Surface&)` | 跨平台成型：把 `s.content_inset()` 并入 `padding`；Win32 取真实屏幕逻辑尺寸与减弱动效；macOS 取真实主显示器尺寸与由其派生的 `orientation`（`platform` / `device` / `prefer_reduced_motion` 在 macOS 仍未接线，落结构体默认值——三者与 OS 无障碍偏好的接线口径跨后端一致，待变更提案）；其余后端取 Surface 尺寸与默认值 |
+| `MediaQuery::from_surface(const Surface&)` | 跨平台成型：把 `s.content_inset()` 并入 `padding`；Win32 取真实屏幕逻辑尺寸；macOS 取真实主显示器尺寸与由其派生的 `orientation`；`platform` / `device` 由构建内探测的渲染后端折算（Win32/D3D11→Windows、X11/Wayland→Linux、MacOS→MacOs、Wasm→Web、GLFW→编译期 OS、Headless→Unknown；设备为真实桌面后端 + 桌面 OS→Desktop，其余 Unknown）；`prefer_reduced_motion` 两支统一读进程级 `current_accessibility_settings().reduce_motion`。风格解算仍取 `platform().kind`，不取本栏；`text_scale_factor` 因 macOS / Linux 无系统级读数恒 1.0 |
 | `MediaQuery::of(const BuildContext&)` | 读最近祖先 Provider，无则返回进程级默认实例 |
 
 **读取 API**（`MediaQueryProvider` 是 `using` 别名，无法加静态 `of`，故提供自由函数）：
@@ -134,7 +134,7 @@ auto root = au::MediaQueryProvider{
 
 **macOS 一列的两条实测例外**（取证载体见 `tools/verify/macos_surface_live_probe.mm` 的装饰档位段）：其一，该档的缩放由 `NSWindow` 自己承担——建窗后向窗框右下角投递一次拖拽（AppKit 事件队列腿），300×200 确实被拖到 396×296，且新尺寸由 `Surface::size()` 同步读回。故 macOS **不设** `begin_window_resize` 覆写：Win32 的 `WM_NCLBUTTONDOWN + HT*` 与 Wayland 的 `xdg_toplevel.resize` 是「自绘边框的按下必须转交 OS 接管整段拖拽」的桥，而 AppKit 的窗框视图本就在做同一件事，补第二份实现只会让同一次拖拽有两个结局。其二，投递拖拽成立的前提是**窗口在序、事件队列已泵空、且起笔前先向窗框几何中心补投一次按下—抬起作 priming**；缺第三项时该腿实测**偶发**不发生改尺（同一份探针连跑三轮有两轮尺寸纹丝不动）。焦点态不是前提也不是判据：后台图形会话里 `isKeyWindow` 恒为 0 而改尺照常发生，同一条观测行也读到过 `key=1` 的两读皆绿，故 `key=` / `primed=` 只作观测。priming 的机制未取证，与实测最不矛盾的解释是 AppKit「点击获焦」的那一次性代价会吃掉非 key 窗口欠着的第一个 `mouseDown:`（与 OS 输入探针 TC-WINDOW-024 的 priming 同族语义），priming 把这笔代价提前吃掉、拖拽起笔才落到窗框视图。
 
-**控件侧消费现状**：`WindowChrome::begin_resize` / `Surface::begin_window_resize` 目前**无控件调用方**（`TitleBar` 只消费 `begin_move`，控件层没有边缘命中测试），X11 连 `begin_window_move` 亦未覆写（落基类空实现）。CSD 缩放整链是跨后端缺口、不属 macOS；macOS 侧由上段的原生窗框路径覆盖同一需求，故该缺口在 macOS 上无产品可见后果。
+**控件侧消费现状**：`WindowResizeGrip`（`include/aurora/widget/window_resize_grip.h`）已提供控件侧调用方——单子容器在边缘带的 Press 派发栈内同步调用 `WindowChrome::begin_resize(edge)`（Wayland 的 `xdg_toplevel.resize` 带 serial，不能延后到 Move），自身不绘制像素；`TitleBar` 仍只消费 `begin_move`。后端侧 Wayland / Win32 / WgpuWin32 已覆写 `begin_window_resize`，macOS 的缩放由原生窗框视图承担、无需该覆写（见上段实测例外）；X11 已覆写 `begin_window_move` / `begin_window_resize`，经 EWMH `_NET_WM_MOVERESIZE` 把拖拽请求交给 WM（与 CSD 自绘标题栏空白处拖拽同通道），`WgpuX11Surface` 经宿主自动继承。CSD 缩放曾因控件侧无调用方而整链不可用；该侧现由 `WindowResizeGrip` 覆盖，全后端收敛，macOS 侧无产品可见后果。
 
 **安全区**：CSD 标题栏 / 阴影边距占用区经 `Surface::content_inset()` 暴露，由 `present_root` 的下沉壳（`ContentInsetRoot`）自动消费（见 §3.1「客户端自绘装饰的安全区」）；根注入 `MediaQuery.padding` 恒为内容区口径（已消费 ⇒ 归零）。
 
@@ -148,7 +148,7 @@ Wayland CSD 的**阴影边距模型**（单表面，libadwaita 风格；纯逻�
 
 margin 在 Maximized / FullScreen / tiled 态塌缩为 0（贴边无可拖缝隙、无阴影），回 Normal 恢复；状态切换走整幅重绘。指针在进入表面的三个入口（enter / motion / button）统一做「表面坐标 → 内容坐标（−margin）」映射，热区判定 `csd::classify_resize_zone` 在内容坐标域进行（表驱动纯函数，`utest_csd_geometry` 守门；映射值仅供后端内部 CSD 判定消费）。对应用上抛的事件（悬停/按压/滚轮）则按契约转发**整幅表面坐标原值**——下沉折算统一由派发根壳承担（见 §3.1），后端不做第二份平移。margin 厚度可经 `WindowFrameStyle::shadow_margin_dp` 显式配置（0 = 关闭；显式关闭 / 能力不足 / 非正值三路归零，见 `csd::frame_margin_dp`），默认值逐值等于既有 10dp 常量。X11 与 Win32 后端 buffer 即内容矩形（不假设 ARGB 视觉与合成器），无外延 margin 分量——外延阴影自动降级为 0，标题栏带为**内缘覆绘** + **内缘热区**（同一 `csd::classify_resize_zone` 判定式按「内容坐标缩进 margin 后的外延环」口径复用，不写第二份八向逻辑），`content_inset()` 只承载标题栏带高度；Win32 自绘档标题栏带宽 `frame_margin_dp(frame, dwm_capable)`（DWM 合成关闭时归零，探针 `aurora_verify_win32_csd` 锁降级语义）。Headless 维持零 inset 口径。
 
-**程序化窗口控制**（`Surface` / `Window` 虚函数，默认空实现）：`close()`、`minimize()`、`toggle_maximize()`、`set_fullscreen(bool)`，另有目标态原语 `set_window_mode(WindowMode)`（见 [`06-app-platform.md`](06-app-platform.md)）。后端接线现状：Wayland 经 `xdg_toplevel` 协议生效；**Win32 / D3D11 四槽已接**（同一 `Win32Host` 宿主的 `SC_*` 目标态，`toggle_maximize` 以 OS 实值 `IsZoomed` 判档；`set_fullscreen(true)` 留唯一 WARN——全屏档为「可查询的不支持」，能力位 `runtime_window_mode` / `runtime_fullscreen` 见 [`06-app-platform.md`](06-app-platform.md) §5）；X11 / GLFW 的 `set_window_mode` 槽已接但三枚切换原语未覆写（能力位如实 false，应用先查询再决定画不画窗控钮），使无标题栏 / 无边框窗口也能由应用按钮驱动状态。
+**程序化窗口控制**（`Surface` / `Window` 虚函数，默认空实现）：`close()`、`minimize()`、`toggle_maximize()`、`set_fullscreen(bool)`，另有目标态原语 `set_window_mode(WindowMode)`（见 [`06-app-platform.md`](06-app-platform.md)）。后端接线现状：Wayland 经 `xdg_toplevel` 协议生效；**Win32 / D3D11 四槽已接**（同一 `Win32Host` 宿主的 `SC_*` 目标态，`toggle_maximize` 以 OS 实值 `IsZoomed` 判档，`set_fullscreen` 转发 `Win32Host::set_fullscreen` 的 borderless 全屏）；**X11 / GLFW 四槽已接**（`set_window_mode` 槽之外，`minimize` 经 `XIconifyWindow` / `glfwIconifyWindow`、`toggle_maximize` 经 `_NET_WM_STATE_MAXIMIZED_*` / `glfwMaximizeWindow`、`set_fullscreen` 经 `_NET_WM_STATE_FULLSCREEN` 原子 / borderless 铺满所在显示器）——六家桌面后端的能力位 `runtime_window_mode` / `runtime_fullscreen` 均为 true（见 [`06-app-platform.md`](06-app-platform.md) §5），`Wasm` / `Headless` 恒 false，应用先查询再决定画不画窗控钮，使无标题栏 / 无边框窗口也能由应用按钮驱动状态。
 
 ### 4.2 TitleBar
 
@@ -187,7 +187,7 @@ margin 在 Maximized / FullScreen / tiled 态塌缩为 0（贴边无可拖缝隙
 
 **窗口阴影 underlay**：`csd::paint_window_shadow`（同头文件）以内容矩形为形状、零偏移、模糊半径 `margin−AURORA_SHADOW_BLUR_INSET_PX` 录制 `Painter::draw_shadow`，仅作 GPU/DisplayList 路径的阴影源（`record_client_decoration_underlay` → `Sink::begin_frame` 先于 app 帧回放，Shadow 管线写真 alpha 到透明清除的 swapchain）。软件 wl_shm 路径不经 Painter（Painter 目标画布恒不透明，混合恒写 alpha=255，画不出半透明柔影）：`present()` 在 RGBA→BGRA 预乘 swizzle 之后调 `csd::compose_shadow_margins_bgra`（`src/aurora/window/detail/csd_shadow_compose.h`）直接覆写 margin 环的 BGRA 字——内容矩形跳过、角部按两向欧氏距离衰减、外缘写透明字 0 且幂等。视觉参数两条路径同源于 `csd_geometry.h`（`AURORA_SHADOW_BASE_COLOR{0,0,0,70}` / `AURORA_SHADOW_BLUR_INSET_PX` / `shadow_attenuation`），由 `utest_csd_shadow_compose` 对 BGRA 字逐值守门。
 
-**`Surface` 相关虚函数**：`set_title_bar_icon(std::shared_ptr<Image>)`（图标槽）、`begin_window_move()` / `begin_window_resize(WindowResizeEdge)`（控件发起拖拽 / 缩放——**须在指针按下事件派发栈内同步调用**，受 Wayland `xdg` move / resize 的 serial 时效约束）。覆写分布：`begin_window_move` 落 Win32 两型与 Wayland 两型加 macOS（`performWindowDragWithEvent:`）；`begin_window_resize` 只落 Win32 两型与 Wayland 两型——macOS 的边缘缩放由原生窗框视图承担（见 §4.1 该档的实测例外），X11 两者皆未覆写、落基类空实现。
+**`Surface` 相关虚函数**：`set_title_bar_icon(std::shared_ptr<Image>)`（图标槽）、`begin_window_move()` / `begin_window_resize(WindowResizeEdge)`（控件发起拖拽 / 缩放——**须在指针按下事件派发栈内同步调用**，受 Wayland `xdg` move / resize 的 serial 时效约束）。覆写分布：`begin_window_move` 落 Win32 两型与 Wayland 两型加 macOS（`performWindowDragWithEvent:`）、X11（EWMH `_NET_WM_MOVERESIZE`，`WgpuX11Surface` 经宿主继承）；`begin_window_resize` 落 Win32 两型与 Wayland 两型加 X11——macOS 的边缘缩放由原生窗框视图承担（见 §4.1 该档的实测例外），无需该覆写。
 
 **`WindowChrome` 服务**（`window/window_chrome.h`）：经 Environment 注入的窗口动作门面（`close` / `minimize` / `toggle_maximize` / `set_fullscreen` / `begin_move` / `begin_resize` / `content_inset`），由 `present_root` 注入根环境供控件消费（headless 安全 no-op）。
 
@@ -238,7 +238,7 @@ margin 在 Maximized / FullScreen / tiled 态塌缩为 0（贴边无可拖缝隙
 **两轴解算面**：`Theme::from_style(ThemeStyle, ColorScheme = Unspecified, const AccessibilitySettings & = {})` 是纯函数，按（风格, 档）出一整套标定令牌，取值出处逐字段带等级注记（官方 / 实测 / 派生 / 未取证）；`Theme::default_style()` 探测本机的风格档；`Theme::defaults()` ≡ `from_style(default_style())`。三条口径：
 
 - `scheme = Unspecified` 时**填明色列但 `scheme` 字段保持 `Unspecified`**——不表态不等于亮，这一条与 §5.2 的三级优先链共用同一口径。
-- `default_style()` 的证据源是 `platform().kind` 与 `auto_detect_surface()`，**不是** `MediaQuery::platform`（后者表渲染后端、非 Windows 恒 `Unknown`，取错源会让 Linux 桌面误落回落档）。判据表本身是纯函数 `detail::style_from(PlatformKind, DesktopEnvironment, has_window_backend)`，无头一票否决、Windows / macOS 单轴定档、Linux 有 KDE 证据取 `Kde` 否则 `Gnome`（Adwaita 基线与既有 GTK 配置启发式同源）、`PlatformKind::Unknown` 按外壳证据取档两者皆无才回落 `Material`、`Web` 恒 `Material`；14 格逐格断言由 `utest_theme_probe` 锚定。
+- `default_style()` 的证据源是 `platform().kind` 与 `auto_detect_surface()`，**不是** `MediaQuery::platform`（后者是渲染后端折算出的家族位、与编译期 OS 家族来源不同，取错源会让 Linux 桌面误落回落档）。判据表本身是纯函数 `detail::style_from(PlatformKind, DesktopEnvironment, has_window_backend)`，无头一票否决、Windows / macOS 单轴定档、Linux 有 KDE 证据取 `Kde` 否则 `Gnome`（Adwaita 基线与既有 GTK 配置启发式同源）、`PlatformKind::Unknown` 按外壳证据取档两者皆无才回落 `Material`、`Web` 恒 `Material`；14 格逐格断言由 `utest_theme_probe` 锚定。
 - `defaults()` **只定风格轴、不定明暗档**：不在构造期直读注册表 / 配置文件，那会同时违反 §5.2「创建时读一次」与应用侧「构造期不隐式读 OS 偏好」。要一份确定的暗色写 `from_style(default_style(), os_color_scheme())`，由调用方显式承担那次读取。
 
 **无障碍开关是第三路输入，不是第三根轴**：`high_contrast` / `font_scale` / `reduce_motion` 三枚位**不进 `Theme` 字段、不进 `theme_tokens` 表**，只在**唯一物化点** `Theme::with_accessibility(const AccessibilitySettings &)`（声明 `theming/theme.h`、实现 `theming/theme_presets.cpp`）作为输入折进快照；`from_style` 在收尾处转调它，第三枚形参默认全关 ⇒ 取值与开关接入前逐位一致。物化点是这几路输入的唯一交点，除它之外的读取通路（`inherit_theme` / `resolve_theme` / 属性行回落）一律不看这三枚位——第二条隐式通道因此不存在，开关轴与风格 / 明暗两轴保持正交。三个开关各自的折法：
@@ -249,9 +249,11 @@ margin 在 Maximized / FullScreen / tiled 态塌缩为 0（贴边无可拖缝隙
 
 **读取入口统一**为 `resolved_accessibility_settings(ctx)`（`core/accessibility.h`：上下文注入优先，缺失回落进程级单例 `current_accessibility_settings()`）。动画驱动器由控件墙钟 tick 进入（`Widget::tick` → 控制器 / 弹簧 `tick(dt)`），链上没有 `BuildContext` 可取，故那两处传 `BuildContext{}` 走兜底档——那是同一入口的缺省腿，不是绕开入口的第二条通道；带上下文的一档已经存在（`Theme::with_accessibility` 把置位折成零档时长），时长一经真正从令牌族解析即随作用域生效，无需短路。`screen_reader_active` 不参与物化：它不改任何主题取值，只影响语义树播报，故既不入折法也不入 §5.2 的解算缓存键。「开关置位 → 生效值变」的成对断言分两侧落点：值那一侧在 `utest_accessibility`，帧通道那一侧在 `utest_window`（口径见 §5.2）。
 
+**三枚位由谁写**：OS 侧真值经 `os_accessibility_settings()`（`window/platform.h`）读出后写进进程级单例——播种时机、各平台推送通路与读不到的项（macOS 字号缩放、Linux 字号缩放）见 [`06-app-platform.md`](06-app-platform.md) §5 的「OS 无障碍偏好查询」。物化点只消费 `resolved_accessibility_settings(ctx)`，自己**不读系统**：多一条读取通路就多一份「开关已翻、取值没跟」的漂移面。
+
 **令牌层四组**（`theming/shape_scale.h` / `spacing_scale.h` / `control_metrics.h` / `layout_conventions.h`，全为逻辑 dp 的纯值 struct，`Theme` 逐字段直挂）：`shapes`（`small` / `medium` / `large` / `extra_large` 圆角）、`spacing`（留白与内边距档位）、`controls`（控件高、命中下限、焦点环粗细与偏移、滚动条粗细与内缩）、`conventions`（`DialogButtonOrder{AcceptFirst, AcceptLast, VerticalRightAligned}` / `DialogTitleAlignment{Leading, Centered}` / `MenuBarPlacement{InWindow, NativePreferred}` / `ScrollbarMode{Classic, Overlay}` / `FocusRingStyle{Outline, OuterGlow, None}` 五枚惯例枚举加 `motion_scale` 动效倍率）。四组的声明默认值即 Material 基线，故 `Theme{}` 与 `from_style(Material, Unspecified)` 逐位等于 `with_defaults()`。
 
-**消费面**（默认值即「未显式设值时跟随主题档」，逐控件的落点清单见 [`04-widget.md`](04-widget.md) §4.1）：`Button` 圆角读 `shapes.small`、内边距读 `spacing.large`（水平）与 `spacing.small`（垂直）；`Divider` 线厚读 `controls.separator_thickness`；`Checkbox` 方框边长读 `controls.indicator_size`；`Dialog` 的两个工厂读 `conventions.dialog_button_order` / `dialog_title_alignment` 与 `spacing.medium` / `spacing.large`。`controls` 的其余字段（`control_height` / `control_height_small` / `menu_item_height` / `icon_default_size` / `content_padding` / `min_touch_target` / `scrollbar_thickness` / `focus_ring_*`）与 `conventions` 的 `menu_bar_placement` / `scrollbar_mode` / `focus_ring_style` / `motion_scale` **当前无控件消费点**：预设表照标定值写入它们，是为了让风格档可比较、也让后续接线有唯一落点，但「已登记」不等于「已生效」——`scrollbar_thickness` 无消费是因为本库不画滚动条，`focus_ring_*` 无消费是因为环宽同时决定脏区外扩而 `dirty_bounds()` 拿不到 `BuildContext`（只接绘制侧会让环与脏区取到不同宽度、留残影像素）。`utest_theme_tokens` 逐字段钉住 Material 基线，控件侧的三条判据（基线实测 / 改令牌即随动 / 显式设值压过主题）见 `utest_button`、`utest_divider`、`utest_checkbox` 与 `utest_dialog`。
+**消费面**（默认值即「未显式设值时跟随主题档」，逐控件的落点清单见 [`04-widget.md`](04-widget.md) §4.1）：`Button` 圆角读 `shapes.small`、内边距读 `spacing.large`（水平）与 `spacing.small`（垂直）；`Divider` 线厚读 `controls.separator_thickness`；`Checkbox` 方框边长读 `controls.indicator_size`；`Dialog` 的两个工厂读 `conventions.dialog_button_order` / `dialog_title_alignment` 与 `spacing.medium` / `spacing.large`。`controls.control_height` / `controls.control_height_small` 现由 `Button` 派生 `min_height`（按 `size_tier` 选档）与 `TextInput` / `Dropdown` / `SegmentedControl` 主框高度消费；`ButtonProps::min_height` 的读件因此从无参静态回落改为带 `BuildContext` 解析，描述符 `type` / `default` 与 schema golden 随之更新，显式表态仍优先于令牌。其余字段（`menu_item_height` / `icon_default_size` / `content_padding` / `min_touch_target` / `scrollbar_thickness` / `focus_ring_*`）与 `conventions` 的 `menu_bar_placement` / `scrollbar_mode` / `focus_ring_style` / `motion_scale` **当前无控件消费点**：预设表照标定值写入它们，是为了让风格档可比较、也让后续接线有唯一落点，但「已登记」不等于「已生效」——`scrollbar_thickness` 无消费是因为本库不画滚动条，`focus_ring_*` 无消费是因为环宽同时决定脏区外扩而 `dirty_bounds()` 拿不到 `BuildContext`（只接绘制侧会让环与脏区取到不同宽度、留残影像素）。`utest_theme_tokens` 逐字段钉住 Material 基线，控件侧的三条判据（基线实测 / 改令牌即随动 / 显式设值压过主题）见 `utest_button`、`utest_divider`、`utest_checkbox` 与 `utest_dialog`。
 
 ### 5.2 默认根注入与 OS 跟随
 
@@ -329,6 +331,8 @@ margin 在 Maximized / FullScreen / tiled 态塌缩为 0（贴边无可拖缝隙
 | `LocalizedString` | 值对象：`text` / `id` / `args` / `localize`。`tr(MessageId, {MessageArg...})` 造本地化值，字面量经隐式构造即非本地化值；`resolve(const MessageCatalog*, const Locale&)` 得最终文本，查表失败回退 `text` |
 | `MessageArg` | 具名参数（名字 + `variant<std::string, std::int64_t, double, CivilDate>`）。占位按名匹配，译文自由调序不会错位（v2 起不再有位置占位与嵌套参数） |
 | `MessageCatalog` | 消息目录：`register_vocabulary` / `load_binary` / `add` / `set_default_locale` / `resolve` / `canonical_name` / `find_by_name` / `missing_translations`。`default_catalog()` 给出进程级实例，内置词表在其中预登记 |
+| `Locale::from_tag` / `parse_preferred_locales` / `match_locale` / `match_locales` | 语言标签解析与可用集合协商（§6.6） |
+| `MessageCatalogProvider` / `catalog_of` / `Window::set_catalog` | 词表作用域注入（§6.7） |
 | `PluralCategory` / `plural_category` / `PluralOperands` | CLDR 表驱动的复数与序数判定（见 §6.1） |
 | `CivilDate` / `DateStyle` / `format_number` / `format_currency` / `format_date` | 本地化格式化（见 §6.1） |
 
@@ -500,6 +504,23 @@ locale 沿 `Environment` 向下传播，两个注入点：
 
 **帧内一致**：设定当帧的离屏快照仍是旧档，新档自下一帧整帧生效——一帧之内不会出现半中半英的混排。
 
+**书写方向随 locale 联动**：`set_locale` 同时驱动根级 `Directionality`——`Locale::text_direction()` 按
+`script`（优先）与语言子标签推导方向（`Arab`/`Hebr`/`Thaa`/`Nkoo`/`Adlm`/`Syrc`/`Mand`/`Samr`/`Rohg`/`Yezi`
+或 `ar`/`he`/`fa`/`ur`/`ps`/`sd`/`ug`/`yi`/`dv`/`ckb` 等语种 → `RTL`，其余 `LTR`），故换到 RTL 语言后不必
+宿主再手工调 `set_directionality`。三条口径：
+
+- **宿主显式方向优先**：`set_directionality` 置了 `host_set` 时注入宿主那一档，locale 只在宿主从未表态时
+  决定方向；两路**每帧写同一槽位**，故宿主中途改口下一帧即生效（`Environment` 没有撤销接口，靠「覆盖」
+  而不是「注入/撤注」保持一致，locale 由 RTL 换回 LTR 同理）。
+- **未设 locale 且宿主未表态时完全不注入**：`explicit_text_direction` 返回 `nullopt`，shaping 保持按内容
+  guess——这是默认行为逐位不变的前提，也是混合内容（英文界面里嵌阿拉伯文）仍能自动判向的原因。
+- **代价**：显式 `set_locale` 之后方向随语言固定，纯内容猜测让位于 locale 表态。想让某段混排文本自行判向，
+  仍走控件级 `Text.direction`（最高优先）或子树 `Directionality` 注入。
+
+断言在 `itest_locale_injection`：`window_locale_drives_root_text_direction`（未设 → 不注入；`ar` → RTL；
+换回 `en` → LTR）与 `explicit_host_direction_wins_over_locale`（宿主置 RTL + locale 为 `en` → RTL，宿主
+中途改口下一帧生效）。
+
 **换档必须向下失效缓存**：脏标记只有向上通道（`mark_needs_layout` / `invalidate_display_list_up` 沿布局父链
 溯祖先），而文本在**布局期**按环境 locale 解析并缓存解析结果。若只标脏注入点自身，子树后代仍按「约束未变 ⇒
 复用布局缓存 / 回放 Display List」短路，内容就会冻结在旧档。故：
@@ -510,6 +531,54 @@ locale 沿 `Environment` 向下传播，两个注入点：
 
 代价是 O(子树) 且只在换帧发生一次，与首帧同量级；稳态帧不经过这条路径，缓存收益不受影响。
 环境值依赖自身布局的控件另有第二条口径：覆写 `can_cache_layout()` 返回 false（见 `04-widget.md`）。
+
+---
+
+### 6.6 locale 解析与协商
+
+宿主拿到的语言信息有三种常见形态：系统设置给的单串（`zh-Hans-CN`）、POSIX 的
+`zh_CN.UTF-8`、浏览器的 `Accept-Language: zh-CN,zh;q=0.9`。共同入口是 `Locale::from_tag` 与
+`parse_preferred_locales`，落到可用集合的匹配由 `match_locale` / `match_locales` 完成：
+
+```cpp
+const au::Locale loc = au::Locale::from_tag("zh_CN.UTF-8");  // zh-CN
+const auto preferred = au::parse_preferred_locales("zh-CN,zh;q=0.9,en;q=0.8");
+const std::array<au::Locale, 2> available{au::Locale{.language = "en"},
+                                          au::Locale{.language = "zh", .region = "CN"}};
+const auto hit = au::match_locales(preferred, available);  // zh-CN；无匹配时为空
+```
+
+口径四条：
+
+- **解析宽松**：`-` 与 `_` 同义，`.` 后编码后缀与 `@` 后修饰符截断，大小写归一（language 小写、
+  script 首字母大写、region 大写）；变体、`x-` 私有段与 `-u-` 扩展丢弃；空串 / `und` / 非法
+  语言段回落 `Locale{}`（`en`），不抛异常。
+- **协商四档**：完整 tag → language-script → language-region → language；四档全落空才退到语言级
+  兜底（script 相同 > region 相同 > 同语言任意变体），同语言多候选保持 `available` 的先后顺序。
+- **无匹配返回空**：不静默取 `available.front()`——把不认识的偏好错配成列表首项，比明确无匹配更
+  难排查；宿主要「总得有个语言」时显式 `.value_or(...)`。
+- **与词表 tag 的口径分工**：`gen_i18n` 对词表里的 locale tag 走**严格校验**（拒扩展与变体、语言
+  限 2–3 字母），因为词表 tag 是构建期契约；`Locale::from_tag` 服务宿主运行期输入，故宽松。两条
+  口径各自有独立判据，不共用实现。
+
+---
+
+### 6.7 词表作用域
+
+控件的文本解析统一走 `catalog_of(ctx)`：环境链上有 `MessageCatalogProvider`
+（`Provider<MessageCatalog *>`）注入且指针非空时用它，否则回落进程级 `default_catalog()`。
+`Window::set_catalog` 提供整窗默认，与 `set_locale` 同构：setter 只存值，`prepare_context` 自下一帧
+起每帧注入，换值那一帧整子树缓存失效；`nullptr` 是有效入参（注入空指针即回落缺省目录，据此撤销
+此前设定的作用域——环境没有撤销接口，靠每帧覆盖实现）。
+
+优先级与 `Locale` 一致：子树 `MessageCatalogProvider`（最近祖先）> 窗口级 `set_catalog` >
+`default_catalog()`。两条注入互不覆盖：换词表不动 locale，换 locale 不动词表。传入的目录须在注入
+作用域生命周期内保持有效，框架只持指针、不做所有权转移。
+
+**边界**：无环境上下文的路径仍走 `default_catalog()`，不随作用域切换——`ReorderableListView` 的读屏
+播报、各控件 `accessibility_label()` 的无 ctx 分支、`descriptor` 的 `$msg` 序列化（规范名 ↔ Id 反查）。
+`RichText` 的布局路径**已纳入**：`layout_rich_text` / `measure_rich_text` 增可选 `catalog` 参数（缺省
+空指针回落缺省目录），控件的 `on_layout` / `on_paint` 传 `&catalog_of(ctx)`。
 
 ---
 
@@ -556,8 +625,10 @@ save_btn.modifier = au::Modifier{}
 | `.expand(float weight = 1)` | 在 Flex 主轴占权重（产生 `FlexWeight` 节点） |
 | `.gradient_linear(from, to, angle_deg = 0)` / `.gradient_linear(colors, stops, angle_deg)` / `.gradient_radial(center, edge)` | 线性（双色/多色标）/ 径向渐变背景 |
 | `.shadow(offset_x = 0, offset_y = 2, blur = 4, color = 黑色 25%)` | 投影阴影（绘制于内容之下） |
+| `.shadow(ShadowSpec)` / `.inner_shadow(ShadowSpec)` | spec 版阴影（圆角 / `spread` / 颜色可配）：`shadow` 强制 `inner = false`，`inner_shadow` 强制 `inner = true`（内阴影，绘制于内容之上） |
 | `.blur(float radius)` | 内容模糊：子树绘制完成后对整个内容盒做高斯近似模糊 |
 | `.backdrop_filter(float radius)` | 背景滤镜（毛玻璃）：绘制内容前先模糊内容盒背后已绘像素，配合半透明 `background` |
+| `.backdrop_filter(BackdropFilterSpec)` / `.refraction(RefractionSpec)` / `.color_matrix(ColorMatrix, strength = 1.0F)` / `.noise(NoiseSpec)` / `.border(BorderSpec)` | spec 版效果工厂：形状背景滤镜 / 折射 / 颜色矩阵（`ColorAdjust` 常用三轴经 `ColorAdjust::matrix()` 转 `ColorMatrix`）/ 噪声 / 渐变描边。均为 `Paint` 类节点，命令流与降级口径见 [`03-layout-render.md`](03-layout-render.md) §11 |
 | `.blend_mode(...)` / `.shader_mask(...)` / `.cache_layer()` | 像素混合 / 渐变遮罩 / 离屏缓存（`BlendMode` / `ShaderMaskKind` 枚举见 `render/blend.h`；GPU 路径经常驻层纹理缓存，epoch 键控失效，见 `render/detail/gpu_layer.h`） |
 | `.draggable(...)` / `.long_press(...)` | 手势（单指，由 `Draggable` / `LongPress` 修饰节点驱动） |
 | `.touch(on_touch)` | 原始多点触摸流回调（`TouchListener` 节点；当前实现中 Input 类节点一经命中即返回自身，拦截向子节点下探） |
@@ -572,21 +643,24 @@ save_btn.modifier = au::Modifier{}
 | 切片 | 成员 | 头文件 |
 |:---|:---|:---|
 | `Layout` | `Padding` / `PaddingEdges` / `FlexWeight`（`.expand()` 产生的节点，无独立 `Expand` 节点）/ `SizeModifier` | `modifier/modifier_layout.h` |
-| `Paint` | `Background` / `GradientBackground` / `ShadowNode` / `BlendNode` / `ShaderMaskNode` / `CacheLayerNode` / `Border` / `Clip` / `ClipRounded` / `OpacityNode` / `BlurNode`（`.blur()` 与 `.backdrop_filter()` 共用，按标志位区分） | `modifier/modifier_paint.h` |
+| `Paint` | `Background` / `GradientBackground` / `ShadowNode` / `BlendNode` / `ShaderMaskNode` / `CacheLayerNode` / `Border` / `Clip` / `ClipRounded` / `OpacityNode` / `BlurNode`（`.blur()` 与 `.backdrop_filter()` 共用，按标志位区分）/ `BackdropFilterNode` / `RefractionNode` / `ColorMatrixNode` / `NoiseNode` / `ShadowSpecNode`（spec 版阴影与内阴影）/ `BorderGradientNode`（均为效果命令族，见 [`03-layout-render.md`](03-layout-render.md) §11） | `modifier/modifier_paint.h` |
 | `Input` | `Clickable` / `Draggable` / `LongPress` / `TouchListener` / `TooltipNode` / `ContextMenuNode` / `CursorNode` | `modifier/modifier_input.h` |
 | `Transform` | `AlignNode` / `OffsetNode` / `TransformNode`（`.rotate()` / `.scale()` / `.transform()` 共用，按构造参数区分） | `modifier/modifier_transform.h` |
 
 `Transform` 切片累积为单个 `Matrix2D`（绕内容中心构造），绘制时累积的 `Matrix2D` 非恒等才走离屏合成（恒等走零离屏快速路径直接 paint_content）、命中测试用逆矩阵映射本地坐标；`Opacity` 复用 `Painter::set_alpha`。
 
+**分派缓存在链内维护**：`transform()` / `paint_boxes()` 不逐节点 `dynamic_cast`，改读 `Modifier` 的私有分派缓存——按链序记录「语义类型 + 节点指针」，以链长与逐项指针校验，经 `.then()` 就地追加节点后自动重建。缓存只改变解释方式，不改 `TransformInfo` 的累加次序、`hit_size` 仅被 `AlignNode` 收缩、`Padding` / `PaddingEdges` 不收缩等语义；`paint_boxes()` 在链上无 `AlignNode` / `OffsetNode` 时直接返回空表，不分配临时向量。
+
 ### 7.4 三段式修饰绘制
 
 `Widget::paint` 按以下顺序处理修饰：
 
-1. **先绘阴影 / 背景毛玻璃（backdrop）**——须在圆角裁剪之前，以免外扩羽化被切。
+1. **先绘阴影 / 背景毛玻璃（backdrop）**——须在圆角裁剪之前，以免外扩羽化被切。效果节点中的 `BackdropFilterNode` / `RefractionNode` 与外阴影（`ShadowSpecNode` 且 `inner == false`）同归本段：背景滤镜读的是「此刻已绘像素」，早于裁剪压栈才能吃到完整背景；折射同因（外扩采样）。
 2. **再压栈裁剪**（Clip / ClipRounded，与既有裁剪栈取交集）。
 3. **随后绘背景 / 渐变背景**——因圆角裁剪已生效，背景随 `clip_rounded` 呈圆角（对齐 Flutter `ClipRRect` 语义：圆角裁剪作用于控件绘制的一切内容，含自身背景）。
+4. **内容后段**（内容绘制完成、弹栈前）：内阴影（`ShadowSpecNode` 且 `inner == true`）、颜色矩阵（`ColorMatrixNode`）、噪声（`NoiseNode`）、渐变描边（`BorderGradientNode`）——四者作用对象是本控件已绘内容或自身轮廓，须在裁剪作用域内对内容生效；顺序即上列先后，逐节点按 `paint_boxes` 给出的作用盒解释。
 
-**作用范围**：Paint 切片（背景、边框、阴影、裁剪、后效）的作用盒由 `Modifier::paint_boxes(visual_box)` **逐节点**给出——链上没有改变盒形的 Transform 节点时，各 Paint 节点统一作用于完整视觉盒 `visual_box`（历史行为，逐位一致）；含外侧 `AlignNode` / `OffsetNode` 时，其**内侧**的 Paint 节点依次收缩到对齐后的子盒、平移到偏移后的盒。`Padding` / `PaddingEdges` **不**参与收缩：背景、边框、裁剪连内边距一起覆盖。子节点 `on_paint` 与内容后效则限定在 `content_box`（已扣除 Padding / Align 等布局内边距）。内容后弹栈并绘制边框。
+**作用范围**：Paint 切片（背景、边框、阴影、裁剪、后效）的作用盒由 `Modifier::paint_boxes(visual_box)` **逐节点**给出——链上没有改变盒形的 Transform 节点时，各 Paint 节点统一作用于完整视觉盒 `visual_box`（历史行为，逐位一致）且 `paint_boxes` 直接返回空表（调用方沿用 `visual_box`，不分配临时向量）；含外侧 `AlignNode` / `OffsetNode` 时，其**内侧**的 Paint 节点依次收缩到对齐后的子盒、平移到偏移后的盒。`Padding` / `PaddingEdges` **不**参与收缩：背景、边框、裁剪连内边距一起覆盖。子节点 `on_paint` 与内容后效则限定在 `content_box`（已扣除 Padding / Align 等布局内边距）。内容后弹栈并绘制边框。
 
 **命中盒与绘制盒同源**：`Widget::hit_test` / `hit_test_chain` 以 `Modifier::TransformInfo::hit_size` 判定自身盒，该尺寸**只**被 `AlignNode` 收缩（Padding 不收缩，与上面的内边距豁免同源）；链上无 Align 时 `hit_size` 等于布局盒，行为与历史逐位一致。于是外侧 Align 展开出的那段空间既不承载绘制，也不接收点击。
 

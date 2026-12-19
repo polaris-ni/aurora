@@ -69,7 +69,7 @@ void install_fake_backend(FakeLoginItem &state) {
         state.last_path = identity.executable_path;
         state.last_bundle = identity.bundle_identifier;
         if (state.set_fails) {
-            return make_error(ErrorCode::RunAtLoginFailed, state.failure_message);
+            return make_error_raw(ErrorCode::RunAtLoginFailed, state.failure_message);
         }
         return Result<void>{};
     };

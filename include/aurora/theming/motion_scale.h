@@ -19,7 +19,7 @@ namespace aurora {
 ///
 /// 与 `ColorRoles`（配色）/ `TypeScale`（排印）/ `ShapeScale`（形状）/ `SpacingScale`（间距）同构，是
 /// `Theme` 的一等字段（`theme.motion`），供动效与时长类属性以**成员指针**作活令牌回落点
-/// （`.fallback<&MotionScale::medium>()`）。档名对标 Material 3 motion tokens 的尺寸轴命名。
+/// （`fallback<&MotionScale::medium>()`）。档名对标 Material 3 motion tokens 的尺寸轴命名。
 ///
 /// 取值口径：`medium` = 150 ms 锚定本库现行滚动视口滑行动效的默认时长（`default_duration_s()`），
 /// 其余档按 M3 短/中时长梯度取值；`none` = 0 是**无障碍短路档**——系统「减弱动态效果」开关置位时

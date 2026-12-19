@@ -37,8 +37,10 @@ namespace aurora::detail {
 /// 索取并阻塞等待，UI 线程在帧循环排空内应答。UI 线程不排空（宿主不调 `pump_reads`）时由
 /// **拖拽线程侧按墙钟超时**自行失败兑现：不悬挂、不谎报。
 struct ProvideRequest {
-    std::string mime;  ///< 待索取的 MIME
-    /// @brief 应答回调（UI 线程在排空阶段调用一次；携 `provide` 的返回原样交付）。
+    std::string mime;  ///< 待索取的 MIME（`file_index < 0` 时有效）
+    /// @brief 虚拟文件序号（`DragOffer::files` 下标）；`< 0` = 索取某个 MIME 的字节。
+    int file_index = -1;
+    /// @brief 应答回调（UI 线程在排空阶段调用一次；携 `provide` / 文件取数的返回原样交付）。
     std::function<void(Result<std::vector<std::uint8_t>>)> fulfill;
 };
 

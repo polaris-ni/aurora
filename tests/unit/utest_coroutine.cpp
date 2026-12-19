@@ -105,7 +105,7 @@ AURORA_TEST_CASE(co_async_captures_fn_exception_as_error) {
     AURORA_TEST_REQUIRE_EQ(fut.wait_for(std::chrono::seconds{5}), std::future_status::ready);
     const Error e = fut.get();
     AURORA_TEST_CHECK(e.code_enum == ErrorCode::RuntimeAsyncException);
-    AURORA_TEST_CHECK_STREQ(e.code, "runtime-async-exception");
+    AURORA_TEST_CHECK_STREQ(e.code(), "runtime-async-exception");
     AURORA_TEST_CHECK_THAT(e.message, m::has_substr("async task threw"));
     AURORA_TEST_CHECK_THAT(e.message, m::has_substr("inner boom"));
     AURORA_TEST_CHECK(wait_until([&task]() -> bool { return task.is_done(); }));
@@ -120,7 +120,7 @@ AURORA_TEST_CASE(co_async_preserves_result_error_from_fn) {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines)
     auto coro = [&box]() -> CoroTask<int> {
         Result<int> const r = co_await co_async([]() -> Result<int> {
-            return Result<int>{make_error(ErrorCode::GeneralInvalidArgument, std::string{"passthrough boom"})};
+            return Result<int>{make_error_raw(ErrorCode::GeneralInvalidArgument, std::string{"passthrough boom"})};
         });
         if (!r.ok()) {
             box.set_value(r.error());
@@ -158,7 +158,7 @@ AURORA_TEST_CASE(coroutine_void_success_and_exception_paths) {
     // 前序 AURORA_TEST_REQUIRE 已保证 has_value，tidy 无法穿透断言宏的 CFG，属误报。
     // NOLINTBEGIN(bugprone-unchecked-optional-access)
     AURORA_TEST_CHECK(err.value().code_enum == ErrorCode::RuntimeCoroutineException);
-    AURORA_TEST_CHECK_STREQ(err.value().code, "runtime-coroutine-exception");
+    AURORA_TEST_CHECK_STREQ(err.value().code(), "runtime-coroutine-exception");
     AURORA_TEST_CHECK_THAT(err.value().message, m::has_substr("coroutine threw"));
     AURORA_TEST_CHECK_THAT(err.value().message, m::has_substr("void boom"));
     // NOLINTEND(bugprone-unchecked-optional-access)
@@ -287,10 +287,22 @@ AURORA_TEST_CASE(on_done_carries_the_error_of_a_frame_ended_by_exception) {
     AURORA_TEST_REQUIRE_THREADS();
     DutyPump duty;
     std::promise<Result<int>> box;
+    // MSVC 对「全路径发散（throw 收尾）协程」的控制流分析不识别 throw 的发散性，误报
+    // C4033（体末尾缺 co_return）；本用例的被测形态正是异常收尾，所有路径均发散，
+    // 运行时无跌落路径（用例判据即 on_done 收到该异常）。就地 MSVC 定向抑制
+    // （形态与 preferences.cpp 的 getenv 4996 抑制同款；gcc/clang 腿整块跳过——
+    // #pragma warning 对它们是未知 pragma，裸写会在 gcc 腿触发 -Wunknown-pragmas）。
+#ifdef AURORA_COMPILER_MSVC
+#pragma warning(push)
+#pragma warning(disable : 4033)
+#endif
     auto task = []() -> CoroTask<int> {
         (void)co_await co_async([]() -> int { return 1; });
         throw std::runtime_error{"outer boom"};
     }();
+#ifdef AURORA_COMPILER_MSVC
+#pragma warning(pop)
+#endif
     task.on_done([&box](const Result<int> &r) -> void { box.set_value(r); });
 
     auto fut = box.get_future();
@@ -298,7 +310,7 @@ AURORA_TEST_CASE(on_done_carries_the_error_of_a_frame_ended_by_exception) {
     const Result<int> r = fut.get();
     AURORA_TEST_CHECK_FALSE(r.ok());
     AURORA_TEST_CHECK(r.error().code_enum == ErrorCode::RuntimeCoroutineException);
-    AURORA_TEST_CHECK_STREQ(r.error().code, "runtime-coroutine-exception");
+    AURORA_TEST_CHECK_STREQ(r.error().code(), "runtime-coroutine-exception");
     AURORA_TEST_CHECK_THAT(r.error().message, m::has_substr("outer boom"));
 }
 

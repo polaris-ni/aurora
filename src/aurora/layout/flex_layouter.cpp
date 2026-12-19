@@ -1,6 +1,9 @@
 #include "aurora/layout/flex_layouter.h"
 
 #include <algorithm>
+#include <deque>
+
+#include "aurora/layout/detail/flex_scratch_probe.h"
 
 namespace aurora {
 
@@ -9,10 +12,73 @@ namespace aurora {
 // 全部算术与原单体函数逐位一致（无重排、无近似），golden 像素基线不变。
 namespace {
 
+/// @brief 布局中间量缓冲：`sizes` / `baselines` 两项按嵌套深度分层复用。
+/// `layout` 是静态入口且可重入（子项测量会递归进入嵌套容器的布局），共享一份缓冲会被
+/// 内层调用覆写，故按深度各占一层；同层串行复用，容量跨调用保留。
+/// `rects` 不入池——它的所有权随 `FlexLayout::children` 移交调用方，无法回收。
+struct LayoutScratch {
+    std::vector<Size> sizes;
+    std::vector<std::optional<float>> baselines;
+};
+
+/// @brief 线程局部的缓冲层池与占用游标（函数内 `thread_local`，非命名空间级可变全局）。
+/// 层对象常驻不销毁：只有嵌套深度创新高时才追加一层，之后同深度的每次布局都命中同一层对象，
+/// `assign` 在既有容量足够时不分配 ⇒ `sizes` / `baselines` 的容量真正跨调用保留。
+/// （若析构时 `pop_back` 弹出元素，层内 vector 随之析构、容量释放，复用只剩块内存，等于没复用。）
+/// 用 `std::deque` 而非 `std::vector`：追加新层不使既有元素的引用失效，
+/// 外层租约持有的 `sizes` / `baselines` 引用在嵌套布局追加新层后依然有效。
+struct ScratchPool {
+    std::deque<LayoutScratch> layers;  ///< 按嵌套深度排列的常驻层
+    std::size_t depth = 0;  ///< 当前占用层数，同时也是下一份租约的层下标
+};
+
+/// @brief 当前线程的缓冲层池。
+auto scratch_pool() -> ScratchPool & {
+    thread_local ScratchPool pool;
+    return pool;
+}
+
+/// @brief 缓冲层租约：构造时占用当前深度的层并重置为 `n` 项空值，析构时只归还占用。
+/// @note Thread: main-thread only（层池线程局部；布局本身即单线程 UI 路径）
+class ScratchLease {
+  public:
+    /// @brief 占用当前深度的缓冲层，并把两项工作态重置为 `n` 个空值。
+    /// @param n 子项数（与工作态向量等长）。
+    explicit ScratchLease(std::size_t n) : pool_(scratch_pool()), slot_(pool_.depth) {
+        if (slot_ == pool_.layers.size()) {
+            pool_.layers.emplace_back();  // 仅嵌套深度创新高时构造，此后该层一直复用
+        }
+        LayoutScratch &layer = pool_.layers[slot_];
+        // 两项重置走 assign：既有容量 >= n 时一行都不分配，复用收益正落在这里。
+        layer.sizes.assign(n, Size{});
+        layer.baselines.assign(n, std::nullopt);
+        // 两项都重置成功后才推进游标：assign 抛分配异常时深度不漂移，下一次仍命中同一层。
+        ++pool_.depth;
+    }
+    // 析构只回退游标（noexcept）：层对象与层内容量保持原样，供同深度的下一次布局复用。
+    ~ScratchLease() { --pool_.depth; }
+
+    ScratchLease(const ScratchLease &) = delete;
+    auto operator=(const ScratchLease &) -> ScratchLease & = delete;
+    ScratchLease(ScratchLease &&) = delete;
+    auto operator=(ScratchLease &&) -> ScratchLease & = delete;
+
+    /// @brief 本租约的缓冲层（引用在租约存活期内稳定）。
+    /// @return 该深度层的缓冲引用。
+    [[nodiscard]] auto scratch() const -> LayoutScratch & { return pool_.layers[slot_]; }
+
+  private:
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) 借用线程局部层池，租约存活期内稳定
+    ScratchPool &pool_;
+    std::size_t slot_;  ///< 本租约占用的层下标（析构时只回退游标）
+};
+
 struct FlexLayoutContext {
     Flex config;
     Constraints parent;
-    std::vector<FlexItem> items;
+    // 子项表只读借用调用方的 vector（生命周期覆盖整个 layout 调用），不再整体拷贝一份。
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) 只读借用，调用期内存活
+    const std::vector<FlexItem> &items;
     bool horizontal = false;
     bool reverse = false;
     int main_axis;
@@ -26,8 +92,11 @@ struct FlexLayoutContext {
     float gap;
 
     // ---- 工作态（逐趟累积）----
-    std::vector<Size> sizes;
-    std::vector<std::optional<float>> baselines;  ///< 各项「布局盒顶 → 基线」距离（仅 Baseline 模式填充）
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) 借用租约缓冲，布局调用期内存活
+    std::vector<Size> &sizes;
+    // 各项「布局盒顶 → 基线」距离（仅 Baseline 模式填充）
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) 同上
+    std::vector<std::optional<float>> &baselines;
     float used_main = 0.0F;
     float max_cross = 0.0F;
     float total_flex = 0.0F;
@@ -41,14 +110,14 @@ struct FlexLayoutContext {
     float leading = 0.0F;
     float between = 0.0F;
 
-    FlexLayoutContext(const Flex &cfg, const Constraints &p, const std::vector<FlexItem> &it)
+    FlexLayoutContext(const Flex &cfg, const Constraints &p, const std::vector<FlexItem> &it, LayoutScratch &scratch)
         : config(cfg), parent(p), items(it),
           horizontal(cfg.direction == FlexDirection::Row || cfg.direction == FlexDirection::RowReverse),
           reverse(cfg.direction == FlexDirection::RowReverse || cfg.direction == FlexDirection::ColumnReverse),
           main_axis(horizontal ? 0 : 1), inf(Size::infinity().width), main_finite(p_max_main() != inf),
           parent_max_main(p_max_main()), parent_min_main(p_min_main()), parent_max_cross(p_max_cross()),
-          parent_min_cross(p_min_cross()), gap(cfg.gap > 0.0F ? cfg.gap : 0.0F), sizes(it.size(), Size{}),
-          baselines(it.size(), std::nullopt) {}
+          parent_min_cross(p_min_cross()), gap(cfg.gap > 0.0F ? cfg.gap : 0.0F), sizes(scratch.sizes),
+          baselines(scratch.baselines) {}
 
     // ---- 轴访问器（与主轴/交叉轴选择绑定）----
     [[nodiscard]] auto get_main(const Size &s) const -> float { return main_axis == 0 ? s.width : s.height; }
@@ -143,11 +212,16 @@ struct FlexLayoutContext {
                 // 基准测量热路径：.at()
                 // 的边界检查开销会影响计时
                 // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-                const float alloc = free * items[i].flex / total_flex;
+                const float alloc = std::max(0.0F, free * items[i].flex / total_flex);
                 Constraints cc;
-                set_main(cc.min, 0.0F);
+                // 加权子项的主轴是**既定槽位**：min 与 max 同时钉为分配量（Flutter RenderFlex
+                // 对 flex 子项施加的 tight 主轴约束）。只钉 max 时子项可返回更小的内容尺寸，
+                // 而定位 pass 用的是返回尺寸 ⇒ 槽位空出的宽度不会被后继兄弟占用，兄弟 rect 全部
+                // 前移：`Row{定宽侧栏, expand 条目区, 定宽详情}` 里详情面板会挤到侧栏右边并与
+                // 条目区重叠，纵向则是 `expand` 内容区不撑满、底部栏停在内容末尾。
+                set_main(cc.min, alloc);
                 set_cross(cc.min, parent_min_cross);
-                set_main(cc.max, std::max(0.0F, alloc));
+                set_main(cc.max, alloc);
                 set_cross(cc.max, parent_max_cross);
                 // flex 子项的主轴上限是按权重分配到的**既定槽位**，故主轴不标 loose（`.align()` 可在该轴展开）。
                 apply_supply(cc, false, horizontal);
@@ -322,7 +396,10 @@ struct FlexLayoutContext {
 
 auto FlexLayouter::layout(const Flex &config, const Constraints &parent, const std::vector<FlexItem> &items)
     -> FlexLayout {
-    FlexLayoutContext ctx(config, parent, items);
+    // 中间量缓冲按嵌套深度复用（测量 pass 会递归进入嵌套容器的布局，故不能共享一份）。
+    // 租约先于上下文构造：上下文只借用该层缓冲，生命周期由租约覆盖整个布局调用。
+    const ScratchLease lease(items.size());
+    FlexLayoutContext ctx(config, parent, items, lease.scratch());
 
     // 测量 pass：非 flex + flex 瓜分 + 固定间距计入容器主轴占用。
     ctx.measure_pass();
@@ -334,6 +411,8 @@ auto FlexLayouter::layout(const Flex &config, const Constraints &parent, const s
     // 主轴对齐 pass：leading / between。
     ctx.main_axis_align_pass();
     // 定位后处理 pass：逐子项定位 + 反向镜像。
+    // `rects` 的所有权随即移交给 `result.children`，不能充当可复用缓冲，故每次新建；
+    // `sizes` / `baselines` 则来自 `layout` 入口取的租约缓冲（见 `ScratchLease`）。
     std::vector<Rect> rects;
     ctx.place_children_pass(rects);
 
@@ -354,5 +433,20 @@ auto FlexLayouter::layout(const Flex &config, const Constraints &parent, const s
     }
     return result;
 }
+
+namespace detail {
+
+auto flex_scratch_stats(std::size_t slot) -> FlexScratchStats {
+    const ScratchPool &pool = scratch_pool();
+    FlexScratchStats stats;
+    stats.layers = pool.layers.size();
+    if (slot < pool.layers.size()) {
+        stats.sizes_capacity = pool.layers[slot].sizes.capacity();
+        stats.baselines_capacity = pool.layers[slot].baselines.capacity();
+    }
+    return stats;
+}
+
+}  // namespace detail
 
 }  // namespace aurora

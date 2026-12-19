@@ -224,7 +224,7 @@ au::async([]() -> int {            // 后台线程执行
 }).with_timeout(std::chrono::seconds(5))   // opt-in 超时
  .then([out](const au::Result<int> &r) {   // 装好主线程投递器后回 UI 线程
     if (r) out.set(r.value());      // 回写 State 触发刷新
-    else   au::Diagnostics::report(r.error().message, {}, r.error().code);
+    else   au::Diagnostics::report(r.error());
 });
 ```
 
@@ -326,7 +326,7 @@ opts.renderer = au::RendererPreference::GpuD3D11;  // 不可用时 create_window
 
 ### 13.1 GPU 栅格（GLFW 窗口，整条管线 GPU 化）
 
-上一节的 D3D11 偏置只加速「上屏」，绘制仍走软件 `Painter`。若要**栅格管线本身**走 GPU（帧级 DisplayList 经 OpenGL 3.3 core 批渲染进 MSAA 帧缓冲，跳过每帧全屏像素上传），用 GLFW 窗口的 GPU 模式（需 CMake `-DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_GLFW_GPU_GL=ON`）：
+上一节的 D3D11 偏置只加速「上屏」，绘制仍走软件 `Painter`。若要**栅格管线本身**走 GPU（帧级 DisplayList 经 OpenGL 3.3 core 批渲染进 MSAA 帧缓冲，跳过每帧全屏像素上传），用 GLFW 窗口的 GPU 模式（需 CMake `-DAURORA_BACKEND_GLFW=ON`；GPU 通道随 GLFW 后端恒编入）：
 
 ```cpp
 au::GlfwOptions opts;
@@ -892,7 +892,7 @@ class GradientButton : public au::Button {
 };
 ```
 
-**可用钩子速查**：Button `resolve_background` / `resolve_text_color` / `paint_background` / `paint_border` / `paint_label`；Slider `paint_track` / `paint_active_track` / `paint_thumb`；Switch `paint_track` / `paint_thumb`；ProgressIndicator `paint_track` / `paint_fill`；RadioGroup `paint_option`；SpinBox `paint_box` / `paint_value` / `paint_arrows`；Dropdown `paint_box` / `paint_item`；TabBar `paint_tab`；SegmentedControl `paint_segment`；Chip `paint_background` / `paint_content`；TextInput `paint_frame`。
+**可用钩子速查**：Button `resolve_background` / `resolve_text_color` / `paint_background` / `paint_border`（收本帧生效色与线宽，`Outlined` 档的主题描边已由 `on_paint` 解算） / `paint_label`（首个 `Rect` 是标签盒：无图标槽时即按钮区域）；Slider `paint_track` / `paint_active_track` / `paint_thumb`；Switch `paint_track` / `paint_thumb`；ProgressIndicator `paint_track` / `paint_fill`；RadioGroup `paint_option`；SpinBox `paint_box` / `paint_value` / `paint_arrows`；Dropdown `paint_box` / `paint_item`；TabBar `paint_tab`；SegmentedControl `paint_segment`；Chip `paint_background` / `paint_content`；TextInput `paint_frame`。
 
 状态色派生用 `Color::shaded(k)`（调暗）与 `Color::with_alpha(a)`（淡色底）。
 
@@ -1007,7 +1007,7 @@ au::debug::FeatureFlags flags = au::debug::feature_flags();
 if (flags.backend_glfw) { /* GLFW 后端已编译进库 */ }
 
 au::Json j = au::debug::feature_flags_json();
-// {"AURORA_BACKEND_HEADLESS": true, "AURORA_ENABLE_SIMD": true, ...}  键 = 完整宏名
+// {"AURORA_BACKEND_WIN32": true, "AURORA_ENABLE_DEBUG": true, ...}  键 = 完整宏名
 ```
 
 全配置可用（不受 `AURORA_ENABLE_DEBUG` 门控）；结果反映链接进来的 aurora 静态库的编译期取值。禁止再散写 `#ifdef AURORA_*` 探测能力——宏镜像只在 `src/aurora/debug/feature_flags.cpp` 单点维护。
@@ -1114,7 +1114,7 @@ greet.id = "demo.greet";
 greet.title = "Say Hello";
 greet.icon = "chat";
 greet.category = "Demo";
-greet.default_binding = au::KeyCombo{au::ModifierKey::Control, au::KeyCode::H};  // 默认快捷键（可选）
+greet.default_binding = au::KeyCombo{au::ModifierKey::Control, au::KeyCode::H};  // 默认快捷键（可选；Control 读作平台主修饰键：Windows/Linux 为 Ctrl、macOS 为 ⌘）
 greet.action = []() -> void { /* 执行体 */ };
 
 au::Command unavailable;
@@ -1132,14 +1132,14 @@ for (const au::MenuItem &item : app.commands().to_menu_items()) {
     // item.label / item.icon / item.shortcut_text / item.enabled / item.on_click
 }
 
-// ③ 命令面板：Ctrl+K 唤出，模糊检索 + ↑/↓ 导航 + Enter 执行
+// ③ 命令面板：主修饰键+K 唤出（macOS 为 ⌘K），模糊检索 + ↑/↓ 导航 + Enter 执行
 auto palette = std::make_shared<au::CommandPalette>(&app.commands());
-app.shortcuts().add(au::KeyCombo{au::ModifierKey::Control, au::KeyCode::K},
+app.shortcuts().add(au::KeyCombo{au::ModifierKey::Control, au::KeyCode::K},  // Control = 平台主修饰键
                     [palette]() -> void { palette->toggle(); });
 // 面板须进 widget 树（例如 `Stack{ content, palette }` + `StackFit::Expand`）才会渲染与参与命中。
 ```
 
-要点：`bind_shortcuts()` 必须**显式**调用（`run()` 不会自动绑定，否则 `run()` 之后注册的命令会静默失效），且面板的 Esc / ↑ / ↓ 键位依赖它——未接线时面板仍可鼠标操作与 Enter 执行，但键盘导航不可用并会记一条 WARN。`invoke(id)` 求值启用条件后才执行，未启用 / 无 `action` 时返回 `false` 而不静默成功；`remove(id)` / `clear()` 会**连带撤销**对应的快捷键绑定。检索用 `command_fuzzy_score`（不区分大小写的子序列匹配，词首命中与连续命中加权），与 MCP `list_commands` 工具共用同一打分与排序，故 AI 侧检索次序与面板一致。`to_json()` 产出 `{"commands":[…]}` 自描述信封供 AI 工具面枚举。这里的快捷键是**应用内**的（需窗口有焦点、经键盘派发命中）——若需要**应用无焦点时也触发**，用 OS 级全局热键（§43），不要把本节的绑定当全局热键用。可编译样例见 `examples/demos/demo_command_palette.cpp`。
+要点：`bind_shortcuts()` 必须**显式**调用（`run()` 不会自动绑定，否则 `run()` 之后注册的命令会静默失效），且面板的 Esc / ↑ / ↓ 键位依赖它——未接线时面板仍可鼠标操作与 Enter 执行，但键盘导航不可用并会记一条 WARN。`invoke(id)` 求值启用条件后才执行，未启用 / 无 `action` 时返回 `false` 而不静默成功；`remove(id)` / `clear()` 会**连带撤销**对应的快捷键绑定。检索用 `command_fuzzy_score`（不区分大小写的子序列匹配，词首命中与连续命中加权），与 MCP `list_commands` 工具共用同一打分与排序，故 AI 侧检索次序与面板一致。`to_json()` 产出 `{"commands":[…]}` 自描述信封供 AI 工具面枚举。这里的快捷键是**应用内**的（需窗口有焦点、经键盘派发命中）——若需要**应用无焦点时也触发**，用 OS 级全局热键（§43），不要把本节的绑定当全局热键用。`Control` 申报按**平台主修饰键**读：Windows / Linux 为 Ctrl、macOS 为 ⌘（折算口径见 `specification/05-event-navigation.md` §2.2），故 macOS 上物理 Ctrl 与 ⌘ 在应用内组合键中不可区分；OS 级热键按物理位申报，要 ⌘ 就写 `Meta`。可编译样例见 `examples/demos/demo_command_palette.cpp`。
 
 ---
 
@@ -1507,8 +1507,9 @@ agree->set_labelled_by("sum-caption");             // 对标 `aria-labelledby`�
 要点：① 键是**跨重建**身份，`runtime_id()`（`AccessibilityNode::id`）不是——重建后 id 全变而键不变，
 所以引用只认键；② 引用方向任意（可指向树序更靠前的控件），链式（A→B→C）逐层解析，环与自引用在闭合处
 断掉；③ 未命中、目标自身无名 ⇒ **保留本控件原名**并降级申报一次，绝不念空；④ 同树重名取先序第一个；
-⑤ 三桥都吃这个解析结果：Windows 投 `UIA_LabeledByPropertyId`、浏览器投 `aria-labelledby`，Linux 名字
-照样跟随但 `GetRelationSet` 仍为空（关系对象待独立增量）；⑥ 跟随发生在下一次语义树投影，而投影是
+⑤ 三桥都吃这个解析结果：Windows 投 `UIA_LabeledByPropertyId`、浏览器投 `aria-labelledby`、
+Linux 投 `GetRelationSet` 的 `LABELLED_BY` 与 `LABEL_FOR` 两向（签名 `a(ua(so))`；反向关系由
+模型在快照同步时建的目标 → 引用方索引应答）；⑥ 跟随发生在下一次语义树投影，而投影是
 惰性的——若目标经 `set_accessibility_label()` 改名会即时上报 `NameChanged` 触发投影，若只改 `Text`
 自带文案则等下一次脏源（见 `01-core.md` §7.2 的动态性边界）。
 
@@ -1858,8 +1859,8 @@ auto main(int argc, char **argv) -> int {
     const auto parsed = au::cli::parse(root, argc, argv);  // 程序名取 argv[0] 的 basename
     if (!parsed) {
         std::string detail = parsed.error().message;  // 用法错误：回显 token + 命令名
-        if (!parsed.error().suggestion.empty()) {
-            detail += " — " + parsed.error().suggestion;  // 如 "Did you mean --width?"
+        if (!parsed.error().hint().empty()) {
+            detail += " — " + std::string{parsed.error().hint()};  // 如 "Did you mean --width?"
         }
         AURORA_LOG_ERROR("gallery", detail);
         return 2;  // 用法错误
@@ -2141,7 +2142,7 @@ namespace au = aurora;
 auto grab_hotkey(au::Application &app) -> void {
     auto &hotkeys = app.os_hotkeys();              // 或自建：au::OsHotkeyRegistry hotkeys;
 
-    // 1) 注册前先看平台后端：Wayland / GLFW / macOS 无 OS 级热键接口，enabled() 为 false
+    // 1) 注册前先看平台后端：Wayland / GLFW 无 OS 级热键接口（X11 构建下还要求连得上 X server）
     if (!hotkeys.enabled()) {
         return;                                    // 降级：改走应用内提示，不要静默跳过
     }
@@ -2173,10 +2174,10 @@ auto grab_hotkey(au::Application &app) -> void {
 
 - **触发不在消息泵内同步回调**：`WM_HOTKEY` 到达时只把命中的 ID 推进内部队列，`drain_pending()` 才在主线程执行动作（最坏延迟一帧）。理由：动作可能重建页面 / 触发重排，在窗口过程帧内重入会把布局与绘制切到半途的状态。
 - **与 `ShortcutRegistry` 的分工**：后者是应用内快捷键（需窗口有焦点、经键盘事件派发命中）；本类是 OS 级，应用无焦点也触发。`ShortcutScope::Global` 仍是「应用内跨焦点」的标记，不因本节改写成 OS 级。
-- **平台矩阵**：Windows（`RegisterHotKey` + `WM_HOTKEY`）、X11（`xcb_grab_key`）支持；Wayland / GLFW / macOS 运行时降级——`enabled()==false`，`add()` 恒返回错误。
+- **平台矩阵**：Windows（`RegisterHotKey` + `WM_HOTKEY`）、macOS（Carbon `RegisterEventHotKey`）、X11（自开连接在根窗口 `XGrabKey`，`enabled()` 另要求连得上 X server）支持；Wayland / GLFW 运行时降级——`enabled()==false`，`add()` 恒返回错误。X11 在 Wayland 会话下经 XWayland 生效范围有限（只有 X11 窗口持焦点时收得到键），属平台事实，见 §8.6。
 - **失败一律机器可见**：主键无法映射到原生虚拟键、未指定主键、同一组合在本注册表内重复注册、被别的进程抢占，统一为 `ErrorCode::OsHotkeyRegisterFailed`（`detail` 给出成因）。判 `Result` 并给用户看得见的反馈，不要当静默 no-op 吞掉；`remove()` 对无效 / 非本表句柄返回 `false`（不抛、不报错）。
 - **句柄是值语义**：`OsHotkeyHandle`（`id == 0` 恒为无效句柄，有效 ID 自 1 起），与 `ShortcutRegistry::add()` 返回的 `int` 是不同类型，传错编译期即报错。
-- **测试**：`install_test_backend(bool)` 装进程内 inert 后端（不真的抢占系统热键），受 `AURORA_ENABLE_DEBUG && AURORA_ENABLE_TEST_HOOKS` 双宏裁切，Release 下自动失效。
+- **测试**：`install_test_backend(bool)` 装进程内 inert 后端（不真的抢占系统热键），受 `AURORA_ENABLE_DEBUG` 双宏裁切，Release 下自动失效。
 - 注册 / 注销 / 排空须在**建窗与跑消息泵的同一线程**；注册表析构会注销本表全部热键，退出前的 `clear()` 用于换一批组合重建。
 
 可编译样例见 `examples/demos/demo_os_hotkey.cpp`；契约见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §8.6。
@@ -2242,7 +2243,7 @@ struct Quote { std::string text; int seq; std::uint16_t status; };
 // bind_resource 只把传输 / 协议层失败走错误侧（见下方「要点」）。
 [[nodiscard]] auto project(const net_http::Response &response) -> au::Result<Quote> {
     if (response.status() / 100 != 2) {
-        return au::Result<Quote>{au::make_error(
+        return au::Result<Quote>{au::make_error_raw(
             au::ErrorCode::HttpRequestInvalid, "unexpected status " + std::to_string(response.status()))};
     }
     // 真实场景在此解析 response.body()（如 aurora::json::parse）→ Quote；解析失败同样 return 错误。

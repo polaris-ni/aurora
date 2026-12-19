@@ -194,6 +194,17 @@ class WgpuWin32Surface final : public Surface {
     /// @brief 运行时更新悬停光标形状：与 `Win32Surface` 共用 `detail::set_win32_cursor` 下发系统预置光标。
     /// @param shape 光标语义形状，经共享映射表转为系统预置光标。
     auto set_cursor(CursorShape shape) -> void override;
+    /// @brief 程序化最小化：转发共享宿主（与 `Win32Surface` / `D3D11Surface` 同源口径）。
+    auto minimize() -> void override { win_->set_window_mode(WindowMode::Minimized); }
+    /// @brief 程序化切换最大化（Win32：以 OS 实值 `IsZoomed` 判档后下发目标态；实现在同族 .cpp）。
+    auto toggle_maximize() -> void override;
+    /// @brief 程序化设定几何态（绑定几何恢复腿）：转发共享宿主。
+    /// @param m 目标几何态。
+    auto set_window_mode(WindowMode m) -> void override { win_->set_window_mode(m); }
+    /// @brief 程序化设置全屏：转发共享宿主 `Win32Host::set_fullscreen`，走真实 borderless 全屏。
+    /// @param on true 进入全屏，false 还原几何退出全屏。
+    auto set_fullscreen(bool on) -> void override { win_->set_fullscreen(on); }
+
     /// @brief 控件发起窗口拖拽移动（Win32：伪装 NC 拖拽 HTCAPTION）。
     auto begin_window_move() -> void override;
     /// @brief 控件发起窗口边缘缩放（Win32：伪装 NC 拖拽对应 HT 边缘码，枚举值序映射）。

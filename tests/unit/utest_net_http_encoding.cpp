@@ -13,7 +13,7 @@
 ///           「先试再回落」（物化路径能重播字节，流式路径不能）、判定字节不足两枚时按住不交、宿主回 `Stop`
 ///           后整条链停住且不再打扰宿主、截断只在 `finish()` 显形而不在 `push()` 里猜。
 /// 全用例零 socket、零压缩库直调（金样为预生成的 gzip / zlib / 裸 DEFLATE 字节表），故三平台行为一致、
-/// wasm 腿同样可跑；能力开关缺席时按 `AURORA_TEST_SKIP` 登记而非缺席。
+/// wasm 腿同样可跑；压缩能力随库恒编入，解码相关用例一律实跑。
 
 #include <algorithm>
 #include <cstddef>
@@ -154,7 +154,6 @@ constexpr std::size_t AURORA_NEVER_STOP = std::numeric_limits<std::size_t>::max(
 // `hello aurora` 的三种包装金样（gzip = RFC 1952、zlib = RFC 1950、raw = RFC 1951）。
 const unsigned char AURORA_GZIP_HELLO[] = {31, 139, 8,  0,   0,  0,  0, 0, 2,   255, 203, 72,  205, 201, 201, 87,
                                            72, 44,  45, 202, 47, 74, 4, 0, 214, 230, 105, 148, 12,  0,   0,   0};
-#ifdef AURORA_ENABLE_COMPRESSION  // 金样表只供解码相关的用例消费，缺席的腿不留下未引用的常量
 const unsigned char AURORA_ZLIB_HELLO[] = {120, 156, 203, 72, 205, 201, 201, 87,  72, 44,
                                            45,  202, 47,  74, 4,   0,   30,  136, 4,  191};
 const unsigned char AURORA_RAW_HELLO[] = {203, 72, 205, 201, 201, 87, 72, 44, 45, 202, 47, 74, 4, 0};
@@ -164,7 +163,6 @@ const unsigned char AURORA_GZIP_THEN_ZLIB[] = {120, 156, 147, 239, 230, 96,  0, 
                                                179, 204, 41,  60,  12,  12,  12,  0,  162, 234, 10,  42};
 // 明显不是任何压缩流的两枚头：gzip 与 zlib 都会在第一字节就拒。
 const unsigned char AURORA_NOT_COMPRESSED[] = {78, 79, 84, 95, 71, 90, 73, 80};
-#endif
 
 }  // namespace
 
@@ -243,7 +241,7 @@ AURORA_TEST_CASE(decode_without_a_stage_hands_the_wire_bytes_through) {
 
 AURORA_TEST_CASE(decode_empty_payload_is_not_corruption) {
     // 声明了环节却没有载荷（中间层照抄头部、`Content-Length: 0` 一类）：交出空产物，不凭空造流损坏。
-    // 空载荷在触及解码器之前即判空，故本例两腿同形，能力缺席的腿也不落 unsupported。
+    // 空载荷在触及解码器之前即判空，故本例不落 unsupported。
     const auto empty = decoded_or_require(chain_of("gzip"), std::vector<char>{});
     AURORA_TEST_CHECK_TRUE(empty.empty());
     AURORA_TEST_CHECK_TRUE(decoded_or_require(chain_of("deflate"), std::vector<char>{}).empty());
@@ -292,8 +290,6 @@ AURORA_TEST_CASE(stream_host_stop_holds_the_chain_and_later_segments) {
     // 收摊答复之外还要证明它不是「恰好没触发」：本用例的收摊点确实被显式设过，而非缺省的永不。
     AURORA_TEST_CHECK_TRUE(sink.stop_after != AURORA_NEVER_STOP);
 }
-
-#ifdef AURORA_ENABLE_COMPRESSION
 
 AURORA_TEST_CASE(decode_gzip_layer) {
     AURORA_TEST_CHECK_EQ(as_text(decoded_or_require(chain_of("gzip"), bytes(AURORA_GZIP_HELLO))), "hello aurora");
@@ -353,7 +349,7 @@ AURORA_TEST_CASE(decode_maps_core_corruption_to_http_body_corrupt) {
     AURORA_TEST_CHECK(deflate.error().message.find("DEFLATE") != std::string::npos);
 }
 
-AURORA_TEST_CASE(build_honours_the_compression_capability_leg) {
+AURORA_TEST_CASE(build_serves_all_three_compression_slots) {
     AURORA_TEST_CHECK_TRUE(aurora::net::detail::compression_available());
     // 能力在场时 core 的 unavailable 不会串到 HTTP 面：三枚环节名都能被解（哪怕字节不合流）。
     const auto junk = bytes(AURORA_NOT_COMPRESSED);
@@ -361,20 +357,6 @@ AURORA_TEST_CASE(build_honours_the_compression_capability_leg) {
                                                                      std::optional<std::uint64_t>{});
     AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(result));
     AURORA_TEST_CHECK_EQ(result.error().code_enum, aurora::ErrorCode::HttpBodyCorrupt);
-}
-
-// 这条判据只在能力缺席的腿成立（建链即拒），故本腿登记成同名 SKIP：登记而非缺席，才能让两腿的用例数
-// 逐名可比，也不给 `registry_integrity` 留下「源文件里有这个名字、--list 里没有」的空档。
-AURORA_TEST_CASE(stream_building_a_chain_without_the_capability_fails_at_create) {
-    AURORA_TEST_SKIP(
-        "AURORA_ENABLE_COMPRESSION is enabled; rejecting at create only holds on the capability-absent leg");
-}
-
-// 自注册三槽后能力转真的判据只在能力缺席的腿成立（内置三槽恒在使它在能力在场的构建里空洞），
-// 故本腿登记成同名 SKIP：登记而非缺席，才能让两腿的用例数逐名可比。
-AURORA_TEST_CASE(registered_codecs_restore_the_compression_capability) {
-    AURORA_TEST_SKIP(
-        "AURORA_ENABLE_COMPRESSION is enabled; capability restoration only holds on the capability-absent leg");
 }
 
 AURORA_TEST_CASE(stream_gzip_arrives_in_odd_pieces) {
@@ -495,129 +477,5 @@ AURORA_TEST_CASE(stream_host_stop_inside_a_chain_holds_later_segments) {
     AURORA_TEST_CHECK_TRUE(late.value() == EmitFlow::Stop);
     AURORA_TEST_CHECK_EQ(sink.segments, segments_at_stop);
 }
-
-#else
-
-// 能力缺席的腿按 TEST-R6 纪律把同名用例登记成 SKIP：登记而非缺席，才能让两腿的用例数逐名可比。
-AURORA_TEST_CASE(decode_gzip_layer) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(decode_deflate_prefers_the_zlib_wrapper) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(decode_deflate_falls_back_to_the_raw_stream) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(decode_undoes_a_multi_stage_chain_in_reverse) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(decode_ceiling_names_the_decompressed_knob) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(decode_maps_core_corruption_to_http_body_corrupt) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(build_honours_the_compression_capability_leg) {
-    AURORA_TEST_CHECK_FALSE(aurora::net::detail::compression_available());
-    const auto wire = bytes(AURORA_GZIP_HELLO);
-    const auto result = aurora::net::detail::decode_content_encoding(chain_of("gzip"), std::span<const char>{wire},
-                                                                     std::optional<std::uint64_t>{});
-    AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(result));
-    // 未编入解码器时「解不了」属能力缺席，落 unsupported 而不是 corrupt：静默交压缩字节才是最坏结果。
-    AURORA_TEST_CHECK_EQ(result.error().code_enum, aurora::ErrorCode::HttpContentEncodingUnsupported);
-    AURORA_TEST_CHECK(result.error().message.find("AURORA_ENABLE_COMPRESSION") != std::string::npos);
-}
-
-AURORA_TEST_CASE(stream_building_a_chain_without_the_capability_fails_at_create) {
-    // 流式同样在**建链这一步**就拒：未编入解码器时连 `Accept-Encoding` 都不该宣告，收到带编码的载荷要么是
-    // 畸形报文要么是对端越界，两种都没有「让字节流进宿主半程再失败」的理由。
-    Collector sink;
-    const auto built = StreamingDecoder::create(chain_of("gzip"), std::optional<std::uint64_t>{}, emit_for(sink));
-    AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(built));
-    AURORA_TEST_CHECK_EQ(built.error().code_enum, aurora::ErrorCode::HttpContentEncodingUnsupported);
-    AURORA_TEST_CHECK(built.error().message.find("AURORA_ENABLE_COMPRESSION") != std::string::npos);
-    AURORA_TEST_CHECK_EQ(sink.segments, std::size_t{0});  // 失败在交付之前：一段都没交出去
-}
-
-AURORA_TEST_CASE(stream_gzip_arrives_in_odd_pieces) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_deflate_probe_locks_the_format_from_the_wrapper_header) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_deflate_probe_holds_the_first_byte_until_the_header_is_known) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_undoes_a_multi_stage_chain_in_reverse) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_ceiling_names_the_decompressed_knob) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_corruption_surfaces_as_http_body_corrupt) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_host_stop_inside_a_chain_holds_later_segments) {
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-/// @brief 能力注入判据用的最小桩解压器：不产字节、不报错（建链成功即为本例全部所需）。
-class CapabilityStubDecoder final : public aurora::Decompressor {
-  public:
-    [[nodiscard]] auto push(std::span<const char> src, const DecompressSink &sink) const -> Result<void> override {
-        (void)src;
-        (void)sink;
-        return Result<void>{};
-    }
-    [[nodiscard]] auto finish(const DecompressSink &sink) const -> Result<void> override {
-        (void)sink;
-        return Result<void>{};
-    }
-};
-
-/// @brief 最小桩编解码器：一份实例注册到三槽（分派经槽位格式透传，实现不持格式状态）。
-class CapabilityStubCodec final : public aurora::CompressionCodec {
-  public:
-    [[nodiscard]] auto name() const -> std::string_view override { return "capability-stub"; }
-    [[nodiscard]] auto create_decompressor(std::string_view format, const DecompressOptions &options) const
-        -> Result<std::unique_ptr<Decompressor> > override {
-        (void)format;
-        (void)options;
-        std::unique_ptr<Decompressor> decoder = std::make_unique<CapabilityStubDecoder>();
-        return decoder;
-    }
-};
-
-// 自注册三槽后能力转真：宏关的构建里注册 gzip / zlib / deflate 三槽实现，宣告判据（core 注册表查询）
-// 随之恢复、建链也不再即拒——「注入路径恒在」的直接判据。桩用完即注销，回落空注册表，不污染后续用例。
-AURORA_TEST_CASE(registered_codecs_restore_the_compression_capability) {
-    AURORA_TEST_CHECK_FALSE(aurora::net::detail::compression_available());
-    const auto codec = std::make_shared<CapabilityStubCodec>();
-    aurora::register_codec(aurora::AURORA_COMPRESS_FORMAT_GZIP, codec);
-    aurora::register_codec(aurora::AURORA_COMPRESS_FORMAT_ZLIB, codec);
-    aurora::register_codec(aurora::AURORA_COMPRESS_FORMAT_DEFLATE, codec);
-    AURORA_TEST_CHECK_TRUE(aurora::net::detail::compression_available());
-    Collector sink;
-    const auto built = StreamingDecoder::create(chain_of("gzip"), std::optional<std::uint64_t>{}, emit_for(sink));
-    AURORA_TEST_REQUIRE(static_cast<bool>(built));
-    aurora::unregister_codec(aurora::AURORA_COMPRESS_FORMAT_GZIP);
-    aurora::unregister_codec(aurora::AURORA_COMPRESS_FORMAT_ZLIB);
-    aurora::unregister_codec(aurora::AURORA_COMPRESS_FORMAT_DEFLATE);
-    AURORA_TEST_CHECK_FALSE(aurora::net::detail::compression_available());
-}
-
-#endif
 
 }  // namespace aurora::test_cases::utest_net_http_encoding

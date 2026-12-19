@@ -50,6 +50,15 @@ AURORA_TEST_CASE(x11_surface_type_contract) {
     static_assert(!std::is_copy_constructible_v<aurora::X11Surface>);
     static_assert(!std::is_move_constructible_v<aurora::X11Surface>);
     static_assert(!std::is_default_constructible_v<aurora::X11Surface>);
+    // 四枚运行期开关必须真覆写：`&X11Surface::set_visible` 的类型只在类内声明过成员时才是
+    // `X11Surface::*`，漏写即继承基类空实现、类型退回 `Surface::*`——能力位声称已接线而
+    // `is_visible()` 却恒真，就是这个断言该拦住的情形。
+    using VisibilitySetter = void (aurora::X11Surface::*)(bool);
+    using VisibilityGetter = bool (aurora::X11Surface::*)() const;
+    static_assert(std::is_same_v<decltype(&aurora::X11Surface::set_visible), VisibilitySetter>);
+    static_assert(std::is_same_v<decltype(&aurora::X11Surface::is_visible), VisibilityGetter>);
+    static_assert(std::is_same_v<decltype(&aurora::X11Surface::set_always_on_top), VisibilitySetter>);
+    static_assert(std::is_same_v<decltype(&aurora::X11Surface::is_always_on_top), VisibilityGetter>);
     AURORA_TEST_CHECK_TRUE(std::is_base_of_v<aurora::Surface, aurora::X11Surface>);
 #else
     AURORA_TEST_SKIP("AURORA_BACKEND_X11 is not enabled (non-Linux platform); the header is compiled out");

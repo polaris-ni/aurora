@@ -22,8 +22,8 @@
 //      把「静默无效」的形态固定下来，防止日后有人拿它当证据。
 //
 //   ❌ 不证明真实 HID 输入流（硬件鼠标 / 键盘 → WindowServer → 本进程）：那需要辅助功能
-//      授权，实测 SIP 环境下无法脚本授予（`tccutil` 只能重置不能写入），故已授权时本探针才
-//      追加 CGEvent 全局注入的判据，未授权时如实记 SKIP；
+//      授权，实测 SIP 环境下无法脚本授予（`tccutil` 只能重置不能写入），故已授权且 raise/focus
+//      后真前台化时本探针才追加 CGEvent 全局注入的判据，未授权或未取得前台态时如实记 SKIP；
 //   ❌ 不证明拖拽 / 滚轮 / 多点触控与 IME 组合输入：本 fixture 只有指针点击与单字符键盘，
 //      IME 与滚轮面另见 `macos_surface_live_probe` 与人工用例。
 //
@@ -375,21 +375,37 @@ auto main() -> int {
         (void)session.pump_until_settled();
         check(*typed == "a", "character reaches the text input", "typed=\"" + *typed + "\"");
 
-        // ---- 判据四：CGEvent 加强腿（已授权则真注入，未授权则申报不可用并复核静默形态）----
+        // ---- 判据四：CGEvent 加强腿（已授权且真前台化才真注入；否则带原因记 SKIP）----
+        // 全局注入经 kCGHIDEventTap 投给前台进程：无人值守会话里 TCC 授权可以为真、投递侧也不
+        // 报错，但事件没有前台接收方，控件状态纹丝不动——把这种环境性静默丢弃判成管线故障是
+        // 误报。故在 raise/focus 之后追加前台态门：进程未激活或窗口未成 key 时记带原因的 SKIP，
+        // 并把三枚状态打印供取证；真前台化后仍不翻转则照常判红（见下）。
+        // 这道门只约束全局注入腿；上面的 AppKit 队列腿按事件自带的 windowNumber: 派发，与
+        // 前台态无关，其 state 行仍只供判读、不立判据。
         if (aurora::e2e::cg_input_channel_available()) {
             session.surface().raise();
             session.surface().focus_window();
             pump(session, 20);
-            const double height = aurora::e2e::cg_display_height();
-            const aurora::Point global{
-                .x = static_cast<float>(box_element->frame.origin.x + (box_element->frame.size.width / 2.0)),
-                .y = static_cast<float>(height -
-                                        (box_element->frame.origin.y + (box_element->frame.size.height / 2.0)))};
-            const auto clicked = aurora::e2e::cg_click(global);
-            check(clicked.ok(), "cg_click accepted", clicked ? "" : clicked.error().message);
-            pump(session, 120);
-            (void)session.pump_until_settled();
-            check(checkbox_state(session), "cg_click toggles checkbox through the real input stream");
+            const bool app_active = [NSApp isActive] == YES;
+            const bool window_key = [window isKeyWindow] == YES;
+            const bool visible = [window isVisible] == YES;
+            AURORA_LOG_RAW("verify", "state after raise/focus app_active=", app_active ? "1" : "0",
+                           " window_key=", window_key ? "1" : "0", " visible=", visible ? "1" : "0", "\n");
+            if (!app_active || !window_key) {
+                AURORA_LOG_RAW("verify", "SKIP  authorized CGEvent leg (raise/focus did not make the process "
+                                         "foreground in this session; global events would be silently dropped)\n");
+            } else {
+                const double height = aurora::e2e::cg_display_height();
+                const aurora::Point global{
+                    .x = static_cast<float>(box_element->frame.origin.x + (box_element->frame.size.width / 2.0)),
+                    .y = static_cast<float>(height -
+                                            (box_element->frame.origin.y + (box_element->frame.size.height / 2.0)))};
+                const auto clicked = aurora::e2e::cg_click(global);
+                check(clicked.ok(), "cg_click accepted", clicked ? "" : clicked.error().message);
+                pump(session, 120);
+                (void)session.pump_until_settled();
+                check(checkbox_state(session), "cg_click toggles checkbox through the real input stream");
+            }
         } else {
             const auto refused = aurora::e2e::cg_click(aurora::Point{.x = 10.0F, .y = 10.0F});
             check(!refused.ok() && refused.error().code_enum == aurora::ErrorCode::GeneralNotSupported,

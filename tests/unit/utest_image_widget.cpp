@@ -430,7 +430,7 @@ AURORA_TEST_CASE(from_url_fetch_error_degrades_to_failed) {
 
     auto iv = ImageView::from_url("mock://err", [&](std::string_view) -> Task<std::vector<std::uint8_t>> {
         return async([]() -> Result<std::vector<std::uint8_t>> {
-            return make_error(ErrorCode::IOFileNotFound, "mock fetch unavailable");
+            return make_error_raw(ErrorCode::IOFileNotFound, "mock fetch unavailable");
         });
     });
     AURORA_TEST_CHECK_EQ(static_cast<int>(iv->load_state()), static_cast<int>(ImageLoadState::Loading));

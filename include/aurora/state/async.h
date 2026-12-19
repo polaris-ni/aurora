@@ -151,7 +151,7 @@ auto expire_timeout(const std::shared_ptr<AsyncState<T>> &state) -> void {
             return;  // 已完成或已取消，超时无效
         }
         state->delivered = true;
-        state->result = make_error(ErrorCode::RuntimeAsyncTimeout, "async task timed out");
+        state->result = make_error_raw(ErrorCode::RuntimeAsyncTimeout, "async task timed out");
         err = state->result;
         to_call = state->on_done;
         epoch = state->initiation_epoch;
@@ -227,7 +227,7 @@ struct TaskValueOf<Result<U>> {
 template <typename R>
 using TaskValueOfT = TaskValueOf<R>::type;
 
-/// @brief 安全调用 fn：返回 Result<ValueT>，异常捕获为 make_error(ErrorCode::RuntimeAsyncException, ...)（slug 为
+/// @brief 安全调用 fn：返回 Result<ValueT>，异常捕获为 make_error_raw(ErrorCode::RuntimeAsyncException, ...)（slug 为
 /// `"runtime-async-exception"`）。
 /// @tparam F 可调用对象类型。
 /// @param f 待执行的后台可调用对象；返回裸 `ValueT` 或 `Result<ValueT>` 皆可。
@@ -244,10 +244,10 @@ auto invoke_safe(F &&f) {
         }
     } catch (const std::exception &e) {
         return Result<ValueT>{
-            make_error(ErrorCode::RuntimeAsyncException, std::string("async task threw: ") + e.what()),
+            make_error_raw(ErrorCode::RuntimeAsyncException, std::string("async task threw: ") + e.what()),
         };
     } catch (...) {
-        return Result<ValueT>{make_error(ErrorCode::RuntimeAsyncException, "async task threw unknown exception")};
+        return Result<ValueT>{make_error_raw(ErrorCode::RuntimeAsyncException, "async task threw unknown exception")};
     }
 }
 
@@ -268,7 +268,7 @@ auto invoke_safe(F &&f) {
 ///
 /// 超时语义：`with_timeout(d)` 注册一个超时看守（worker 池下是一个后台池任务，deferred 池下是
 /// 一张到期登记表，由宿主帧尾扫描触发——见 `Task<T>::with_timeout`）；
-/// 若 `d` 内任务未 `deliver`，则向 `then` 回调投递 `make_error(ErrorCode::RuntimeAsyncTimeout, ...)`（slug 为
+/// 若 `d` 内任务未 `deliver`，则向 `then` 回调投递 `make_error_raw(ErrorCode::RuntimeAsyncTimeout, ...)`（slug 为
 /// `"async-timeout"`）。 与 `cancel` 同限制——无法中断任意 `fn`，仅丢弃/改道结果。
 ///
 /// 回投经进程级唯一队列 `aurora::MainQueue`（specification/01-core.md §8.2）：结果就绪后由在岗
@@ -302,8 +302,8 @@ class Task {
             state_->cancelled.store(true, std::memory_order_release);
             state_->delivered = true;
             detail::set_result_once_locked(
-                *state_, Result<T>{make_error(ErrorCode::RuntimeCancelled,
-                                              "async callback registered while the main loop is closing")});
+                *state_, Result<T>{make_error_raw(ErrorCode::RuntimeCancelled,
+                                                  "async callback registered while the main loop is closing")});
             return *this;
         }
         // 待投递闭包：空 = 无需补投。用 `std::function<void()>` 而非「回调 + std::optional<结果>」
@@ -485,7 +485,7 @@ auto async(F &&fn) {
         state->delivered = true;
         detail::set_result_once_locked(
             *state,
-            Result<ValueT>{make_error(ErrorCode::RuntimeCancelled, "async task cancelled at birth: loop closing")});
+            Result<ValueT>{make_error_raw(ErrorCode::RuntimeCancelled, "async task cancelled at birth: loop closing")});
         return Task<ValueT>{std::move(state)};
     }
     state->initiation_epoch = epoch;

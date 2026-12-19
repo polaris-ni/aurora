@@ -9,6 +9,8 @@
 
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
@@ -16,15 +18,33 @@
 #include "aurora/theming/theme_scope.h"
 #include "aurora/theming/type_scale.h"  // 未显式设字号时取字阶正文档；非正字号的兜底也来自它的声明默认值
 #include "aurora/widget/descriptor.h"
+#include "aurora/widget/provider.h"  // resolve_display_text：绘制期按作用域刷新标签
 #include "aurora/widget/widget.h"
 
 namespace aurora {
 
 /// @brief 单个选项卡描述：标签文本 + 内容子树 + 可选可关闭标记。
 struct Tab {
-    std::string label;  ///< 标签文本
+    std::string label;  ///< 标签文本（`label_source` 有效时由布局/绘制期按当前 locale 刷新）
+    LocalizedString label_source;  ///< 标签词条源；字面构造时无效，热切换据此刷新 `label`
+    bool has_label_source = false;  ///< 是否持有词条源（直填字段或经词条便利构造置位）
     Node content;  ///< 选中时显示的内容
     bool closable = false;  ///< 是否显示关闭按钮
+
+    /// @brief 以词条构造选项卡（持有标签词条源，布局/绘制期解析）。
+    /// @param text     标签词条。
+    /// @param content  选中时显示的内容子树，移动接管。
+    /// @param closable 是否显示关闭按钮。
+    /// @return 组装好的选项卡。
+    static auto localized(LocalizedString text, Node content, bool closable = false) -> Tab {
+        Tab t;
+        t.label = text.resolve(&default_catalog(), Locale{});  // 未布局时的缺省档回落。
+        t.label_source = std::move(text);
+        t.has_label_source = true;
+        t.content = std::move(content);
+        t.closable = closable;
+        return t;
+    }
 };
 
 /// @brief 选项卡容器：标签栏 + 内容区。
@@ -61,6 +81,10 @@ class TabBar : public Widget {
     /// @brief 类型名：供注册表/日志/序列化按名分派。
     /// @return 静态字符串 `"TabBar"`
     [[nodiscard]] auto type_name() const -> const char * override { return "TabBar"; }
+
+    /// @brief 选项卡栏语义为列表容器。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 静态自描述（规格附录 B）：可序列化属性/事件/子策略的运行时描述表。
     /// @return `TabBar` 的 `WidgetDescriptor`（选中序号/栏高/各配色/指示器/字号/内边距，事件 on_change、on_close）
@@ -165,6 +189,9 @@ class TabBar : public Widget {
             if (on_change_) {
                 on_change_(index);
             }
+            if (on_change_key_) {
+                on_change_key_(option_key(index), index);
+            }
         }
     }
 
@@ -220,6 +247,31 @@ class TabBar : public Widget {
     auto set_on_change(std::function<void(int)> cb) -> TabBar & {
         on_change_ = std::move(cb);
         return *this;
+    }
+
+    /// @brief 设置稳定 key 表（与 tabs 等长；缺省取标签文本）。
+    /// @param keys 各页签稳定 key。
+    /// @return 引用 *this。
+    auto set_option_keys(std::vector<std::string> keys) -> TabBar & {
+        option_keys_ = std::move(keys);
+        return *this;
+    }
+    /// @brief 设置携带稳定 key 的切换回调（在 on_change(int) 之后调用）。
+    /// @param cb 回调：(key, index)。
+    /// @return 引用 *this。
+    auto set_on_change_key(std::function<void(const std::string &, int)> cb) -> TabBar & {
+        on_change_key_ = std::move(cb);
+        return *this;
+    }
+    /// @brief 取指定下标的稳定 key（无显式表时回落标签文本）。
+    /// @param index 页签下标。
+    /// @return 稳定 key；越界为空串。
+    [[nodiscard]] auto option_key(int index) const -> std::string {
+        if (index < 0 || std::cmp_greater_equal(index, tabs_.size())) {
+            return {};
+        }
+        const auto i = static_cast<std::size_t>(index);
+        return i < option_keys_.size() ? option_keys_[i] : tabs_[i].label;
     }
     /// @brief 设置关闭回调（链式）。
     /// @param cb 新回调；`close_tab()` 移除成功后以被删序号同步调用
@@ -449,6 +501,12 @@ class TabBar : public Widget {
         // 每帧必过的主写入点：`on_layout` 不量标签宽、命中路径（`tab_width`）又没有 BuildContext，
         // 字号只能由这里解好后递过去（见 layout_font_size_）。
         layout_font_size_ = effective_font_size(ctx);
+        // 持有词条源的标签按当前作用域刷新文本（语言热切换跟随）；字面构造不覆盖。
+        for (auto &tab : tabs_) {
+            if (tab.has_label_source) {
+                tab.label = resolve_display_text(tab.label_source, ctx);
+            }
+        }
         // 标签栏背景：显式设置优先，否则跟随主题 surface_container_low。
         const Rect bar{.origin = bounds.origin, .size = Size{.width = bounds.size.width, .height = tab_height_}};
         p.fill_rect(bar, bar_background_.value_or(inherit_theme(ctx).roles.surface_container_low));
@@ -610,6 +668,8 @@ class TabBar : public Widget {
     State<int> selected_{0};
     float tab_height_ = 36.0F;
     std::function<void(int)> on_change_;
+    std::vector<std::string> option_keys_;  ///< 稳定 key 表（空 = 回落标签文本）
+    std::function<void(const std::string &, int)> on_change_key_;  ///< 携带 key 的切换回调
     std::function<void(int)> on_close_;
     std::optional<Color> active_color_;  ///< 选中文本/指示器色；空 = 跟随主题 primary
     std::optional<Color> bar_background_;  ///< 标签栏背景色；空 = 跟随主题 surface_container_low

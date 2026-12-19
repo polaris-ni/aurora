@@ -8,7 +8,7 @@
 /// 消费方式：aurora 静态库 PRIVATE 编译本 PCH（仅一份 .gch）；消费者（demo/测试/
 /// 工具）不用本文件，而是复用含 aurora.h 伞头的共享 PCH（aurora_consumer_pch 目标，
 /// 经 target_precompile_headers(REUSE_FROM aurora_consumer_pch)），同样全局仅一份
-/// （见 CMakeLists.txt 与 cmake/ 各模块）。
+/// （见 cmake/AuroraPCH.cmake 与 cmake/AuroraPCHTargets.cmake）。
 #pragma once
 
 // 本头仅含 C++ 内容（标准库 + vendored 三方单头）。aurora 目标在接入原生 Wayland

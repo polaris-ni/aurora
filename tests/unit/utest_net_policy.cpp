@@ -79,7 +79,7 @@ struct DefaultPolicyScope {
 /// @param verdict 判定结果。
 /// @return `slug / message` 文本；放行时为空。
 [[nodiscard]] auto reason_of(const aurora::Result<void> &verdict) -> std::string {
-    return verdict ? std::string{} : verdict.error().code + " / " + verdict.error().message;
+    return verdict ? std::string{} : std::string{verdict.error().code()} + " / " + verdict.error().message;
 }
 
 }  // namespace

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -391,6 +392,26 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
                                                 const Point &ancestor_offset = Point{.x = 0.0F, .y = 0.0F}) const
         -> bool;
 
+    /// @brief 判定以本控件为根的**子树**是否可能申报追加命中盒（保守下界，缺省 `true`）。
+    ///
+    /// 用途：`covers_extra_hit_box` 的聚合在「整棵子树都不申报」时可整段跳过。一张普通卡片表
+    /// （`Column → Row → Chip`）每次命中要对每个不含该点的兄弟行各做一次全子树扫描，而这类
+    /// 子树里没有任何覆盖绘制控件——扫描注定全假，却按节点逐个付虚调用与 `optional<Rect>` 构造。
+    /// 本入口是那份扫描的 O(1) 前置闸：为假时 `covers_extra_hit_box` 直接返回 `false`。
+    ///
+    /// **判定是保守下界**：返回 `true` 只表示「可能」，不保证真有盒；返回 `false` 则是
+    /// 「本子树永远不会有追加盒」的**断言**，判错会让覆盖区静默不可点。故：
+    /// - 缺省 `true`：任何不覆写的类保持既有行为，`covers_extra_hit_box` 结果逐位不变；
+    /// - `LeafWidget` 覆写为 `false`（叶控件无子树，库内叶控件均不申报）；
+    /// - `Container` / `SingleChild` 覆写为「任一直接子节点可能申报」的聚合（每次查询现算，
+    ///   不缓存：子表可由派生类直接增删，缓存失效点无法收全）；
+    /// - **自行覆写 `extra_hit_box` 的控件必须把本入口覆写为 `true`**（`LeafWidget` 派生亦然），
+    ///   否则其声明会被祖先闸整段跳过。
+    ///
+    /// @return 本控件或其子树可能申报追加盒为 `true`；可证明必然不申报为 `false`。
+    /// @note Side-effects: pure
+    [[nodiscard]] auto may_declare_extra_hit_box() const -> bool;
+
     /// @brief 挂载：注册响应式依赖并递归挂载子树（由 build 后一次性调用）。
     ///
     /// 幂等判据是**宿主身份**（`ctx.host_id`），不是「是否已挂载」这一个布尔：
@@ -628,7 +649,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     auto invalidate_subtree_caches() -> void {
         layout_cache_valid_ = false;
         dl_valid_ = false;
-        for_each_child([this](const Widget &child) -> void {
+        for_each_child([](const Widget &child) -> void {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): 见上文说明，遍历接口只给 const 视图
             const_cast<Widget &>(child).invalidate_subtree_caches();
         });
@@ -764,6 +785,10 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     /// @brief 键盘事件入口（焦点 widget 上调用）。默认标记为已消费。
     /// @param e 键盘事件；默认实现只置 `e.is_handled = true`（吞键，不产生控件级语义）。
     virtual auto on_key_event(KeyEvent &e) -> void { e.is_handled = true; }
+
+    /// @brief 焦点作用域根优先观察按键（Esc / Enter 等模态快捷键）。默认不观察。
+    /// @param e 键盘事件；消费时写 `is_handled = true`，未消费则继续走常规快捷键与焦点路由。
+    virtual auto on_scope_key(KeyEvent &e) -> void { (void)e; }
 
     /// @brief 滚轮事件入口（命中目标上调用）。默认标记为已消费。
     ///
@@ -1074,7 +1099,21 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     /// 见 `a11y_tree.h`）。
     /// @return 播报名（UTF-8）：未显式设置且控件无自带语义时为空串（由语义树按回退链继续推断）。
     /// @note Side-effects: reads state
-    [[nodiscard]] virtual auto accessibility_label() const -> std::string { return explicit_label_; }
+    [[nodiscard]] virtual auto accessibility_label() const -> std::string {
+        if (!explicit_label_.empty()) {
+            return explicit_label_;
+        }
+        // 声明态而非可见态：读屏用户不会悬停触发提示，故用声明原文作兜底名。
+        return modifier().declared_tooltip();
+    }
+
+    /// @brief 声明语义模态：语义树只投影本节点子树，不改命中与焦点规则。
+    /// @param value true = 本节点为模态边界；false = 撤除声明。
+    auto set_accessibility_modal(bool value) -> void { accessibility_modal_ = value; }
+
+    /// @brief 读取语义模态声明。
+    /// @return 当前是否声明为模态边界。
+    [[nodiscard]] auto is_accessibility_modal() const -> bool { return accessibility_modal_; }
 
     /// @brief 宿主显式声明的读屏名（对标 ARIA `aria-label`）；未设置为空串。
     /// @return `explicit_label_` 的引用（生命周期同本控件）；未显式声明时为空串。
@@ -1171,6 +1210,16 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     /// @note 定义见 `src/aurora/widget/widget.cpp`（需完整 `AccessibilityRole`）。
     /// @note Side-effects: pure
     [[nodiscard]] virtual auto accessibility_role() const -> AccessibilityRole;
+
+    /// @brief 无障碍动作位集：默认按角色的 `default_actions` 推导。
+    ///
+    /// 控件有角色不足以表达的动作（如列表项的选中）时覆写本钩子并置位，
+    /// 执行仍由 `perform_accessibility_action` 负责，二者分工：本钩子只声明「能做什么」。
+    /// @return 动作位集：基类返回 `default_actions(accessibility_role())`。
+    /// @note Side-effects: pure
+    [[nodiscard]] virtual auto accessibility_actions() const -> AccessibilityAction {
+        return default_actions(accessibility_role());
+    }
 
     /// @brief 无障碍状态位集：基类默认只填 `focused`。
     ///
@@ -1520,6 +1569,20 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     [[nodiscard]] virtual auto covers_descendant_extra_hit_box(const Point &local, const BuildContext &ctx,
                                                                const Point &ancestor_offset) const -> bool;
 
+    /// @brief 子类可覆写：本控件子树是否**可能**申报追加命中盒（`may_declare_extra_hit_box` 的虚实现段）。
+    ///
+    /// 缺省 `true`（保守：不覆写者行为逐位不变）。覆写分两类，语义见 public 入口的说明：
+    /// - `LeafWidget` 返回 `false`——叶控件无子树；
+    /// - `Container` / `SingleChild` 返回「任一直接子节点可能申报」的聚合，让不含申报型后代的
+    ///   普通容器整段跳过聚合下降。
+    ///
+    /// ⚠️ 返回 `false` 是断言而非常规优化开关：凡覆写 `extra_hit_box` 的类都必须返回 `true`，
+    /// 否则覆盖区会静默不可点。
+    ///
+    /// @return 本控件或子树可能申报追加盒为 `true`。
+    /// @note Side-effects: pure
+    [[nodiscard]] virtual auto may_declare_extra_hit_box_at() const -> bool { return true; }
+
     /// @brief 子类可覆写：判定本地坐标点是否落在**坐标系被重映射的子树内容**上。
     ///
     /// 由 public 转发入口 `covers_remapped_descendant` 调用（后者是容器下降闸唯一能问到的入口）。
@@ -1674,12 +1737,51 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     /// 而父侧 Node 几何停留旧值——`window_bounds()` 读到的是过期盒（原生子视图几何据此下发
     /// 即不跟随父侧新盒）。
     auto mark_size_intent_changed() -> void {
-        mark_needs_layout();  // 标脏自身（含 request_frame）
-        // 无条件向父侧传播，绕开 `mark_needs_layout_impl` 里的 boundary 短路（见上）。父多为
-        // 非 boundary 容器 ⇒ 整树重排、父侧 Node 几何随之刷新；父若自身也是 boundary（如滚动
-        // 视口）⇒ 其局部重排会以新约束重新下发子盒，同样正确。
-        if (layout_parent_ != nullptr) {
-            layout_parent_->mark_needs_layout_impl(true);
+        needs_layout_ = true;
+        layout_cache_valid_ = false;
+#ifdef AURORA_ENABLE_DEBUG
+        debug::detail::record_dirty(debug::DirtyKind::Layout, type_name(), debug::current_debug_frame(), false);
+#endif
+        // 尺寸意图必须穿透自身 boundary 的短路：从父侧起置位并上溯到第一个 boundary（含）。
+        // 只走一遍祖先链：旧写法先 `mark_needs_layout()` 再从父侧二次传播，父链被重扫两遍、
+        // `invalidate_display_list_up` 与 `request_frame` 也各发两次。
+        Widget *origin = layout_parent_;
+        invalidate_layout_ancestors(/*propagate_needs=*/true);
+        // 失效自本控件覆盖到根（一次即可）；发帧以父侧为 origin——子树脏汇聚点看到的是
+        // 「父的重排」，与尺寸意图改变的是父分给本控件的盒这一事实一致。
+        invalidate_display_list_up();
+        if (origin != nullptr) {
+            if (on_dirty) {
+                on_dirty(true);  // 本控件自身的观察回调（单测/自定义驱动）仍需看到这次脏
+            }
+            origin->request_frame(true);
+        } else {
+            request_frame(true);
+        }
+    }
+    /// @brief 沿布局父链失效祖先的布局缓存（**一路到根**），并按需置 `needs_layout_`。
+    ///
+    /// 缓存失效必须到根：整树重排入口（`Window::run_layout` 的整树分支）靠「布局缓存有效 ⇒
+    /// 该子树无脏」短路下探，任何一级祖先留着旧缓存，这次重排就在那里被截断，本控件的
+    /// `on_layout` 整帧不执行；同一帧里已登记的 `dirty_boundaries_` 随后被 `clear()`，
+    /// 请求彻底丢失（表现：数据已变、界面要等下一次无关交互才刷新）。
+    /// 置 `needs_layout_` 仍只到第一个重排边界为止——局部重排分支只按该位定位脏子树，
+    /// 边界以上是否重排由整树入口的缓存决定，不必重复置位。
+    /// @param propagate_needs 是否把 `needs_layout_` 向上置到第一个边界；边界自身标脏时为 false。
+    auto invalidate_layout_ancestors(bool propagate_needs) -> void {
+        bool stop_needs = !propagate_needs;
+        for (Widget *p = layout_parent_; p != nullptr; p = p->layout_parent_) {
+            p->layout_cache_valid_ = false;
+            if (!stop_needs) {
+                p->needs_layout_ = true;
+#ifdef AURORA_ENABLE_DEBUG
+                debug::detail::record_dirty(debug::DirtyKind::Layout, p->type_name(), debug::current_debug_frame(),
+                                            true);
+#endif
+                if (p->is_relayout_boundary()) {
+                    stop_needs = true;
+                }
+            }
         }
     }
     /// @brief 布局脏标记的实现体：公开入口 `mark_needs_layout` 委托至此。
@@ -1689,9 +1791,13 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     auto mark_needs_layout_impl([[maybe_unused]] bool propagated) -> void {
         needs_layout_ = true;
         layout_cache_valid_ = false;
-        if ((layout_parent_ != nullptr) && !is_relayout_boundary()) {
-            layout_parent_->mark_needs_layout_impl(true);
-        }
+        // 沿布局父链**一次**上溯：`needs_layout_` 置到第一个重排边界为止（局部重排据此定位脏子树），
+        // 布局缓存失效则一路到根（见 `invalidate_layout_ancestors`）。
+        // 旧写法是逐层递归，每层回程再各自 `request_frame` 走到根 —— 深度 d 的树上单次标脏即
+        // O(d²) 次虚调用与脏回调；动画/状态每帧多次标脏时是主要胶水开销。
+        invalidate_layout_ancestors(/*propagate_needs=*/!is_relayout_boundary());
+        // 缓存失效与发帧请求各只需一次：两者本就沿父链自本控件走到根（见各自实现），
+        // 逐层重复调用是同一批祖先上的幂等重扫。
         invalidate_display_list_up();
         request_frame(true);
 #ifdef AURORA_ENABLE_DEBUG
@@ -1718,6 +1824,12 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     Constraints cached_constraints_{};  ///< 上一次成功布局时的输入约束（缓存键）
     Size cached_size_{};  ///< 上一次成功布局得到的尺寸
     Widget *layout_parent_ = nullptr;  ///< 布局父节点（容器在布局入口设置）
+    /// @brief 「本控件在父侧 `child_nodes()` 中的下标」的可校验缓存（`window_bounds()` 专用）。
+    ///
+    /// 上溯链每层都要在父侧子表里找回自己；命中先用「下标未越界 + 该槽仍是本控件」的地址比对
+    /// 校验，失配才退回线性扫描并回写。有效性靠指针比对而非失效通知，父容器增删兄弟无需知情；
+    /// `static_cast<std::size_t>(-1)` 表示尚未查询过。
+    mutable std::size_t sibling_index_hint_ = static_cast<std::size_t>(-1);
     /// @brief 本控件是否持有在途系统拖出会话（`begin_system_drag()` 发起成功即置位）。
     ///
     /// 析构即取消（见 `~Widget`）：异步会话跨越多个帧，控件可能在会话期间被移除，不取消则
@@ -1916,6 +2028,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     FocusArrival focus_arrival_ = FocusArrival::Programmatic;
     /// @brief 宿主显式声明的读屏名（对标 ARIA `aria-label`）：Name 回退链最高优先级，空串 = 未声明。
     std::string explicit_label_;
+    bool accessibility_modal_ = false;  ///< 语义模态声明（默认非模态）
     /// @brief 用户可设的跨重建稳定标识（对标 HTML `id`），空串 = 未设；见 `stable_key()`。
     std::string stable_key_;
     /// @brief 引用式标签关联的目标键（对标 `aria-labelledby`），空串 = 未声明；见 `set_labelled_by()`。
@@ -2134,6 +2247,17 @@ class Container : public Widget {
         return {};
     }
 
+    /// @brief 子树申报位：任一直接子节点可能申报追加盒即为真。
+    ///
+    /// 现算不缓存：`children_` 是 protected 成员，派生容器有若干直接增删点（构造、整体换子、
+    /// 虚拟化回收），缓存失效点收不全 ⇒ 漏失效会把覆盖区静默判成不可点。逐次扫描的量级与
+    /// 被省掉的全子树聚合下降同阶，仍是净收益。
+    /// @return 任一直接子节点的 `may_declare_extra_hit_box()` 为 true 时为 true。
+    [[nodiscard]] auto may_declare_extra_hit_box_at() const -> bool override {
+        return std::ranges::any_of(
+            children_, [](const Node &child) -> bool { return child.widget().may_declare_extra_hit_box(); });
+    }
+
     auto on_mount(const BuildContext &ctx) -> void override { flush_pending_mounts(ctx); }
 
     /// @brief 递归卸载子树（与 `on_mount` 逐字对称）。
@@ -2323,6 +2447,13 @@ class LeafWidget : public Widget {
 #ifdef AURORA_COMPILER_GCC
 #pragma GCC diagnostic pop
 #endif
+
+    /// @brief 叶控件无子树，且库内叶控件均不申报追加盒：聚合下降可整段跳过。
+    ///
+    /// ⚠️ 派生叶控件若覆写 `extra_hit_box`（在自身布局盒外接管命中），必须把本入口覆写为
+    /// `true`，否则其追加盒会被祖先闸静默跳过。
+    /// @return 恒 `false`。
+    [[nodiscard]] auto may_declare_extra_hit_box_at() const -> bool override { return false; }
 };
 
 /// @brief 单子 widget 基类（Provider / 装饰器使用）。
@@ -2393,6 +2524,12 @@ class SingleChild : public Widget {
     auto on_hit_test_chain(const Point &local, const Rect &bounds, const BuildContext &ctx)
         -> std::vector<HitNode> override {
         return child_ ? child_.widget().hit_test_chain(local, bounds, ctx) : std::vector<HitNode>{};
+    }
+
+    /// @brief 子树申报位：唯一子节点可能申报追加盒即为真（理由与 `Container` 的同名覆写相同）。
+    /// @return 子节点存在且其 `may_declare_extra_hit_box()` 为 true 时为 true。
+    [[nodiscard]] auto may_declare_extra_hit_box_at() const -> bool override {
+        return child_ && child_.widget().may_declare_extra_hit_box();
     }
     auto on_mount(const BuildContext &ctx) -> void override {
         if (child_) {

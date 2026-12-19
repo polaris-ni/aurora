@@ -87,8 +87,8 @@ auto fill_platform(std::span<std::byte> out) -> Result<void> {
         const auto status =
             BCryptGenRandom(nullptr, buffer, static_cast<ULONG>(chunk), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
         if (status != 0) {
-            return make_error(ErrorCode::NetPlatformUnavailable, "random: BCryptGenRandom failed with NTSTATUS " +
-                                                                     decimal(static_cast<unsigned long>(status)));
+            return make_error_raw(ErrorCode::NetPlatformUnavailable, "random: BCryptGenRandom failed with NTSTATUS " +
+                                                                         decimal(static_cast<unsigned long>(status)));
         }
         offset += chunk;
     }
@@ -141,8 +141,8 @@ auto fill_platform(std::span<std::byte> out) -> Result<void> {
         // 做成编译期正确形态（负值已由前一条件短路挡掉），语义与强转版逐枚相同，但不重复声明类型。
         // 只有浏览器口径会分析这一腿——native 遍里本分支整段预处理掉，故告警只在 wasm 遍出现。
         if (taken < 0 || std::cmp_not_equal(taken, chunk)) {
-            return make_error(ErrorCode::NetPlatformUnavailable,
-                              "random: crypto.getRandomValues is unavailable on this leg");
+            return make_error_raw(ErrorCode::NetPlatformUnavailable,
+                                  "random: crypto.getRandomValues is unavailable on this leg");
         }
         offset += chunk;
     }
@@ -164,8 +164,8 @@ auto fill_platform(std::span<std::byte> out) -> Result<void> {
     }
     const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        return make_error(ErrorCode::NetPlatformUnavailable,
-                          "random: cannot open /dev/urandom, errno " + decimal(static_cast<unsigned long>(errno)));
+        return make_error_raw(ErrorCode::NetPlatformUnavailable,
+                              "random: cannot open /dev/urandom, errno " + decimal(static_cast<unsigned long>(errno)));
     }
     // 句柄在这里手工收尾：三段出口都要关，包一层 RAII 类型只为这一处用不划算。
     std::size_t offset = 0;
@@ -190,7 +190,7 @@ auto fill_platform(std::span<std::byte> out) -> Result<void> {
     const int close_errno = errno;
     ::close(fd);
     if (!reason.empty()) {
-        return make_error(ErrorCode::NetPlatformUnavailable, "random: " + reason);
+        return make_error_raw(ErrorCode::NetPlatformUnavailable, "random: " + reason);
     }
     (void)close_errno;  // 关闭本身失败不改写取数结论：缓冲已填满，没有资源需要调用方替我们担心
     return Result<void>{};

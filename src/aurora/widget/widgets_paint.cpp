@@ -1,5 +1,6 @@
 #include <algorithm>
 
+#include "aurora/core/log.h"  // AURORA_LOG_WARN：图标槽解析失败上报
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：未显式设色时取主题角色
@@ -220,34 +221,44 @@ auto Button::baseline_distance(const BuildContext &ctx) const -> std::optional<f
     return ((size().height - th) * 0.5F) + render::FontEngine::measure_ascent(f);
 }
 
-auto Button::paint_border(Painter &p, const Rect &bounds, float radius) -> void {
-    // 画不画看 border_color 行的表态位：未表态即「无边框」（填充按钮），不是「画一枚透明边框」。
-    if (border_width() <= 0.0F || !present(border_color_row())) {
+auto Button::paint_border(Painter &p, const Rect &bounds, float radius, Color color, float width) -> void {
+    // 画不画看生效线宽与不透明度：未表态的「无边框」由 on_paint 解成 0 线宽 / 透明色后才到这里。
+    if (width <= 0.0F || color.a == 0) {
         return;
     }
-    const Color stated_border = border_color();
-    const Color bc = enabled() ? stated_border : stated_border.with_alpha(128);  // 禁用态边框半透淡化
+    const Color bc = enabled() ? color : color.with_alpha(128);  // 禁用态边框半透淡化
     if (radius > 0.0F) {
-        p.draw_rounded_border(bounds, radius, border_width(), bc);
+        p.draw_rounded_border(bounds, radius, width, bc);
     } else {
         p.draw_rect(bounds, bc);
     }
 }
 
-auto Button::paint_label(Painter &p, const Rect &bounds, Color text_color, const std::string &display) -> void {
+auto Button::paint_label(Painter &p, const Rect &label_box, Color text_color, const std::string &display) -> void {
     const Font f = layout_font_;  // 与 on_layout 度量同一份字体：本扩展点没有 BuildContext，不得另解一次
     // 缓存失效：显示串变了（或尚未测过）就重测，避免复用另一 locale 下的旧宽。
-    if (cached_display_text_ != display || cached_text_width_ <= 0.0F || cached_text_height_ <= 0.0F) {
-        cached_display_text_ = display;
-        cached_text_width_ = render::FontEngine::measure_width(display, f);
-        cached_text_height_ = render::FontEngine::measure_height(f);
-    }
+    ensure_text_metrics(display);
     const float tw = cached_text_width_;
     const float th = cached_text_height_;
-    const float tx = bounds.origin.x + ((bounds.size.width - tw) * 0.5F);
-    const float ty = bounds.origin.y + ((bounds.size.height - th) * 0.5F);
+    const float tx = label_box.origin.x + ((label_box.size.width - tw) * 0.5F);
+    const float ty = label_box.origin.y + ((label_box.size.height - th) * 0.5F);
     p.draw_text(Rect{.origin = Point{.x = tx, .y = ty}, .size = Size{.width = tw, .height = th}}, display, f,
                 text_color);
+}
+
+auto Button::paint_icon_slot(Painter &p, const Rect &box, const IconSlot &slot, Color color) const -> void {
+    icon::IconData data;
+    if (slot.data.has_value()) {
+        data = *slot.data;
+    } else {
+        const auto found = icon::IconRegistry::lookup(slot.name);
+        if (!found.ok()) {
+            AURORA_LOG_WARN("button.icon", "%s", found.error().message.c_str());
+            return;  // 未注册语义名：跳过该槽，不画占位、不崩溃
+        }
+        data = found.value();
+    }
+    icon::paint_icon_data(p, box, data, color, 0.0F);
 }
 
 auto Button::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
@@ -261,11 +272,54 @@ auto Button::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -
     if (const auto overlay = resolve_state_overlay(ctx)) {
         paint_background(p, bounds, *overlay, radius);
     }
-    paint_border(p, bounds, radius);
+    // 边框生效色 / 线宽：表态优先；Outlined 档两行都未表态才回落主题描边（1dp）。
+    Color border_color_value = border_color();
+    float border_width_value = border_width();
+    if (variant() == ButtonVariant::Outlined) {
+        if (!present(border_color_row())) {
+            border_color_value = inherit_theme(ctx).roles.outline_variant;
+        }
+        if (!present(border_width_row())) {
+            border_width_value = 1.0F;
+        }
+    }
+    paint_border(p, bounds, radius, border_color_value, border_width_value);
     // 未经布局也要让文字绘制拿到本轮作用域的生效字体（见 layout_font_）。
     layout_font_ = effective_font(ctx);
     // 本帧只解析一次：量宽与落笔共用 display 这一份副本。
-    paint_label(p, bounds, resolve_text_color(ctx), resolved_label(ctx));
+    const std::string display = resolved_label(ctx);
+    ensure_text_metrics(display);
+    const Color text_color = resolve_text_color(ctx);
+
+    // 前槽 / 文字 / 后槽作为一个整体在盒内水平居中：无图标时组宽即文字宽，落点与迁移前逐位相同；
+    // 空标签 + 单槽即「图标钮」形态（槽自身居中）。
+    const IconSlot lead = leading_icon();
+    const IconSlot trail = trailing_icon();
+    const bool has_text = !display.empty();
+    const float lead_w = icon_reserved(lead, has_text, cached_text_height_, ctx);
+    const float trail_w = icon_reserved(trail, has_text, cached_text_height_, ctx);
+    const float group_w = lead_w + cached_text_width_ + trail_w;
+    float x = bounds.origin.x + ((bounds.size.width - group_w) * 0.5F);
+    if (!lead.empty()) {
+        const float edge = icon_edge(lead, cached_text_height_);
+        paint_icon_slot(p,
+                        Rect{.origin = Point{.x = x, .y = bounds.origin.y + ((bounds.size.height - edge) * 0.5F)},
+                             .size = Size{.width = edge, .height = edge}},
+                        lead, text_color);
+        x += lead_w;
+    }
+    paint_label(p,
+                Rect{.origin = Point{.x = x, .y = bounds.origin.y},
+                     .size = Size{.width = cached_text_width_, .height = bounds.size.height}},
+                text_color, display);
+    if (!trail.empty()) {
+        const float edge = icon_edge(trail, cached_text_height_);
+        const float tx = x + cached_text_width_ + (has_text ? icon_gap(trail, ctx) : 0.0F);
+        paint_icon_slot(p,
+                        Rect{.origin = Point{.x = tx, .y = bounds.origin.y + ((bounds.size.height - edge) * 0.5F)},
+                             .size = Size{.width = edge, .height = edge}},
+                        trail, text_color);
+    }
 }
 
 }  // namespace aurora

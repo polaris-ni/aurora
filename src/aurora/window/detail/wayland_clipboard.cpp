@@ -461,7 +461,8 @@ auto WaylandClipboardBridge::Impl::backend_get_payload(const std::string &mime) 
             if (declared) {
                 const auto produced = offer->provide(mime);
                 if (!produced) {
-                    return make_error(ErrorCode::ClipboardProviderFailed, ErrorParams{{"mime", mime}});
+                    return make_error(ErrorCode::ClipboardProviderFailed,
+                                      ErrorParams{{"mime", mime}, {"detail", produced.error().message}});
                 }
                 return produced.value();
             }

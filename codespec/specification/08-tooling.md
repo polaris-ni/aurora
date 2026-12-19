@@ -64,7 +64,7 @@
 
 ### 2.2 API
 
-本表函数除 `list_all_schemas` 外均位于 `aurora::serialization` 命名空间（**不是** `aurora`）。`list_all_schemas` 声明在 `serialization` 块之外，属 `aurora` 命名空间（`serialization.h`，与 `list_all_components` / `describe_component` / `search_components` 同区），调用写作 `au::list_all_schemas()`。
+本表函数除 `list_all_schemas` / `describe_component_view` / `list_all_schema_views` 外均位于 `aurora::serialization` 命名空间（**不是** `aurora`）。这三个声明在 `serialization` 块之外，属 `aurora` 命名空间（`serialization.h`，与 `list_all_components` / `describe_component` / `search_components` 同区），调用写作 `au::list_all_schemas()`。
 
 | 函数 | 签名 | 位置 |
 |:---|:---|:---|
@@ -75,7 +75,12 @@
 | `apply_patch` | `auto apply_patch(Json &target, const std::vector<JsonPatchOp> &patch) -> void` | `serialization.h` |
 | `to_yaml` | `[[nodiscard]] auto to_yaml(const Widget &w) -> std::string` | `serialization.h` |
 | `component_schema` | `[[nodiscard]] auto component_schema(const std::string &name) -> Json` | `serialization.h` |
+| `component_schema_view` | `[[nodiscard]] auto component_schema_view(const std::string &name) -> std::shared_ptr<const Json>` | `serialization.h` |
 | `list_all_schemas` | `[[nodiscard]] auto list_all_schemas() -> std::vector<Json>` | `serialization.h` |
+| `describe_component_view` | `[[nodiscard]] auto describe_component_view(const std::string &name) -> std::shared_ptr<const Json>` | `serialization.h` |
+| `list_all_schema_views` | `[[nodiscard]] auto list_all_schema_views() -> std::vector<std::shared_ptr<const Json>>` | `serialization.h` |
+
+**只读视图**：`*_view` 入口返回缓存持有的同一份 schema（命中时只做引用计数递增，不做深拷贝），按值入口保持原契约。视图可在任意时长持有——重注册或缓存失效只影响之后的查询，已取得的视图继续指向当时的快照。只读消费端（prompt 构建、代码生成、校验）应优先用视图；需要独立对象或向外交付 `Json` 值的边界仍用按值入口。
 
 `to_yaml` 有 `Widget` 与 `Json` 两个重载；**YAML 只有输出方向，无 `from_yaml`**。
 
@@ -126,6 +131,8 @@ struct JsonPatchOp {
 ```
 
 协议是 **RFC6902 的子集**，仅支持 `replace` / `add` / `remove` 三类操作，以 JSON Pointer 定位。
+
+数组分支按下标对齐生成 `/items/<i>` 形式的路径，越界侧为 `add` / `remove`。实现对下标路径复用同一块缓冲、并在两侧子树相等时跳过拼接；路径文本、补丁顺序与操作类型与逐个拼接完全一致，只省掉重复分配。
 
 **线格式**：`diff` 的返回值是 `std::vector<JsonPatchOp>`，序列化为**一个裸 JSON 数组**，无信封包装。
 
@@ -182,8 +189,9 @@ enum class CodeStyle : std::uint8_t { Fluent, StepByStep, DesignatedInit };   //
 
 写不出合法 C++ 的属性/子节点**一律省略并在 stderr 告警**（`AURORA_LOG_WARN("codegen", …)`），既不产出编译不过的语句，也不静默丢语义：
 
-- **类型没有通用构造入口**（`is_bespoke_ctor`，21 项）：位置参数构造（`Badge(count, child)`、`Drawer(content, panel, side, width)`、`Splitter`、`TabBar`、`PageView`、`Show`、`Timer`、`VideoPlayer`…）、类模板需实参（`Provider`/`Repeater`/`ReorderableList` 及其三个 `*Provider` 别名）、不在 `aurora` 命名空间下（`BreakpointBuilder`）、或子项本就惰性构建（`LazyRow`，`children_policy = "virtual"`）。对它们只生成空构造，**告警丢弃子节点**——硬编位置参数实参等于臆造 API。
-- **连空构造都不存在**（`is_unconstructible`，8 项：`BreakpointBuilder`/`Hero`/`LocaleProvider`/`MediaQueryProvider`/`Provider`/`ReorderableList`/`Repeater`/`ThemeProvider`）：产物按真实类型名发射 `au::T{}` 并告警点名「须手工补构造实参」，不改写成别的控件（替换比报错更难发现）。
+- **类型没有通用构造入口**（`is_bespoke_ctor`，21 项）：位置参数构造（`Badge(count, child)`、`Drawer(content, panel, side, width)`、`Splitter`、`TabBar`、`PageView`、`Show`、`Timer`、`VideoPlayer`…）、类模板需实参（`Provider`/`Repeater`/`ReorderableList` 及其三个 `*Provider` 别名）、子树由运行时构建闭包产出（`BreakpointBuilder`）、或子项本就惰性构建（`LazyRow`，`children_policy = "virtual"`）。对它们只生成空构造，**告警丢弃子节点**——硬编位置参数实参等于臆造 API。
+- **连空构造都不存在**（`is_unconstructible`，8 项：`Dismissible`/`Hero`/`LocaleProvider`/`MediaQueryProvider`/`Provider`/`ReorderableList`/`Repeater`/`ThemeProvider`）：产物按真实类型名发射 `au::T{}` 并告警点名「须手工补构造实参」，不改写成别的控件（替换比报错更难发现）。名单曾登记 `BreakpointBuilder` 并把成因写成「不在 `aurora` 命名空间下」——该理由与源码不符（它在 `aurora` 内且有 `= default` 构造），矩阵实测 `au::BreakpointBuilder{}` 可编译，故已移出；同一轮补入 `Dismissible`（只有 `Dismissible(Node child, …)` 位置构造，无默认形态，此前漏登记故不告警）。
+- **只可 `shared_ptr` 持有**（`shared_ptr_owned`，1 项：`WebView`）：拷贝与移动均 `= delete`，`Node` 的按值构造（内部 `std::make_shared<T>(std::forward<W>(w))` 要求可移动）编译不过。表达式风格发射 `au::Node{std::make_shared<au::webview::WebView>(au::webview::WebViewProps()…)}`，分步风格声明 `auto __wN = std::make_shared<…>()`、写件走 `->`、交给父节点时拷贝指针副本而非 `std::move`。这与库内既有的使用形态一致（`utest_web_view` / `utest_offscreen` 一律 `std::make_shared<webview::WebView>`）。
 - **字段为 protected 且未登记 setter** 的类型（`Slider`/`Checkbox`/`Chip`/`Popup`…）：StepByStep 省略该属性并告警。全量类型体检（73 类型 × 550 条默认属性，**属性面批量迁移前的读数，本批未重跑**）中，StepByStep 发射 342 条、告警省略 208 条；把 208 条补齐需要逐类型登记真实 setter，属可选增强，不影响产物可编译性。
 - **取值形态无法还原**（如枚举属性给了数字、或命中 `Image`/`FlexWeight`/`Flex`/`Json` 这 4 类无专用分支的形态）：告警省略，不再静默。
 
@@ -191,15 +199,20 @@ enum class CodeStyle : std::uint8_t { Fluent, StepByStep, DesignatedInit };   //
 
 | 分支 | 判据 | 发射形态 | 落点 |
 |:---|:---|:---|---:|
+| 0 | 只可 `shared_ptr` 持有（`shared_ptr_owned`） | `au::Node{std::make_shared<au::T>(au::TProps().set_x(…))}` | 1 型 |
 | 1 | 不在链式写件名单内（`!props_chain_writers`，即无聚合的 58 型） | `au::T{}` / `au::T{ 子项 }` | 58 型 |
-| 2 | 有链式写件、本节点无子节点 | `au::T(au::TProps().set_x(…))` | 13 型 |
+| 2 | 有链式写件、本节点无子节点 | `au::T(au::TProps().set_x(…))` | 12 型 |
 | 3 | 子节点是构造首参的容器（`kids_first_ctor`：`Column`/`Row`/`Grid`） | `au::T({ 子项 }, au::TProps().set_x(…))`，无属性时免 `Props` 形参 | 3 型 |
 | 3b | 子节点是构造首参的单子容器（`single_child_first_ctor`：`Scroll`/`PullToRefresh`） | `au::T(子节点, au::TProps().set_x(…))`，无属性时 `au::T(子节点)` | 2 型 |
 | 4 | 有子节点却两者皆非 | 告警丢弃子节点，只发 `au::T(au::TProps()…)` | 0 型 |
 
 本表曾有第六条「免 `Props` 包裹的多子扁平容器」（判据 `is_flat_container`，名单 `Column`/`Row`/`Stack`/`Grid`/`Scroll`/`Card`）与第七条「`*Props` 里仍带 `.children` 成员的聚合容器」兜底发射 `.children = { 子项 }`。两档现都已删除：前者的六型里四型改走 3/3b、`Stack` 走 1、`Card` 在库里根本没有这个类型；后者的产物在字段私有化之后编译红。分支 4 因此是**给「新增容器却忘了登记构造槽」预留的守卫**，不是当前任何一种控件的形态。
 
-**产物可编译性的验证口径**：`tests/integration/itest_to_code.cpp`（30 例）锁形态，其中「DesignatedInit 与 Fluent 逐字节相同」「子节点槽守卫产物仍可编译」两例钉住本节上面的别名裁决与分支 4，「带子命名空间的类型落在自己的子命名空间里」一例钉住 `cpp_namespace` 的三处拼名。另有全量「类型 × 3 风格」产物逐条 `g++ -fsyntax-only` 体检与真实 UI 树 fixture（`tests/fixtures/ai_compat/`）锁可编译性 —— **该矩阵的名单与读数取自属性面批量迁移之前（73 型 × 3 风格：fluent 65/73、di 65/73、step 65/73，缺的 8 项恰是 `is_unconstructible` 名单；fixture 11 棵树 × 3 风格产物 33/33 全通过），本批未重跑**，schema 现为 76 型，故三个数字都是过期读数，只作方法留档；迁移后 `di` 档与 `fluent` 档由同一条发射路径产出，逐字节相同属构造上的事实（由 `itest_to_code` 的样本断言背书），不是重跑矩阵的实测。矩阵须按**每类型一座独立 TU**编译：把全部产物拼进单座大 TU（省时但）会被 GCC 的级联报错污染——一处失败即波及后续命名空间，实测把 65/73 误报成 50/73、18/73，归属不可信。
+**产物可编译性的验证口径**：`tests/integration/itest_to_code.cpp`（31 例）锁形态，其中「DesignatedInit 与 Fluent 逐字节相同」「子节点槽守卫产物仍可编译」两例钉住本节上面的别名裁决与分支 4，「带子命名空间的类型落在自己的子命名空间里」「禁复制与移动的类型经 `make_shared` 落进 `Node`」两例钉住 `cpp_namespace` 的三处拼名与分支 0（含作为子节点时的指针副本交出，并断言产物里不出现 `std::move`）。另有全量「类型 × 3 风格」产物逐条 `g++ -fsyntax-only` 体检与真实 UI 树 fixture（`tests/fixtures/ai_compat/`）锁可编译性 —— **该矩阵的名单与读数取自属性面批量迁移之前（73 型 × 3 风格：fluent 65/73、di 65/73、step 65/73，缺的 8 项恰是 `is_unconstructible` 名单；fixture 11 棵树 × 3 风格产物 33/33 全通过），本批未重跑**，schema 现为 76 型，故三个数字都是过期读数，只作方法留档；迁移后 `di` 档与 `fluent` 档由同一条发射路径产出，逐字节相同属构造上的事实（由 `itest_to_code` 的样本断言背书），不是重跑矩阵的实测。矩阵须按**每类型一座独立 TU**编译：把全部产物拼进单座大 TU（省时但）会被 GCC 的级联报错污染——一处失败即波及后续命名空间，实测把 65/73 误报成 50/73、18/73，归属不可信。
+
+**该体检已常驻化**：`tools/gen/gen_codegen_matrix.cpp` 按 `aurora_api.json` 的在册类型生成矩阵，`tests/integration/itest_codegen_matrix.cpp` 整份 include 后随 runner 编译，于是「产物可编译」由编译器判定、不再依赖一次性手工体检。当前读数：76 型中 **68 型 × 3 风格 = 204 格全编译**（fluent 68/68、di 68/68、step 68/68），其余 **8 型**登记在 `tools/gen/codegen_matrix_exemptions.txt`：6 个模板 / 别名型（`Provider` / `Repeater` / `ReorderableList` 与三个 `*Provider`）与 2 个仅位置构造型（`Hero` / `Dismissible`），两类都是设计边界而非缺陷。`WebView` 曾以「可构造但禁复制与移动」列在豁免清单里，`shared_ptr_owned` 发射分支落地后已可编译并从清单移除——那次是矩阵当场抓到的真实产物缺口，不是设计边界。清单是实测基线：新增控件自动进矩阵，某型修好后须手工删除对应条目，否则不会自动纳管。清单自身受一条一致性判据守护——每条豁免都必须落在 codegen 的告警面（`is_unconstructible` ∪ `is_bespoke_ctor`）内，否则说明出现了「codegen 以为能发、实际编不过」的产物缺口，必须在发射侧修掉而不是登记成设计边界；`WebView` 的 `shared_ptr_owned` 分支正是被这条判据逼出来的。
+
+与本段旧体检的口径差异如实登记：本矩阵把全部可编译格**拼进单座 TU**，而非每型一座独立 TU。旧口径的级联污染风险由豁免清单前置吸收（已知不可编译的型根本不进编译面）；若将来新增某型失败，clang 的报错仍逐条归到 `codegen_matrix.inc` 的行号，必要时以 `--dump <Type>` 单独核对三种产物。GCC 腿若出现归属混乱，按同一分工处置。
 
 ```cpp
 std::string code = au::serialization::to_code(json, au::serialization::CodeStyle::Fluent);
@@ -432,8 +445,11 @@ stdout（`AURORA_LOG_RAW`，无前缀）；失败行以 `[transport-error]` / `[
 | API | 说明 |
 |:---|:---|
 | `component_schema(type)` | 返回完整 JSON schema，含单一 `props` 属性表（声明序、带类型/默认值/枚举等元数据）与 `events`、`children_policy`、`examples` 增强字段 |
+| `component_schema_view(type)` | 同 `component_schema`，返回缓存共享的只读视图（`std::shared_ptr<const Json>`），不做深拷贝 |
 | `list_all_schemas()` | 返回所有已注册组件的完整 schema 列表（`std::vector<Json>`） |
+| `list_all_schema_views()` | 返回全量 schema 的只读视图列表（`std::vector<std::shared_ptr<const Json>>`），与 `list_all_schemas()` 同序 |
 | `describe_component(type)` | 同 `component_schema`，公共别名 |
+| `describe_component_view(type)` | 同 `describe_component`，返回缓存共享的只读视图 |
 | `search_components(keyword)` | 按名称模糊搜索已注册组件 |
 | `list_all_components()` | 返回 `std::vector<std::string>`，仅组件类型名列表 |
 
@@ -560,7 +576,7 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 
 | 目标 | 说明 |
 |:---|:---|
-| `generate_error_codes` | 触发 `gen_error_codes` 重跑（errors.toml 变更时）。产物先落 `<build>/_gen_error_codes_stage/`，经 clang-format（配置以 `file:<仓库根绝对路径>` 钉死，口径见 `BUILD_OPTIONS.md` §4.7）折行后 `copy_if_different` 回源码树；生成器四个路径参数一律必需，缺省即拒绝执行，以免绕过折行步骤直写版控文件 |
+| `generate_error_codes` | 触发 `gen_error_codes` 重跑（errors.toml 变更时）。产物先落 `<build>/_gen_error_codes_stage/`，生成器自身按 `.clang-format` 规范形态输出，生成链再以 clang-format（配置以 `file:<仓库根绝对路径>` 钉死，口径见 `BUILD_OPTIONS.md` §4.7）兜底后 `copy_if_different` 回源码树；生成器四个路径参数一律必需，缺省即拒绝执行，以免绕过暂存与版本控制流程直写版控文件 |
 | `aurora_api_json` | 运行 `gen_api_tools` 直写 `aurora_api.json`，随后 `gen_debug_api` 再合并 `debug` 段（单跑即得完整文件） |
 | `gen_debug_api_json` | 仅刷新 `aurora_api.json` 的 `debug` 段 |
 | `perf_gates` | 本机时间类门槛**趋势对照**（`tools/check/check_perf_gates.ps1`，仅 Windows，不进 CI）。判定口径：计入项**取不到读数即失败**（显示 `FAIL(no data)`、退出码 1），只作信息项的 G-9~G-11 未给 PROFILING 构建时记 `n/a` 且不计入；`bench_scroll` 的读数按 CSV **表头列名**定位（历史上写死下标取到的是 p95，门槛被放松一个百分位）。空表一律不判通过。独立进程三次取最小值只作趋势对照，**不是统计判定来源**；统计判定由本节的夜间同机交错对照承担 |
@@ -642,13 +658,19 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 **CLI 契约**：
 
 ```text
-gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] <base.json> [locale.json...]
+gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] [--pseudo TAG] [--check-coverage] <base.json> [locale.json...]
 gen_i18n --emit-builtin <out.hpp> <builtin.json>
+gen_i18n --export-xliff <out.xlf> <base.json> [locale.json...]
+gen_i18n --import-xliff <in.xlf> <out.json>
 ```
 
 - `base.json` 是**基准语言**档（`locale` 必填，可带 `version` / `id_base`），译文档只含 `locale` + 词条，元数据只在基准侧。
 - 词条可直接置于顶层，也可包在 `messages` 里；`@<key>` 同级对象承载该词条元数据（`placeholders` 与 `description`）。
 - `--id-base` 缺省紧跟内置保留区，且**只能上调**：落进 `[0, 1024)` 直接拒绝（保留区归库内置词条，允许下调等于给未来的内置词条埋撞号风险）。
+- `--pseudo TAG` 以基准语言派生一条伪语言词表并入 bin：占位、选择器分支、`#` 与引用转义原样保留，只对 ASCII 字面量每第三个字母加长一次并以 `[!! … !!]` 包裹（长度约 +33%）。伪模板与基准走同一套结构树比对，故「伪语言能载入、参数仍正确替换」由既有校验一并钉住；用途是布局溢出与文案截断走查。
+- `--check-coverage` 把缺译从 warn 升为 **error**：逐条点名「locale X is missing translation for entry Y」，非零退出且两件产物都不落盘。
+- `--export-xliff` 把基准与各译文导出为 XLIFF 1.2：每语言一个 `<file>`，`<source>` 收基准模板、`<target>` 收译文（缺译写 `state="needs-translation"` 的自闭合元素）；内置保留区的英文骨架与已登记覆盖项一并导出，否则内置译文会在往返中丢失。占位与复数分支以 ICU 原文整体保留在文本里、不拆 `<ph>`，译员改动花括号内会在回灌后的结构比对中被拦下。
+- `--import-xliff` 读单 `<file>` 的 `<target>` 回灌为译文 JSON（`{"locale", "messages"}`，可直接当 `locale.json` 喂给生成模式）；空 target 与自闭合元素不回灌（交给缺译校验点名），多 `<file>`、缺 `target-language`、重复 `id` 一律拒绝且不写产物。
 - 退出码：有 error → 1 且**两件产物都不落盘**（不留半份词表）；只有 warn → 0 并照常产出、逐条打印。
 
 **校验清单（error，全部拦产出）**——模板走的是**运行期同一个解析器**（`src/aurora/i18n/detail/message_engine.h` 直接编入本工具），故「构建期过了」等价于「运行期不会退化成裸模板串」：
@@ -665,9 +687,9 @@ gen_i18n --emit-builtin <out.hpp> <builtin.json>
 
 **确定性**：同一命令重复执行逐字节同输出；译文档在命令行上的**顺序无关**（产物按 locale tag 归档，不按 argv 次序）。这是 golden 可比的前提。
 
-**下游接入**：`cmake/AuroraI18n.cmake` 的 `aurora_i18n_generate(TARGET … NAMESPACE … BASE … LOCALES … OUT_DIR … [ID_BASE n])` 把上面那条命令行包成构建步骤——生成头进 target 源列表，bin `copy_if_different` 到 `$<TARGET_FILE_DIR>`，并给 target 注入 `AURORA_I18N_BIN_PATH` 编译定义（in-tree 唯一消费 leg 是 `demo_i18n`）。
+**下游接入**：`cmake/AuroraI18n.cmake` 的 `aurora_i18n_generate(TARGET … NAMESPACE … BASE … LOCALES … OUT_DIR … [ID_BASE n] [PSEUDO tag] [COVERAGE_STRICT])` 把上面那条命令行包成构建步骤——生成头进 target 源列表，bin `copy_if_different` 到 `$<TARGET_FILE_DIR>`，并给 target 注入 `AURORA_I18N_BIN_PATH` 编译定义（in-tree 唯一消费 leg 是 `demo_i18n`）。`PSEUDO` 与 `COVERAGE_STRICT` 透传为上表两枚开关：前者默认关，后者一经开启即让缺译变成构建失败（宿主可按交付阶段逐项目启用）。
 
-**门禁 `check_i18n_gen_golden`**（`tools/check/check_i18n_gen_golden.py`，需先 `cmake --build build --target gen_i18n`）跑**真实构建产物**而非脚本复刻，共七条腿：① 确定性（两次同字节）② argv 顺序无关 ③ golden 一致（生成后再过 clang-format，与 `generate_error_codes` 同口径；无可用 clang-format 时**只跳头相关腿**，bin 腿与 ①② 不跳）④ 内置词表同源锁（`codespec/i18n_builtin.json` 经 `--emit-builtin` 重出必须等于入库的 `builtin_messages.gen.h`，防手改）⑤ 错误类（每类畸形输入非零退出、诊断点名规则、两件产物均未写）⑥ warn-only 形态（可疑但合法的模板须**零退出 + 有告警**，防 error/warn 口径一边倒）⑦ 非空转（golden / 错误类 / Id 常量条数下限，防 fixture 被清空后全绿）。改词表后刷新 golden：`python tools/check/check_i18n_gen_golden.py build --update`。
+**门禁 `check_i18n_gen_golden`**（`tools/check/check_i18n_gen_golden.py`，需先 `cmake --build build --target gen_i18n`）跑**真实构建产物**而非脚本复刻，共八条腿：① 确定性（两次同字节）② argv 顺序无关 ③ golden 一致（生成后再过 clang-format，与 `generate_error_codes` 同口径；无可用 clang-format 时**只跳头相关腿**，bin 腿与 ①② 不跳）④ 内置词表同源锁（`codespec/i18n_builtin.json` 经 `--emit-builtin` 重出必须等于入库的 `builtin_messages.gen.h`，防手改）⑤ 错误类（每类畸形输入非零退出、诊断点名规则、两件产物均未写）⑥ warn-only 形态（可疑但合法的模板须**零退出 + 有告警**，防 error/warn 口径一边倒）⑦ 非空转（golden / 错误类 / Id 常量条数下限，防 fixture 被清空后全绿）⑧ XLIFF 往返（导出全部语言再逐语言回灌，`messages` 必须与原 JSON 逐键相等——含内置覆盖项）。改词表后刷新 golden：`python tools/check/check_i18n_gen_golden.py build --update`。
 
 > 与 C++ 侧的分工：`tests/integration/itest_i18n_pipeline.cpp` 验「生成件能被 `MessageCatalog` 正确载入并解析」，本门禁验「生成件本身没漂移」。两条都要跑，缺一条就是半边失控。
 
@@ -679,7 +701,7 @@ gen_i18n --emit-builtin <out.hpp> <builtin.json>
 
 > 为什么不做「扫文档裸名自动判」：全量审计 21 个未注册名里只有 1 个是真幽灵，其余 20 个是命名示例、已随源退场的历史引用、提案里的待建名与 `check_color` 一类属性名，自动判误报率过高。生成器依赖型门禁（`check_api_schema_sync` 等）在 Emscripten 交叉构建下按 `AuroraTests.cmake` 的口径不注册，故**不进声明清单**，否则会把本来绿的交叉构建判红。
 
-配套实物 `tests/unit/utest_simd_parity.cpp` 直接包含 `painter_simd.inl` 拿同源内联定义，对五组「标量黄金 ↔ SSE2 ↔ AVX2」三元组以同一份确定性输入逐字节比对，扫描线两组按 SIMD 返回值裁剪向量段、再按生产分发形态用标量补齐尾部后比整行；`AURORA_ENABLE_SIMD=OFF` 或非 x86 档五例在**用例体内** `AURORA_TEST_SKIP`，声明不被 `#ifdef` 摘掉，`registry_integrity` 不漂移。
+配套实物 `tests/unit/utest_simd_parity.cpp` 直接包含 `painter_simd.inl` 拿同源内联定义，对五组「标量黄金 ↔ SSE2 ↔ AVX2」三元组以同一份确定性输入逐字节比对，扫描线两组按 SIMD 返回值裁剪向量段、再按生产分发形态用标量补齐尾部后比整行；非 x86 档五例在**用例体内** `AURORA_TEST_SKIP`（SIMD 已恒开，无关闭档），声明不被 `#ifdef` 摘掉，`registry_integrity` 不漂移。
 
 ### 7.5 真机验收探针（`tools/verify/`）
 探针证明的是**无头 CI 无法证明**的平台接线：单元测试只能断言到「平台中立层」（快照 / diff / 偏移映射 / 动作路由），而「平台回调是否真的到达、平台侧对象是否真的可查」只能建真实窗口、在真实桌面会话里验收。全部由 `cmake/AuroraVerify.cmake` 定义、`AURORA_BUILD_VERIFY_TOOLS` 门控、**不进 CTest**（会创建真实窗口 / 读取屏幕状态，非确定且干扰用户桌面）。
@@ -689,9 +711,11 @@ gen_i18n --emit-builtin <out.hpp> <builtin.json>
 | `aurora_verify_win32_cursor` / `aurora_verify_x11_cursor` / `aurora_verify_macos_cursor` / `aurora_verify_glfw_cursor` | `Surface::set_cursor` 是否真的改变了屏幕上显示的**光标**（Win32 一支同时验 `Win32Surface`(GDI)、`D3D11Surface` 与 `WgpuWin32Surface` 三个宿主调用点，共用 `detail::set_win32_cursor` 映射） | 平台查询读回（Win32 `GetCursorInfo` / X11 XFIXES `XFixesGetCursorImage` / macOS `[NSCursor currentCursor]` 单例同一性；GLFW 无查询 API → 能力核对 + 人工目视） |
 | `aurora_verify_wayland_cursor` | `WaylandSurface::set_cursor` 是否真的把该形状的光标位图**提交给了合成器**（客户端主题光标三步：`wl_cursor_theme_load` → cursor `wl_surface` attach 主题自有 `wl_buffer` → `wl_pointer_set_cursor`） | **本端提交事实读回**（`WaylandSurface::cursor_state()`：主题命中名 / 位图尺寸 / 热点 / `wl_buffer` 身份 / 提交次数）——Wayland 协议**没有**客户端可达的「屏幕当前光标」查询，故「合成器画出来了」由 `--interactive` 人工目视段负责；实测（WSLg Weston + Adwaita）自动段 9 条 `[PASS]`：11/11 形状命中名逐字等于 `cursor_rfc_name`、位图均 24x24、11 个互异 `wl_buffer`、`wait` 动画 60 帧取首帧、同形状重复下发幂等（14→14） |
 | `aurora_verify_win32_ua` | Win32 UIA 无障碍桥与 Windows 的接缝：根对象能否应答、语义树能否 `Navigate`、必需属性是否有值、各 pattern 能否 QueryInterface 到 | **COM UIA 客户端**（`CUIAutomation8`，与 NVDA / Narrator 同路径）`ElementFromHandle` 取根 → 控件视图遍历器先序下钻 → 逐节点读属性与 pattern 并与期望表比对；`FrameworkId == "Aurora"` 区分桥投影元素与 UIA 默认 HWND provider 合成的非客户区 |
-| `aurora_verify_atspi` | Linux AT-SPI2 桥与真实 a11y 总线的接缝：`Socket.Embed` 握手、树可见性、状态集 / 动作 / 几何 / 文本读回、`DoAction` 回灌宿主（`on_click` 真实执行）、**事件推送段**（客户端注册 7 类精确事件监听，父进程按时间表做声明式变更：标题/输入值/ReorderableList 收缩再增长/播报，断言 `focus:`、`state-changed:focused`、`property-change:accessible-{value,name}`、`children-changed:{add,remove}`、`announcement` 全部被动收到） | **libatspi 客户端**（探针内起 `python3-gi` 子进程，与 Orca 同路径）从桌面树按 app/frame/button/entry/static 逐检查项断言并打印 `RES|pass/fail`；实测（WSLg）Wayland 与 X11 两路 20/20 ALL PASS。运行需 `GI_TYPELIB_PATH`/`PYTHONPATH` 指向解包好的 gir 仓库（见源文件头注释） |
+| `aurora_verify_atspi` | Linux AT-SPI2 桥与真实 a11y 总线的接缝：`Socket.Embed` 握手、树可见性、状态集 / 动作 / 几何 / 文本读回、`GetRelationSet` 的 `LABELLED_BY` 投影、`DoAction` 回灌宿主（`on_click` 真实执行）、**事件推送段**（客户端注册 7 类精确事件监听，父进程按时间表做声明式变更：标题/输入值/ReorderableList 收缩再增长/播报，断言 `focus:`、`state-changed:focused`、`property-change:accessible-{value,name}`、`children-changed:{add,remove}`、`announcement` 全部被动收到） | **libatspi 客户端**（探针内起 `python3-gi` 子进程，与 Orca 同路径）从桌面树按 app/frame/button/entry/static/relation 逐检查项断言并打印 `RES|pass/fail`；实测（WSLg）Wayland 与 X11 两路 20/20 ALL PASS，新增的 `relation-labelled-by` 一项待真机复核。运行需 `GI_TYPELIB_PATH`/`PYTHONPATH` 指向解包好的 gir 仓库（见源文件头注释） |
 | `aurora_verify_linux_double_click` | Linux `os_double_click_ms()` 是否真经 GLib GSettings 跟随系统双击速度：独立经 dlopen 再读 `org.gnome.desktop.peripherals.mouse` → `double-click` 作交叉见证，与库返回值比对；缺 GLib / 无会话 / schema 未装时断言优雅回退 `AURORA_DEFAULT_CLICK_WINDOW_MS`；`gsettings` CLI 作第二见证（仅 WARN） | **独立 GLib GSettings 读回**（`g_settings_new`/`g_settings_get_int` 经 `libgio-2.0`/`libgobject-2.0` dlopen，与库内 `click_config.cpp` 同机制、独立调用栈）+ `gsettings` CLI 取值对照；纯函数探针，不建窗口、不依赖任何后端 |
 | `aurora_verify_windows_double_click` | Windows `os_double_click_ms()` 是否真经 `GetDoubleClickTime()` 跟随系统双击速度：再调一遍 `GetDoubleClickTime()` 作交叉见证，与库返回值比对；极罕见地返回 0 时仅 WARN 提示 | **独立 `GetDoubleClickTime()` 读回**（与库内 `click_config.cpp` Windows 分支同机制、独立调用栈）；纯函数探针，不建窗口、不依赖任何后端 |
+
+| `aurora_verify_macos_wgpu` | `WgpuMacOSSurface` 宿主窗口与 `WgpuRhi` 在真实 AppKit / Metal 上的接线：建窗后 surface 类型、`gpu_backend()` 名称、`is_available()` / `gpu_active()`、`capabilities()` 契约位、`import_native_surface` 空帧恒 0；离屏 `WgpuRhi` 的流式纹理逐版本（红 / 蓝）与层缓存冷 / 暖帧 `read_pixels` 像素核对；真实窗口多帧 `present_root`（色块网格 + Text + 流式图像）后 `frame_count()` 递增、`gpu_active()` 保持、`software_present_count()==0`、`data()==nullptr`；`set_size` 后继续 present 多帧并保持上述不变量；`capture_window` 仅验证调用可返回（视图缓存不含 Metal 子层，不作像素物证）；`--interactive` 人工目视段 | **离屏 `WgpuRhi::read_pixels`**（Metal 读回，验证 GPU 光栅化真实生效）+ 真窗口 `frame_count()` / `gpu_active()` / `software_present_count()` / `data()` 计数读回；无 adapter / 无窗口会话以退出码 2 报环境不可用 |
 
 | `aurora_verify_macos_double_click` | macOS `os_double_click_ms()` 是否真经 AppKit `+[NSEvent doubleClickInterval]` 取系统双击速度：探针以**自带算式**（秒 × 1000、四舍五入、亚毫秒夹 1、非正 / 非有限回退常量）独立折算后与库返回值比对，并要求 AppKit 秒值 ∈ (0, 10]；另核对 `EventDispatcher` / `TouchDispatcher` 的 `click_window_ms` **初值**与该返回值一致。**本机实测取证边界（如实登记）**：出厂读数 0.5s 与库级回退常量同为 500ms，该等值判据此刻不具区分力，探针显式记 WARN；且写入候选用户默认键（`NSGlobalDomain` 的 `com.apple.mouse.doubleClickInterval`、`com.apple.AppleMultitouchMouse` 的 `MouseButtonDivision`）、`NSUserDefaults` 与参数域都**不**改动该读数，故「跟随滑杆」无法做成自动判据，改由 `--interactive` 段现场挪滑杆并按秒轮询取证（观察不到变化即 PENDING、退出码 3，不冒充已验收） | **独立 AppKit 读回 + 探针自带折算**（与库内 `src/aurora/event/detail/macos_click_config.{h,cpp}` 同口径、不同实现——刻意不 include 那枚纯函数头，否则库被改坏时见证跟着坏）；纯读数探针，不建窗口、不依赖任何后端。**实测（macOS 26.7.2）自动段 5/5 PASS + 1 条 WARN** |
 
@@ -701,7 +725,7 @@ gen_i18n --emit-builtin <out.hpp> <builtin.json>
 
 各探针的验收范围、逐项期望与退出码语义写在对应源文件头注释内（`tools/verify/*.cpp|.mm`）；真机验收须在**对应平台**手工执行。
 
-**静态分析可见性**：这些探针（含 `inspector/inspector_server.cpp`）此前只被 CI 的构建作业编译、不进任何静态分析口径。lint 门禁扩面后，`AURORA_BUILD_VERIFY_TOOLS=ON` 进了主 Linux 遍的 configure，平台专属探针（`tools/verify/{win32_*,wasapi_audio}_live_probe.cpp` 等）另由 `lint-windows` / `lint-macos` 在各自平台的编译库里按 token 定向覆盖——覆盖面与边界见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4.5。
+**静态分析可见性**：这些探针（含 `inspector/inspector_server.cpp`）此前只被 CI 的构建作业编译、不进任何静态分析口径。lint 门禁扩面后，`AURORA_BUILD_VERIFY_TOOLS=ON` 进了主 Linux 遍的 configure，平台专属探针（`tools/verify/{win32_*,wasapi_audio}_live_probe.cpp` 等）另由 `lint-windows` 与统一 `macos` 作业的 lint 阶段在各自平台的编译库里覆盖：Windows 按平台 token 定向选集，macOS 改为全量编译库两遍（`DEBUG=OFF` / `ON`）——覆盖面与边界见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4.5。
 
 **探针与 E2E 驱动内核（§8.2）的分工**：探针手写的「建窗 / 帧推进 / 像素读回」与内核能力**行为重叠**时，建窗升级为经内核 `e2e::open`（统一 RAII 与失败翻译），探针只保留平台专属判据、断言与退出码；手写段本身即判据本体的保持原样。已升级：`win32_wgpu` / `x11_wgpu`（建窗经 `e2e::open(Backend::Wgpu)`，`WindowSpec` 显式 `Normal` 可见性保持探针窗口可见；WgpuRhi 离屏直驱段是探针核心目的——验证 wgpu 光栅化路径本身，且其读回基底是 RHI 离屏 FBO 而非内核的 `Surface::data()`，保留手写）、`glfw_gpu_features`（建窗经 `open(Backend::Glfw, gpu=true)`；`max_fps=0` 不再显式设置——该字段只作用于 `Application::run` 帧预算，不影响直驱 `present_root` 循环）、`win32_cursor`（Win32/D3D11/Wgpu 三路宿主建窗统一经内核，设备不可用判定由 `open` 失败翻译 + 具体类型 `is_available()` 承担）、`macos_ax`（建窗经 `e2e::open(Backend::MacOS)`，`NoActivate` 可见性使探针窗口不夺前台；无窗口会话由 `open` 失败翻译为退出码 2）、`macos_os_input`（建窗经 `e2e::open(Backend::MacOS)`，`Normal` 可见性是本层硬前提——OS 输入不打进隐藏窗口；无窗口会话同样由 `open` 失败翻译为退出码 2）。保持原样（逐项裁定）：`wayland_wgpu`——内核 `WindowSpec` 无法表达「`WaylandOptions` + `RendererPreference::GpuWgpu` 直达」宿主路由组合；`glfw_cursor`——窗口是裸 `GLFWwindow`，建窗方式与映射镜像同为判据本体（验证 GLFW 环境能力而非 aurora 接线）；`win32_ime`——走正规 `Application` 路径（真实消息泵与焦点序是判据前提），内核 `Session` 无 `Application` 语义；`win32_ua`——建窗带 `RendererPreference::GpuD3D11` 路由，内核无法表达；`wasm_*`——内核 `Backend` 枚举无 Wasm 后端；`wasapi_audio` / `alsa_audio` / `wasm_audio` 为纯音频设备探针、`macos_cursor` 无 aurora 建窗段，天然无重叠；`x11_cursor` / `wayland_cursor` / `x11_ime` / `wayland_ime` / `atspi` 的手写建窗仅为具体类型 `Surface` 的 2–3 行构造（探针自带的不可用判定与降级语义与之等价，平台判据——XFIXES 读回 / 提交事实读回 / IME 状态机 / DBus 协议面——才是本体），经内核建窗后仍须向下转型回具体类型，无行为收益。
 
@@ -768,7 +792,7 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 
 ### 8.2 真实后端 E2E 驱动内核（`tools/include/e2e/harness.h`）
 
-真实后端端到端测试（`tests/e2e/` 下 `etest_` 用例，受 `AURORA_BUILD_E2E` 门控）的**框架无关**驱动
+真实后端端到端测试（`tests/e2e/` 下 `etest_` 用例，`AURORA_BUILD_TESTS=ALL` 时纳入）的**框架无关**驱动
 内核。它不是新增开发，而是**既有真实后端测试代码的抽取与统一**：建窗 / 帧推进 / 像素读回在仓库内
 只有这一份实现，不得出现第二套容差常量或第二套 skip 约定。
 
@@ -782,7 +806,7 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 | 帧推进 | 帧序复用 `TestController` 已验证的既有序列（泵平台事件 → `Widget::tick` 手势计时 → `Animator::tick` → `Scheduler::tick` → `Window::present_root`）：内核自持 `Animator` / `Scheduler` 并经其 `set_current` 挂为进程内当前实例，使 mount 期注册的动画与定时任务可被逐帧推进。**不新增任何公共单帧 API**（`Application::step_frame()` 保持 `private`） |
 | 收敛与超时 | `pump_until_settled(max_frames)` 以「`Window::is_idle_frame()` 且无运行中动画」收敛；预算内未收敛返回 `RuntimeAsyncTimeout`，消息含已推进帧数、最后脏区状态、idle 帧状态与活跃动画数（可直接作为失败原因）。注意：**自驱动手势滑动**（`Scroll` 收位滑动等，不占 `Animator`，只吃 `scaled_frame_dt` 折算后的步长）不在此判据覆盖内，其收敛协议见下文交互流往返层 |
 | 像素读回 | `capture_frame(const Surface &)` = `Surface::data()` + `Surface::framebuffer_size()` 组合，返回帧缓冲**物理像素**的 RGBA 帧；**未新增 `Surface` 公共读回虚方法**。`data()` 为 `nullptr`（后端未覆写读回，或该后端的读回受 `AURORA_ENABLE_DEBUG` 门控且未生效）时返回 `GeneralNotSupported`，消息沿用 `save_snapshot` 既有的 "framebuffer capture unavailable"；不返回空帧、不伪造内容 |
-| 查询面 | `collect_preorder` / `find_by_key` / `find_by_type` / `find_by_text` / `read_prop` 全部建立在**公共自描述通道**上（`Node::id()` / `Widget::type_name()` / `Widget::serialize_props` / `Widget::child_nodes()`），**不依赖 `TestController`**——后者整头受 `AURORA_BACKEND_HEADLESS` 门控（无头后端恒编入，该宏恒真，但查询面不建立在它之上是设计纪律：查询能力的成立不系于任何一个后端宏） |
+| 查询面 | `collect_preorder` / `find_by_key` / `find_by_type` / `find_by_text` / `read_prop` 全部建立在**公共自描述通道**上（`Node::id()` / `Widget::type_name()` / `Widget::serialize_props` / `Widget::child_nodes()`），**不依赖 `TestController`**——后者依赖无头帧循环驱动（无头后端恒编入，但查询面不建立在它之上是设计纪律：查询能力的成立不系于任何一个后端宏） |
 | 语义快照 | `Session::semantic_snapshot()` 返回统一语义快照（`a11y::TreeSnapshot`：先序扁平 + `parent_id` + `by_id`，形状与 `widget/a11y_diff.h` 一致），`find_semantic_node()` 按角色（可选名称）先序取首个命中、`semantic_role_name()` 供报告可读名。快照与平台桥**同源**（同一 `build_accessibility_tree`，含 Name 回退链与 labelled_by 解析）——对快照成立的断言，平台桥投影也应成立；未建窗 / 未挂根返回 `GeneralInvalidArgument`，与 `read_pixels` 漏检口径一致 |
 | 输入注入 | `tap` / `drag` / `scroll` / `enter_text` 经 `Inspector::simulate_*` 走真实命中测试与冒泡派发（目标式语义），而非直接改控件状态；注入成功后登记「下一帧全量重绘」，模拟真实平台输入事件唤醒帧循环 |
 | 生命周期 | `Session` 以 RAII 兜底窗口生命周期：用例中途断言失败、抛出异常或提前 return 时析构即关闭窗口并回收宿主，不残留幽灵窗口；该保证不依赖用例显式调用清理函数，也不依赖测试框架的断言宏 |
@@ -793,35 +817,57 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 E2E 的 CI 期望集（`AURORA_E2E_EXPECT`）须按平台声明：`windows-latest` 上 Win32 与 D3D11 可用，
 GLFW 不可用（VM 无 OpenGL 3.3，WGL 通用驱动无法建 GPU 上下文）；`ubuntu-latest` + `xvfb-run` 上
 X11 与 GLFW 可用（llvmpipe 软件 GL 可建 3.3 上下文；GLFW 源码构建需 `wayland-scanner` 等
-Wayland 依赖）；`macos-latest` 无人值守会话无窗口系统，GLFW 腿不可用；AppKit 腿在该
-runner 上尚未实测过真实建窗，按「不声明未实测后端」同样留空（期望集留空 = 全部 skipped by policy，
+Wayland 依赖）；`macos-latest` 无人值守会话无窗口系统，GLFW 腿不可用；AppKit 腿由统一 `macos` 作业的
+unified 构建阶段以 `tools/verify/run_macos_probes.sh` 自动探针实测取证（无窗口会话时探针如实记 SKIP，具体窗口能力
+以日志为准），E2E 期望集仍按「不声明未实测后端」留空（期望集留空 = 全部 skipped by policy，
 编译与注册面仍被覆盖）。Wayland（CI 无 compositor）与 wgpu（默认不编译）不进
 CI 默认范围，由真机或本地会话 opt-in。另有两点硬约束：CI 的 E2E 步骤必须以
 `AURORA_ENABLE_DEBUG=ON` 或 Debug 配置构建（部分后端读回受该宏门控，宏未注入时读回一律按
 「能力不可用」记账）；期望集内环境不可用即 FAIL_FATAL 红灯，因此期望集声明的是「该环境必须
 可跑」的最小集，宁可留空也不声明未实测的后端。
 
-**CI 作业口径**：期望集在 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) 中以
+**CI 作业口径**：期望集在 [`.github/workflows/ci-matrix.yml`](../../.github/workflows/ci-matrix.yml) 中以
 矩阵字段 `e2e-expect` 逐作业声明并注入 `AURORA_E2E_EXPECT`，判据是「该作业**实际编译**出的真实
-后端 ∩ 该环境**实测可用**」的交集，逐作业如下：
+后端 ∩ 该环境**实测可用**」的交集。`ci-full.yml` / `ci-weekly.yml` 调用的 full 模式与 `ci-fast.yml` 调用的
+fast 模式共用同一份展开定义，镜像腿沿用对应 full 腿的期望值；逐作业如下：
 
-| 作业（ci.yml） | 后端编译面 | 期望集 | 理由 |
-|:---|:---|:---|:---|
-| core 的 linux ×3 与 windows Release ×2（`windows-msvc` / `windows-mingw`） | 纯 Headless（X11/GLFW/D3D11 等默认 OFF） | 空 | 无真实后端编译进来，E2E 全部 skipped by policy（编译与注册面由内核自测覆盖）；空集是声明的事实而非疏漏 |
-| core 的 windows Debug ×2（`windows-msvc-debug` / `windows-llvm`） | Win32 默认编译，Debug 下 DEBUG 宏生效 | `win32` | Win32 读回受 `AURORA_ENABLE_DEBUG` 门控——Release 型作业（DEBUG=AUTO→OFF）若声明期望必误红，win32 的 E2E 运行覆盖由 Debug 型作业承担 |
-| core / backends 的 macos | MacOS/GLFW 编译，且 Apple 侧能力开关全开（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing，backends 腿另带 DEBUG 与 VERIFY_TOOLS） | 空 | GLFW 在无人值守会话无窗口系统（探针实测）；AppKit 腿在该 runner 上**从未实测**，按「宁可留空也不声明未实测的后端」不进取望集——全部 skipped by policy，编译与注册面仍被覆盖 |
-| backends `linux-x11-wayland-glfw` | X11+GLFW+Wayland + 显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw` | Release 作业须显式 DEBUG=ON 使 X11 读回可用；xvfb + llvmpipe 实测可建 GLX 3.3 上下文（GLFW 可跑）；Wayland 无 compositor 不期望 |
-| backends `windows-d3d11-glfw` | D3D11+GLFW + 显式 DEBUG=ON（Win32 随平台默认编译） | `win32,d3d11` | DEBUG=ON 使 Win32 读回可用；D3D11 读回无条件可用；GLFW 在该 runner 无 GL 环境实测不可建窗，不期望 |
-| asan / coverage | 纯 Headless 默认面 | —（ctest 带 `-LE e2e` 排除） | 无真实后端可跑、全 skip 无信息量，排除以省 ctest 时间；coverage 聚合目标内置的 ctest 同口径排除 |
-| tsan | 纯 Headless 默认面，C/C++ 全量插入 `-fsanitize=thread` | —（`-R` 定点四例，不跑 E2E） | 竞态定点红线，只跑四个网络用例；不装配网络能力公共前缀，避免扩大插桩面与第三方噪声 |
+| 作业（ci-matrix.yml） | 车道归属 | 后端编译面 | 期望集 | 理由 |
+|:---|:---|:---|:---|:---|
+| core 的 linux ×3 与 windows Release ×2（`windows-msvc` / `windows-mingw`） | full（`fast-linux-gcc` 镜像 `linux-gcc-release`、`fast-windows-mingw` 镜像 `windows-mingw`） | 纯 Headless（X11/GLFW/D3D11 等默认 OFF） | 空 | 无真实后端编译进来，E2E 全部 skipped by policy（编译与注册面由内核自测覆盖）；空集是声明的事实而非疏漏 |
+| core 的 windows Debug（`windows-msvc-debug` / `windows-llvm`） | full（`fast-windows-clang-cl` 镜像 `windows-llvm`：Debug、PCH 关、ccache） | Win32 默认编译，Debug 下 DEBUG 宏生效 | `win32` | Win32 读回受 `AURORA_ENABLE_DEBUG` 门控——Release 型作业（DEBUG=AUTO→OFF）若声明期望必误红，win32 的 E2E 运行覆盖由 Debug 型作业承担；`windows-msvc-debug` 与 `windows-msvc` 同为 VS 多配置生成器、各自声明期望集 |
+| 统一 `macos` 作业 · unified 构建阶段（一次配置：默认装配 + 真实后端 + TLS provider 共存） | full（`fast-macos` 镜像该阶段） | MacOS/GLFW/WGPU 编译，DEBUG=ON，能力开关开满（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing + wgpu 宿主）+ VERIFY_TOOLS；含 `demos-smoke` 与全量 ctest（含 SecureTransport 系统栈与 Homebrew OpenSSL provider 共存套件） | 空 | 合并原 core 默认装配、backends 真实后端/探针与 TLS provider 两遍，只付一次配置/构建与一套全量 ctest；以 `tools/verify/run_macos_probes.sh` 串跑全部 macOS 自动探针（含 `aurora_verify_macos_wgpu`，0 PASS / 2 或 3 SKIP / 1 FAIL）；无人值守会话无窗口系统，窗口类探针如实记 SKIP，故 E2E 期望集留空——全部 skipped by policy，编译与注册面仍被覆盖 |
+| backends `linux-x11-wayland-glfw` | full（`fast-linux-backends` 镜像同腿） | X11+GLFW+Wayland + 显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw` | Release 作业须显式 DEBUG=ON 使 X11 读回可用；xvfb + llvmpipe 实测可建 GLX 3.3 上下文（GLFW 可跑）；Wayland 无 compositor 不期望 |
+| backends `windows-d3d11-glfw` | full | D3D11+GLFW + 显式 DEBUG=ON（Win32 随平台默认编译） | `win32,d3d11` | DEBUG=ON 使 Win32 读回可用；D3D11 读回无条件可用；GLFW 在该 runner 无 GL 环境实测不可建窗，不期望；快车道不设镜像腿，由 full 车道覆盖 |
+| fast-windows-mingw | fast | 同 core `windows-mingw`（Release、MinGW + ccache + unity） | 空 | 与全量 Release 腿同镜像，纯 Headless 无真实后端编译；`win32` 读回需 `AURORA_ENABLE_DEBUG`，由 Debug 型腿承担——期望集必须是空而不是 `win32` |
+| asan / coverage | full | 纯 Headless 默认面 | —（ctest 带 `-LE e2e` 排除） | 无真实后端可跑、全 skip 无信息量，排除以省 ctest 时间；coverage 聚合目标内置的 ctest 同口径排除 |
+| 统一 `macos` 作业 · asan / coverage 阶段（full 模式无条件运行） | full | macOS 腿，能力开关按各阶段 configure；`-LE e2e` 排除 | —（`-LE e2e`） | 与 Linux 同口径的 macOS ASan+UBSan / LLVM 覆盖率覆盖；coverage 阶段经 `tools/coverage/coverage_report_llvm.sh` 汇总 profraw 产 CSV/HTML artifact |
+| 统一 `macos` 作业 · tsan 阶段（full 模式无条件运行） | full | macOS 腿，头文件注入 `-fsanitize=thread -O1 -g` | —（`tsan_gate.sh` 定点四例） | 与 `tsan` 同口径与同一判据脚本，补 macOS 平台竞态覆盖 |
+| asan-graphics | full（无条件运行） | X11+GLFW 编入且 `AURORA_ENABLE_ASAN=ON`，显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw`（只跑 `-L e2e`） | 真实图形栈 × 插桩的专用通道：平台 TU（X11Surface 建窗/上屏/输入、GlfwSurface 的 GLX 上下文）只在这里被 ASan+UBSan 覆盖。期望集与 backends `linux-x11-wayland-glfw` 同镜像同依赖，故照抄；`ASAN_OPTIONS=detect_leaks=0` 仅限本作业——GLX/llvmpipe 与 Xlib 未被插桩，其退出期分配属噪声，泄漏检测仍由纯 Headless 的 asan 作业承担 |
+| tsan | full（无条件运行） | 纯 Headless 默认面，C/C++ 全量插入 `-fsanitize=thread` | —（`-R` 定点四例，不跑 E2E） | 竞态定点红线，只跑四个网络用例；不装配网络能力公共前缀，避免扩大插桩面与第三方噪声 |
+| fast-tidy | fast | native(DEBUG OFF/ON) 与 wasm 三套编译库，增量选集 | —（不跑 ctest） | `--changed-only` 只扫改动集中本身即 TU 的文件；头文件或全局配置改动记 `idle: true`，闭包与间接宏覆盖留给 full 全量 tidy |
 
-**线程消毒定点判据**（`tools/check/tsan_gate.sh`，作业 4t）：判定必须同时看 ctest 退出码与 `TSAN_OPTIONS` 的 `log_path` 落盘报告正文，任一非零即红。三条假绿陷阱须同时防住——① data race 是 `WARNING` 级，不令断言失败却令进程退出码非零，只看 `[ RUN ]/[ OK ]` 会误判成测试逻辑挂了；② TSan 默认写 stderr，而 ctest 不回显通过用例的输出，`--output-log` 里命中数恒为零，不用 `log_path` 落盘就是零报告假绿；③ `halt_on_error=1` 也不保证非零退出。另两条纪律：每轮开头先清 `report.*` 残留，否则上轮报告被重复计数；`TSAN_OPTIONS` 绝不可含 `exitcode=0`——那是把红洗成绿的开关，只出现在变异自证里。`ignore_noninstrumented_modules=1` 用于抑制第三方未插桩库（glib / gio / dconf）内部噪声，实测该开关不掩盖本库竞态。项目无对应 CMake 开关，注入参数见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4。
+full 模式不含 `fast-*` 腿；fast 模式不含 MSVC VS 两腿、`windows-d3d11-glfw` 真后端腿、wasm 两遍（默认与 pthreads）、
+sanitizers（asan / asan-graphics / tsan / macos 各插桩阶段）、coverage、install-consumer、toggles、tls-providers、
+全量 lint（主遍 6 片 / polarity / aux / windows / macos 阶段）与 demos 全量。
+
+**demo 编译面按腿分档**（CHG-170；`demos` 的全量语义不变）：
+
+| 作业 | demo 目标 | 说明 |
+|:---|:---|:---|
+| `core` 的 `linux-gcc-release` | `demos`（全量） | full 车道每轮全量（PR / master / 周遍 / 手动）；`fast-linux-gcc` 镜像同一构建配置但只编 `demos-smoke`（同 ccache 桶，缓存共享） |
+| `core` 的 `windows-llvm` | `demos-smoke` | clang 侧全量 demo 编译面由 full 车道统一承担，单腿只编选集；`fast-windows-clang-cl` 同为 `demos-smoke` |
+| 统一 `macos` 作业 · unified 构建阶段 | `demos-smoke` | 原 core 与 backends 两条 macOS 编译面的 demo 编译统一并入一次 unified 构建阶段 |
+| 其余全部作业 | 不建 | demo 验的是「公开 API 写得出的程序能编能链」，不承担后端覆盖；后端覆盖由 `backends` 矩阵与探针承担 |
+
+smoke 十枚代表：`demo_button` / `demo_text` / `demo_form` / `demo_line_chart` / `demo_animation` / `demo_i18n` / `demo_image_view` / `demo_multi_window` / `demo_command_palette` / `demo_inspector`——控件族（基础控件 / 图表 / 动画）、能力面（i18n 外部词表 / 图像解码 / Inspector）、装配面（多窗口 / 锚定浮层）各有代表。选集判据与改名报错口径见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §2.1。
+
+**线程消毒定点判据**（`tools/check/tsan_gate.sh`，`tsan` 作业）：判定必须同时看 ctest 退出码与 `TSAN_OPTIONS` 的 `log_path` 落盘报告正文，任一非零即红。三条假绿陷阱须同时防住——① data race 是 `WARNING` 级，不令断言失败却令进程退出码非零，只看 `[ RUN ]/[ OK ]` 会误判成测试逻辑挂了；② TSan 默认写 stderr，而 ctest 不回显通过用例的输出，`--output-log` 里命中数恒为零，不用 `log_path` 落盘就是零报告假绿；③ `halt_on_error=1` 也不保证非零退出。另两条纪律：每轮开头先清 `report.*` 残留，否则上轮报告被重复计数；`TSAN_OPTIONS` 绝不可含 `exitcode=0`——那是把红洗成绿的开关，只出现在变异自证里。`ignore_noninstrumented_modules=1` 用于抑制第三方未插桩库（glib / gio / dconf）内部噪声，实测该开关不掩盖本库竞态。项目无对应 CMake 开关，注入参数见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4。
 
 **覆盖引导模糊测试短跑判据**（`tools/check/fuzz_gate.sh`，独立 `.github/workflows/fuzz.yml`）：五个正式目标覆盖 URI list 往返、JSON 的 DOM 与 SAX 出口、HTTP 响应头与分块装配、WebSocket 解帧、内置 BMP 解码，各跑九十秒、输入长度上限四千零九十六字节；语料只入初始种子，每轮复制进临时目录，避免演化单元写回仓库。判定次序是**先让有效性自证转红**：`fuzz_effectiveness` 故意含一处有符号溢出与一处越界读，必须产生崩溃输入与消毒报告，否则说明 `UBSAN_OPTIONS=halt_on_error=1` 或插桩没接上，其余五个目标的零发现全部无效、作业整体失败。随后每个正式目标同时看退出码、崩溃输入文件、日志中的消毒报告正文与 `Done N runs` 正常收尾行；缺收尾行本身就是红信号（崩溃路径不打印它），通过用例的输出不会自动回显到作业日志，故日志须落盘后逐条 grep。每轮开头先清上轮残留。零发现只对内存错误与未定义行为成立，语义类缺陷（如合法解析出危险路径）不在此覆盖内；BMP 目标在头部校验即拒绝绝大多数输入，边覆盖显著偏低，其零发现置信度须打折。PNG / GIF / WebP 与 JPEG 走第三方解码器，归版本治理而非本仓模糊测试。
 
 另三条边界结论：wgpu（`AURORA_BACKEND_GPU_WGPU`，需 Rust 工具链与真机 GPU）不进任何 CI 默认作业，
-由真机探针（§7.5）与本地会话 opt-in；wasm 作业的 E2E 在 CMake 层即排除（`AURORA_BUILD_E2E` 在
-Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_package` / 静态链接 / feature 宏导出
+由真机探针（§7.5）与本地会话 opt-in；wasm 作业的 E2E 在 CMake 层即排除（`AURORA_BUILD_TESTS=ALL` 在
+Emscripten 下仍强制排除 `tests/e2e/`）；install-consumer 作业只验证 `find_package` / 静态链接 / feature 宏导出
 一致性，不构建 tests，故无 E2E 面。
 
 场景库与组件 demo **同源**：被 E2E 引用的组件在 `examples/demos/scenes/` 下建 header-only 场景头
@@ -898,10 +944,11 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
   析构关窗、不残留幽灵窗口）；同规格重建与连续开关循环成功（资源不泄漏的可移植运行时证据；OS 层
   枚举窗口数不可移植，不做）。
 - resize：程序化 `Surface::set_size` 后整树重排重绘收敛、帧尺寸随动且保持等比，连续多轮 resize 每轮
-  收敛。**已知库层缺口**（skip 桩记录在案，修复后解除）：GLFW 路径 `set_size` 不传导——尺寸回调
-  空实现、尺寸缓存仅在 `begin_frame` 刷新，而 `set_size` 后无脏登记 → present 判 idle 跳帧 →
-  `begin_frame` 不执行，形成 idle 死锁（hidden 与 NoActivate 均复现）；X11/Wayland 未 override
-  `set_size`（虚默认空实现）。
+  收敛。GLFW、`set_size` 传导链已闭合：`GlfwSurface::set_size` 调用 `glfwSetWindowSize`（含逻辑
+  dp → 物理像素换算）后同步写入逻辑尺寸缓存，尺寸回调 `Impl::on_window_size` 亦按帧缓冲物理像素
+  重算同一缓存（二者同源，与 `begin_frame` 同一换算口径）；`evaluate_dirty_plan` 下一帧即看出
+  `size_changed` 走重排重绘，不再 idle 死锁。X11 与 Wayland 已 override `set_size`（口径见
+  `06-app-platform.md` 的几何 setter 现状段；Wayland 为约束提议语义）。
 - resize 的 Win32 几何口径：`Win32Host::set_size` 已与构造路径同换算（逻辑 × scale → 非客户区补偿 →
   `SetWindowPos`），保证客户区尺寸 == 请求逻辑尺寸——此前逻辑值被直接当外框尺寸传
   下去，客户区被 chrome 挤占（标题栏随 DPI 放大尤甚，150% 显示器上客户区逻辑高度可比请求值缩水近半）。
@@ -946,7 +993,7 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
     `533.33×400 vs 800×600` 并转红。该探针另设一条「宿主 scale == 独立系统 DPI 读数」的
     环境自证断言：删掉建窗后的 `refresh_scale()` 时，(a)–(d) 仍会**自洽地**全绿（三方都是 1.0），
     唯有这条断言转红——原缺陷的隐蔽性正在于此，不可省。
-  - **尺寸与标量的口径已跨后端一致，但缩放变化上报仍缺**：GLFW 侧原先把
+  - **尺寸与标量的单位口径已跨后端一致**：GLFW 侧原先把
     `glfwGetWindowSize`（GLFW 3.3 起是**屏幕坐标**＝物理像素）直接当逻辑 dp 用，却又把
     `glfwGetWindowContentScale` 原样上报为 `scale_factor()`，于是同一时刻对外宣称
     「size = 320 dp」与「scale = 1.5」，而窗口实际是 320 物理像素 = 213 dp——`WindowOptions::size`
@@ -954,7 +1001,8 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
     **该分叉在 CI 上完全不显形**。现补 `Painter::set_scale`（Win32 / D3D11 / X11 / Wayland 早有，
     唯独 GLFW 漏调）+ `framebuffer_size()` override + 建窗与 `set_size` 的 dp↔px 换算（收敛在内部头
     `window/detail/glfw_dpi.h`，由 `utest_glfw_dpi` 钉住）。
-- **缩放变化上报的跨后端现状**（`Surface::set_scale_change_handler` override 情况）：
+- **缩放变化上报的跨后端现状**（各后端的上报通路；共同出口是基类 `Surface::notify_scale_change()`，
+  故多数后端并不覆写 `set_scale_change_handler` 那个槽——「有没有 override 它」不构成接线判据）：
   - **Win32 / D3D11 / wgpu-Win32**：`WM_DPICHANGED` → 重读 scale → **变化才上报**。已收敛。
   - **GLFW**：经 `glfwSetWindowContentScaleCallback`（Win32 上由 `WM_DPICHANGED` 驱动、X11 /
     Wayland 上由输出 scale 事件驱动）上报，同样只报变化。真机验收见
@@ -988,10 +1036,14 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
       `AURORA_LIVE_WAYLAND=1` 令 `utest_wayland_surface` 的 `live_cursor_commit_sweep` 真建窗
       真提交光标通过。剩余 2 条 SKIP 各有具体成因（单测不碰 OS 资源 / 合成器未宣告 text-input-v3），
       非本仓缺陷；后者完整验收在 `aurora_verify_wayland_ime` 探针。
-  - **X11**：**不适用，非缺口**。`detect_scale()` 读的是 X 资源管理器的 `Xft.dpi`——**进程级全局
-    设置、运行期不变**，且 X11 核心没有 per-monitor DPI 概念。X11 上「跨屏」本就不会引起 scale
-    变化，无信号可报。要在 X11 上实现 per-monitor DPI 需另接 XRandR（新特性，非补通知）。
-    运行时改 `Xft.dpi` 也不会被感知（该值仅在建窗时读一次），此为已知限制。
+  - **X11**：经根窗口 `RESOURCE_MANAGER`（`Xft.dpi` 所在）的 `PropertyNotify` 上报。构造期对该根窗口
+    追加 `PropertyChangeMask`；属性变化时用 `XGetWindowProperty` **每次直读服务器**重解析 `Xft.dpi`
+    （`XResourceManagerString` 把首读值缓存在 `Display` 上，运行期改用它永远读到旧值），仅在值变化时
+    先按 `XGetGeometry` 的物理尺寸重算逻辑尺寸、再 `notify_scale_change` 与 `present_request_`。
+    真机验收见 `tools/verify/x11_geometry_live_probe.cpp` 的缩放段（运行期改 `Xft.dpi` 后
+    `scale_factor()` 跟随、逻辑尺寸按新 scale 重算、自注册 handler 收到新值且同值通知被去重）。
+    **边界**：X11 核心没有 per-monitor DPI 概念，`Xft.dpi` 是进程级全局值，故「跨屏」在 X11 上本就
+    不会引起 scale 变化、无信号可报；per-monitor 缩放要另接 XRandR，那是新特性而非补通知。
 - **尚未验收的缩放场景（如实记，非缺陷）**：GLFW 探针的**人工段 (d) 真跨屏拖动**在本开发机
   **客观不可执行**——机器只有一块物理显示器（`\.\DISPLAY1` 3840×2160 @150%，`DISPLAY2-5` 的
   `stateFlags=0` 即未挂载），无第二个不同缩放的输出可拖。探针此时按约定报 `PENDING MANUAL`
@@ -1076,6 +1128,13 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
   控件翻转并落进新帧像素。该腿与 Win32 的 `post_click` 同侧（投递侧绕过 OS 输入流，管线后半段
   单独取证）；`os_input.h` 是纯 C++ 编译面，ObjC++ 消息发送语法与 ARC 落不进去，故这一腿只在
   `.mm` 探针里——与 a11y 通道的「协议面探针 + 已授权客户端加强腿」完全同构。
+- **已授权不等于可注入：加强腿另有一道前台态门**（CI 实测口径）：无人值守会话里
+  `AXIsProcessTrusted()` 可以为真、`cg_click` 也返回成功，但 `kCGHIDEventTap` 全局注入没有前台
+  接收方，事件被静默丢弃、控件状态纹丝不动。故 `aurora_verify_macos_os_input` 在 `raise()` +
+  `focus_window()` 之后读 `[NSApp isActive]` 与 `isKeyWindow`：任一为假即带原因记 `SKIP`，并打印
+  `app_active` / `window_key` / `visible` 三枚状态供取证；两者皆真后仍不翻转才判 `FAIL`。这是
+  「环境性静默丢弃」与「管线断裂」的分界，不是把失败冒充通过。该门只约束全局注入腿，上面的
+  AppKit 队列腿按事件自带的 `windowNumber:` 派发，其 `state` 行仍只供判读、不立判据。
 - **macOS 队列注入须先落一枚 priming 点击**（实测前提，非优化）：`NSView` 默认
   `acceptsFirstMouse:` 为 NO，窗口未取得激活态时 AppKit 把落在本进程的第一次 `mouseDown:` 用作
   「点击获焦」而**不转发给视图**——无铺垫时同一份判据十轮里两三次首点丢失，失败集合恒为「首点
@@ -1135,8 +1194,8 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
 
 - **版本唯一真值源**是 `codespec/third_party_versions.json`，覆盖 `third_party/` 全部顶层项，每条记录名称、版本、权威源文件、解析正则、上游仓库、许可与 `version_kind`。无标准发布号的两项（`wgpu-native` 以 `Cargo.lock` 的 wgpu-core 版本、`webview2` 以 SDK 内嵌目标浏览器版本）标为 `proxy` 并写明原因，不与上游发布号比较；三段宏拼接的版本（FreeType、GLFW）用 `compose` 规则表达；跟固定版本线的库（mbedTLS 3.6 LTS、Wuffs 0.3、libwebp 1）用 `version_line` 限定上游比对范围。根目录许可台账只承担用途与许可全文索引，版本号改以清单为准。
 - **`check_third_party_versions`**（实现 `tools/check/check_third_party_versions.py`）逐条以声明正则从 vendored 源码解析版本并比对，另交叉核对 `cmake/AuroraImageCodecs.cmake` 的 libjpeg-turbo 镜像。硬失败项：清单缺失 / 无法解析 / 零条目、字段为空、名字重复、源文件不存在、正则 0 命中或多命中、版本漂移、以及**覆盖守卫**——清单与 `third_party/` 顶层项须双向齐备，新增库漏登即红灯。诊断全 ASCII。升级依赖的正确顺序是「先换源码 → 改清单 → 跑门禁」，清单不是可随手抄改的文档。
-- **`check_workflow_yaml`**（实现 `tools/check/check_workflow_yaml.py`）把 `.github/workflows/ci.yml` 里只写在注释中的折叠标量纪律变成强制判据：只检查 `env:` 下折叠（`>` / `>-`）标量的 `#` 行与含 `#` 的值，因为这些值会经 `${{ env.* }}` 折成单行 shell 命令；`run: |` 字面块内的 `#` 是传给 bash 的合法 shell 注释，不受影响。另做不依赖第三方解析库的结构自检（顶层键、`jobs:` 存在、tab 缩进、重复键、零命中守卫），PyYAML 可用时追加 `safe_load` 全解析。两枚门禁都在 `cmake/AuroraTests.cmake` 的静态门禁段注册，并列入 `tools/check/declared_gates.txt` 受 `check_declared_gates` 守护。
-- **用途边界**：`tools/sca/generate_sbom.py` 把清单转成 CycloneDX 物料清单（确定性字节、proxy 以属性保留）；`tools/sca/report_upstream.py` 按周向上游发布接口出「当前 / 上游最新 / 状态」表格，供人工复核，过滤预发布、按版本线限定、把不可读显式标为 `unavailable` 而非「无漏洞」。上游报告是人工复核输入，**不是自动漏洞裁决**：OSV 对这些 C++ 库按包名 + 版本查询连已知含漏洞的旧版本都返回零命中（库内以 Git 提交范围记录，无包版本映射）。周期性编排见 `.github/workflows/sca.yml`，它不修改 `ci.yml` 的全量矩阵。
+- **`check_workflow_yaml`**（实现 `tools/check/check_workflow_yaml.py`）把 `.github/workflows/` 下全部工作流 YAML 里只写在注释中的折叠标量纪律变成强制判据：只检查 `env:` 下折叠（`>` / `>-`）标量的 `#` 行与含 `#` 的值，因为这些值会经 `${{ env.* }}` 折成单行 shell 命令；`run: |` 字面块内的 `#` 是传给 bash 的合法 shell 注释，不受影响。另做不依赖第三方解析库的结构自检（顶层键、`jobs:` 存在、tab 缩进、重复键、零命中守卫），PyYAML 可用时追加 `safe_load` 全解析。两枚门禁都在 `cmake/AuroraTests.cmake` 的静态门禁段注册，并列入 `tools/check/declared_gates.txt` 受 `check_declared_gates` 守护。
+- **用途边界**：`tools/sca/generate_sbom.py` 把清单转成 CycloneDX 物料清单（确定性字节、proxy 以属性保留）；`tools/sca/report_upstream.py` 按周向上游发布接口出「当前 / 上游最新 / 状态」表格，供人工复核，过滤预发布、按版本线限定、把不可读显式标为 `unavailable` 而非「无漏洞」。上游报告是人工复核输入，**不是自动漏洞裁决**：OSV 对这些 C++ 库按包名 + 版本查询连已知含漏洞的旧版本都返回零命中（库内以 Git 提交范围记录，无包版本映射）。周期性编排见 `.github/workflows/sca.yml`，它不修改 `ci-matrix.yml` 的全量矩阵。
 
 ---
 
@@ -1173,9 +1232,9 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
 **验收标准：**
 
 - 运行时错误以**值语义**返回 `au::Result<T>`（内含 `au::Error`），**不抛异常**；错误对象自带定位与建议，使 AI 能在一次迭代内读到「哪里错了 + 怎么改」。
-- `Error` 字段：`code`（冻结对外 slug）/ `message` / `suggestion` / `docs` / `where`（`file:line`）/ `hint`，外加表驱动元数据 `code_enum` / `severity` / `domain`（`ErrorDomain`，子系统归属）/ `kind`（`ErrorKind`，故障性质）/ `retryable`。
+- `Error` 采用紧凑布局（`sizeof(Error) <= 64`）：公开字段为 `message` / `code_enum` / `severity`；`code()`（冻结对外 slug）/ `domain()`（`ErrorDomain`，子系统归属）/ `kind()`（`ErrorKind`，故障性质）/ `retryable()` 由表驱动派生；`hint()` 取调用点覆写或表驱动默认修复提示；`where()` 默认由 `std::source_location` 按需格式化为调用点 `文件名:行号`，可由 `ErrorOverrides.where` 覆盖为配置路径 / 资源定位。表模板构造走 `make_error(code, params = {}, hint = {}, loc = std::source_location::current())`，自定义消息构造走 `make_error_raw(code, message, ErrorOverrides{.hint, .where}, loc = std::source_location::current())`；slug 查表走生成表 `find_error_by_slug(slug)`（按 slug 排序的二分索引，未知返回 `nullptr`）。
 - `Platform` 域的桌面外壳集成（文档输出 / 打印会话 / URL 方案 / 文件关联 / 登录项）按「机制缺位」与「本次未落地」两分：前者是 `*-unsupported`（kind `unsupported`，`retryable = false`），后者是 `*-failed`（kind `io`，message 带平台明因）。能力位为 false 与 `Result` 失败是两层口径，不得互相顶替；逐码语义见 `ERROR_CATALOG.md`。
-- **机器可解析形态由 `Error::to_json()` 提供**：`{ "code", "message", "suggestion"?, "docs"?, "where"?, "hint"? }`，可选字段仅非空时输出。本库只产出修复**建议**，不自动修改用户代码。
+- **机器可解析形态由 `Error::to_json()` 提供**：`{ "code", "message", "code_enum", "severity", "domain", "kind", "retryable", "where"?, "hint"? }`，可选字段仅非空时输出，`suggestion` / `docs` 已移除；字符串字段按 RFC 8259 完整转义（与 `json::dump` 共用实现）。`Diagnostic` 继承 `Error` 并复用同一 `to_json()` 键面。本库只产出修复**建议**，不自动修改用户代码。
 - 渲染前的整树静态检查走 `au::validate(const Node& root, int max_depth = 64) -> Result<bool>`；UI 树 JSON 校验走 `au::validate_ui_tree_json()`（MCP `validate_ui` 工具）。
 - **两条输出流分工**：诊断日志走 `AURORA_LOG_*`；CLI 的 JSON 诊断结果 / usage、LSP 线协议帧等「程序产品」输出走 `AURORA_LOG_RAW`，两者互不污染，保证下游管道可直接解析。
 - 编译期诊断用自定义 `static_assert` 消息（C++20/23），必须在第一个错误点给出、不级联。
@@ -1183,7 +1242,7 @@ Emscripten 下强制不纳入）；install-consumer 作业只验证 `find_packag
 
 **设计决策：** 不采用 SARIF。SARIF 面向静态分析工具，而 Aurora 的错误涵盖运行时场景（空子元素、非法属性值），故采用自定义 JSON 错误格式，同时覆盖编译期与运行时。
 
-**错误码权威：** 所有错误码的真实产生点与语义见 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)（由代码 `make_error(...)` 调用逐项核对），本文不复述清单。
+**错误码权威：** 所有错误码的真实产生点与语义见 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)（由代码 `make_error(...)` / `make_error_raw(...)` 调用逐项核对），本文不复述清单。
 
 ### 10.2 SPEC.FEAT.TOOLING.UI-INSPECTOR.001 内置 UI Inspector
 

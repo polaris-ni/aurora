@@ -37,6 +37,7 @@ cmake --build build --target aurora_api_json # 改 widget / 类型 / 属性键�
 | 公共 API（签名/类/信号/属性键/枚举） | `check_api_schema_sync`（先 `aurora_api_json`）、`check_naming_conventions`、`check_api_budget`、`check_doc_comments`、`lint`、`format-check` |
 | `core/` 依赖/边界/目录/伞头 | `check_core_layer_boundary`、`check_arch_module_map`、`check_umbrella_header` |
 | 平台/后端分支、feature 宏 | `check_platform_macros` + CI `toggles` 矩阵 |
+| 平台后端公共头（Surface / 窗口宿主） | `check_pimpl_isolation`（`CODING_STANDARDS.md` §6.7：重型头 / 平台类型 / 内联 SDK 调用一律收进 `Impl`） |
 | `codespec/` 文档与交叉引用 | `check_codespec_xref`、`check_code_doc_sync`、`check_manual_test_format`、`check_change_proposals` |
 | 新增「现役一票否决」门禁声明 | `check_declared_gates`（同步 `tools/check/declared_gates.txt`；声明须真实注册） |
 

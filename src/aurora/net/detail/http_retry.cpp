@@ -140,18 +140,18 @@ auto validate_retry_policy(const aurora::net::http::RetryPolicy &policy) -> std:
     // 越界值在起手即拒（`net/datagram.h` 队列上限的同一条口径）：静默折算会让「以为开了抖动其实没开」等到
     // 线上重试风暴才现形。detail 点名是哪一枚，使修复动作不依赖读源码。
     if (policy.base.count() < 0) {
-        return aurora::make_error(ErrorCode::HttpRequestInvalid, "retry policy: base must not be negative");
+        return aurora::make_error_raw(ErrorCode::HttpRequestInvalid, "retry policy: base must not be negative");
     }
     if (policy.max_backoff.count() < 0) {
-        return aurora::make_error(ErrorCode::HttpRequestInvalid, "retry policy: max_backoff must not be negative");
+        return aurora::make_error_raw(ErrorCode::HttpRequestInvalid, "retry policy: max_backoff must not be negative");
     }
     if (policy.max_backoff < policy.base) {
-        return aurora::make_error(ErrorCode::HttpRequestInvalid, "retry policy: max_backoff is smaller than base");
+        return aurora::make_error_raw(ErrorCode::HttpRequestInvalid, "retry policy: max_backoff is smaller than base");
     }
     // 与 [0, 1] 的比较式对 NaN 恒假，故 NaN 也落进这里（不是漏网）。
     // NOLINTNEXTLINE(readability-simplify-boolean-expr): 取反式对 NaN 判真，DeMorgan 改写后判假，不等价
     if (!(policy.jitter >= 0.0 && policy.jitter <= 1.0)) {
-        return aurora::make_error(ErrorCode::HttpRequestInvalid, "retry policy: jitter must be within 0..1");
+        return aurora::make_error_raw(ErrorCode::HttpRequestInvalid, "retry policy: jitter must be within 0..1");
     }
     return std::nullopt;
 }
@@ -164,7 +164,7 @@ auto is_idempotent_method(aurora::net::http::Method method) -> bool {
 }
 
 auto should_retry_error(const aurora::Error &error) -> bool {
-    if (!error.retryable) {
+    if (!error.retryable()) {
         return false;
     }
     return class_admits_retry(aurora::net::http::error_class_of(error.code_enum));

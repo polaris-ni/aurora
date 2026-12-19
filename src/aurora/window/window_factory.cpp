@@ -11,9 +11,19 @@
 #ifdef AURORA_BACKEND_WIN32
 #include "aurora/window/win32_surface.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+/// @brief Windows SDK 精简包含宏：阻断 Winsock/DDE 等旧子系统头文件，缩减 windows.h 包含面。
+/// @param naming 非真实形参：门禁解析把本宏行尾行内豁免标记中的括号误当参数表；宏本身无参数。
+#define WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+#endif
+#include <windows.h>
+
 // DPI 感知常量（兼容较旧 Windows SDK，避免版本宏依赖）。
 // 注：原定义位于 win32_host.h；pimpl 重构后该头不再包含 <windows.h>，
-// 故把兼容性垫片移至此文件（本文件使用这些常量且已间接包含 <windows.h>）。
+// 故把兼容性垫片移至此文件（本文件使用这些常量，平台头显式包含）。
 #ifndef PROCESS_PER_MONITOR_DPI_AWARE
 // Windows SDK 版本旋钮，不可改名
 // NOLINTNEXTLINE(*-macro-usage, *-identifier-naming)
@@ -42,6 +52,12 @@
 #if defined(AURORA_BACKEND_GPU_WGPU) && defined(AURORA_BACKEND_WAYLAND)
 #include "aurora/window/wgpu_wayland_surface.h"
 #endif
+#if defined(AURORA_BACKEND_GPU_WGPU) && defined(AURORA_BACKEND_MACOS)
+#include "aurora/window/wgpu_macos_surface.h"
+#endif
+
+// 无障碍偏好播种（`os_accessibility_settings`）跨后端共用，故本头必须在下面的条件块之外。
+#include "aurora/window/platform.h"
 
 // Glfw 分支仅在 AURORA_BACKEND_GLFW 定义时编译，避免默认构建引入 GLFW/OpenGL 依赖
 // （保证零三方依赖的默认库）。
@@ -72,8 +88,32 @@ namespace aurora {
 // 尚未生效，`GetDeviceCaps` 只能回 96（= scale 1.0）。此处是「任何窗口创建之前」的最后可用
 // 落点，与 `specification/03-layout-render.md` 的承诺一致。函数自身幂等（进程级 static 守卫），
 // 直接构造 `Win32Host` 的消费者仍由 `Impl` 构造体内那处兜底。
+/// @brief 首次真实窗口建立时把 OS 无障碍偏好播种进进程级单例（进程内一次）。
+///
+/// 播种的是什么：高对比 / 减弱动效 / 字号缩放三档（`os_accessibility_settings()`）。本库的窗口
+/// 每帧拿这份单例比对（`Window::sync_accessibility_fold()`），故播一次即让「启动时系统已开高对比
+/// 或调过字号」生效，不必等用户先动一次开关；运行期变化由各后端推送（Win32 `WM_SETTINGCHANGE`、
+/// macOS `NSWorkspace` 通知）继续更新。
+///
+/// 为什么只播一次、且只对真实后端播：单例同时是**应用与测试的注入点**（`set_accessibility_settings`）。
+/// 每次建窗都写会覆盖应用在首个窗口之后设置的自定义档；无头 Surface 则是单测注入的固定接缝，
+/// 一旦播种就再也测不了「开关置位后如何表现」。两个约束合起来的口径是「OS 只在第一次有机会
+/// 说话」——此后的真值来源是显式设置或后端推送。
+static auto seed_os_accessibility_once() -> void {
+    static bool seeded = false;
+    if (seeded) {
+        return;
+    }
+    seeded = true;
+    set_accessibility_settings(os_accessibility_settings());
+}
+
 static auto make_window(std::unique_ptr<Surface> surf, const WindowOptions &o) -> std::unique_ptr<Window> {
     enable_dpi_awareness();
+    // 无头 Surface 不播种：它是测试注入无障碍档位的接缝（见上）。
+    if (dynamic_cast<const HeadlessSurface *>(surf.get()) == nullptr) {
+        seed_os_accessibility_once();
+    }
     auto w = std::make_unique<Window>(std::move(surf));
     w->set_title(o.title);
     return w;
@@ -83,21 +123,18 @@ static auto make_window(std::unique_ptr<Surface> surf, const WindowOptions &o) -
 // 空 surface 返回 Error（不崩溃），错误归属调用方（其持有本 Result）。
 auto create_window(std::unique_ptr<Surface> surface, const WindowOptions &opts) -> Result<std::unique_ptr<Window>> {
     if (!surface) {
-        return make_error(ErrorCode::PlatformUnavailable, "create_window(Surface): null surface provided.",
-                          "Pass a valid Surface (e.g. au::HeadlessSurface) or use App().surface(...).",
-                          "aurora/window/window.h");
+        return make_error_raw(ErrorCode::PlatformUnavailable, "create_window(Surface): null surface provided.",
+                              {.hint = "Pass a valid Surface (e.g. au::HeadlessSurface) or use App().surface(...)."});
     }
     return make_window(std::move(surface), opts);
 }
 
 // ---- Surface 专属工厂：每个重载只认识自己 Surface 的选项，无被忽略的字段 ----
 
-#ifdef AURORA_BACKEND_HEADLESS
 auto create_window(const HeadlessOptions &opts) -> Result<std::unique_ptr<Window>> {
     auto surf = std::make_unique<HeadlessSurface>(opts.png_path, opts.size);
     return make_window(std::move(surf), opts);
 }
-#endif
 
 #ifdef AURORA_BACKEND_WIN32
 auto create_window(const Win32Options &opts) -> Result<std::unique_ptr<Window>> {
@@ -111,22 +148,21 @@ auto create_window(const Win32Options &opts) -> Result<std::unique_ptr<Window>> 
                                                opts.title, opts.style, true, opts.visibility);
         if (!gpu->is_available()) {
             // 强制 GPU 栅格：设备创建失败不静默降级，错误归属调用方（对齐 GpuD3D11 口径）。
-            return make_error(ErrorCode::RendererUnavailable,
-                              "create_window: RendererPreference::GpuWgpu requested but WgpuWin32Surface init failed.",
-                              "Use RendererPreference::Auto to fall back to D3D11/GDI presenters.",
-                              "aurora/window/window.h");
+            return make_error_raw(
+                ErrorCode::RendererUnavailable,
+                "create_window: RendererPreference::GpuWgpu requested but WgpuWin32Surface init failed.",
+                {.hint = "Use RendererPreference::Auto to fall back to D3D11/GDI presenters."});
         }
         return make_window(std::move(gpu), opts);
     }
 #else
     if (opts.renderer == RendererPreference::GpuWgpu) {
         // 未编译 wgpu 后端（或缺 Win32 宿主）：强制 GPU 栅格时报错（Auto 不会隐式选它）。
-        return make_error(
+        return make_error_raw(
             ErrorCode::RendererUnavailable,
             "create_window: RendererPreference::GpuWgpu requested but AURORA_BACKEND_GPU_WGPU (with Win32/X11 host) "
             "is not compiled in.",
-            "Rebuild with -DAURORA_BACKEND_GPU_WGPU=ON, or use RendererPreference::Auto/Software.",
-            "aurora/window/window.h");
+            {.hint = "Rebuild with -DAURORA_BACKEND_GPU_WGPU=ON, or use RendererPreference::Auto/Software."});
     }
 #endif
 #ifdef AURORA_BACKEND_D3D11
@@ -138,20 +174,19 @@ auto create_window(const Win32Options &opts) -> Result<std::unique_ptr<Window>> 
         }
         if (opts.renderer == RendererPreference::GpuD3D11) {
             // 强制 GPU：设备创建失败不静默降级，错误归属调用方。
-            return make_error(ErrorCode::RendererUnavailable,
-                              "create_window: RendererPreference::GpuD3D11 requested but D3D11 device init failed.",
-                              "Use RendererPreference::Auto to fall back to software GDI.", "aurora/window/window.h");
+            return make_error_raw(ErrorCode::RendererUnavailable,
+                                  "create_window: RendererPreference::GpuD3D11 requested but D3D11 device init failed.",
+                                  {.hint = "Use RendererPreference::Auto to fall back to software GDI."});
         }
         AURORA_LOG_INFO("window", "D3D11 device unavailable; falling back to software GDI presenter.");
     }
 #else
     if (opts.renderer == RendererPreference::GpuD3D11) {
         // 未编译 D3D11 后端：强制 GPU 时报错（Auto 静默走软件）。
-        return make_error(
+        return make_error_raw(
             ErrorCode::RendererUnavailable,
             "create_window: RendererPreference::GpuD3D11 requested but AURORA_BACKEND_D3D11 is not compiled in.",
-            "Rebuild with -DAURORA_BACKEND_D3D11=ON, or use RendererPreference::Auto/Software.",
-            "aurora/window/window.h");
+            {.hint = "Rebuild with -DAURORA_BACKEND_D3D11=ON, or use RendererPreference::Auto/Software."});
     }
 #endif
     auto surf = std::make_unique<Win32Surface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
@@ -169,10 +204,10 @@ auto create_window(const D3D11Options &opts) -> Result<std::unique_ptr<Window>> 
 }
 #endif
 
-#if defined(AURORA_BACKEND_GPU_WGPU) && \
-    (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND))
+#if defined(AURORA_BACKEND_GPU_WGPU) && (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || \
+                                         defined(AURORA_BACKEND_WAYLAND) || defined(AURORA_BACKEND_MACOS))
 auto create_window(const WgpuOptions &opts) -> Result<std::unique_ptr<Window>> {
-    // 宿主编译期择一：Win32 → X11 → Wayland（Linux 两宏并开时取 X11，经 XWayland 亦可跑；
+    // 宿主编译期择一：Win32 → X11 → macOS → Wayland（Linux 两宏并开时取 X11，经 XWayland 亦可跑；
     // 直达 Wayland 宿主走 create_window(WaylandOptions)+GpuWgpu 或本函数下方的运行期口径——
     // WindowOptions 侧由 create_native_window 按会话选择）。
 #ifdef AURORA_BACKEND_WIN32
@@ -182,6 +217,10 @@ auto create_window(const WgpuOptions &opts) -> Result<std::unique_ptr<Window>> {
 #elif defined(AURORA_BACKEND_X11)
     auto surf = std::make_unique<WgpuX11Surface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
                                                  opts.title, opts.style, opts.vsync, opts.visibility);
+#elif defined(AURORA_BACKEND_MACOS)
+    auto surf =
+        std::make_unique<WgpuMacOSSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
+                                           opts.title, opts.style, opts.vsync, opts.visibility);
 #else
     auto surf =
         std::make_unique<WgpuWaylandSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
@@ -189,11 +228,11 @@ auto create_window(const WgpuOptions &opts) -> Result<std::unique_ptr<Window>> {
 #endif
     if (!surf->is_available()) {
         // 专属工厂不静默降级为软件路径：初始化失败（无 DISPLAY/adapter/device/swapchain）归属调用方。
-        return make_error(ErrorCode::RendererUnavailable,
-                          "create_window(Wgpu): wgpu device/surface init failed (no adapter or native window?).",
-                          "Check GPU driver availability and display session, or use the platform software "
-                          "factory with RendererPreference::Auto/Software.",
-                          "aurora/window/wgpu_win32_surface.h");
+        return make_error_raw(
+            ErrorCode::RendererUnavailable,
+            "create_window(Wgpu): wgpu device/surface init failed (no adapter or native window?).",
+            {.hint = "Check GPU driver availability and display session, or use the platform software "
+                     "factory with RendererPreference::Auto/Software."});
     }
     return make_window(std::move(surf), opts);
 }
@@ -216,11 +255,10 @@ auto create_window(const GlfwOptions &opts) -> Result<std::unique_ptr<Window>> {
     try {
         surf = std::make_unique<GlfwSurface>(cfg);
     } catch (const std::runtime_error &e) {
-        return make_error(ErrorCode::PlatformUnavailable,
-                          std::string("create_window(Glfw): ") + e.what() + " (no display or OpenGL context?).",
-                          "Run inside a desktop session with an OpenGL-capable display, or fall back to "
-                          "create_window(HeadlessOptions).",
-                          "aurora/window/window.h");
+        return make_error_raw(ErrorCode::PlatformUnavailable,
+                              std::string("create_window(Glfw): ") + e.what() + " (no display or OpenGL context?).",
+                              {.hint = "Run inside a desktop session with an OpenGL-capable display, or fall back to "
+                                       "create_window(HeadlessOptions)."});
     }
     return make_window(std::move(surf), opts);
 }
@@ -236,31 +274,30 @@ auto create_window(const X11Options &opts) -> Result<std::unique_ptr<Window>> {
                                              opts.title, opts.style, true, opts.visibility);
         if (!gpu->is_available()) {
             // 强制 GPU 栅格：init 失败不静默降级，错误归属调用方。
-            return make_error(ErrorCode::RendererUnavailable,
-                              "create_window: RendererPreference::GpuWgpu requested but WgpuX11Surface init failed.",
-                              "Use RendererPreference::Auto to fall back to the XPutImage software presenter.",
-                              "aurora/window/window.h");
+            return make_error_raw(
+                ErrorCode::RendererUnavailable,
+                "create_window: RendererPreference::GpuWgpu requested but WgpuX11Surface init failed.",
+                {.hint = "Use RendererPreference::Auto to fall back to the XPutImage software presenter."});
         }
         return make_window(std::move(gpu), opts);
     }
 #else
     if (opts.renderer == RendererPreference::GpuWgpu) {
         // 未编译 wgpu 后端：强制 GPU 栅格时报错（Auto 不会隐式选它）。
-        return make_error(
+        return make_error_raw(
             ErrorCode::RendererUnavailable,
             "create_window: RendererPreference::GpuWgpu requested but AURORA_BACKEND_GPU_WGPU is not compiled in.",
-            "Rebuild with -DAURORA_BACKEND_GPU_WGPU=ON, or use RendererPreference::Auto/Software.",
-            "aurora/window/window.h");
+            {.hint = "Rebuild with -DAURORA_BACKEND_GPU_WGPU=ON, or use RendererPreference::Auto/Software."});
     }
 #endif
     auto surf = std::make_unique<X11Surface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
                                              opts.title, opts.style, opts.visibility);
     if (!surf->is_available()) {
         // 无 DISPLAY（纯 TTY/CI）或连接失败：不崩溃，错误归属调用方（AI 可枚举）。
-        return make_error(ErrorCode::PlatformUnavailable, "create_window(X11): cannot open X display (DISPLAY unset?).",
-                          "Run inside an X11/Wayland(XWayland) session, or fall back to "
-                          "create_window(HeadlessOptions).",
-                          "aurora/window/x11_surface.h");
+        return make_error_raw(ErrorCode::PlatformUnavailable,
+                              "create_window(X11): cannot open X display (DISPLAY unset?).",
+                              {.hint = "Run inside an X11/Wayland(XWayland) session, or fall back to "
+                                       "create_window(HeadlessOptions)."});
     }
     return make_window(std::move(surf), opts);
 }
@@ -276,33 +313,30 @@ auto create_window(const WaylandOptions &opts) -> Result<std::unique_ptr<Window>
                                                  opts.title, opts.style, true, opts.visibility);
         if (!gpu->is_available()) {
             // 强制 GPU 栅格：init 失败不静默降级，错误归属调用方。
-            return make_error(
+            return make_error_raw(
                 ErrorCode::RendererUnavailable,
                 "create_window: RendererPreference::GpuWgpu requested but WgpuWaylandSurface init failed.",
-                "Use RendererPreference::Auto to fall back to the wl_shm software presenter.",
-                "aurora/window/window.h");
+                {.hint = "Use RendererPreference::Auto to fall back to the wl_shm software presenter."});
         }
         return make_window(std::move(gpu), opts);
     }
 #else
     if (opts.renderer == RendererPreference::GpuWgpu) {
         // 未编译 wgpu 后端：强制 GPU 栅格时报错（Auto 不会隐式选它）。
-        return make_error(
+        return make_error_raw(
             ErrorCode::RendererUnavailable,
             "create_window: RendererPreference::GpuWgpu requested but AURORA_BACKEND_GPU_WGPU is not compiled in.",
-            "Rebuild with -DAURORA_BACKEND_GPU_WGPU=ON, or use RendererPreference::Auto/Software.",
-            "aurora/window/window.h");
+            {.hint = "Rebuild with -DAURORA_BACKEND_GPU_WGPU=ON, or use RendererPreference::Auto/Software."});
     }
 #endif
     auto surf = std::make_unique<WaylandSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
                                                  opts.title, opts.style, opts.visibility);
     if (!surf->is_available()) {
         // 无 WAYLAND_DISPLAY（纯 TTY/X11 会话/CI）或连接失败：不崩溃，错误归属调用方（AI 可枚举）。
-        return make_error(ErrorCode::PlatformUnavailable,
-                          "create_window(Wayland): cannot connect to Wayland compositor (WAYLAND_DISPLAY unset?).",
-                          "Run inside a Wayland session, or fall back to create_window(X11Options) / "
-                          "create_window(HeadlessOptions).",
-                          "aurora/window/wayland_surface.h");
+        return make_error_raw(ErrorCode::PlatformUnavailable,
+                              "create_window(Wayland): cannot connect to Wayland compositor (WAYLAND_DISPLAY unset?).",
+                              {.hint = "Run inside a Wayland session, or fall back to create_window(X11Options) / "
+                                       "create_window(HeadlessOptions)."});
     }
     return make_window(std::move(surf), opts);
 }
@@ -310,6 +344,30 @@ auto create_window(const WaylandOptions &opts) -> Result<std::unique_ptr<Window>
 
 #ifdef AURORA_BACKEND_MACOS
 auto create_window(const MacOSOptions &opts) -> Result<std::unique_ptr<Window>> {
+#ifdef AURORA_BACKEND_GPU_WGPU
+    if (opts.renderer == RendererPreference::GpuWgpu) {
+        // wgpu GPU 栅格路径（AppKit 宿主）：Auto 不隐式选择本路径，仅显式强制时启用（X11/Wayland 同口径）。
+        auto gpu =
+            std::make_unique<WgpuMacOSSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
+                                               opts.title, opts.style, true, opts.visibility);
+        if (!gpu->is_available()) {
+            // 强制 GPU 栅格：init 失败不静默降级，错误归属调用方。
+            return make_error_raw(
+                ErrorCode::RendererUnavailable,
+                "create_window: RendererPreference::GpuWgpu requested but WgpuMacOSSurface init failed.",
+                {.hint = "Use RendererPreference::Auto to fall back to the CGImage software presenter."});
+        }
+        return make_window(std::move(gpu), opts);
+    }
+#else
+    if (opts.renderer == RendererPreference::GpuWgpu) {
+        // 未编译 wgpu 后端：强制 GPU 栅格时报错（Auto 不会隐式选它）。
+        return make_error_raw(
+            ErrorCode::RendererUnavailable,
+            "create_window: RendererPreference::GpuWgpu requested but AURORA_BACKEND_GPU_WGPU is not compiled in.",
+            {.hint = "Rebuild with -DAURORA_BACKEND_GPU_WGPU=ON, or use RendererPreference::Auto/Software."});
+    }
+#endif
     auto surf = std::make_unique<MacOSSurface>(static_cast<int>(opts.size.width), static_cast<int>(opts.size.height),
                                                opts.title, opts.style, opts.visibility);
     return make_window(std::move(surf), opts);
@@ -361,15 +419,9 @@ auto create_native_window(const WindowOptions &opts) -> Result<std::unique_ptr<W
         return r;
     }
 #endif
-#ifdef AURORA_BACKEND_HEADLESS
     // 真实显示不可用（无 DISPLAY/WAYLAND_DISPLAY 的 CI/SSH 环境）：降级内存帧缓冲，demo/工具仍可跑通。
     AURORA_LOG_WARN("window", "create_native_window: no display available; falling back to HeadlessSurface.");
     return create_window(HeadlessOptions{opts});
-#else
-    return make_error(ErrorCode::PlatformUnavailable,
-                      "create_native_window: display unavailable and no Headless fallback.",
-                      "Run inside an X11/Wayland session.", "aurora/window/window.h");
-#endif
 #elif defined(AURORA_BACKEND_MACOS)
     return create_window(MacOSOptions{opts});
 #elif defined(AURORA_BACKEND_WASM)
@@ -378,14 +430,9 @@ auto create_native_window(const WindowOptions &opts) -> Result<std::unique_ptr<W
     return create_window(Win32Options{opts});
 #elif defined(AURORA_BACKEND_GLFW)
     return create_window(GlfwOptions{opts});
-#elif defined(AURORA_BACKEND_HEADLESS)
-    return create_window(HeadlessOptions{opts});
 #else
-    (void)opts;
-    return make_error(ErrorCode::PlatformUnavailable, "create_native_window: no built-in Surface backend compiled in.",
-                      "Inject a custom Surface via "
-                      "create_window(std::unique_ptr<Surface>, WindowOptions).",
-                      "aurora/window/window.h");
+    // 无头后端恒编入：无真实显示后端时回退内存帧缓冲，不需要条件编译。
+    return create_window(HeadlessOptions{opts});
 #endif
 }
 
@@ -405,11 +452,8 @@ auto auto_detect_surface() -> SurfaceKind {
     return SurfaceKind::Win32;
 #elif defined(AURORA_BACKEND_GLFW)
     return SurfaceKind::Glfw;
-#elif defined(AURORA_BACKEND_HEADLESS)
-    return SurfaceKind::Headless;
 #else
-    // 极端：所有内置 Surface 均被剪裁。枚举值仍合法（API 稳定），但 create_window 会返回
-    // Error；调用方应改用自定义 Surface 注入路径（Application(Scene,unique_ptr<Surface>) 等）。
+    // 无真实显示后端：无头后端恒编入，返回其枚举值（API 稳定）。
     return SurfaceKind::Headless;
 #endif
 }

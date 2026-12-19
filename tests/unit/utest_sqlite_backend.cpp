@@ -234,7 +234,7 @@ AURORA_TEST_CASE(transaction_rolls_back_on_error) {
     auto be = memory_backend();
     AURORA_TEST_REQUIRE(be.put_record("keep", make_json_record("keep", testing::json_obj({{"v", 0}}))));
 
-    const aurora::Error boom = aurora::make_error(ErrorCode::StorageIoError, "boom");
+    const aurora::Error boom = aurora::make_error_raw(ErrorCode::StorageIoError, "boom");
     const auto r = be.transaction([&](aus::StorageBackend &tx) -> aurora::Result<void> {
         if (auto e = tx.put_record("dirty", make_json_record("dirty", testing::json_obj({{"v", 1}}))); !e) {
             return e;
@@ -267,7 +267,7 @@ AURORA_TEST_CASE(nested_transaction_joins_outer) {
             if (auto e = inner.put_record("inner1", make_json_record("inner1", testing::json_obj({{"v", 1}}))); !e) {
                 return e;
             }
-            return aurora::Result<void>{aurora::make_error(ErrorCode::StorageIoError, "inner abort")};
+            return aurora::Result<void>{aurora::make_error_raw(ErrorCode::StorageIoError, "inner abort")};
         });
         return outer.put_record("outer2", make_json_record("outer2", testing::json_obj({{"v", 2}})));
     });

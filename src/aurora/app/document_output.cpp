@@ -46,18 +46,18 @@ constexpr double AURORA_DP_PER_MM = 96.0 / 25.4;
 /// @brief 纸张描述校验：尺寸 / 边距 / DPI 合法，且内容区为正。
 [[nodiscard]] auto validate_spec(const PageSpec &spec) -> Result<void> {
     if (!(spec.width_mm > 0.0) || !(spec.height_mm > 0.0)) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "document-output: page size must be positive");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "document-output: page size must be positive");
     }
     if (spec.dpi <= 0) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "document-output: dpi must be positive");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "document-output: dpi must be positive");
     }
     const auto &m = spec.margins;
     if (m.top_mm < 0.0 || m.right_mm < 0.0 || m.bottom_mm < 0.0 || m.left_mm < 0.0) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "document-output: page margins must not be negative");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "document-output: page margins must not be negative");
     }
     if (!(spec.width_mm - m.left_mm - m.right_mm > 0.0) || !(spec.height_mm - m.top_mm - m.bottom_mm > 0.0)) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "document-output: page margins leave no printable content area");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "document-output: page margins leave no printable content area");
     }
     return Result<void>{};
 }
@@ -128,8 +128,8 @@ auto page_content_raster(const PageSpec &spec) -> Result<PageRaster> {
     const auto width_dp = static_cast<int>(std::lround(content_width_mm * AURORA_DP_PER_MM));
     const auto height_dp = static_cast<int>(std::lround(content_height_mm * AURORA_DP_PER_MM));
     if (width_dp <= 0 || height_dp <= 0) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "document-output: content area is smaller than one logical pixel");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "document-output: content area is smaller than one logical pixel");
     }
     Painter painter;
     const auto scale = static_cast<float>(spec.dpi) / 96.0F;
@@ -147,10 +147,10 @@ auto page_content_raster(const PageSpec &spec) -> Result<PageRaster> {
 auto export_pdf(const std::string &path, const PageSpec &spec, std::size_t page_count, const PageDrawer &draw)
     -> Result<void> {
     if (page_count == 0) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "document-output: page_count must be at least 1");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "document-output: page_count must be at least 1");
     }
     if (!draw) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "document-output: page drawer is empty");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "document-output: page drawer is empty");
     }
     auto raster = page_content_raster(spec);
     if (!raster) {
@@ -172,8 +172,8 @@ auto export_pdf(const std::string &path, const PageSpec &spec, std::size_t page_
         draw(index, painter);
         const auto frame = painter.to_image();
         if (frame.width != page.width_px || frame.height != page.height_px) {
-            return make_error(ErrorCode::GeneralInvalidArgument,
-                              "document-output: painter frame size drifted from the page raster spec");
+            return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                  "document-output: painter frame size drifted from the page raster spec");
         }
         render::detail::PdfImagePage pdf_page;
         pdf_page.pixel_width = frame.width;
@@ -231,7 +231,7 @@ PrintSession::~PrintSession() { abort(); }
 
 auto PrintSession::open(std::string_view target_id, const PageSpec &spec) -> Result<PrintSession> {
     if (target_id.empty()) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "document-output: print target id is empty");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "document-output: print target id is empty");
     }
     auto raster = page_content_raster(spec);
     if (!raster) {
@@ -256,15 +256,15 @@ auto PrintSession::open(std::string_view target_id, const PageSpec &spec) -> Res
 
 auto PrintSession::submit_page(const Image &page) -> Result<void> {
     if (impl_ == nullptr || !impl_->open) {
-        return make_error(ErrorCode::PrintSessionFailed, "document-output: print session is not open");
+        return make_error_raw(ErrorCode::PrintSessionFailed, "document-output: print session is not open");
     }
     if (page.width != impl_->raster.width_px || page.height != impl_->raster.height_px) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "document-output: page image does not match the page raster size");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "document-output: page image does not match the page raster size");
     }
     if (page.pixels.size() != static_cast<std::size_t>(page.width) * static_cast<std::size_t>(page.height) * 4U) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "document-output: page image is not RGBA8 (pixels size mismatch)");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "document-output: page image is not RGBA8 (pixels size mismatch)");
     }
     return impl_->backend->submit_page(composite_to_opaque(page, spec_.background));
 }

@@ -150,7 +150,7 @@ auto connect_stream(std::uint16_t port) -> StreamTransport {
         if (result) {
             log.stream = std::move(result.value());
         } else {
-            log.code = result.error().code;
+            log.code = result.error().code();
         }
         ++log.calls;
     });
@@ -176,7 +176,7 @@ auto start_handshake(StreamTransport &&stream, std::string_view server_name, con
         if (result) {
             log.transport = std::move(result.value());
         } else {
-            log.code = result.error().code;
+            log.code = result.error().code();
             log.message = result.error().message;
         }
         ++log.calls;
@@ -227,7 +227,7 @@ auto write_through(TlsTransport &channel, TransferLog &log, std::string_view pay
             log.written.store(result.value());
         } else {
             log.write_failed = true;
-            log.write_code = result.error().code;
+            log.write_code = result.error().code();
         }
         ++log.writes;
     });
@@ -253,7 +253,7 @@ auto read_once(TlsTransport &channel, TransferLog &log, std::size_t bytes) -> st
             }
         } else {
             log.read_failed = true;
-            log.read_code = result.error().code;
+            log.read_code = result.error().code();
             log.read_message = result.error().message;
             slot.clear();
         }
@@ -428,7 +428,7 @@ AURORA_TEST_CASE(invalid_inputs_are_decided_before_any_backend) {
         TlsTransport::handshake(StreamTransport{}, item.server_name, item.context, Cancellation{}, [&log](auto result) {
             log.ok = result.ok();
             if (!result) {
-                log.code = result.error().code;
+                log.code = result.error().code();
             }
             ++log.calls;
         });
@@ -458,7 +458,7 @@ AURORA_TEST_CASE(absent_backend_reports_engine_unavailable) {
     TlsTransport::handshake(StreamTransport{}, "localhost", TlsContext{}, Cancellation{}, [&log](auto result) {
         log.ok = result.ok();
         if (!result) {
-            log.code = result.error().code;
+            log.code = result.error().code();
         }
         ++log.calls;
     });
@@ -485,7 +485,7 @@ AURORA_TEST_CASE(designated_unknown_backend_fails_exactly_once_without_falling_b
     TlsTransport::handshake(StreamTransport{}, "localhost", context, Cancellation{}, [&log](auto result) {
         log.ok = result.ok();
         if (!result) {
-            log.code = result.error().code;
+            log.code = result.error().code();
             log.message = result.error().message;
         }
         ++log.calls;
@@ -518,7 +518,7 @@ AURORA_TEST_CASE(channel_names_the_backend_that_served_it) {
     channel.close();
     const auto after_close = channel.backend();
     AURORA_TEST_CHECK_FALSE(after_close.ok());
-    AURORA_TEST_CHECK_EQ(after_close.error().code, std::string{"net-socket-failed"});
+    AURORA_TEST_CHECK_EQ(after_close.error().code(), std::string{"net-socket-failed"});
 }
 
 // 共存装配的实证：表面里每一条腿都要各自完成一次真握手。只测缺省那条的话，另一枚腿的「编得进来却走
@@ -574,7 +574,7 @@ AURORA_TEST_CASE(handshake_establishes_channel_and_summarizes_peer) {
     // 未宣告 ALPN 时 negotiated_alpn() 落形态冲突而不是空串：空串会被读成「协商出一个空协议」。
     const auto alpn = channel.negotiated_alpn();
     AURORA_TEST_CHECK_FALSE(alpn.ok());
-    AURORA_TEST_CHECK_EQ(alpn.error().code, std::string{"net-option-conflict"});
+    AURORA_TEST_CHECK_EQ(alpn.error().code(), std::string{"net-option-conflict"});
 
     channel.close();
     AURORA_TEST_CHECK_FALSE(channel.is_open());
@@ -871,9 +871,9 @@ AURORA_TEST_CASE(alpn_reports_the_negotiated_identifier) {
     auto channel = expect_open(connect_stream(peer.port()), "localhost", context);
     const auto negotiated = channel.negotiated_alpn();
     // 附带原因文本时不得无条件取 `error()`：成功态上的它是一次 `std::get` 越界，会把断言变成异常。
-    AURORA_TEST_REQUIRE_MSG(negotiated.ok(), negotiated.ok()
-                                                 ? "alpn negotiated: " + negotiated.value()
-                                                 : "alpn was offered but not reported: " + negotiated.error().code);
+    AURORA_TEST_REQUIRE_MSG(negotiated.ok(), negotiated.ok() ? "alpn negotiated: " + negotiated.value()
+                                                             : "alpn was offered but not reported: " +
+                                                                   std::string{negotiated.error().code()});
     AURORA_TEST_CHECK_EQ(negotiated.value(), std::string{"http/1.1"});
     channel.close();
 }
@@ -894,7 +894,7 @@ AURORA_TEST_CASE(alpn_without_overlap_is_reported_as_shape_mismatch) {
     }
     const auto negotiated = log.transport.negotiated_alpn();
     AURORA_TEST_CHECK_FALSE(negotiated.ok());
-    AURORA_TEST_CHECK_EQ(negotiated.error().code, std::string{"net-option-conflict"});
+    AURORA_TEST_CHECK_EQ(negotiated.error().code(), std::string{"net-option-conflict"});
     log.transport.close();
 }
 
@@ -937,7 +937,7 @@ AURORA_TEST_CASE(close_is_idempotent_and_leaves_nothing_to_wait_for) {
     channel.read(std::span<char>{log.buffers.back()}, [&log](const auto &result) {
         if (!result) {
             log.read_failed = true;
-            log.read_code = result.error().code;
+            log.read_code = result.error().code();
             log.read_message = result.error().message;
         }
         ++log.reads;
@@ -947,7 +947,7 @@ AURORA_TEST_CASE(close_is_idempotent_and_leaves_nothing_to_wait_for) {
 
     const auto summary = channel.peer_certificate();
     AURORA_TEST_CHECK_FALSE(summary.ok());
-    AURORA_TEST_CHECK_EQ(summary.error().code, std::string{"net-socket-failed"});
+    AURORA_TEST_CHECK_EQ(summary.error().code(), std::string{"net-socket-failed"});
 }
 
 AURORA_TEST_CASE(peer_process_disappearance_settles_a_pending_read) {
@@ -966,7 +966,7 @@ AURORA_TEST_CASE(peer_process_disappearance_settles_a_pending_read) {
             log.read_bytes.store(result.value());
         } else {
             log.read_failed = true;
-            log.read_code = result.error().code;
+            log.read_code = result.error().code();
             log.read_message = result.error().message;
         }
         ++log.reads;
@@ -1126,7 +1126,7 @@ AURORA_TEST_CASE(a_pem_identity_whose_key_is_from_another_pair_is_refused) {
     TlsTransport::handshake(StreamTransport{}, "localhost", context, Cancellation{}, [&mismatched](auto result) {
         mismatched.ok = result.ok();
         if (!result) {
-            mismatched.code = result.error().code;
+            mismatched.code = result.error().code();
             mismatched.message = result.error().message;
         }
         ++mismatched.calls;
@@ -1163,7 +1163,7 @@ AURORA_TEST_CASE(a_pem_client_identity_without_a_certificate_is_refused) {
     TlsTransport::handshake(StreamTransport{}, "localhost", context, Cancellation{}, [&refused](auto result) {
         refused.ok = result.ok();
         if (!result) {
-            refused.code = result.error().code;
+            refused.code = result.error().code();
             refused.message = result.error().message;
         }
         ++refused.calls;

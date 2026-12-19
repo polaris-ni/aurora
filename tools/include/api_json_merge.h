@@ -52,12 +52,20 @@ inline auto merge_api_json_section(const std::string &path, const std::string &s
     doc.set(section, value);
     {
         const auto dumped = json::dump(doc, {.indent = 2});
-        std::ofstream out(path, std::ios::binary);
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
         if (!out) {
             report("cannot write " + path);
             return false;
         }
         out << (dumped.ok() ? dumped.value() : std::string{}) << "\n";
+        // ofstream 在析构/close 时才把缓冲刷盘；flush 失败（典型：磁盘满，gcov 构建产物
+        // 极重）只能从 close 后的流状态看出——不查就会留下静默截断的半截文件，下游解析
+        // 才炸出「unterminated string」，与真实根因隔着好几步。必须显式 close 并核对。
+        out.close();
+        if (out.fail()) {
+            report("write failed for " + path + " (stream bad after close; disk full?)");
+            return false;
+        }
     }
     return true;
 }

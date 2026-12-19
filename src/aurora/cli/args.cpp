@@ -584,12 +584,9 @@ class Parser {
                 candidates.push_back(sub.name);
             }
             const std::string guess = closest_candidate(name, candidates);
-            auto error = make_error(ErrorCode::CliUnknownOption,
-                                    ErrorParams{{"option", display_long(name)}, {"command", command_display()}});
-            if (!guess.empty()) {
-                error.suggestion = "Did you mean " + display_long(guess) + "?";
-            }
-            return error;
+            return make_error(ErrorCode::CliUnknownOption,
+                              ErrorParams{{"option", display_long(name)}, {"command", command_display()}},
+                              guess.empty() ? std::string{} : "Did you mean " + display_long(guess) + "?");
         }
         if (inline_value) {
             return store(*spec, body.substr(equals + 1));
@@ -620,12 +617,9 @@ class Parser {
                     }
                 }
                 const std::string guess = closest_candidate(std::string_view{&letter, 1}, candidates);
-                auto error = make_error(ErrorCode::CliUnknownOption, ErrorParams{{"option", std::string{'-', letter}},
-                                                                                 {"command", command_display()}});
-                if (!guess.empty()) {
-                    error.suggestion = "Did you mean -" + guess + "?";
-                }
-                return error;
+                return make_error(ErrorCode::CliUnknownOption,
+                                  ErrorParams{{"option", std::string{'-', letter}}, {"command", command_display()}},
+                                  guess.empty() ? std::string{} : "Did you mean -" + guess + "?");
             }
             const std::string_view remainder = body.substr(i + 1);
             const bool takes_no_value = (spec->kind == ValueKind::Bool) || spec->arity.max == 0;
@@ -744,10 +738,8 @@ class Parser {
         const std::string option = display_long(spec.long_name);
         if (!spec.choices.empty() &&
             std::find(spec.choices.begin(), spec.choices.end(), value.raw_text()) == spec.choices.end()) {
-            auto error =
-                make_error(ErrorCode::CliChoiceInvalid, ErrorParams{{"option", option}, {"value", value.raw_text()}});
-            error.suggestion = "Allowed values: " + join_comma(spec.choices);
-            return error;
+            return make_error(ErrorCode::CliChoiceInvalid, ErrorParams{{"option", option}, {"value", value.raw_text()}},
+                              "Allowed values: " + join_comma(spec.choices));
         }
         if (!spec.minimum && !spec.maximum) {
             return std::nullopt;
@@ -787,11 +779,10 @@ class Parser {
                     candidates.push_back(child.name);
                 }
                 const std::string guess = closest_candidate(token, candidates);
-                auto error = make_error(ErrorCode::CliUnknownSubcommand, ErrorParams{{"subcommand", std::string{token}},
-                                                                                     {"command", command_display()}});
-                error.suggestion =
-                    guess.empty() ? ("Available: " + join_comma(candidates)) : ("Did you mean " + guess + "?");
-                return error;
+                return make_error(
+                    ErrorCode::CliUnknownSubcommand,
+                    ErrorParams{{"subcommand", std::string{token}}, {"command", command_display()}},
+                    guess.empty() ? ("Available: " + join_comma(candidates)) : ("Did you mean " + guess + "?"));
             }
             return make_error(ErrorCode::CliTooManyPositionals,
                               ErrorParams{{"command", command_display()}, {"value", std::string{token}}});
@@ -819,10 +810,9 @@ class Parser {
         }
         if (!slot->choices.empty() &&
             std::find(slot->choices.begin(), slot->choices.end(), token) == slot->choices.end()) {
-            auto error = make_error(ErrorCode::CliChoiceInvalid,
-                                    ErrorParams{{"option", slot->name}, {"value", std::string{token}}});
-            error.suggestion = "Allowed values: " + join_comma(slot->choices);
-            return error;
+            return make_error(ErrorCode::CliChoiceInvalid,
+                              ErrorParams{{"option", slot->name}, {"value", std::string{token}}},
+                              "Allowed values: " + join_comma(slot->choices));
         }
         level.positionals.push_back(converted.value());
         ++level.positional_cursor;

@@ -91,20 +91,22 @@ auto deflate_zlib_store(std::span<const std::uint8_t> input) -> std::vector<std:
 auto build_pdf(double page_width_pt, double page_height_pt, const std::vector<PdfImagePage> &pages)
     -> Result<std::vector<std::uint8_t>> {
     if (pages.empty()) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "pdf: at least one page is required");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "pdf: at least one page is required");
     }
     if (!(page_width_pt > 0.0) || !(page_height_pt > 0.0)) {
-        return make_error(ErrorCode::GeneralInvalidArgument, "pdf: page size must be positive");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument, "pdf: page size must be positive");
     }
     for (const auto &page : pages) {
         if (page.pixel_width <= 0 || page.pixel_height <= 0 || !(page.place_width_pt > 0.0) ||
             !(page.place_height_pt > 0.0)) {
-            return make_error(ErrorCode::GeneralInvalidArgument, "pdf: page raster or placement size must be positive");
+            return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                  "pdf: page raster or placement size must be positive");
         }
         const auto expected =
             static_cast<std::size_t>(page.pixel_width) * static_cast<std::size_t>(page.pixel_height) * 3U;
         if (page.rgb.size() != expected) {
-            return make_error(ErrorCode::IOImageEncodeFailed, "pdf: page raster length does not match width*height*3");
+            return make_error_raw(ErrorCode::IOImageEncodeFailed,
+                                  "pdf: page raster length does not match width*height*3");
         }
     }
 

@@ -402,8 +402,8 @@ auto main(int argc, char *argv[]) -> int {  // NOLINT(bugprone-exception-escape)
     const auto parsed = cli::parse(spec, argc, argv);
     if (!parsed) {
         std::string detail = parsed.error().message;  // 用法错误：回显 token + 命令名
-        if (!parsed.error().suggestion.empty()) {
-            detail += " — " + parsed.error().suggestion;  // 如 "Did you mean --width?"
+        if (!parsed.error().hint().empty()) {
+            detail += " — " + std::string{parsed.error().hint()};  // 如 "Did you mean --width?"
         }
         AURORA_LOG_ERROR("cli", detail);
         AURORA_LOG_ERROR("cli", "Run 'aurora_cli --help' for the command list.");

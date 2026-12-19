@@ -40,47 +40,75 @@
 #     OpenSSL 仍不内置，由 provider 提供方自负许可证。
 # ============================================================
 
-# 系统栈腿的缺省值取决于平台，而 `option()` 的初值只能是一个展开后的常量：先算常量再交进去。
-if (WIN32 OR APPLE)
+# 系统栈腿的缺省值取决于平台（平台类开关）；显式 -D 仍优先。
+if (WIN32)
     set(_aurora_tls_system_default ON)
+    set(_aurora_tls_system_reason "platform: WIN32 (Schannel)")
+elseif (APPLE)
+    set(_aurora_tls_system_default ON)
+    set(_aurora_tls_system_reason "platform: APPLE (SecureTransport)")
 else ()
     set(_aurora_tls_system_default OFF)
+    set(_aurora_tls_system_reason "platform: no drivable system TLS stack (use providers or bundled mbedTLS)")
 endif ()
-option(AURORA_ENABLE_NET_TLS_SYSTEM
-       "Compile the platform's system TLS stack (Schannel on Windows, SecureTransport on macOS) as a backend"
-       ${_aurora_tls_system_default})
+aurora_option(AURORA_ENABLE_NET_TLS_SYSTEM
+        "Compile the platform's system TLS stack (Schannel on Windows, SecureTransport on macOS) as a backend"
+        ${_aurora_tls_system_default} REASON "${_aurora_tls_system_reason}")
 unset(_aurora_tls_system_default)
+unset(_aurora_tls_system_reason)
 
 set(AURORA_NET_TLS_PROVIDERS "" CACHE STRING
     "TLS providers as a ';'- or ','-separated list of <static|shared>:<prefix> values (prefix = install root with include/ and lib/)")
 
 # mbedTLS 的构建方式：仓库内置源码构建（`third_party/mbedtls`，与 GLFW / SQLite 同口径——源码进仓库、
-# 断网可构建、版本确定、不改上游），不再作为 provider 安装根传入。缺省 OFF；置 ON 即编译并链接
-# `third_party/mbedtls`。provider 列表（`AURORA_NET_TLS_PROVIDERS`）自此只承载 OpenSSL。
-option(AURORA_ENABLE_NET_TLS_MBEDTLS "Build the bundled mbedTLS TLS backend from third_party/mbedtls (offline source build)" OFF)
+# 断网可构建、版本确定、不改上游），不再作为 provider 安装根传入。provider 列表
+# （`AURORA_NET_TLS_PROVIDERS`）自此只承载 OpenSSL。
+# 默认值 = 「本平台**没有**可驱动的系统 TLS 栈」且内置源码在库：Linux / 其它 POSIX 腿缺了它就没有
+# 任何内置 TLS 引擎（`capabilities().tls` 为 false），正是它该默认在场的场景；Windows / macOS 的
+# 系统栈（Schannel / SecureTransport）已默认开，再编一套只是白付构建时间——且实测 Windows +
+# vanilla clang 下 mbedTLS 自带 CMake 会注入 MSVC 风格旗标（`/W3 /utf-8 /WX`）而 clang 不认，
+# 该组合根本编不过（CI 的 Windows 腿也从不开启它）。显式 -D 仍优先。
+set(_aurora_mbedtls_default OFF)
+set(_aurora_mbedtls_reason "platform already has a system TLS stack (Schannel / SecureTransport), on by default")
+if (NOT (WIN32 OR APPLE))
+    if (EXISTS "${AURORA_SOURCE_DIR}/third_party/mbedtls/CMakeLists.txt")
+        set(_aurora_mbedtls_default ON)
+        set(_aurora_mbedtls_reason "no drivable system TLS stack here, third_party/mbedtls sources present")
+    else ()
+        set(_aurora_mbedtls_reason "third_party/mbedtls sources missing")
+    endif ()
+endif ()
+aurora_option(AURORA_ENABLE_NET_TLS_MBEDTLS
+        "Build the bundled mbedTLS TLS backend from third_party/mbedtls (offline source build)"
+        ${_aurora_mbedtls_default} REASON "${_aurora_mbedtls_reason}")
+unset(_aurora_mbedtls_default)
+unset(_aurora_mbedtls_reason)
 
 # ---- 系统栈腿 ----
 # Linux / 其它 POSIX 腿**没有可驱动的系统 TLS 栈**：那里的缺省就是不开，运行期由注册表回答
 # `capabilities().tls == false`（除非开 `AURORA_ENABLE_NET_TLS_MBEDTLS`、给 OpenSSL provider 或注入自研后端），
 # 不存在退回明文的通路。
-set(_aurora_tls_system_macro "")
+# 系统栈引擎按平台决定（Schannel / SecureTransport），但注入的宏只有一枚
+# `AURORA_ENABLE_NET_TLS_SYSTEM`（与开关同名，SCOPE PRIVATE）——TU 门控再用规范化平台宏
+# `AURORA_PLATFORM_WINDOWS` / `AURORA_PLATFORM_MACOS` 分发到具体引擎实现。
+set(_aurora_tls_system_engine "")
 if (WIN32)
-    set(_aurora_tls_system_macro "AURORA_ENABLE_NET_TLS_SCHANNEL")
+    set(_aurora_tls_system_engine "Schannel")
 elseif (APPLE)
-    set(_aurora_tls_system_macro "AURORA_ENABLE_NET_TLS_SECURE_TRANSPORT")
+    set(_aurora_tls_system_engine "SecureTransport")
 endif ()
 
 if (AURORA_ENABLE_NET_TLS_SYSTEM)
-    if (NOT _aurora_tls_system_macro)
+    if (NOT _aurora_tls_system_engine)
         # 显式在不支持的平台上打开系统栈是拼错了平台，而不是「想要但没有」：静默无后端会把一次配置
         # 错误伪装成一次成功的构建。
-        message(FATAL_ERROR
+        aurora_error(
                 "AURORA_ENABLE_NET_TLS_SYSTEM=ON requires a platform with a system TLS stack that Aurora drives "
                 "(WIN32 or APPLE); on this platform use AURORA_NET_TLS_PROVIDERS=<static|shared>:<prefix> "
                 "instead, or turn the switch off.")
     endif ()
-    aurora_define_feature(${_aurora_tls_system_macro} SCOPE PRIVATE)
-    aurora_log("TLS backend: system stack (${_aurora_tls_system_macro})")
+    aurora_define_feature(AURORA_ENABLE_NET_TLS_SYSTEM SCOPE PRIVATE)
+    aurora_log("TLS backend: system stack (${_aurora_tls_system_engine})")
 else ()
     aurora_log("TLS backend: system stack disabled (AURORA_ENABLE_NET_TLS_SYSTEM=OFF)")
 endif ()
@@ -96,7 +124,7 @@ foreach (_aurora_tls_entry IN LISTS _aurora_tls_entries)
     # 分隔符只按第一个冒号切分：Windows 安装根可能带盘符冒号（C:\openssl）。
     string(FIND "${_aurora_tls_entry}" ":" _aurora_tls_colon)
     if (_aurora_tls_colon LESS 0)
-        message(FATAL_ERROR
+        aurora_error(
                 "AURORA_NET_TLS_PROVIDERS entries must be <static|shared>:<prefix>, got '${_aurora_tls_entry}' "
                 "(no ':' separator; e.g. static:/opt/mbedtls)")
     endif ()
@@ -105,18 +133,18 @@ foreach (_aurora_tls_entry IN LISTS _aurora_tls_entries)
     string(SUBSTRING "${_aurora_tls_entry}" ${_aurora_tls_rest} -1 _aurora_tls_prefix)
 
     if (NOT _aurora_tls_linkage STREQUAL "static" AND NOT _aurora_tls_linkage STREQUAL "shared")
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider linkage must be 'static' or 'shared', got '${_aurora_tls_linkage}' "
                 "(full entry: '${_aurora_tls_entry}')")
     endif ()
     if (_aurora_tls_prefix STREQUAL "")
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider entry needs an install root after the colon, got '${_aurora_tls_entry}' "
                 "(expected <static|shared>:<prefix> with <prefix>/include and <prefix>/lib)")
     endif ()
     file(TO_CMAKE_PATH "${_aurora_tls_prefix}" _aurora_tls_prefix)
     if (NOT IS_DIRECTORY "${_aurora_tls_prefix}/include")
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider prefix '${_aurora_tls_prefix}' has no include/ directory "
                 "(checked: ${_aurora_tls_prefix}/include). Only an install root is accepted.")
     endif ()
@@ -133,19 +161,19 @@ foreach (_aurora_tls_entry IN LISTS _aurora_tls_entries)
         endif ()
     elseif (EXISTS "${_aurora_tls_prefix}/include/mbedtls/ssl.h")
         # 只探到 mbedTLS 头：多半是旧「把 mbedTLS 当 provider」的写法。不静默降级——点名新入口。
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider prefix '${_aurora_tls_prefix}' offers only mbedTLS, but mbedTLS is no longer a "
                 "provider — it is built from the bundled source. Drop this entry from AURORA_NET_TLS_PROVIDERS "
                 "(the list now takes OpenSSL install roots only) and set -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON instead.")
     else ()
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider prefix '${_aurora_tls_prefix}' offers no OpenSSL: checked "
                 "${_aurora_tls_header_openssl}. AURORA_NET_TLS_PROVIDERS now accepts only OpenSSL install roots "
                 "(mbedTLS is bundled via -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON). Pass the install root (not include/ "
                 "itself), or drop the entry to use the system stack.")
     endif ()
     if (_aurora_tls_kind IN_LIST _aurora_tls_seen_kinds)
-        message(FATAL_ERROR
+        aurora_error(
                 "Two TLS providers resolve to the same backend kind '${_aurora_tls_kind}'. A provider list "
                 "selects *which stacks exist*, not which installation a given link line uses, so two roots of "
                 "one kind have no distinguishable meaning. Keep one ${_aurora_tls_kind} root "
@@ -177,7 +205,7 @@ foreach (_aurora_tls_entry IN LISTS _aurora_tls_entries)
     # Windows 上的 OpenSSL DLL 名不带 "openssl"（vcpkg 是 `libssl-3-x64.dll`），glob 按库名取。
     set(_aurora_tls_dll_glob "*ssl*.dll")
     if (NOT _aurora_tls_ssl_lib OR NOT _aurora_tls_crypto_lib)
-        message(FATAL_ERROR
+        aurora_error(
                 "TLS provider '${_aurora_tls_kind}' has its headers under ${_aurora_tls_prefix}/include but its "
                 "libraries are missing in ${_aurora_tls_hints} "
                 "(ssl='${_aurora_tls_ssl_lib}' crypto='${_aurora_tls_crypto_lib}').")
@@ -292,13 +320,13 @@ endif ()
 # 只由 `AURORA_ENABLE_NET_TLS_SYSTEM` 决定，与 provider 是否存在无关（这正是系统栈与 provider 能共存的构建面
 # 前提）。Schannel：secur32（握手与记录层）+ crypt32（证书链 / DN 文本 / SPKI 编码）+ bcrypt（SPKI 摘要）。
 # SecureTransport 与 CoreFoundation / Security 框架同理，挂在顶层而非后端块内（TLS 腿与渲染后端无关）。
-if (_aurora_tls_system_macro STREQUAL "AURORA_ENABLE_NET_TLS_SCHANNEL")
+if (WIN32)
     target_link_libraries(aurora PUBLIC secur32 crypt32 bcrypt)
-elseif (_aurora_tls_system_macro STREQUAL "AURORA_ENABLE_NET_TLS_SECURE_TRANSPORT")
+elseif (APPLE)
     target_link_libraries(aurora PUBLIC "-framework Security" "-framework CoreFoundation")
 endif ()
 
-unset(_aurora_tls_system_macro)
+unset(_aurora_tls_system_engine)
 unset(_aurora_tls_entries)
 unset(_aurora_tls_seen_kinds)
 unset(_aurora_tls_provider_targets)

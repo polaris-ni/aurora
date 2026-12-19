@@ -10,7 +10,19 @@
 
 #ifdef AURORA_ENABLE_STORAGE_SQLITE
 
+// sqlite3.h 在定义了 _MSC_VER 的编译器（含 clang msvc 目标）下选 __int64 分支定义
+// sqlite_int64 / sqlite_uint64；clang + -Wpedantic 对该扩展 token 报
+// -Wlanguage-extension-token（gcc/msvc 不报；linux/macOS clang 腿不定义 _MSC_VER，
+// 走 long long 分支无此告警）。第三方头不改其源，按 src/aurora/core/image_stb.cpp
+// 同款形态就地抑制。
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
+#endif
 #include <sqlite3.h>
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 
 #include <chrono>
 #include <cstdint>
@@ -29,8 +41,6 @@ namespace aurora::storage {
 
 namespace {
 
-constexpr int AURORA_SCHEMA_VERSION = 1;
-
 [[nodiscard]] auto mtime_to_ms(const std::chrono::system_clock::time_point &tp) -> std::int64_t {
     return std::chrono::duration_cast<std::chrono::milliseconds>(tp.time_since_epoch()).count();
 }
@@ -46,7 +56,7 @@ constexpr int AURORA_SCHEMA_VERSION = 1;
 template <typename T>
 [[nodiscard]] auto sqlite_err(std::string_view op, int rc, sqlite3 *db) -> Result<T> {
     const char *msg = db ? sqlite3_errmsg(db) : nullptr;
-    return Result<T>{make_error(
+    return Result<T>{make_error_raw(
         ErrorCode::StorageIoError,
         std::string(op) + " failed: sqlite rc=" + std::to_string(rc) + (msg ? std::string(" (") + msg + ")" : ""))};
 }
@@ -80,11 +90,17 @@ struct SqliteBackend::Impl {
     bool wal = false;
 };
 
+auto SqliteBackend::resolve_path(const SqliteOptions &opts) -> std::filesystem::path {
+    if (!opts.path.empty()) {
+        return opts.path;
+    }
+    return aurora::preferences::Preferences::default_config_dir() / "aurora_storage.db";
+}
+
 SqliteBackend::SqliteBackend(const SqliteOptions &opts) : impl_(std::make_unique<Impl>()) {
     std::filesystem::path path;
     if (!opts.in_memory) {
-        path = opts.path.empty() ? aurora::preferences::Preferences::default_config_dir() / "aurora_storage.db"
-                                 : opts.path;
+        path = resolve_path(opts);
         std::error_code ec;
         const auto parent = path.parent_path();
         if (!parent.empty()) {
@@ -153,7 +169,7 @@ auto SqliteBackend::close_connection() -> Result<void> {
 auto SqliteBackend::put_record(const std::string &id, const StorageRecord &rec) -> Result<void> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
+        return Result<void>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
     }
     std::string json_text;
     if (rec.encoding == StorageEncoding::Json) {
@@ -164,15 +180,16 @@ auto SqliteBackend::put_record(const std::string &id, const StorageRecord &rec) 
         json_text = std::move(dumped).value();
     }
     static const std::vector<std::byte> AURORA_EMPTY_BYTES;
+    // 非 JSON 一律走 BLOB 列：Binary 与 Sealed 同为字节载荷。
     const std::vector<std::byte> &bytes =
-        rec.encoding == StorageEncoding::Binary ? std::get<StorageBytes>(rec.payload) : AURORA_EMPTY_BYTES;
+        rec.encoding != StorageEncoding::Json ? std::get<StorageBytes>(rec.payload) : AURORA_EMPTY_BYTES;
 
     sqlite3_stmt *stmt = nullptr;
     if (const int rc = sqlite3_prepare_v2(impl_->db,
                                           "INSERT OR REPLACE INTO aurora_records"
                                           "(id,type,version,encoding,mtime_ms,payload_json,payload_blob,blob_ref)"
                                           " VALUES(?1,?2,?3,?4,?5, CASE WHEN ?4=0 THEN ?6 ELSE NULL END,"
-                                          " CASE WHEN ?4=1 THEN ?7 ELSE NULL END, ?8);",
+                                          " CASE WHEN ?4<>0 THEN ?7 ELSE NULL END, ?8);",
                                           -1, &stmt, nullptr);
         rc != SQLITE_OK) {
         return sqlite_err<void>("prepare put", rc, impl_->db);
@@ -180,7 +197,7 @@ auto SqliteBackend::put_record(const std::string &id, const StorageRecord &rec) 
     sqlite3_bind_text(stmt, 1, id.data(), static_cast<int>(id.size()), AURORA_SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, rec.type.data(), static_cast<int>(rec.type.size()), AURORA_SQLITE_TRANSIENT);
     sqlite3_bind_int64(stmt, 3, static_cast<sqlite3_int64>(rec.version));
-    sqlite3_bind_int64(stmt, 4, static_cast<sqlite3_int64>(rec.encoding == StorageEncoding::Binary ? 1 : 0));
+    sqlite3_bind_int64(stmt, 4, static_cast<sqlite3_int64>(rec.encoding));
     sqlite3_bind_int64(stmt, 5, mtime_to_ms(rec.mtime));
     sqlite3_bind_text(stmt, 6, json_text.data(), static_cast<int>(json_text.size()), AURORA_SQLITE_TRANSIENT);
     sqlite3_bind_blob(stmt, 7, bytes.empty() ? nullptr : static_cast<const void *>(bytes.data()),
@@ -199,7 +216,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
         return Result<StorageRecord>{
-            make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
+            make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
     }
     sqlite3_stmt *stmt = nullptr;
     if (const int rc = sqlite3_prepare_v2(impl_->db,
@@ -214,7 +231,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     const int step = sqlite3_step(stmt);
     if (step == SQLITE_DONE) {
         sqlite3_finalize(stmt);
-        return Result<StorageRecord>{make_error(ErrorCode::StorageRecordNotFound, "Record does not exist: " + id)};
+        return Result<StorageRecord>{make_error_raw(ErrorCode::StorageRecordNotFound, "Record does not exist: " + id)};
     }
     if (step != SQLITE_ROW) {
         auto err = sqlite_err<StorageRecord>("get_record", step, impl_->db);
@@ -235,12 +252,15 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     rec.id = text_at(0);
     rec.type = text_at(1);
     rec.version = static_cast<std::uint32_t>(sqlite3_column_int64(stmt, 2));
-    rec.encoding = sqlite3_column_int64(stmt, 3) == 1 ? StorageEncoding::Binary : StorageEncoding::Json;
+    const auto enc_code = sqlite3_column_int64(stmt, 3);
+    rec.encoding = enc_code == 1   ? StorageEncoding::Binary
+                   : enc_code == 2 ? StorageEncoding::Sealed
+                                   : StorageEncoding::Json;
     rec.mtime = ms_to_mtime(sqlite3_column_int64(stmt, 4));
     rec.blob_ref = text_at(7);
 
     Result<StorageRecord> out = Result<StorageRecord>{std::move(rec)};
-    if (out.value().encoding == StorageEncoding::Binary) {
+    if (out.value().encoding != StorageEncoding::Json) {
         const void *blob = sqlite3_column_blob(stmt, 6);
         const int n = sqlite3_column_bytes(stmt, 6);
         StorageBytes bytes(static_cast<std::size_t>(n));
@@ -256,7 +276,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
         if (!parsed) {
             sqlite3_finalize(stmt);
             return Result<StorageRecord>{
-                make_error(ErrorCode::StorageRecordCorrupt, "Record JSON parse failed: " + id)};
+                make_error_raw(ErrorCode::StorageRecordCorrupt, "Record JSON parse failed: " + id)};
         }
         out.value().payload = std::move(parsed).value();
     }
@@ -267,7 +287,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
 auto SqliteBackend::remove(const std::string &id) -> Result<void> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
+        return Result<void>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
     }
     sqlite3_stmt *stmt = nullptr;
     if (const int rc = sqlite3_prepare_v2(impl_->db, "DELETE FROM aurora_records WHERE id=?1;", -1, &stmt, nullptr);
@@ -287,7 +307,7 @@ auto SqliteBackend::list() -> Result<std::vector<std::string>> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
         return Result<std::vector<std::string>>{
-            make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
+            make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
     }
     sqlite3_stmt *stmt = nullptr;
     if (const int rc = sqlite3_prepare_v2(impl_->db, "SELECT id FROM aurora_records;", -1, &stmt, nullptr);
@@ -311,7 +331,7 @@ auto SqliteBackend::list() -> Result<std::vector<std::string>> {
 auto SqliteBackend::contains(const std::string &id) -> Result<bool> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<bool>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
+        return Result<bool>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened: " + id)};
     }
     sqlite3_stmt *stmt = nullptr;
     if (const int rc =
@@ -328,7 +348,7 @@ auto SqliteBackend::contains(const std::string &id) -> Result<bool> {
 auto SqliteBackend::clear() -> Result<void> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
+        return Result<void>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
     }
     int rc = SQLITE_OK;
     exec_simple(impl_->db, "DELETE FROM aurora_records;", &rc);
@@ -341,7 +361,7 @@ auto SqliteBackend::clear() -> Result<void> {
 auto SqliteBackend::transaction(const std::function<Result<void>(StorageBackend &)> &body) -> Result<void> {
     std::scoped_lock lock(impl_->mu);
     if (!open_) {
-        return Result<void>{make_error(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
+        return Result<void>{make_error_raw(ErrorCode::StorageBackendUnavailable, "SQLite backend not opened")};
     }
     int rc = SQLITE_OK;
     if (impl_->tx_depth == 0) {

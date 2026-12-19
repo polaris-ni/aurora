@@ -118,7 +118,7 @@ AURORA_TEST_CASE(every_domain_and_kind_is_used_by_table_entries) {
         domains.insert(entry.domain);
         kinds.insert(entry.kind);
     }
-    AURORA_TEST_CHECK_EQ(domains.size(), std::size_t{29});
+    AURORA_TEST_CHECK_EQ(domains.size(), std::size_t{30});
     AURORA_TEST_CHECK_EQ(kinds.size(), std::size_t{12});
 }
 
@@ -142,13 +142,33 @@ AURORA_TEST_CASE(lookup_helpers_match_table_entry) {
                       aurora::domain(ErrorCode::GeneralInvalidArgument) == ErrorDomain::General);
 }
 
+AURORA_TEST_CASE(slug_lookup_finds_every_entry_and_rejects_unknown) {
+    // 生成期按 slug 排序的索引表必须覆盖全部条目，且命中的行就是该条目的地址。
+    for (const auto &entry : AURORA_ERROR_TABLE) {
+        const ErrorMeta *found = aurora::find_error_by_slug(entry.slug);
+        AURORA_TEST_REQUIRE(found != nullptr);
+        AURORA_TEST_CHECK(found == &entry);
+        AURORA_TEST_CHECK_EQ(found->code, entry.code);
+    }
+    // 未知 / 空 / 大小写不符 / 非完整 slug 都不得误命中。
+    AURORA_TEST_CHECK(aurora::find_error_by_slug("no-such-code") == nullptr);
+    AURORA_TEST_CHECK(aurora::find_error_by_slug("") == nullptr);
+    AURORA_TEST_CHECK(aurora::find_error_by_slug("General-Unknown") == nullptr);
+    AURORA_TEST_CHECK(aurora::find_error_by_slug("general") == nullptr);
+    AURORA_TEST_CHECK(aurora::find_error_by_slug("general-unknown-extra") == nullptr);
+    AURORA_TEST_CHECK(aurora::find_error_by_slug("general-unknown") != nullptr);
+    AURORA_TEST_CHECK(aurora::find_error_by_slug("general-unknown")->code == ErrorCode::GeneralUnknown);
+}
+
 AURORA_TEST_CASE(format_message_renders_known_placeholders) {
     AURORA_TEST_CHECK_STREQ(aurora::format_message("depth limit {max} reached", ErrorParams{{"max", "8"}}),
                             "depth limit 8 reached");
     AURORA_TEST_CHECK_STREQ(aurora::format_message("no params here", {}), "no params here");
     AURORA_TEST_CHECK_STREQ(aurora::format_message("", {}), "");
-    // 未知 key 不渲染，保留占位符原样。
+    // 未知 key：debug 构建触发 AURORA_ASSERT（缺参属契约违例），release 保留占位符原样。
+#ifdef NDEBUG
     AURORA_TEST_CHECK_STREQ(aurora::format_message("missing {nope} key", {}), "missing {nope} key");
+#endif
 }
 
 AURORA_TEST_CASE(format_message_handles_edge_cases) {
@@ -157,8 +177,10 @@ AURORA_TEST_CASE(format_message_handles_edge_cases) {
     // 多占位符与相邻占位符。
     AURORA_TEST_CHECK_STREQ(aurora::format_message("{a}-{b}", ErrorParams{{"a", "1"}, {"b", "2"}}), "1-2");
     AURORA_TEST_CHECK_STREQ(aurora::format_message("{a}{b}", ErrorParams{{"a", "1"}, {"b", "2"}}), "12");
-    // 空 key：查不到参数，原样保留。
+    // 空 key：debug 构建触发 AURORA_ASSERT，release 查不到参数、原样保留。
+#ifdef NDEBUG
     AURORA_TEST_CHECK_STREQ(aurora::format_message("{}", {}), "{}");
+#endif
 }
 
 AURORA_TEST_CASE(lookup_functions_are_compile_time_usable) {

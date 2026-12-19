@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "aurora/core/image.h"
+#include "aurora/core/platform.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
 
@@ -65,6 +66,9 @@ enum class MouseAction : std::uint8_t {
 enum class KeyAction : std::uint8_t { Down, Up };
 
 /// @brief 键盘修饰键位（位掩码，可组合）。
+/// @note 建模的是**物理按住位**：macOS 的 Command 在采集层折成 `Meta`（`window/detail/macos_keymap.h`）。
+///       应用内组合键申报的「平台主修饰键」（Windows / Linux 的 Ctrl、macOS 的 ⌘）由本头文件末尾的
+///       `fold_primary_modifier` / `has_primary_modifier` 折算，不往本枚举新增语义位。
 enum class ModifierKey : std::uint8_t {
     None = 0,
     Shift = 1U << 0U,
@@ -108,6 +112,56 @@ inline constexpr std::uint8_t AURORA_MODIFIER_LOCK_MASK = static_cast<std::uint8
 /// @return 交集的原始位掩码；非 0 表示 `b` 落在 `a` 内。
 [[nodiscard]] inline auto operator&(ModifierKey a, ModifierKey b) noexcept -> std::uint8_t {
     return static_cast<std::uint8_t>(a) & static_cast<std::uint8_t>(b);
+}
+
+/// @brief 把「平台主修饰键」折算到 `Control` 位上（组合键匹配与编辑判定的**唯一折算点**）。
+///
+/// `ModifierKey` 建的是**物理按住位**，而用户在快捷键与文本编辑里申报的是**平台主修饰键**：
+/// Windows / Linux 上是 Ctrl，macOS 上是 Command（本框架按物理真值折成 `Meta`，见
+/// `window/detail/macos_keymap.h`）。两者之间这层语义只由本函数承载——除它以外不存在第二处
+/// 「Ctrl 还是 ⌘」的判断，写六处 `& ModifierKey::Control` 就有六处可漂。
+///
+/// 口径细则（四条均为刻意决定）：
+///  - **只折叠，不改写事件**：`KeyEvent::modifiers` 里的物理位逐位不动，折叠只发生在**比较之前**
+///    （`KeyCombo::matches` 两侧各折一次）与**判定之内**（`has_primary_modifier`）。Flutter 每平台
+///    维护两套 `SingleActivator` 表就是这个语义分散的代价，本框架不取。
+///  - **macOS 上 ⌘ 与物理 Ctrl 同解**，`{Control, X}` 与 `{Meta, X}` 两种申报亦同解（注册序先命中者
+///    胜）。这是折叠档的固有代价，与 Qt / GTK 同款取舍；真要区分两者的场景是 OS 级全局热键，
+///    那张表按物理位申报、不经本函数（见 `specification/06-app-platform.md` §8.6）。
+///  - **只增不减**：折叠把两位并成一枚，原先能命中的组合仍命中，不会出现「某条绑定忽然失效」。
+///  - **锁定态位与其它位逐位透传**：`NumLock` 一类不属主修饰键，本函数不碰（`Control | Meta`
+///    都没按时直接原样返回）。
+///
+/// 非 macOS 构建（含 Wasm / Headless / Android）恒等返回——那里的 Ctrl 就是物理 Ctrl，
+/// `Meta` 就是独立的一位，无键可折。
+///
+/// @param mods 待折算的修饰位集（事件侧或申报侧皆可）。
+/// @return 折算后的修饰位集：macOS 上主修饰键一律落在 `Control` 位，其余平台逐位不变。
+[[nodiscard]] constexpr auto fold_primary_modifier(ModifierKey mods) noexcept -> ModifierKey {
+#ifdef AURORA_PLATFORM_MACOS
+    constexpr std::uint8_t control_bit = static_cast<std::uint8_t>(ModifierKey::Control);
+    constexpr std::uint8_t meta_bit = static_cast<std::uint8_t>(ModifierKey::Meta);
+    constexpr std::uint8_t primary_bits = static_cast<std::uint8_t>(control_bit | meta_bit);
+    const std::uint8_t bits = static_cast<std::uint8_t>(mods);
+    if ((bits & primary_bits) == 0U) {
+        return mods;  // Ctrl 与 ⌘ 都没按：没有任何位可折，逐位原样返回
+    }
+    const std::uint8_t rest = static_cast<std::uint8_t>(bits & static_cast<std::uint8_t>(~primary_bits));
+    return static_cast<ModifierKey>(static_cast<std::uint8_t>(rest | control_bit));
+#else
+    return mods;  // 非 macOS：主修饰键就是物理 Ctrl，无需折算
+#endif
+}
+
+/// @brief 判定修饰位集里是否按着**本平台的主修饰键**（Windows / Linux 为 Ctrl，macOS 为 ⌘）。
+///
+/// 控件与宿主侧「这条编辑快捷键是不是主修饰键组合」的唯一判定入口，算式即
+/// `fold_primary_modifier(mods)` 的 `Control` 位——本函数不再另立一套平台分支，两处永远同解。
+/// @param mods 待判定的修饰位集（通常为 `KeyEvent::modifiers`）。
+/// @return 按着主修饰键为 `true`；macOS 上 ⌘ 与物理 Ctrl 同判为 `true`。
+[[nodiscard]] constexpr auto has_primary_modifier(ModifierKey mods) noexcept -> bool {
+    return (static_cast<std::uint8_t>(fold_primary_modifier(mods)) & static_cast<std::uint8_t>(ModifierKey::Control)) !=
+           0U;
 }
 
 /// @brief 焦点到达方式：决定基类统一焦点环是否画出（specification/05-event-navigation.md §4.4）。
@@ -379,6 +433,20 @@ class DragPayload : public std::enable_shared_from_this<DragPayload> {
     std::unique_ptr<Impl> impl_;  ///< 实现体（唯一所有权）
 };
 
+/// @brief 拖出虚拟文件：目标侧落放时按需取内容，源侧无需先把整份载荷物化到磁盘。
+///
+/// 与 `formats` 的关系：虚拟文件不是一种 MIME，而是 Win32 的延迟渲染面
+/// （`CFSTR_FILEDESCRIPTORW` + `CFSTR_FILECONTENTS`）。目前仅 Win32 拖出后端兑现；
+/// 其余后端忽略本字段、不改变会话语义（与 `icon` 的装饰性缺失同口径）。
+///
+/// @note Thread: `contents` 在 UI 线程调用（与 `DragOffer::provide` 同一纪律）。
+struct DragOfferFile {
+    std::string name;  ///< 目标文件名（不含目录；仅取 basename）
+    std::int64_t size = 0;  ///< 预计字节数（0 = 未知；写进文件描述符供目标侧预分配）
+    /// @brief 取本文件内容；返回 `Error` 视为该次提供失败（会话按失败结束）。
+    std::function<Result<std::vector<std::uint8_t>>()> contents;
+};
+
 /// @brief 拖出要约：控件声明「我能提供哪些格式、按 MIME 怎么取字节」。
 ///
 /// 与拖入侧的 `DragPayload` 对称：那边是**读**（会话推送后按需取），这边是**提供**（会话期内由源
@@ -391,6 +459,12 @@ struct DragOffer {
     std::vector<std::string> formats;  ///< 可提供的 MIME 清单（顺序即优先级）
     /// @brief 按 MIME 提供字节的回调；返回 `Error` 视为该次提供失败（会话按失败结束）。
     std::function<Result<std::vector<std::uint8_t>>(const std::string &mime)> provide;
+    /// @brief 虚拟文件清单（延迟渲染）：非空时 Win32 数据对象额外广告
+    ///        `CFSTR_FILEDESCRIPTORW` / `CFSTR_FILECONTENTS`，资源管理器落放时逐个索取内容。
+    ///
+    /// 与 `formats` / `provide` 可并存：前者仍交出整份 uri-list（需已存在的路径），本字段
+    /// 让目标**直接写目标目录**、无需源侧先落临时文件。空表 = 不启用虚拟文件。
+    std::vector<DragOfferFile> files;
     /// @brief 可选拖拽影像（RGBA8；空图像 = 交给 OS 用默认影像）。
     ///
     /// 跨进程拖拽时跟随光标的影像由**源应用提供给 OS**、OS 合成显示，本库不绘制跟随层：该字段
@@ -552,7 +626,7 @@ auto cancel() -> void;
 auto pump_reads() -> void;
 
 /// @brief 安装进程内 inert 后端：此后 `begin` 不触碰平台、登记在途会话（终态经测试接缝驱动）。
-/// @return 注入是否生效（双宏 `AURORA_ENABLE_DEBUG && AURORA_ENABLE_TEST_HOOKS` 未齐备时为 false）。
+/// @return 注入是否生效（`AURORA_ENABLE_DEBUG` 未开启时为 false）。
 [[nodiscard]] auto install_test_backend() -> bool;
 
 /// @brief 复位 inert 后端（清会话、在途读取与扣留记录；未安装时为 no-op）。

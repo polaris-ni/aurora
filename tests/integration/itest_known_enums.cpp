@@ -60,7 +60,8 @@ namespace {
            static_cast<int>(aurora::StreamPolicy::Replace) + static_cast<int>(au::webview::WebViewMode::Snapshot) +
            static_cast<int>(au::ThemeStyle::Kde) + static_cast<int>(au::ThemeStyle::MacOs) +
            static_cast<int>(au::DesktopEnvironment::Other) + static_cast<int>(au::DesktopEnvironment::Gnome) +
-           static_cast<int>(au::ColorScheme::Unspecified) + static_cast<int>(au::ColorScheme::Dark);
+           static_cast<int>(au::ColorScheme::Unspecified) + static_cast<int>(au::ColorScheme::Dark) +
+           static_cast<int>(au::PopupAnchor::BelowStart) + static_cast<int>(au::PopupAnchor::AboveEnd);
 }
 
 /// @brief 属性类型是否属于「不参与枚举登记」的一类：标量 / 容器 / 值对象结构体。
@@ -73,8 +74,8 @@ auto is_non_enumerable_type(const std::string &t) -> bool {
     static const std::vector<std::string> SCALAR = {"float",  "int",  "bool", "string",
                                                     "double", "Json", "any",  "std::string"};
     // 值对象结构体：有字段、无成员名，序列化面自成一体。
-    static const std::vector<std::string> VALUE = {"Color",      "Length",        "LocalizedString",
-                                                   "EdgeInsets", "ChartAxisSpec", "ChartLegendSpec"};
+    static const std::vector<std::string> VALUE = {"Color",         "Length",          "LocalizedString", "EdgeInsets",
+                                                   "ChartAxisSpec", "ChartLegendSpec", "IconSlot"};
     for (const auto &b : SCALAR) {
         if (t == b) {
             return true;

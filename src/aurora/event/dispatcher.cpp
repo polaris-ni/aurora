@@ -21,9 +21,11 @@ auto EventDispatcher::dispatch(Widget &root, MouseEvent &e, FocusManager *fm) ->
 
 namespace {
 // 沿命中链自最深（链尾）向根（链头）派发；全局坐标换算为各控件本地坐标。
-auto deliver_chain(std::vector<HitNode> &chain, MouseEvent &e) -> void {
+// 只读命中链（仅写 e.local_position），故取 const 引用：调用方可直接复用捕获表中的链，
+// 无需为每个 Move 事件整条深拷贝。
+auto deliver_chain(const std::vector<HitNode> &chain, MouseEvent &e) -> void {
     const Point global = e.position;
-    for (auto &it : std::views::reverse(chain)) {
+    for (const auto &it : std::views::reverse(chain)) {
         // 控件可能已被虚拟列表回收（命中链持有生命周期守卫）：失效则安全跳过。
         // keepalive 必须活到 on_pointer_event 返回之后：用户 on_click 回调可能重建
         // 页面并丢掉该控件的最后一个强引用，而返回后控件还要写自己的 pressed_ 等成员。
@@ -223,11 +225,15 @@ auto EventDispatcher::dispatch_mouse(Widget &root, MouseEvent &e, FocusManager *
     // 使光标移出根/窗口外、或落入重叠兄弟控件时仍连续派发给按下时的目标。
     const auto cit = pointer_capture_.find(key);
     if (cit != pointer_capture_.end()) {
-        std::vector<HitNode> chain = cit->second;  // 复制：Release 会擦除原链
         if (e.action == MouseAction::Release) {
+            // Release 会解除捕获：先把链移出（不拷贝），再擦除表项，最后以引用派发。
+            std::vector<HitNode> chain = std::move(cit->second);
             pointer_capture_.erase(cit);
+            deliver_chain(chain, e);
+        } else {
+            // Move：捕获链原样复用，省掉每个移动事件的整链深拷贝（含 weak_ptr 守卫）。
+            deliver_chain(cit->second, e);
         }
-        deliver_chain(chain, e);
         set_current_focus_manager(prev);
         return true;
     }
@@ -252,28 +258,30 @@ auto EventDispatcher::dispatch_mouse(Widget &root, MouseEvent &e, FocusManager *
 namespace {
 
 /// @brief 单触点的路由结果：本帧命中链 + 合成手势动作。
+///        命中链按共享只读视图持有：活跃期 Move 只增引用计数，不再整条深拷贝。
 struct TouchRoute {
-    std::vector<HitNode> chain;
+    std::shared_ptr<const std::vector<HitNode>> chain;
     MouseAction action = MouseAction::Move;
 };
 
 // ① 命中链解析 + 指针捕获维护：按下时命中并缓存整条链，活跃期复用，抬起即清除。
 [[nodiscard]] auto route_touch_point(Widget &root, const Rect &root_rect,
-                                     std::unordered_map<int, std::vector<HitNode>> &capture, const TouchPoint &p)
-    -> TouchRoute {
+                                     std::unordered_map<int, std::shared_ptr<const std::vector<HitNode>>> &capture,
+                                     const TouchPoint &p) -> TouchRoute {
     TouchRoute r;
     const auto cit = capture.find(p.id);
     const bool was_down = (cit != capture.end());
     if (p.is_active) {
         if (was_down) {
-            r.chain = cit->second;  // 活跃期复用缓存链
+            r.chain = cit->second;  // 活跃期复用缓存链（共享读，不复制命中链）
             r.action = MouseAction::Move;
             return r;
         }
         // 首次按下：命中测试并缓存整条命中链（指针捕获）。
-        r.chain = root.hit_test_chain(p.position, root_rect, BuildContext{});
+        auto hit = root.hit_test_chain(p.position, root_rect, BuildContext{});
         r.action = MouseAction::Press;
-        if (!r.chain.empty()) {
+        if (!hit.empty()) {
+            r.chain = std::make_shared<const std::vector<HitNode>>(std::move(hit));
             capture[p.id] = r.chain;
         }
         return r;
@@ -332,7 +340,7 @@ auto TouchDispatcher::dispatch(Widget &root, TouchEvent &e, FocusManager *fm) ->
 
     for (const TouchPoint &p : e.points) {
         const TouchRoute route = route_touch_point(root, root_rect, pointer_capture_, p);
-        if (route.chain.empty()) {
+        if (!route.chain || route.chain->empty()) {
             continue;  // 抬起的悬空点 / 完全未命中
         }
         any = true;
@@ -340,9 +348,9 @@ auto TouchDispatcher::dispatch(Widget &root, TouchEvent &e, FocusManager *fm) ->
         // Press 时把焦点交给命中链上最近的「可聚焦」控件（与 MouseEvent 路径一致）；
         // 整条链不可获焦则清焦点（点到纯展示区域时旧选区不残留）。
         if (route.action == MouseAction::Press && fm != nullptr) {
-            fm->set_focus(focus_target_of(route.chain), FocusDirection::Forward, FocusArrival::Pointer);
+            fm->set_focus(focus_target_of(*route.chain), FocusDirection::Forward, FocusArrival::Pointer);
         }
-        broadcast_touch(route.chain, e);
+        broadcast_touch(*route.chain, e);
         // 合成事件同样过一遍连击判定（双 tap 语义）：与鼠标路径共用同一状态机与阈值口径，
         // 触点 id 天然提供「同一指针」判据，多指并发时各自独立计数。
         MouseEvent synth;
@@ -351,7 +359,7 @@ auto TouchDispatcher::dispatch(Widget &root, TouchEvent &e, FocusManager *fm) ->
         synth.button = MouseButton::Left;
         synth.pointer_id = p.id;
         click_tracker_.resolve(synth, click_window_ms, click_radius_dp);
-        deliver_synthesized(route.chain, p, route.action, synth.click_count);
+        deliver_synthesized(*route.chain, p, route.action, synth.click_count);
     }
 
     set_current_focus_manager(prev);
@@ -491,16 +499,26 @@ auto EventDispatcher::dispatch(Widget & /*root*/, KeyEvent &e, FocusManager &fm)
     FocusManager *prev = current_focus_manager();
     set_current_focus_manager(&fm);
 
-    // ① 按键分类
+    // ① 作用域根优先观察按键：模态层的 Esc / 默认动作在快捷键与焦点路由之前兑现。
+    if (e.action == KeyAction::Down) {
+        if (Widget *scope = fm.scope_subtree(); scope != nullptr) {
+            scope->on_scope_key(e);
+            if (e.is_handled) {
+                set_current_focus_manager(prev);
+                return true;
+            }
+        }
+    }
+    // ② 按键分类
     const KeyCategory cat = classify_key(e);
-    // ② 修饰键合并
+    // ③ 修饰键合并
     const MergedModifiers mods = merge_modifiers(e);
-    // ③ 快捷键匹配：Tab/方向/激活；命中并消费则直接返回。
+    // ④ 快捷键匹配：Tab/方向/激活；命中并消费则直接返回。
     if (const auto handled = match_shortcut(e, fm, cat, mods); handled.has_value()) {
         set_current_focus_manager(prev);
         return handled.value();
     }
-    // ④ 焦点路由：无匹配快捷键则交给当前焦点控件。
+    // ⑤ 焦点路由：无匹配快捷键则交给当前焦点控件。
     const bool result = route_to_focused(e, fm.focused());
     set_current_focus_manager(prev);
     return result;

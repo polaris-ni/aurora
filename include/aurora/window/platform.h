@@ -4,6 +4,7 @@
 #include <fstream>
 #include <string>
 
+#include "aurora/core/accessibility.h"
 #include "aurora/core/platform.h"
 #include "aurora/environment/media_query.h"
 #include "aurora/theming/color_scheme.h"
@@ -55,10 +56,11 @@ struct PlatformCapabilities {
     /// 能力位只表「机制是否存在且已接线」：与运行期失败不互相替代（同 `system_drag_in` 口径）。
     /// **只在桥已落地的方向翻位**——Win32 / D3D11 共用同一 `Win32Host`
     /// （`ShowWindow(SW_SHOWNA / SW_HIDE)`），故同翻；`MacOS` 走 `MacOSSurface` 的 `orderOut:` /
-    /// `orderFrontRegardless`（显示不激活），读回原生 `isVisible`；wgpu 是**渲染后端偏好**而非独立
-    /// `SurfaceKind`（其宿主仍是 Win32），不在此单列。其余恒 false：`X11` 的 `XMapWindow` /
-    /// `XUnmapWindow` 与 `Glfw` 的 `glfwHideWindow` / `glfwShowWindow` 机制在但本库未接线，
-    /// `Wayland` 没有「隐藏顶层窗口」的核心协议（只有 minimize），`Wasm` 的
+    /// `orderFrontRegardless`（显示不激活），读回原生 `isVisible`；`X11` 走 `XMapWindow` /
+    /// `XUnmapWindow`，读回 `XGetWindowAttributes.map_state == IsViewable`（未映射 / 被上级遮挡
+    /// 均如实为 false）；`Glfw` 走 `glfwShowWindow` / `glfwHideWindow`，读回 `GLFW_VISIBLE` 属性。
+    /// wgpu 是**渲染后端偏好**而非独立 `SurfaceKind`（其宿主仍是 Win32 / X11），不在此单列。
+    /// 其余恒 false：`Wayland` 没有「隐藏顶层窗口」的核心协议（只有 minimize），`Wasm` 的
     /// canvas 没有窗口可见性概念，`Headless` 是记录值 seam 而非 OS 机制。缺位平台上
     /// `set_visible()` 是可观测的 no-op（`is_visible()` 保持基类默认 `true`），不静默。
     bool runtime_visibility = false;
@@ -67,9 +69,11 @@ struct PlatformCapabilities {
     /// 翻位口径同 `runtime_visibility`：Win32 / D3D11（同一宿主的 `SetWindowPos(HWND_TOPMOST /
     /// HWND_NOTOPMOST)`，wgpu 是渲染偏好而非独立 `SurfaceKind`，不另列）与 `MacOS`
     /// （`MacOSSurface` 的 `setLevel:`，Floating / Normal 两档，读回原生 `level`）；
+    /// `X11` 发 `_NET_WM_STATE_ABOVE` 客户机消息（**非**建窗期的属性直写），读回窗口
+    /// `_NET_WM_STATE` 属性实值——WM 可不受理，能力位只表入口接通不承诺每次必生效；
+    /// `Glfw` 走 `glfwSetWindowAttrib(GLFW_FLOATING)`，读回同一属性。
     /// `Wayland` 无核心协议对应（其置顶属 `xdg_window` 的扩展或 compositor 策略，本库不引），
-    /// `X11` 需 `_NET_WM_STATE_ABOVE` 客户机消息、`Glfw` 需 `glfwSetWindowAttrib(GLFW_FLOATING)`，
-    /// 两者机制在但未接线，故如实缺位。
+    /// `Wasm` / `Headless` 非 OS 能力，均恒 false。
     bool runtime_always_on_top = false;
     /// @brief 程序化窗控三原语（`minimize()` / `toggle_maximize()` / `set_window_mode()`）已接到 OS。
     ///
@@ -78,15 +82,16 @@ struct PlatformCapabilities {
     /// `Wayland` 走 xdg_toplevel 的 set_minimized/set_maximized，`MacOS` 走 AppKit
     /// `miniaturize:` / `zoom:`；`X11` 的 minimize 经 `XIconifyWindow`、toggle_maximize 经
     /// `_NET_WM_STATE_MAXIMIZED_*` 目标态请求（与 CSD 钮同源），`Glfw` 经 `glfwIconifyWindow` /
-    /// `glfwMaximizeWindow`（回调回来定档上报）——六家桌面后端三腿皆齐，故全 true；`Wasm` 无窗口概念、
-    /// `Headless` 的 `set_window_mode` 是测试 seam（不代表 OS 能力），恒 false。
+    /// `glfwMaximizeWindow`（回调回来定档上报）——六家桌面后端的三枚公共切换槽皆已覆写，故全
+    /// true；`Wasm` 无窗口概念、`Headless` 的 `set_window_mode` 是测试 seam（不代表 OS 能力），恒 false。
     bool runtime_window_mode = false;
     /// @brief 全屏切换（`set_fullscreen()` 与 `set_window_mode(FullScreen)`）已接到 OS。
     ///
     /// 口径同 `runtime_window_mode`：`Win32` / `D3D11`（同一 `Win32Host` 的 borderless 全屏：
-    /// monitor 枚举 + 还原几何 + `WM_SIZE` 定档上报）/ `Wayland` / `MacOS` 四家已齐故为 true；
-    /// `X11` 虽有 `_NET_WM_STATE_FULLSCREEN` 但公共切换腿未接线，`Glfw` 无 monitor 通道——
-    /// 二者如实 false，应用先查询再决定画不画全屏钮。
+    /// monitor 枚举 + 还原几何 + `WM_SIZE` 定档上报）/ `Wayland` / `MacOS` 四家既有通道；
+    /// `X11` 经 `_NET_WM_STATE_FULLSCREEN` 原子（WM 接管几何还原）、`Glfw` 经 borderless 铺满
+    /// 所在显示器（存/还原几何与装饰态、不改视频模式）——六家桌面后端全为 true；`Wasm` /
+    /// `Headless` 非 OS 能力恒 false，应用先查询再决定画不画全屏钮。
     bool runtime_fullscreen = false;
     /// @brief 存在 OS 打印会话机制，且本库已接线 `PrintSession`（Windows GDI 打印会话 / macOS AppKit
     /// 打印操作）。Linux 恒 false：本库不引入 libcups（第三方形态全是 vendored 源码，系统动态库是
@@ -141,7 +146,7 @@ struct Platform {
     /// @brief 由设备形态与 Surface 后端类别推导平台能力标志。
     /// @return 聚合结果：desktop/mobile 按 DeviceKind 判定；multitouch 与 high_frequency_pointer
     /// 在 Win32/Glfw/X11/Wayland/MacOS 五类真实显示 Surface 下为 true；`system_drag_in` / `system_drag_out`
-    /// 仅在已接线的后端下为 true（当前为 Win32 / D3D11 / X11 / Wayland / MacOS，两方向同口径；
+    /// 仅在已接线的后端下为 true（当前为 Win32 / D3D11 / X11 / Wayland / MacOS / Wasm，两方向同口径；
     /// 未接线的方向不预先声称支持）；`recent_documents_os_projection` 仅在已落 OS 投影桥的后端下为
     /// true；`native_menu_bar` 与之同口径（当前均为 Win32 / D3D11 / MacOS，macOS 两条桥同批落地）；
     /// `runtime_visibility` 与 `runtime_always_on_top` 同样仅在已接运行期窗口开关的后端下为 true
@@ -170,7 +175,8 @@ struct Platform {
             (surface == SurfaceKind::Win32 || surface == SurfaceKind::Glfw || surface == SurfaceKind::X11 ||
              surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS);
         // 系统拖入：Win32 OLE 桥 / X11 Xdnd 桥 / Wayland `wl_data_device` 桥 / macOS
-        // `NSDraggingDestination` 桥已接线。D3D11 与 Win32
+        // `NSDraggingDestination` 桥 / Wasm HTML5 `DataTransfer` 桥已接线。Wasm 侧文件按 MIME
+        // 暴露字节（`files()` 恒空，浏览器给的是内存 File 而非宿主路径）。D3D11 与 Win32
         // 共用同一个 `Win32Host`（与同一桥实例），只是上屏形态不同，故同翻；wgpu 是**渲染后端偏好**
         // 而非独立的 `SurfaceKind`（其宿主仍是 Win32 / X11 / Wayland / MacOS 之一），不在此单列。Glfw 恒 false：
         // 零 `#ifdef` 公共头无法按宿主 OS 分叉，且 GLFW 自持 drop 不承载四态协商。
@@ -181,16 +187,17 @@ struct Platform {
         // 的真实 AppKit 视图负责登记拖放类型，运行期 install 失败仍由宿主记日志降级。
         c.system_drag_in =
             (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::X11 ||
-             surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS);
+             surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS || surface == SurfaceKind::Wasm);
         // 系统拖出：同批接线（Win32 走 `IDropSource` + `DoDragDrop` + 库自管拖拽线程；X11 走指针
         // grab + `XdndSelection` 所有权 + 消息序列；Wayland 走 `wl_data_source` + `start_drag`；
         // macOS 走 `NSDraggingSource` + `beginDraggingSessionWithItems:event:source:`，后三者的会话
-        // 都跑在 UI 线程上）。翻位口径与拖入完全相同：D3D11 与 Win32 共用同一
+        // 都跑在 UI 线程上；Wasm 走 `dragstart` + `dataTransfer.setData/items.add`，要约字节在
+        // dragstart 同步写入，终态在 `dragend` 登记）。翻位口径与拖入完全相同：D3D11 与 Win32 共用同一
         // `Win32Host`（拖出机制与窗口句柄无关，注册面进程级常驻）；wgpu 是渲染后端偏好而非独立
         // `SurfaceKind`；Glfw 恒 false（自持 drop 不承载四态协商，同拖入）。
         c.system_drag_out =
             (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::X11 ||
-             surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS);
+             surface == SurfaceKind::Wayland || surface == SurfaceKind::MacOS || surface == SurfaceKind::Wasm);
         // OS 级最近文档投影：Win32 / D3D11 走 `SHAddToRecentDocs`（共用同一宿主故同翻）；
         // MacOS 走 `NSDocumentController`（应用级集合，随窗口宿主接线、无窗口也可自举）。
         // Linux 三形态与 Glfw / Wasm / Headless 恒 false：OS 侧无该机制
@@ -201,10 +208,16 @@ struct Platform {
         // `NSMenu`（`NSApp.mainMenu`）桥接线，不随窗口销毁而消失；其余方向无 OS 级机制，回落自绘 MenuBar。
         c.native_menu_bar =
             (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS);
+        // 运行期显隐 / 置顶四槽：Win32 / D3D11 共用 `Win32Host`，MacOS 走 AppKit，X11 走
+        // `XMapWindow` + `_NET_WM_STATE_ABOVE` 客户机消息，Glfw 走 `glfwShowWindow` +
+        // `glfwSetWindowAttrib(GLFW_FLOATING)`——五家桌面后端全接。Wayland 无隐藏顶层窗口的
+        // 核心协议、亦无核心置顶协议，Wasm / Headless 非 OS 能力，恒 false。
         c.runtime_visibility =
-            (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS);
+            (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS ||
+             surface == SurfaceKind::X11 || surface == SurfaceKind::Glfw);
         c.runtime_always_on_top =
-            (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS);
+            (surface == SurfaceKind::Win32 || surface == SurfaceKind::D3D11 || surface == SurfaceKind::MacOS ||
+             surface == SurfaceKind::X11 || surface == SurfaceKind::Glfw);
         // 程序化窗控三原语：Win32 / D3D11 接线（同一 `Win32Host` 的 `SC_*` 目标态 + `WM_SIZE`
         // 回报定档）；Wayland / MacOS 四槽原已齐全；X11 / Glfw 经本批落地（minimize 经
         // `XIconifyWindow` / `glfwIconifyWindow`，toggle_maximize 经 `_NET_WM_STATE_MAXIMIZED_*` /
@@ -300,6 +313,22 @@ namespace detail {
 }  // namespace detail
 #endif
 
+#ifdef AURORA_PLATFORM_WINDOWS
+namespace detail {
+/// @brief Win32 读取 OS 无障碍偏好（`os_accessibility_settings` 的 Windows 分支实现）。
+/// 定义见 `src/aurora/window/win32_platform.cpp`——公共头不引入 `<windows.h>`。
+/// @return 高对比 / 减弱动效 / 字号缩放三档；读不到的项保持该结构的默认值（不猜）。
+[[nodiscard]] auto win32_os_accessibility_settings() -> AccessibilitySettings;
+}  // namespace detail
+#elif defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
+namespace detail {
+/// @brief macOS `NSWorkspace` 读取 OS 无障碍偏好（`os_accessibility_settings` 的 macOS 分支实现）。
+/// 定义见 `src/aurora/window/macos_platform.cpp`——公共头不引入 `<AppKit/AppKit.h>`。
+/// @return 高对比 / 减弱动效两档取 `accessibilityDisplay*` 读数；字号缩放无系统级全局值，恒 1.0。
+[[nodiscard]] auto macos_os_accessibility_settings() -> AccessibilitySettings;
+}  // namespace detail
+#endif
+
 /// @brief 显式查询 OS 明暗偏好（明暗三级优先链的最低层）。
 ///
 /// 各平台实现与局限：
@@ -357,6 +386,67 @@ namespace detail {
     return ColorScheme::Unspecified;
 #else
     return ColorScheme::Unspecified;
+#endif
+}
+
+/// @brief 显式查询 OS 无障碍偏好（高对比 / 减弱动效 / 字号缩放）。
+///
+/// 与 `os_color_scheme()` 同一口径：**每次调用直读、不缓存**（OS 侧随时可能被改动，读取成本按
+/// 平台见下），调用方负责把它写进进程级单例（`set_accessibility_settings`）——本库的窗口每帧
+/// 用 `Window::sync_accessibility_fold()` 比对那份单例，故「读到新值 → 写单例」即完成跟随。
+///
+/// 各平台实现与局限：
+/// - **Windows**：`SystemParametersInfoW` 读 `SPI_GETHIGHCONTRAST`（`HCF_HIGHCONTRASTON`）与
+///   `SPI_GETCLIENTAREAANIMATION`（关 = 减弱动效）；字号缩放读注册表
+///   `HKCU\Software\Microsoft\Accessibility\TextScaleFactor`（REG_DWORD，百分比，100 = 不缩放）。
+///   运行期切换由 `Win32Host` 的 `WM_SETTINGCHANGE` 重读并写回单例。
+/// - **macOS**：`NSWorkspace.accessibilityDisplayShouldIncreaseContrast` /
+///   `accessibilityDisplayShouldReduceMotion`。macOS 没有系统级「字号缩放」读数（Text Size 只作用于
+///   单个应用），故 `font_scale` 恒 1.0；运行期切换经内容视图的 AppKit 通知重读。
+/// - **Linux**：GTK 配置启发式（与 `os_color_scheme()` 读同一份 `settings.ini`）——
+///   `gtk-enable-animations=false` 判减弱动效、`gtk-theme` 含 `HighContrast` 判高对比；
+///   字号缩放无统一读点（GNOME 的 `text-scaling-factor` 在 dconf，库侧不引入 D-Bus），恒 1.0。
+///   **无运行期推送**：Linux 侧没有与 `WM_SETTINGCHANGE` 对等的广播通路，只能在启动时读一次，
+///   之后由应用显式调用 `Application::refresh_os_accessibility_settings()` 重取。
+/// - 其余平台：默认档（三项全关），与接入前逐位一致。
+/// @return OS 无障碍偏好；读不到的项保持默认值，不猜。
+[[nodiscard]] inline auto os_accessibility_settings() -> AccessibilitySettings {
+#ifdef AURORA_PLATFORM_WINDOWS
+    // 实现见 src/aurora/window/win32_platform.cpp：<windows.h> 与注册表查询不进公共头。
+    return detail::win32_os_accessibility_settings();
+#elif defined(AURORA_PLATFORM_LINUX)
+    AccessibilitySettings settings;
+    const char *xdg = std::getenv("XDG_CONFIG_HOME");
+    const char *home = std::getenv("HOME");
+    const std::string base =
+        (xdg != nullptr && *xdg != '\0') ? std::string(xdg) : std::string(home == nullptr ? "" : home) + "/.config";
+    for (const char *ver : {"gtk-4.0", "gtk-3.0"}) {
+        std::ifstream in(base + "/" + ver + "/settings.ini");
+        if (!in.is_open()) {
+            continue;
+        }
+        std::string line;
+        bool any_line = false;
+        while (std::getline(in, line)) {
+            any_line = true;
+            // `gtk-enable-animations=false`：GTK 侧的「减弱动效」（GNOME 的无障碍开关写的就是这一键）。
+            if (line.find("gtk-enable-animations") != std::string::npos && line.find("false") != std::string::npos) {
+                settings.reduce_motion = true;
+            }
+            // 高对比只是主题名约定（无专用键）：与 `os_color_scheme()` 判 `-dark` 同一档证据。
+            if (line.find("gtk-theme") != std::string::npos && line.find("HighContrast") != std::string::npos) {
+                settings.high_contrast = true;
+            }
+        }
+        if (any_line) {
+            return settings;
+        }
+    }
+    return settings;
+#elif defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
+    return detail::macos_os_accessibility_settings();
+#else
+    return AccessibilitySettings{};
 #endif
 }
 

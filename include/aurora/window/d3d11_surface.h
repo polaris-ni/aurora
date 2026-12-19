@@ -1,10 +1,8 @@
 #pragma once
 
-// D3D11 后端：仅当 AURORA_BACKEND_D3D11 定义（CMake 选项，默认 OFF）时编译，
+// D3D11 后端：仅当 AURORA_BACKEND_D3D11 定义（CMake 选项，由 CMake 的 D3D SDK 链接探针决定默认值）时编译，
 // 避免默认零三方依赖构建引入 d3d11/dxgi/d3d compiler 链接。
 #ifdef AURORA_BACKEND_D3D11
-
-#include <d3d11.h>
 
 #include <memory>
 #include <string>
@@ -194,10 +192,7 @@ class D3D11Surface : public Surface {
     ///
     /// 不读宿主缓存 `mode`：缓存由 `WM_SIZE` 回报刷新，请求与回报之间隔着消息窗口期，
     /// 判档用 OS 实值才与用户连点标题栏钮的行为一致。与 `Win32Surface` 同一宿主，口径一致。
-    auto toggle_maximize() -> void override {
-        const bool zoomed = IsZoomed(static_cast<HWND>(win_->hwnd())) != FALSE;
-        win_->set_window_mode(zoomed ? WindowMode::Normal : WindowMode::Maximized);
-    }
+    auto toggle_maximize() -> void override;
 
     /// @brief 程序化设定几何态（Win32：原样转发宿主 `SC_*` 目标态语义，不做翻转）。
     ///
@@ -276,6 +271,8 @@ class D3D11Surface : public Surface {
     }
 
   private:
+    struct Impl;  ///< D3D11 COM 资源载体：收进 .cpp，公共头不引入 d3d11/dxgi 平台头。
+
     auto init_device(int width, int height) -> bool;
     auto ensure_swap_chain(int w, int h) -> bool;
     [[nodiscard]] auto upload_region(int x, int y, int w, int h) const -> bool;
@@ -288,20 +285,7 @@ class D3D11Surface : public Surface {
 
     std::unique_ptr<Win32Host> win_;  ///< 共享窗口宿主
     Painter painter_;  ///< CPU 帧缓冲（RGBA8，绘制目标）
-
-    ID3D11Device *device_ = nullptr;
-    ID3D11DeviceContext *ctx_ = nullptr;
-    // 由 D3D11CreateDeviceAndSwapChain 创建，返回的是 IDXGISwapChain（非 1 版本）接口；
-    // 本类只用到其 GetBuffer/Present 等 IDXGISwapChain 方法，故按该类型持有，避免向下转换。
-    IDXGISwapChain *swap_ = nullptr;
-    ID3D11RenderTargetView *rtv_ = nullptr;
-    ID3D11Texture2D *src_ = nullptr;  ///< 源纹理（CPU 上传目标，与 painter 同尺寸）
-    ID3D11ShaderResourceView *src_srv_ = nullptr;
-    ID3D11VertexShader *vs_ = nullptr;
-    ID3D11PixelShader *ps_ = nullptr;
-    ID3D11SamplerState *samp_ = nullptr;
-    ID3D11InputLayout *layout_ = nullptr;
-    ID3D11BlendState *bs_ = nullptr;
+    std::unique_ptr<Impl> impl_;  ///< D3D11 资源载体（见 .cpp 定义）
 
     std::vector<Rect> dirty_;  ///< 本帧脏矩形（设备坐标），present 时消费。
     int dev_w_ = 0;  ///< painter/源纹理设备宽度（逻辑×scale）

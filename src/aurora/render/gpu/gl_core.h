@@ -45,6 +45,7 @@ constexpr GLenum_ INFO_LOG_LENGTH = 0x8B84;
 // 纹理
 constexpr GLenum_ TEXTURE_2D = 0x0DE1;
 constexpr GLenum_ TEXTURE0 = 0x84C0;
+constexpr GLenum_ TEXTURE1 = 0x84C1;
 constexpr GLenum_ RED = 0x1903;
 constexpr GLenum_ RGBA = 0x1908;
 constexpr GLenum_ RGBA8 = 0x8058;

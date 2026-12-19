@@ -31,6 +31,27 @@ namespace aurora {
 
 namespace detail {
 
+/// @brief 控件子树是否含语义模态边界（建树期裁剪用，不落进 AccessibilityNode 公共字段）。
+/// @param w 待检查的控件。
+/// @return 本控件或其任一可见后代声明了模态时为 true。
+[[nodiscard]] inline auto subtree_has_modal(const Widget &w) -> bool {
+    if (w.is_accessibility_modal()) {
+        return true;
+    }
+    const auto &nodes = w.child_nodes();
+    if (!nodes.empty()) {
+        return std::any_of(nodes.begin(), nodes.end(),
+                           [](const Node &child) { return subtree_has_modal(child.widget()); });
+    }
+    bool found = false;
+    w.for_each_child([&found](const Widget &child) -> void {
+        if (!found && child.show()) {
+            found = subtree_has_modal(child);
+        }
+    });
+    return found;
+}
+
 /// @brief 控件几何盒的**三级回退**：窗口盒 → 绘制盒 → 调用方给的布局累加盒。
 ///
 /// 三级的必要性（每一级都对应一类真实形态，缺一级就丢一类控件的几何）：
@@ -348,7 +369,7 @@ inline auto apply_labelled_by_relations(AccessibilityNode &root) -> void {
     node.stable_key = w.stable_key();
     node.labelled_by = w.labelled_by_key();
     node.role = w.accessibility_role();
-    node.actions = default_actions(node.role);
+    node.actions = w.accessibility_actions();
     node.value = w.accessibility_value();
     node.hint = w.accessibility_hint();
     node.bounds = accessibility_box(w, layout_box);
@@ -372,6 +393,9 @@ inline auto apply_labelled_by_relations(AccessibilityNode &root) -> void {
     node.state.offscreen = zero_sized || !clip_box.intersects(node.bounds);
 
     // 子节点优先走 `child_nodes()`：其 `Node` 带父写入的局部盒，可累加出真实几何。
+    // 模态裁剪按「子节点是否含模态边界」就地判定，记录与 children 平行的标志位，避免把模态
+    // 状态新增到 AccessibilityNode 公共字段上（那样四座平台桥会读到一个无人消费的新字段）。
+    std::vector<bool> child_has_modal;
     const auto &nodes = w.child_nodes();
     if (!nodes.empty()) {
         for (const Node &child : nodes) {
@@ -388,6 +412,7 @@ inline auto apply_labelled_by_relations(AccessibilityNode &root) -> void {
                 .origin = Point{.x = layout_box.origin.x + cb.origin.x, .y = layout_box.origin.y + cb.origin.y},
                 .size = cb.size,
             };
+            child_has_modal.push_back(subtree_has_modal(child.widget()));
             node.children.push_back(build_accessibility_node(child.widget(), child_box, node.bounds));
         }
     } else {
@@ -395,12 +420,25 @@ inline auto apply_labelled_by_relations(AccessibilityNode &root) -> void {
         // `child_nodes()`（因而无 Node 局部盒），只经 `for_each_child` 暴露子树。此处与其行为对齐
         // 展开，几何缺失 ⇒ 后代继承本节点盒。（不可把 Node 拷出容器补几何：`Node` 析构会清子节点
         // 的 `layout_parent_`，脏标记传播会断链。）
-        w.for_each_child([&node](const Widget &child) -> void {
+        w.for_each_child([&node, &child_has_modal](const Widget &child) -> void {
             if (!child.show()) {
                 return;
             }
+            child_has_modal.push_back(subtree_has_modal(child));
             node.children.push_back(build_accessibility_node(child, node.bounds, node.bounds));
         });
+    }
+
+    // 模态边界吞掉同一层其余子树：读屏只投影模态节点及其后代，遮罩后的兄弟节点一律不进树。
+    if (std::any_of(child_has_modal.begin(), child_has_modal.end(), [](bool v) { return v; })) {
+        std::vector<AccessibilityNode> kept;
+        kept.reserve(node.children.size());
+        for (std::size_t i = 0; i < node.children.size(); ++i) {
+            if (child_has_modal[i]) {
+                kept.push_back(std::move(node.children[i]));
+            }
+        }
+        node.children = std::move(kept);
     }
 
     // Name 回退链需在子节点之后求值（「唯一文本子节点」级要读子节点文本）。

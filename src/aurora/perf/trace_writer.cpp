@@ -252,16 +252,16 @@ auto TraceWriter::to_json() const -> std::string {
 
 auto TraceWriter::write_json(const char *path) const -> Result<bool> {
     if (path == nullptr || *path == '\0') {
-        return make_error(ErrorCode::IOFileNotFound, "TraceWriter::write_json: empty path");
+        return make_error_raw(ErrorCode::IOFileNotFound, "TraceWriter::write_json: empty path");
     }
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     if (!f.is_open()) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("TraceWriter::write_json: cannot open ") + path);
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("TraceWriter::write_json: cannot open ") + path);
     }
     const std::string json = to_json();
     f.write(json.data(), static_cast<std::streamsize>(json.size()));
     if (!f.good()) {
-        return make_error(ErrorCode::IOFileNotFound, std::string("TraceWriter::write_json: write failed ") + path);
+        return make_error_raw(ErrorCode::IOFileNotFound, std::string("TraceWriter::write_json: write failed ") + path);
     }
     return Result<bool>{true};
 }

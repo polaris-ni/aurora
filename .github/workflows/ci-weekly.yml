@@ -1,0 +1,133 @@
+# ---------------------------------------------------------------------------
+# CI Weekly - weekly full matrix on master + up to 5 dev-* branches.
+#
+# Contract: the caller job is named `weekly` (checks appear as
+# `weekly (<branch>) / <job>`), workflow name is `CI Weekly`. Runs on the
+# default branch only (schedule source). Branches are enumerated with
+# ls-remote + shallow fetch + for-each-ref (never `git ls-remote --sort`).
+# Matrix branches run serially (max-parallel: 1, fail-fast: false) so one
+# branch failure does not cancel the rest and a single full matrix concurrency
+# slot is held. The report job opens/updates or closes one issue per branch.
+# ---------------------------------------------------------------------------
+name: CI Weekly
+
+on:
+  schedule:
+    - cron: "0 18 * * 5"
+  workflow_dispatch:
+    inputs:
+      max_dev_branches:
+        description: "Max dev-* branches after master (master is always first)"
+        required: false
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: prepare
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.enumerate.outputs.matrix }}
+      branches: ${{ steps.enumerate.outputs.branches }}
+      existing_branches: ${{ steps.enumerate.outputs.existing_branches }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Enumerate dev-* branches (latest commit first, cap 5)
+        id: enumerate
+        shell: bash
+        env:
+          MAX_DEV_BRANCHES: ${{ inputs.max_dev_branches || '5' }}
+        run: |
+          set -euo pipefail
+          # Never use `git ls-remote --sort=-committerdate` against the remote:
+          # it fails with `fatal: missing object <sha>` on servers without objects.
+          git ls-remote --heads origin 'refs/heads/dev-*' | awk '{print $2}' > dev_refs.txt
+          if [ -s dev_refs.txt ]; then
+            git fetch --depth=1 origin '+refs/heads/dev-*:refs/remotes/origin/dev-*'
+            git for-each-ref --sort=-committerdate --format='%(refname:short)' \
+              refs/remotes/origin/dev-* | sed 's#^origin/##' > dev_sorted.txt
+          else
+            : > dev_sorted.txt
+          fi
+          limit="${MAX_DEV_BRANCHES:-5}"
+          case "$limit" in
+            ''|*[!0-9]*) echo "::error::invalid max_dev_branches: $limit"; exit 1 ;;
+          esac
+          if [ "$limit" -lt 0 ]; then
+            echo "::error::max_dev_branches must be >= 0"
+            exit 1
+          fi
+          head -n "$limit" dev_sorted.txt > dev_selected.txt
+          echo "all dev-* branches:"; cat dev_sorted.txt
+          echo "selected dev-* branches:"; cat dev_selected.txt
+          python3 - <<'PY'
+          import json
+          import os
+
+          with open("dev_sorted.txt", encoding="utf-8") as fh:
+              all_dev = [line.strip() for line in fh if line.strip()]
+          with open("dev_selected.txt", encoding="utf-8") as fh:
+              selected_dev = [line.strip() for line in fh if line.strip()]
+
+          branches = ["master"] + [b for b in selected_dev if b != "master"]
+          existing = ["master"] + [b for b in all_dev if b != "master"]
+          matrix = {"include": [{"branch": b, "ref": b} for b in branches]}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
+              out.write("branches=" + json.dumps(branches, separators=(",", ":")) + "\n")
+              out.write("existing_branches=" + json.dumps(existing, separators=(",", ":")) + "\n")
+          print("matrix branches:", branches)
+          PY
+
+  weekly:
+    name: weekly (${{ matrix.branch }})
+    needs: prepare
+    # Calling job must grant actions: write so housekeeping (cache prune)
+    # inside the called full matrix can run; other jobs inherit read-only.
+    permissions:
+      contents: read
+      actions: write
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    uses: ./.github/workflows/ci-matrix.yml
+    with:
+      mode: full
+      ref: ${{ matrix.ref }}
+
+  report:
+    name: weekly-report
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: [prepare, weekly]
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' }}
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Update weekly-ci issues per branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          BRANCHES_JSON: ${{ needs.prepare.outputs.branches }}
+          EXISTING_BRANCHES_JSON: ${{ needs.prepare.outputs.existing_branches }}
+          WEEKLY_RESULT: ${{ needs.weekly.result }}
+        run: python3 tools/ci/weekly_issue_report.py

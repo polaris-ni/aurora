@@ -210,6 +210,8 @@ struct Win32Host::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
     std::function<void(float)> scale_handler;  ///< DPI 缩放变化上报（`WM_DPICHANGED` 后触发）。
     Surface::OsColorSchemeHandler os_scheme_handler;  ///< OS 明暗偏好变化上报（`WM_SETTINGCHANGE` 探测到切换后触发）。
     ColorScheme os_scheme_cache = ColorScheme::Unspecified;  ///< 上次推送的 OS 档位（去重：相同档位不重复上报）。
+    /// 上次写进进程级单例的 OS 无障碍偏好（去重：相同档位不重复写；见 `handle_setting_change`）。
+    AccessibilitySettings os_accessibility_cache{};
     /// @brief 无障碍桥（由窗口宿主持有，GDI / D3D11 两个 Surface 共用同一实例）。
     std::unique_ptr<detail::Win32UiaBridge> a11y;
     /// @brief 宿主接管 `WM_GETOBJECT` 的钩子（默认空 → 走内置桥）。
@@ -361,6 +363,12 @@ struct Win32Host::Impl {  // NOLINT(clang-analyzer-optin.performance.Padding)
 Win32Host::Impl::Impl(int w, int h, const std::string &title, const WindowStyleOptions &style,
                       WindowVisibility visibility)
     : style(style), os_scheme_cache(detail::win32_os_color_scheme()), title(title) {
+    // OS 无障碍偏好基线（去重基准）：本窗口建立前的单例播种由 `window_factory` 的
+    // `make_window` 统一做（进程内一次，见该处注释）；这里只把同一份读数记成基线，供
+    // `WM_SETTINGCHANGE` 判「相对基线变了没」。构造期读而不每帧读：三条读取各是一次系统调用 /
+    // 开键查询，帧路径不该付这笔钱。
+    os_accessibility_cache = detail::win32_os_accessibility_settings();
+
     // OS 明暗偏好基线（见上方注释）：构造期读一次注册表，之后 WM_SETTINGCHANGE 只上报
     // 「相对本基线的变化」——否则首条消息会把 attach_surface 已推入的档位当新变化重复上报。
     // DPI 感知必须早于**任何**窗口创建：`create_window` 路径已由 `make_window` 前移启用；
@@ -369,15 +377,22 @@ Win32Host::Impl::Impl(int w, int h, const std::string &title, const WindowStyleO
     // 按「落位显示器」求得，建窗后再按窗口真实值刷新一次——两处都走同一个 `refresh_scale()`。
     enable_dpi_awareness();
 
-    // 适配工作区，保证窗口在屏幕内可见（逻辑 dp）。
+    // 建窗期：**句柄尚未创建**，故不能按窗口取 DPI（此时 `GetDpiForWindow(nullptr)` 恒回 0，
+    // 旧代码把它当成有效读数 ⇒ scale 恒 1.0 ⇒ 请求 dp 被原样当物理像素消费）。改按「窗口即将
+    // 落位的显示器」取：落位信息此刻只有主显示器工作区 `wa`（`CreateWindowEx` 传 `CW_USEDEFAULT`，
+    // 系统就在该工作区内层叠放置）。建窗成功后还会再取一次按窗口的真实值并按需纠正尺寸。
     RECT wa{};
-    bool have_work_area = false;
-    if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0) != 0) {
-        const int max_w = wa.right - wa.left;
-        const int max_h = wa.bottom - wa.top;
+    const bool have_work_area = SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0) != 0;
+    const float creation_scale = refresh_scale(have_work_area ? &wa : nullptr);
+
+    // 适配工作区，保证窗口在屏幕内可见。`w/h` 是逻辑 dp、`SPI_GETWORKAREA` 给的是**物理像素**：
+    // 必须先按同一 `creation_scale` 折回逻辑再比，否则 150% 下「逻辑 1000 dp 对物理 1280 px」
+    // 会误判为放得下（实占 1500 px），100% 下又会把本来就放得下的请求砍掉。
+    if (have_work_area && (creation_scale > 0.0F)) {
+        const int max_w = static_cast<int>(std::floor(static_cast<float>(wa.right - wa.left) / creation_scale));
+        const int max_h = static_cast<int>(std::floor(static_cast<float>(wa.bottom - wa.top) / creation_scale));
         w = std::min(w, max_w);
         h = std::min(h, max_h);
-        have_work_area = true;
     }
     if (w <= 0) {
         w = 320;
@@ -417,11 +432,7 @@ Win32Host::Impl::Impl(int w, int h, const std::string &title, const WindowStyleO
     }
     const DWORD ex_style = (style.always_on_top ? WS_EX_TOPMOST : 0U) | (style.transparent ? WS_EX_LAYERED : 0U);
 
-    // 建窗期：**句柄尚未创建**，故不能按窗口取 DPI（此时 `GetDpiForWindow(nullptr)` 恒回 0，
-    // 旧代码把它当成有效读数 ⇒ scale 恒 1.0 ⇒ 请求 dp 被原样当物理像素消费）。改按「窗口即将
-    // 落位的显示器」取：落位信息此刻只有主显示器工作区 `wa`（`CreateWindowEx` 传 `CW_USEDEFAULT`，
-    // 系统就在该工作区内层叠放置）。建窗成功后还会再取一次按窗口的真实值并按需纠正尺寸。
-    const float creation_scale = refresh_scale(have_work_area ? &wa : nullptr);
+    // 建窗期取到的基准已在上面用于工作区裁剪（`creation_scale`）。
 
     // DPI 感知下窗口坐标即物理像素：物理窗口尺寸 = 逻辑 dp × scale。
     // 吞框档（CSD）窗口矩形即客户区，不做非客户区补偿（`win_rect_size_for_client` 内裁决）。
@@ -850,11 +861,16 @@ auto Win32Host::Impl::handle_setting_change([[maybe_unused]] WPARAM wp, LPARAM l
     // 系统广播的设置变化里，明暗外观切换以 `ImmersiveColorSet` 标识（lParam 指向该宽串）；
     // lParam 为空表示未指明哪项变化，保守重读。注册表成本仅一次开键+查询，可忽略，
     // 而「错过一次切换」的代价（界面停在旧档直到重建窗口）远大于多重读。
+    // 无障碍三档（高对比 / 减弱动效 / 字号缩放）走同一族广播：高对比与明暗共用
+    // `ImmersiveColorSet`，字号缩放的广播区名是 `Accessibility`（Win10 1709+ 实测）。两者放行，
+    // 其余区域名的变化与本文两族无关，仍早退。
+    bool relevant = lp == 0;  // lParam 为空 = 未指明哪项变化，保守重读
     if (lp != 0) {
         const auto *area =
             reinterpret_cast<const wchar_t *>(lp);  // NOLINT(*-pro-type-reinterpret-cast, *-no-int-to-ptr)
-        if (std::wcscmp(area, L"ImmersiveColorSet") != 0) {
-            return 0;  // 与明暗无关的设置变化：不重读、不上报
+        relevant = std::wcscmp(area, L"ImmersiveColorSet") == 0 || std::wcscmp(area, L"Accessibility") == 0;
+        if (!relevant) {
+            return 0;  // 与明暗 / 无障碍都无关的设置变化：不重读、不上报
         }
     }
     const ColorScheme fresh = detail::win32_os_color_scheme();
@@ -862,6 +878,18 @@ auto Win32Host::Impl::handle_setting_change([[maybe_unused]] WPARAM wp, LPARAM l
         os_scheme_cache = fresh;
         if (os_scheme_handler) {
             os_scheme_handler(fresh);
+        }
+    }
+    if (relevant) {
+        // 三档一次读全（成本三次系统调用）后按**整体**比较：只改字号也要写回，故不能逐位短路。
+        // 写的是进程级单例——多窗口共享同一份真值，各窗下一帧的 `sync_accessibility_fold()` 自行
+        // 差量标脏，本层不必逐窗口上报。
+        const AccessibilitySettings fold = detail::win32_os_accessibility_settings();
+        if (fold.high_contrast != os_accessibility_cache.high_contrast ||
+            fold.reduce_motion != os_accessibility_cache.reduce_motion ||
+            fold.resolved_font_scale() != os_accessibility_cache.resolved_font_scale()) {
+            os_accessibility_cache = fold;
+            set_accessibility_settings(fold);
         }
     }
     return 0;

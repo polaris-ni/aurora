@@ -38,7 +38,7 @@ class WebpCodec : public ImageCodec {
         int h = 0;
         std::uint8_t *rgba = WebPDecodeRGBA(data.data(), data.size(), &w, &h);
         if (rgba == nullptr) {
-            return make_error(ErrorCode::IOImageDecodeFailed, "webp: decode failed");
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, "webp: decode failed");
         }
         Image img;
         img.width = w;
@@ -57,7 +57,7 @@ class WebpCodec : public ImageCodec {
         wp.size = data.size();
         WebPDemuxer *demux = WebPDemux(&wp);
         if (demux == nullptr) {
-            return make_error(ErrorCode::IOImageDecodeFailed, "webp: demux failed");
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, "webp: demux failed");
         }
         AnimatedImage anim;
         anim.loop_count = static_cast<int>(WebPDemuxGetI(demux, WEBP_FF_LOOP_COUNT));
@@ -90,7 +90,7 @@ class WebpCodec : public ImageCodec {
         }
         WebPDemuxDelete(demux);
         if (anim.frames.empty()) {
-            return make_error(ErrorCode::IOImageDecodeFailed, "webp: no frames");
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, "webp: no frames");
         }
         return anim;
     }
@@ -107,7 +107,7 @@ class WebpCodec : public ImageCodec {
             out_size = WebPEncodeRGBA(img.pixels.data(), img.width, img.height, stride, q, &out);
         }
         if (out == nullptr || out_size == 0) {
-            return make_error(ErrorCode::IOImageEncodeFailed, "webp: encode failed");
+            return make_error_raw(ErrorCode::IOImageEncodeFailed, "webp: encode failed");
         }
         std::vector<std::uint8_t> buf(out_size);
         std::copy_n(out, out_size, buf.data());

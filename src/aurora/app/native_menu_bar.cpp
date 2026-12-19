@@ -22,8 +22,9 @@ auto NativeMenuBar::install(const std::vector<MenuModel> &models) -> Result<void
     const auto *backend = menu_bar_translate::menu_bar_backend();
     if (backend == nullptr || !backend->install) {
         // 本进程没有任何已登记的平台桥：要么平台无原生菜单栏机制（能力位 false），要么桥未被创建。
-        return make_error(ErrorCode::NativeMenuUnsupported,
-                          "native-menu-bar: no platform bridge registered (capability native_menu_bar is false here)");
+        return make_error_raw(
+            ErrorCode::NativeMenuUnsupported,
+            "native-menu-bar: no platform bridge registered (capability native_menu_bar is false here)");
     }
     // 折算层纯函数摊平（保序 + 字段保真 + 空 id 照常建出），与点击路由回调一并交给桥。
     // 路由回调捕获的是本单例持有的注册表指针（单例进程级长存，回调捕获安全）。
@@ -57,7 +58,9 @@ auto NativeMenuBar::route_click(const std::string &id) const -> void {
         return;
     }
     // 行为与自绘路径共用同一出口：菜单点击 = 调对应命令。
-    registry_->invoke(id);
+    // invoke 的返回值语义与 commands.cpp 的快捷键/命令面板腿一致（调用点不消费成败），
+    // (void) 转换显式声明弃值，消 -Wunused-result（nodiscard）。
+    (void)registry_->invoke(id);
 }
 
 }  // namespace aurora

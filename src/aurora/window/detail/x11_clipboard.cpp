@@ -550,7 +550,8 @@ auto X11ClipboardBridge::Impl::read_payload(const std::string &mime) -> Result<s
         if (declared) {
             const auto produced = offer->provide(mime);
             if (!produced) {
-                return make_error(ErrorCode::ClipboardProviderFailed, ErrorParams{{"mime", mime}});
+                return make_error(ErrorCode::ClipboardProviderFailed,
+                                  ErrorParams{{"mime", mime}, {"detail", produced.error().message}});
             }
             return produced.value();
         }

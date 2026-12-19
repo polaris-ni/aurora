@@ -136,7 +136,7 @@ AURORA_TEST_CASE(transaction_commits_on_success) {
         auto r1 = b.put_record("t1", aus::StorageRecord{.id = "t1", .payload = testing::json_obj({{"v", 1}})});
         auto r2 = b.put_record("t2", aus::StorageRecord{.id = "t2", .payload = testing::json_obj({{"v", 2}})});
         if (!r1 || !r2) {
-            return Result<void>{make_error(ErrorCode::GeneralUnknown, "unexpected put failure")};
+            return Result<void>{make_error_raw(ErrorCode::GeneralUnknown, "unexpected put failure")};
         }
         return Result<void>{};
     });
@@ -153,7 +153,7 @@ AURORA_TEST_CASE(transaction_rolls_back_on_failure) {
     const auto r = be.transaction([](aus::StorageBackend &b) -> Result<void> {
         (void)b.put_record("txn", aus::StorageRecord{.id = "txn", .payload = testing::json_obj({{"v", 2}})});
         (void)b.remove("keep");
-        return Result<void>{make_error(ErrorCode::GeneralUnknown, "abort on purpose")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralUnknown, "abort on purpose")};
     });
     AURORA_TEST_CHECK(!r.ok());
 

@@ -292,7 +292,7 @@ auto main() -> int {
                                  .border(1.0F, pal::AURORA_BORDER)
                                  .clip()
                                  .draggable(
-                                     [&scrub, &scrub_px, scrub_travel](au::Point delta, au::Point) -> void {
+                                     [&scrub, &scrub_px](au::Point delta, au::Point) -> void {
                                          // 位移 → [0,1] 进度：写入的外部脏位活到帧末，同一帧的绑定
                                          // 阶段即插值写回 State，故跟手无「下一帧才动」的滞后。
                                          scrub_px += static_cast<double>(delta.x);

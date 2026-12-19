@@ -9,6 +9,7 @@
 
 #include "aurora/app/perf_overlay.h"
 #include "aurora/core/diagnostics.h"
+#include "aurora/core/json.h"
 #include "aurora/core/string_util.h"
 #include "aurora/debug/debug_trace.h"
 #include "aurora/inspector/inspector_api.h"
@@ -179,14 +180,10 @@ auto diagnostics() -> Json {
     j.set("count", ds.size());
     Json arr = Json::array();
     for (const Diagnostic &d : ds) {
-        Json e = Json::object();
-        e.set("severity", std::string(d.severity_str()));
-        e.set("domain", std::string(d.domain_str()));
-        e.set("kind", std::string(d.kind_str()));
-        e.set("message", d.message);
-        e.set("where", d.where);
-        e.set("code", d.code);
-        arr.push_back(std::move(e));
+        auto parsed = json::parse(d.to_json());
+        if (parsed) {
+            arr.push_back(std::move(parsed).value());
+        }
     }
     j.set("diagnostics", std::move(arr));
     return j;

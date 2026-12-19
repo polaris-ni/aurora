@@ -184,7 +184,7 @@ class GlfwSurface : public Surface {
     /// @return 自构造以来的呈现帧数。
     [[nodiscard]] auto frame_count() const -> int override;
     /// @brief GPU 帧调度挂点：GPU 模式生效时返回 `GpuGlRhi`，否则 nullptr（软件路径/回退后）。
-    /// 未编译 `AURORA_ENABLE_GLFW_GPU_GL` 时恒为 nullptr。
+    /// GLFW 构建即含 GPU 通道；运行期初始化失败回退软件路径时为 nullptr。
     /// @return 帧 sink 裸指针，所有权归 Impl；软件路径恒 nullptr。
     [[nodiscard]] auto gpu_backend() -> rhi::RhiFrameSink * override;
     /// @brief 真实窗口截图：Windows 经 GLFW 原生 HWND 复用 PrintWindow 路径（含非客户区）；
@@ -193,6 +193,18 @@ class GlfwSurface : public Surface {
     /// @param path 输出 PNG 文件路径。
     /// @return 写盘成功 true；窗口失效/平台不支持时 false 及错误信息。
     [[nodiscard]] auto capture_window(const std::string &path) -> Result<bool> override;
+    /// @brief 运行期显隐：`glfwShowWindow` / `glfwHideWindow`，同值不重发（幂等）。
+    /// @param on true 显示，false 隐藏。
+    auto set_visible(bool on) -> void override;
+    /// @brief 当前是否显示（读回 `glfwGetWindowAttrib(GLFW_VISIBLE)`）。
+    /// @return 显示且未最小化为 true；窗口不存在为 false。
+    [[nodiscard]] auto is_visible() const -> bool override;
+    /// @brief 运行期置顶：`glfwSetWindowAttrib(GLFW_FLOATING)`，只改 z 序不动几何与焦点。
+    /// @param on true 置顶，false 回到普通层级。
+    auto set_always_on_top(bool on) -> void override;
+    /// @brief 当前是否置顶（读回 `glfwGetWindowAttrib(GLFW_FLOATING)` 属性实值）。
+    /// @return 置顶为 true；窗口不存在为 false。
+    [[nodiscard]] auto is_always_on_top() const -> bool override;
     /// @brief 程序化设定几何态（幂等）：Normal / Maximized / Minimized 经 glfwRestoreWindow /
     ///        glfwMaximizeWindow / glfwIconifyWindow 落地（回调回来定档上报，与 Wayland 同构）；
     ///        FullScreen 经 borderless 全屏（铺满所在显示器，存/还原几何 + 装饰态，不改视频模式）。
