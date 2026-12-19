@@ -7,7 +7,7 @@
 > 各版本下分 `Breaking` / `Added` / `Changed` / `Fixed` / `Migration` / `Notes` 子节。
 <!-- aurora-changelog-meta
 schema: aurora-changelog/1.0
-currentVersion: 1.0.0-alpha.11
+currentVersion: 1.0.0-alpha.12
 policy: semver
 freeze: minor-versions-are-additive
 -->
@@ -21,6 +21,12 @@ freeze: minor-versions-are-additive
 
 
 ## [Unreleased]
+
+## [1.0.0-alpha.12] - 2026-12-19
+
+> 类型：pre-release
+
+`Error` / `Diagnostic` 归一化与 `Result` 契约收紧，编译开关按平台 / 特性 / 依赖自动推导并全量接入 `-Werror`；同批落地统一资产管理管线、材质效果原语与 GPU 实路径、SVG 光栅化精度升级与彩色字形 / 可变字体设计轴、macOS / WASM / X11 / TUI 等平台能力，以及三车道 CI 重构与渲染、状态、文本、布局热路径优化。
 
 ### Breaking
 
