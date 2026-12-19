@@ -53,6 +53,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -71,15 +72,15 @@ namespace {
 
 // ---- 自声明 ABI：基础类型（GLib/GObject 标量在 LP64 上的宽度） ----
 
-using gboolean = int;
-using gint = int;
-using guint = unsigned int;
-using gushort = unsigned short;
-using gdouble = double;
-using gssize = long;  // ptrdiff_t（LP64）
+using GBoolean = int;
+using GInt = int;
+using GUInt = unsigned int;
+using GUShort = unsigned short;
+using GDouble = double;
+using GSSize = long;  // ptrdiff_t（LP64）
 using GType = unsigned long;  // gsize
-using GQuark = guint;
-using gulong = unsigned long;
+using GQuark = GUInt;
+using GULong = unsigned long;
 using GCallback = void (*)();
 using GClosureNotify = void (*)(void *, void *);
 // GAsyncReadyCallback：GLib 原型 `void (*)(GObject*, GAsyncResult*, gpointer)`，
@@ -181,22 +182,22 @@ struct GError {
 
 // ---- 自声明 ABI：函数指针类型（按宿主库分组） ----
 
-using FnMainContextIteration = gboolean (*)(void *, gboolean);
-using FnMainContextQuery = gint (*)(void *, gint, gint *, GPollFD *, gint);
+using FnMainContextIteration = GBoolean (*)(void *, GBoolean);
+using FnMainContextQuery = GInt (*)(void *, GInt, GInt *, GPollFD *, GInt);
 using FnFree = void (*)(void *);
 using FnErrorFree = void (*)(GError *);
-using FnSetenv = gboolean (*)(const char *, const char *, gboolean);
+using FnSetenv = GBoolean (*)(const char *, const char *, GBoolean);
 using FnGetenv = const char *(*)(const char *);
 
 using FnObjectUnref = void (*)(void *);
-using FnTypeCheckInstanceIsA = gboolean (*)(void *, GType);
+using FnTypeCheckInstanceIsA = GBoolean (*)(void *, GType);
 using FnCClosureNew = void *(*)(GCallback, void *, GClosureNotify);
-using FnSignalConnectClosure = gulong (*)(void *, const char *, void *, gboolean);
+using FnSignalConnectClosure = GULong (*)(void *, const char *, void *, GBoolean);
 
 using FnDisplayGetDefault = void *(*)();
 using FnDisplayFlush = void (*)(void *);
 using FnWindowNew = void *(*)(void *, const GdkWindowAttr *, int);
-using FnWindowMoveResize = void (*)(void *, gint, gint, gint, gint);
+using FnWindowMoveResize = void (*)(void *, GInt, GInt, GInt, GInt);
 using FnWindowShow = void (*)(void *);
 using FnWindowHide = void (*)(void *);
 using FnWindowDestroy = void (*)(void *);
@@ -204,16 +205,16 @@ using FnWindowGetUserData = void (*)(void *, void **);
 using FnX11WindowForeignNewForDisplay = void *(*)(void *, unsigned long);
 using FnX11DisplayGetType = GType (*)();
 
-using FnInitCheck = gboolean (*)(int *, char ***);
+using FnInitCheck = GBoolean (*)(int *, char ***);
 using FnWindowNewGtk = void *(*)(int);  // 形参 GtkWindowType
-using FnWidgetSetHasWindow = void (*)(void *, gboolean);
+using FnWidgetSetHasWindow = void (*)(void *, GBoolean);
 using FnWidgetRealize = void (*)(void *);
 using FnWidgetDestroy = void (*)(void *);
 using FnWidgetRegisterWindow = void (*)(void *, void *);
 using FnWidgetGetWindow = void *(*)(void *);
 using FnWidgetSetWindow = void (*)(void *, void *);
-using FnWidgetSetHexpand = void (*)(void *, gboolean);
-using FnWidgetSetVexpand = void (*)(void *, gboolean);
+using FnWidgetSetHexpand = void (*)(void *, GBoolean);
+using FnWidgetSetVexpand = void (*)(void *, GBoolean);
 using FnContainerAdd = void (*)(void *, void *);
 using FnWidgetShow = void (*)(void *);
 using FnWidgetHide = void (*)(void *);  ///< `gtk_widget_hide`
@@ -227,14 +228,14 @@ using FnWebViewReload = void (*)(void *);
 using FnWebViewStopLoading = void (*)(void *);
 using FnWebViewGoBack = void (*)(void *);
 using FnWebViewGoForward = void (*)(void *);
-using FnWebViewCanGoBack = gboolean (*)(void *);
-using FnWebViewCanGoForward = gboolean (*)(void *);
+using FnWebViewCanGoBack = GBoolean (*)(void *);
+using FnWebViewCanGoForward = GBoolean (*)(void *);
 using FnWebViewGetUri = char *(*)(void *);
 using FnWebViewGetTitle = char *(*)(void *);
 using FnWebViewGetSettings = void *(*)(void *);
-using FnSettingsSetJavascript = void (*)(void *, gboolean);
-using FnWebViewSetZoomLevel = void (*)(void *, gdouble);
-using FnWebViewEvaluateJavascript = void (*)(void *, const char *, gssize, const char *, const char *, void *,
+using FnSettingsSetJavascript = void (*)(void *, GBoolean);
+using FnWebViewSetZoomLevel = void (*)(void *, GDouble);
+using FnWebViewEvaluateJavascript = void (*)(void *, const char *, GSSize, const char *, const char *, void *,
                                              GAsyncReadyCallback, void *);
 using FnWebViewEvaluateFinish = void *(*)(void *, void *, GError **);
 using FnWebViewGetSnapshot = void (*)(void *, int, int, void *, GAsyncReadyCallback, void *);
@@ -247,7 +248,7 @@ using FnUserScriptUnref = void (*)(void *);  ///< `webkit_user_script_unref`
 using FnJsResultGetValue = void *(*)(void *);
 
 using FnJscToString = char *(*)(void *);
-using FnJscToJson = char *(*)(void *, guint);
+using FnJscToJson = char *(*)(void *, GUInt);
 
 using FnSurfaceGetData = unsigned char *(*)(void *);
 using FnSurfaceGetWidth = int (*)(void *);
@@ -350,26 +351,21 @@ struct WebKitGtkApi {
 template <typename Fn>
 [[nodiscard]] auto resolve(void *handle, const char *name) -> Fn {
     void *symbol = dlsym(handle, name);
-    Fn fn = nullptr;
-    if (symbol != nullptr) {
-        // 逐字节 memcpy 落值：避开 reinterpret_cast 红线又满足 ABI（同 notification.cpp）。
-        std::memcpy(&fn, &symbol, sizeof(fn));
-    }
-    return fn;
+    return reinterpret_cast<Fn>(symbol);
 }
 
 /// @brief 打开七个库并解析全部入口点；任一关键符号缺失即整体失败（降级由调用方接）。
 /// @return 完整的 ABI 表；失败为 `std::nullopt`（此时不保留任何句柄）。
 [[nodiscard]] auto resolve_api() -> std::optional<WebKitGtkApi> {
-    constexpr int kDlFlags = RTLD_LAZY | RTLD_LOCAL;  // 与 audio_alsa 同口径
+    constexpr int dl_flags = RTLD_LAZY | RTLD_LOCAL;  // 与 audio_alsa 同口径
     WebKitGtkApi api;
-    api.gtk = dlopen("libgtk-3.so.0", kDlFlags);
-    api.gdk = dlopen("libgdk-3.so.0", kDlFlags);
-    api.gobject = dlopen("libgobject-2.0.so.0", kDlFlags);
-    api.glib = dlopen("libglib-2.0.so.0", kDlFlags);
-    api.webkit = dlopen("libwebkit2gtk-4.1.so.0", kDlFlags);
-    api.jsc = dlopen("libjavascriptcoregtk-4.1.so.0", kDlFlags);
-    api.cairo = dlopen("libcairo.so.2", kDlFlags);
+    api.gtk = dlopen("libgtk-3.so.0", dl_flags);
+    api.gdk = dlopen("libgdk-3.so.0", dl_flags);
+    api.gobject = dlopen("libgobject-2.0.so.0", dl_flags);
+    api.glib = dlopen("libglib-2.0.so.0", dl_flags);
+    api.webkit = dlopen("libwebkit2gtk-4.1.so.0", dl_flags);
+    api.jsc = dlopen("libjavascriptcoregtk-4.1.so.0", dl_flags);
+    api.cairo = dlopen("libcairo.so.2", dl_flags);
     const bool libs_ok = api.gtk != nullptr && api.gdk != nullptr && api.gobject != nullptr && api.glib != nullptr &&
                          api.webkit != nullptr && api.jsc != nullptr && api.cairo != nullptr;
     if (!libs_ok) {
@@ -544,7 +540,7 @@ void js_escape(std::string_view in, std::string &out) {
 /// @param alpha 不透明度（> 0）。
 /// @return 非预乘通道值（已夹至 255）。
 [[nodiscard]] auto unpremul_channel(unsigned premul, unsigned alpha) -> unsigned char {
-    const unsigned v = (premul * 255U + alpha / 2U) / alpha;
+    const unsigned v = ((premul * 255U) + (alpha / 2U)) / alpha;
     return static_cast<unsigned char>(v > 255U ? 255U : v);
 }
 
@@ -568,24 +564,28 @@ void js_escape(std::string_view in, std::string &out) {
     }
     img.width = w;
     img.height = h;
-    img.pixels.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U, 0);
+    const auto row_stride = static_cast<std::size_t>(stride);
+    const auto pixel_width = static_cast<std::size_t>(w);
+    const std::span<const unsigned char> bytes(data, row_stride * static_cast<std::size_t>(h));
+    img.pixels.assign(pixel_width * static_cast<std::size_t>(h) * 4U, 0);
     for (int y = 0; y < h; ++y) {
-        const unsigned char *row = data + static_cast<std::ptrdiff_t>(y) * static_cast<std::ptrdiff_t>(stride);
+        const std::size_t row_index = static_cast<std::size_t>(y) * row_stride;
         for (int x = 0; x < w; ++x) {
-            const unsigned char *px = row + static_cast<std::ptrdiff_t>(x) * 4;
-            const std::size_t o =
-                (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4U;
-            const unsigned a = px[3];
-            img.pixels[o + 3] = static_cast<unsigned char>(a);
+            const std::size_t x_offset = static_cast<std::size_t>(x) * 4U;
+            const std::size_t src_index = row_index + x_offset;
+            const std::size_t dst_index =
+                ((static_cast<std::size_t>(y) * pixel_width) + static_cast<std::size_t>(x)) * 4U;
+            const unsigned a = bytes[src_index + 3U];
+            img.pixels[dst_index + 3U] = static_cast<unsigned char>(a);
             if (a == 0U) {
-                img.pixels[o + 0] = 0;
-                img.pixels[o + 1] = 0;
-                img.pixels[o + 2] = 0;
+                img.pixels[dst_index + 0U] = 0;
+                img.pixels[dst_index + 1U] = 0;
+                img.pixels[dst_index + 2U] = 0;
                 continue;
             }
-            img.pixels[o + 0] = unpremul_channel(px[2], a);
-            img.pixels[o + 1] = unpremul_channel(px[1], a);
-            img.pixels[o + 2] = unpremul_channel(px[0], a);
+            img.pixels[dst_index + 0U] = unpremul_channel(bytes[src_index + 2U], a);
+            img.pixels[dst_index + 1U] = unpremul_channel(bytes[src_index + 1U], a);
+            img.pixels[dst_index + 2U] = unpremul_channel(bytes[src_index + 0U], a);
         }
     }
     return img;
@@ -1075,7 +1075,7 @@ class WebKitGtkSink final : public WebViewSink {
             return;
         }
         const WebKitGtkApi &api = *state_->api;
-        api.set_zoom_level(state_->web_view, static_cast<gdouble>(zoom));  // 1.0 = 原始尺寸
+        api.set_zoom_level(state_->web_view, static_cast<GDouble>(zoom));  // 1.0 = 原始尺寸
     }
 
     auto set_javascript_enabled(bool enabled) -> void override {
@@ -1308,7 +1308,7 @@ auto WebKitGtkEngine::create_view(void *parent_window) -> std::unique_ptr<WebVie
         return nullptr;
     }
     // parent 的 Linux 语义 = X11 Window（宿主 XID）；由 WindowHost 经 bind_window 传入。
-    const unsigned long host_xid = static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(parent_window));
+    const auto host_xid = static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(parent_window));
     auto state = std::make_shared<WebKitGtkState>();
     state->api = api_;
     if (!adopt_window(*api_, state, host_xid)) {
@@ -1332,16 +1332,16 @@ auto WebKitGtkEngine::create_view(void *parent_window) -> std::unique_ptr<WebVie
     const WebKitGtkApi &api = *api_;
     // 旧式两段调用：先问所需条目数（传空缓冲），再取数组。第三参是 timeout 出参、
     // 返回才是 fd 数（探针实测）。
-    gint timeout = 0;
-    const gint needed = api.main_context_query(nullptr, 0, &timeout, nullptr, 0);
+    GInt timeout = 0;
+    const GInt needed = api.main_context_query(nullptr, 0, &timeout, nullptr, 0);
     if (needed <= 0) {
         return out;
     }
     std::vector<GPollFD> buf(static_cast<std::size_t>(needed));
-    const gint got = api.main_context_query(nullptr, 0, &timeout, buf.data(), needed);
-    const gint count = got > 0 ? (got < needed ? got : needed) : needed;
+    const GInt got = api.main_context_query(nullptr, 0, &timeout, buf.data(), needed);
+    const GInt count = got > 0 ? (got < needed ? got : needed) : needed;
     out.reserve(static_cast<std::size_t>(count));
-    for (gint i = 0; i < count; ++i) {
+    for (GInt i = 0; i < count; ++i) {
         if (buf[static_cast<std::size_t>(i)].fd < 0) {
             continue;  // 无效条目（宿主跳过）
         }
@@ -1362,7 +1362,7 @@ auto create_webkitgtk_engine() -> std::shared_ptr<NativeViewEngine> {
         return nullptr;
     }
     // ABI 表交 shared_ptr：视图状态也持一份，引擎撤装 / 析构后迟到回调仍安全解引用。
-    return std::make_shared<WebKitGtkEngine>(std::make_shared<const WebKitGtkApi>(std::move(*api)));
+    return std::make_shared<WebKitGtkEngine>(std::make_shared<const WebKitGtkApi>(*api));
 }
 
 }  // namespace aurora::webview
