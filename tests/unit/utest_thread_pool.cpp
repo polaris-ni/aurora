@@ -105,12 +105,19 @@ AURORA_TEST_CASE(deferred_destructor_drains_pending_queue) {
 
 AURORA_TEST_CASE(worker_pool_pump_is_noop) {
     AURORA_TEST_REQUIRE_THREADS();
-    // 非 deferred 池 pump() 恒 0——排空归 worker 线程，宿主无参与。
+    // 非 deferred 池 pump() 恒 0——排空归 worker 线程，宿主无参与；等任务完成再离开作用域。
     aurora::ThreadPool pool{2};
     AURORA_TEST_REQUIRE_TRUE(!pool.is_deferred());
-    int ran = 0;
-    pool.execute([&ran]() -> void { ++ran; });
+    auto ran = std::make_shared<std::atomic<int>>(0);
+    auto done = std::make_shared<std::promise<void>>();
+    auto fut = done->get_future();
+    pool.execute([ran, done]() -> void {
+        ran->fetch_add(1);
+        done->set_value();
+    });
     AURORA_TEST_CHECK_EQ(pool.pump(), std::size_t{0});
+    AURORA_TEST_CHECK_EQ(fut.wait_for(std::chrono::seconds{5}), std::future_status::ready);
+    AURORA_TEST_CHECK_EQ(ran->load(), 1);
 }
 
 AURORA_TEST_CASE(constructor_scales_workers_and_rejects_zero) {

@@ -852,6 +852,7 @@ jobs:
     name: macos (clang, unified)
     runs-on: macos-latest
     # 单 job 串行覆盖原先 7 个 macOS 作业；上限按 GitHub 托管 runner 最大值 360 预留。
+    # 各阶段另设 timeout-minutes：任一步卡住时尽快收敛，不把整条 job 拖到 360 分钟。
     timeout-minutes: 360
     needs: legs
     if: ${{ !cancelled() && needs.legs.outputs.mode == 'full' }}
@@ -952,6 +953,7 @@ jobs:
       #   - demos-smoke 与 aurora_verify 探针各构建一次并真实运行。
       - name: Unified build/test - AppKit + GLFW + WGPU + capabilities + TLS providers, probes, full ctest
         id: unified_stage
+        timeout-minutes: 45
         continue-on-error: true
         shell: bash
         env:
@@ -1013,6 +1015,7 @@ jobs:
       # AddressSanitizer + UBSan（原 asan-macos；仅在非分支 push 的全量事件运行）。
       - name: ASan + UBSan - unit tests, no e2e
         id: asan_stage
+        timeout-minutes: 60
         if: ${{ !cancelled() }}
         continue-on-error: true
         shell: bash
@@ -1037,6 +1040,7 @@ jobs:
       # LLVM source-based 覆盖率（原 coverage-macos；仅在非分支 push 的全量事件运行）。
       - name: LLVM source-based coverage - coverage target
         id: coverage_stage
+        timeout-minutes: 50
         if: ${{ !cancelled() }}
         continue-on-error: true
         shell: bash
@@ -1065,6 +1069,7 @@ jobs:
       # TSan 定点四例（原 tsan-macos，只在 PR 与 master(+main) 推送跑）。
       - name: TSan targeted race gates
         id: tsan_stage
+        timeout-minutes: 45
         if: ${{ !cancelled() }}
         continue-on-error: true
         shell: bash
@@ -1098,6 +1103,7 @@ jobs:
       # 此前的阶段保持各自原来的编译器解析。
       - name: Full macOS clang-tidy - DEBUG OFF / ON passes
         id: lint_stage
+        timeout-minutes: 75
         if: ${{ !cancelled() }}
         continue-on-error: true
         shell: bash

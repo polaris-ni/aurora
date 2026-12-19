@@ -87,7 +87,13 @@ if (AURORA_ENABLE_COVERAGE)
     # ctest 带 -LE e2e：覆盖率作业的默认后端面无真实后端（E2E 全部 skipped by policy），
     # 排除以省时；需要覆盖 E2E 时单独跑 ctest（不排除）再执行聚合脚本即可。
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        # LLVM_PROFILE_FILE 用 %p（pid）模板：ctest 并行多进程各写独立 .profraw，不互相覆盖。
+        # LLVM_PROFILE_FILE 用 %p（pid）模板：ctest 并行多进程各写独立 .profraw，不互相覆盖，
+        # 故 POSIX Clang 的 coverage 目标按宿主 CPU 数并行跑 ctest；GCC gcov 仍保持串行。
+        include(ProcessorCount)
+        ProcessorCount(_aurora_coverage_jobs)
+        if (NOT _aurora_coverage_jobs GREATER 0)
+            set(_aurora_coverage_jobs 1)
+        endif()
         get_filename_component(_aurora_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
         if (WIN32)
             add_custom_target(coverage
@@ -105,7 +111,7 @@ if (AURORA_ENABLE_COVERAGE)
             # （macOS 的 /usr/bin/c++ 旁边没有 llvm-profdata，须回落 CommandLineTools）。
             add_custom_target(coverage
                     COMMAND ${CMAKE_COMMAND} -E env "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/aurora-%p.profraw"
-                    ${CMAKE_CTEST_COMMAND} --output-on-failure -LE e2e
+                    ${CMAKE_CTEST_COMMAND} --output-on-failure -LE e2e -j ${_aurora_coverage_jobs}
                     COMMAND bash "${AURORA_SOURCE_DIR}/tools/coverage/coverage_report_llvm.sh"
                     "${CMAKE_BINARY_DIR}" "${AURORA_SOURCE_DIR}" "${_aurora_llvm_bin}"
                     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
