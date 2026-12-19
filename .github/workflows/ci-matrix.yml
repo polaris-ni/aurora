@@ -1233,8 +1233,8 @@ jobs:
           "$bindir/clang" --version
           "$bindir/clang-tidy" --version
 
-      - name: Full macOS clang-tidy - ${{ matrix.label }}
-        timeout-minutes: 75
+      - name: Configure macOS clang-tidy - ${{ matrix.label }}
+        timeout-minutes: 30
         shell: bash
         run: |
           set -euo pipefail
@@ -1252,14 +1252,46 @@ jobs:
             -DAURORA_ENABLE_NET_TLS_MBEDTLS=ON -DAURORA_BUILD_INSPECTOR_SERVER=ON \
             -DAURORA_BUILD_VERIFY_TOOLS=ON
           cmake --build ${{ matrix.dir }} --target lint-prereq
-          cmake --build ${{ matrix.dir }} --target lint
+
+      # 定向选集：按平台 token 从第一方源码里挑出 macOS 相关文件，再交由选集脚本保留其中
+      # 「本身就是 TU」的那些（--changed-only）。只扫平台相关代码，不扫全仓；公共 TU 在
+      # macOS 宏极性下才展开的分支由下方 schedule 全量遍兜底（同 lint-windows 形态）。
+      - name: Select macOS platform TUs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c core.quotepath=off grep -lE 'AURORA_PLATFORM_MACOS|AURORA_BACKEND_MACOS|AURORA_ENABLE_NET_TLS_SECURE_TRANSPORT|__APPLE__|AppKit|Foundation|NSView|NSWindow|NSString|NSArray|NSDictionary|NSWorkspace|NSMenu|NSPasteboard|NSUserDefaults|NSNotification|WKWebView|CAMetalLayer|NSAccessibility|objc_|@interface|@implementation|macos_|macOS' -- src tools tests examples include | sort > macos-tus.txt
+          echo "platform token files: $(wc -l < macos-tus.txt)"
+          python3 tools/check/select_lint_tus.py --build-dir ${{ matrix.dir }} --changed macos-tus.txt --changed-only --out-dir ${{ matrix.dir }}/sel --shards 1
+          cat ${{ matrix.dir }}/sel/selection.json
+
+      - name: Lint macOS platform TUs - ${{ matrix.label }}
+        timeout-minutes: 75
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$LLVM22_BIN:$PATH"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            # 每周定时：全量编译库（补回公共 TU 在 macOS 极性下才展开的分支），
+            # 与定向遍互补；lint 目标把结果写到 lint-findings.json，统一成 findings.json。
+            cmake --build ${{ matrix.dir }} --target lint
+            cp ${{ matrix.dir }}/lint-findings.json ${{ matrix.dir }}/findings.json
+            exit 0
+          fi
+          list=${{ matrix.dir }}/sel/tus_0.txt
+          if [ ! -s "$list" ]; then
+            echo "::error::macOS lint selection is empty - the platform token list matched no translation unit"
+            exit 1
+          fi
+          python3 tools/check/run_clang_tidy.py --build-dir ${{ matrix.dir }} --tu-list "$list" \
+            --json-out ${{ matrix.dir }}/findings.json --jobs "$(sysctl -n hw.ncpu)"
 
       - name: Upload tidy findings (macOS, ${{ matrix.label }})
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: tidy-findings-macos-${{ matrix.label }}${{ needs.legs.outputs.artifact_suffix }}
-          path: ${{ matrix.dir }}/lint-findings.json
+          path: ${{ matrix.dir }}/findings.json
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
