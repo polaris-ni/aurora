@@ -419,7 +419,7 @@ jobs:
 
       - name: Setup ccache
         if: runner.os == 'Linux' || runner.os == 'macOS' || matrix.mingw || matrix.ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: core-${{ matrix.name }}
           # 动作自带的 max-size 默认 500M，会写进 ccache.conf 并把仓库侧的
@@ -659,7 +659,7 @@ jobs:
 
       - name: Setup ccache
         if: runner.os == 'Linux'
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: backends-${{ matrix.name }}
           # 动作默认 500M 会把普通腿的缓存压在阈值上反复清理。容量按内容给足。
@@ -870,7 +870,7 @@ jobs:
       # 各自保存 1.5–2G 缓存挤占 10G 配额；合并后只有一个 key 家族，由 housekeeping 清理。
       # 各阶段统一 -DAURORA_CCACHE_MAX_SIZE=4G，避免不同上限在共享目录上互相裁剪。
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: macos-unified
           max-size: 4G
@@ -1216,7 +1216,7 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: toggles
           max-size: 4G
@@ -1394,7 +1394,7 @@ jobs:
           "$cli" install openssl --triplet x64-windows --x-install-root="$root/installed"
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: tls-${{ matrix.name }}
           max-size: 2G
@@ -1443,7 +1443,7 @@ jobs:
       # ASan 强制关 PCH（CMakeLists 的 AURORA_PCH_ENABLED 门控），消费者命令行无 PCH
       # 依赖，ccache 直接全量可缓存
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: asan-ubuntu-gcc
           max-size: 1.5G
@@ -1521,7 +1521,7 @@ jobs:
       # ASan 强制关 PCH（AuroraInstrumentation.cmake 里 set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)），
       # 命令行无 PCH 依赖，ccache 可全量缓存。
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: asan-graphics-ubuntu-gcc
           max-size: 1.5G
@@ -1585,7 +1585,7 @@ jobs:
         uses: ./.github/actions/setup-clang-format
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: tsan-ubuntu-gcc
           max-size: 1.5G
@@ -1650,7 +1650,7 @@ jobs:
       # 覆盖率构建同样强制关 PCH，ccache 直接全量可缓存；coverage 聚合目标内的
       # ctest 保持串行（gcda 并发写在非加锁平台有损坏风险）
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: coverage-ubuntu-gcc
           max-size: 1.5G
@@ -1728,7 +1728,7 @@ jobs:
       # 两遍 build 目录（default / pthreads）此前每轮全冷编。ccache 经 AuroraCcache 的
       # 编译器启动器包住 em++，与其余腿同一口径；两遍参数不同会在同一缓存里自然分键。
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: wasm
           max-size: 1.5G
@@ -1816,7 +1816,7 @@ jobs:
         uses: ./.github/actions/setup-clang-format
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: install-consumer
           max-size: 4G
@@ -2517,7 +2517,7 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: core-linux-gcc-release
           max-size: 2G
@@ -2652,7 +2652,7 @@ jobs:
             sudo apt-get install -y libx11-dev libxfixes-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev libwayland-dev wayland-protocols libxkbcommon-dev libclang1-22
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: backends-linux-x11-wayland-glfw
           max-size: 2G
@@ -2774,7 +2774,7 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: core-windows-mingw
           max-size: 2G
@@ -2838,7 +2838,7 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: core-windows-llvm
           max-size: 2G
@@ -2932,7 +2932,7 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.25
         with:
           key: macos-unified
           max-size: 4G
