@@ -132,3 +132,11 @@
 - `dev-*` 周遍 cap、cron 时点与饥饿策略：按实际分支数与排队情况调整。
 - prune `--keep 2` 下的 10G 配额水位。
 - 可复用工作流真实 check 名前缀形态（`full / <job>`）与 `run_attempt` 重跑行为在 fork PR 下的表现。
+
+## 验收记录
+
+- **2026-12-19 实现与静态门禁**：`ci-matrix.yml`（25 job：legs + 16 full + 8 fast）、`ci-full.yml`、`ci-fast.yml`、`ci-weekly.yml`、`ci-retry.yml`、`retry-command` 复合动作、`weekly_issue_report.py` 与文档回写全部落地；`check_workflow_yaml`（13 个工作流）、`check_change_proposals`（174 份提案）、`check_codespec_xref`（212 篇文档）、`check_code_doc_sync`、`check_no_hardcoded_paths`、`check_no_cjk_literals`、`check_version_consistency` 全绿，5 个新增工作流经 `yaml.safe_load` 解析通过。本提案原占用 `CHG-173` 与既有 `result-error-contract-hardening` 重复，已改为 `CHG-176`。
+- **实现期修正**：`fast-windows-mingw`（Release 型）E2E 期望集为空而非 `win32`；`fast-wasm` 的 ccache `max-size` 对齐全量 `wasm` 腿为 1.5G（本表原写 4G 为笔误）；`ci-matrix.yml` 调用方 job（`full` / `fast` / `weekly`）必须显式授予 `actions: write` 才能让被调用的 `housekeeping` 清理缓存（可复用工作流不能提权）；周遍多分支调用时全量工件名与 tidy 结果缓存键追加分支 suffix 隔离；`fast-wasm` / `fast-tidy` 的 `emsdk_env.sh` 在 `set -u` 下因 `EMSDK_PYTHON` 未绑定失败，改为 `set +u` 包裹 source 并对环境变量用 `${VAR:-}` 兜底（首轮 run 50480450553 实测暴露后修复）。
+- **2026-12-19 dev 分支快车道实跑**：`dev-1.0.0-alpha.12` 推送 commit `7256043a` 触发 `CI Fast` run `50481049899`（<https://github.com/polaris-ni/aurora/actions/runs/50481049899>），**整轮 success**：`mac-dedup`、`fast / legs (fast manifest)`、8 条 fast 腿与 `fast / timing report + cache prune (housekeeping)` 全绿；`housekeeping` 下载 8 份 `build-timing-fast-*` 工件并产出逐腿表，prune 执行 `--keep 2 --apply`（首轮无可清理代际）。逐腿墙钟（`ci_time_report.py` 读数）：`fast-windows-d3d11` 21.5 min（冷 sccache，首次建缓存）、`fast-wasm` 11.6、`fast-linux-gcc` 7.0、`fast-tidy` 1.7、`fast-macos` 1.4、`fast-windows-clang-cl` 0.6、`fast-linux-backends` 0.5、`fast-windows-mingw` 0.4；p50 1.7 min，观测预算不红。`fast-tidy` 三遍增量 lint 通过，`fast-windows-mingw` / `fast-windows-clang-cl` 全量 ctest 507 项全过（含 `check_change_proposals`）。
+- **尚未实跑（待手动触发 PR / master 后收尾）**：`ci-full.yml` 真实 PR / master 运行的 check 名（`full / <job>`）核对与分支保护必需检查切换；周遍 `ci-weekly.yml`（`schedule` 仅在默认分支生效，`prepare` 本地已用真实 `git ls-remote` 验证有 `dev-1.0.0-alpha.12`）与 `weekly_issue_report.py` 的真实开 / 关 issue；`ci-retry.yml` 的 `workflow_run` 实跑与 fork PR 场景；`mac-dedup` 同 SHA open PR 跳过 `fast-macos` 的命中分支；切换必需检查后再删除旧 `ci.yml`。
+- **快车道热缓存复核与裁剪**：`fast-windows-d3d11` 冷建 21.5 min 超过 ≤15 min 的热缓存目标，待下一轮推送观察 sccache 命中后的墙钟；仍超标的按待实测项第一候选裁剪。
