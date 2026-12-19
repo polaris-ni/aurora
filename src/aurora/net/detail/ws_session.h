@@ -139,20 +139,23 @@ class WsSession : public std::enable_shared_from_this<WsSession> {
   private:
     // 三枚环体都不读 `self` 的内容（成员一律经 `this` 触碰），但都必须持它到收尾：协程成员函数在帧里存的是
     // 裸 `this`，而句柄可以在任何挂起点被销毁——这份 `shared_ptr` 就是「帧醒来时 `this` 还活着」的唯一凭据。
+    // 三枚环体都标 `noexcept`：Emscripten/Clang 在金丝雀构建上对「按值持有 trivial_abi 类（`std::shared_ptr`）
+    // 且带异常清理的协程形参」会在 CoroSplit 同时保留 byval 副本与帧内移动副本，导致共享计数被多减一次；
+    // 协程体内的异常仍由 promise 的 `unhandled_exception` 接收，不改变收尾语义。
     /// @brief 读环主体：逐段读出、喂分帧器，直到传输失败、对端收摊或本会话已定局。
     /// @param self 本会话的持有者（随帧存活，体内不读）。
     /// @return 协程任务（收尾即帧销毁；结局已写进 `settled_`，无返回价值）。
-    auto read_loop([[maybe_unused]] std::shared_ptr<WsSession> self) -> CoroTask<void>;
+    auto read_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void>;
 
     /// @brief 写环主体：按队列次序逐条写出，落地即结算该条消息的 `WsSent`。
     /// @param self 本会话的持有者（随帧存活，体内不读）。
     /// @return 协程任务。
-    auto write_loop([[maybe_unused]] std::shared_ptr<WsSession> self) -> CoroTask<void>;
+    auto write_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void>;
 
     /// @brief 心跳环主体：睡到点 → 发 ping → 等 pong 窗口 → 问「等到了吗」。
     /// @param self 本会话的持有者（随帧存活，体内不读）。
     /// @return 协程任务。
-    auto heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self) -> CoroTask<void>;
+    auto heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self) noexcept -> CoroTask<void>;
 
     /// @brief 踢写环：没有写环在跑就起一条（在途那条会在下一轮看到新入队的字节）。
     /// @note 调用点全在主线程且检查与置位之间没有挂起点，故「入队后必有人写」不存在竞态窗口。

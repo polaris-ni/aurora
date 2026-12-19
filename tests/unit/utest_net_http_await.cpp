@@ -245,6 +245,9 @@ class FakeStream {
     return std::string{bytes.begin(), bytes.end()};
 }
 
+// 下面两条带按值 `std::shared_ptr` 形参的协程都标 `noexcept`：Emscripten/Clang 在带异常清理的帧里会把
+// byval 形参副本与移动进帧的副本一起保留，导致同一控制块被多析构一次（共享计数提前归零、破坏 dlmalloc）；
+// 去掉异常清理路径后 CoroSplit 只保留帧内一份，语义不变（协程体内的异常仍归 promise 处理）。
 /// @brief 一次窗口读的协程：把等待体交回的结局写进盒子。
 /// @param stream 假流指针（对象须比协程活得久；协程形参一律不用引用）。
 /// @param late 失者字节队列（同上，按值持有共享所有权）。
@@ -253,7 +256,7 @@ class FakeStream {
 /// @param out 结局落点（用例持有的栈上对象）。
 /// @return 恒 1（协程值不承载判据，判据都在 `out`）。
 auto windowed_read(FakeStream *stream, std::shared_ptr<std::vector<char>> late, std::size_t capacity,
-                   std::chrono::milliseconds window, WindowedRead *out) -> CoroTask<int> {
+                   std::chrono::milliseconds window, WindowedRead *out) noexcept -> CoroTask<int> {
     auto handed = co_await await_read_within(*stream, capacity, window, late);
     // 等待体恒以成功态交出 `WindowedRead`（失败形态在结构体里，不在 Result 里），故这里只搬值不分支。
     *out = std::move(handed.value());
@@ -267,7 +270,7 @@ auto windowed_read(FakeStream *stream, std::shared_ptr<std::vector<char>> late, 
 /// @param wire 复原出的线上字节序列。
 /// @return 恒 1。
 auto two_windowed_reads(FakeStream *stream, std::shared_ptr<std::vector<char>> late, std::array<WindowedRead, 2> *out,
-                        std::string *wire) -> CoroTask<int> {
+                        std::string *wire) noexcept -> CoroTask<int> {
     for (WindowedRead &slot : *out) {
         auto handed = co_await await_read_within(*stream, 16, std::chrono::milliseconds{50}, late);
         slot = std::move(handed.value());
