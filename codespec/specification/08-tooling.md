@@ -826,35 +826,42 @@ CI 默认范围，由真机或本地会话 opt-in。另有两点硬约束：CI �
 「能力不可用」记账）；期望集内环境不可用即 FAIL_FATAL 红灯，因此期望集声明的是「该环境必须
 可跑」的最小集，宁可留空也不声明未实测的后端。
 
-**CI 作业口径**：期望集在 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) 中以
+**CI 作业口径**：期望集在 [`.github/workflows/ci-matrix.yml`](../../.github/workflows/ci-matrix.yml) 中以
 矩阵字段 `e2e-expect` 逐作业声明并注入 `AURORA_E2E_EXPECT`，判据是「该作业**实际编译**出的真实
-后端 ∩ 该环境**实测可用**」的交集，逐作业如下：
+后端 ∩ 该环境**实测可用**」的交集。`ci-full.yml` / `ci-weekly.yml` 调用的 full 模式与 `ci-fast.yml` 调用的
+fast 模式共用同一份展开定义，镜像腿沿用对应 full 腿的期望值；逐作业如下：
 
-| 作业（ci.yml） | 后端编译面 | 期望集 | 理由 |
-|:---|:---|:---|:---|
-| core 的 linux ×3 与 windows Release ×2（`windows-msvc` / `windows-mingw`） | 纯 Headless（X11/GLFW/D3D11 等默认 OFF） | 空 | 无真实后端编译进来，E2E 全部 skipped by policy（编译与注册面由内核自测覆盖）；空集是声明的事实而非疏漏 |
-| core 的 windows Debug（`windows-msvc-debug` / `windows-llvm`） | Win32 默认编译，Debug 下 DEBUG 宏生效 | `win32` | Win32 读回受 `AURORA_ENABLE_DEBUG` 门控——Release 型作业（DEBUG=AUTO→OFF）若声明期望必误红，win32 的 E2E 运行覆盖由 Debug 型作业承担；`windows-msvc-debug` 与 `windows-msvc` 同为 VS 多配置生成器、各自声明期望集 |
-| 统一 `macos` 作业 · unified 构建阶段（一次配置：默认装配 + 真实后端 + TLS provider 共存） | MacOS/GLFW/WGPU 编译，DEBUG=ON，能力开关开满（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing + wgpu 宿主）+ VERIFY_TOOLS；含 `demos-smoke` 与全量 ctest（含 SecureTransport 系统栈与 Homebrew OpenSSL provider 共存套件） | 空 | 合并原 core 默认装配、backends 真实后端/探针与 TLS provider 两遍，只付一次配置/构建与一套全量 ctest；以 `tools/verify/run_macos_probes.sh` 串跑全部 macOS 自动探针（含 `aurora_verify_macos_wgpu`，0 PASS / 2 或 3 SKIP / 1 FAIL）；无人值守会话无窗口系统，窗口类探针如实记 SKIP，故 E2E 期望集留空——全部 skipped by policy，编译与注册面仍被覆盖 |
-| backends `linux-x11-wayland-glfw` | X11+GLFW+Wayland + 显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw` | Release 作业须显式 DEBUG=ON 使 X11 读回可用；xvfb + llvmpipe 实测可建 GLX 3.3 上下文（GLFW 可跑）；Wayland 无 compositor 不期望 |
-| backends `windows-d3d11-glfw` | D3D11+GLFW + 显式 DEBUG=ON（Win32 随平台默认编译） | `win32,d3d11` | DEBUG=ON 使 Win32 读回可用；D3D11 读回无条件可用；GLFW 在该 runner 无 GL 环境实测不可建窗，不期望 |
-| asan / coverage | 纯 Headless 默认面 | —（ctest 带 `-LE e2e` 排除） | 无真实后端可跑、全 skip 无信息量，排除以省 ctest 时间；coverage 聚合目标内置的 ctest 同口径排除 |
-| 统一 `macos` 作业 · asan / coverage 阶段（仅非分支 push 全量事件运行） | macOS 腿，能力开关按各阶段 configure；`-LE e2e` 排除 | —（`-LE e2e`） | 与 Linux 同口径的 macOS ASan+UBSan / LLVM 覆盖率覆盖；coverage 阶段经 `tools/coverage/coverage_report_llvm.sh` 汇总 profraw 产 CSV/HTML artifact |
-| 统一 `macos` 作业 · tsan 阶段（仅 PR / master(+main) 推送运行） | macOS 腿，头文件注入 `-fsanitize=thread -O1 -g` | —（`tsan_gate.sh` 定点四例） | 与 `tsan` 同触发口径与同一判据脚本，补 macOS 平台竞态覆盖 |
-| asan-graphics | X11+GLFW 编入且 `AURORA_ENABLE_ASAN=ON`，显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw`（只跑 `-L e2e`） | 真实图形栈 × 插桩的专用通道：平台 TU（X11Surface 建窗/上屏/输入、GlfwSurface 的 GLX 上下文）只在这里被 ASan+UBSan 覆盖。期望集与 backends `linux-x11-wayland-glfw` 同镜像同依赖，故照抄；`ASAN_OPTIONS=detect_leaks=0` 仅限本作业——GLX/llvmpipe 与 Xlib 未被插桩，其退出期分配属噪声，泄漏检测仍由纯 Headless 的 asan 作业承担；触发口径同 tsan，只在 PR 与 master(+main) 推送跑（插桩冷构建比常规作业贵一个量级） |
-| tsan | 纯 Headless 默认面，C/C++ 全量插入 `-fsanitize=thread` | —（`-R` 定点四例，不跑 E2E） | 竞态定点红线，只跑四个网络用例；不装配网络能力公共前缀，避免扩大插桩面与第三方噪声 |
+| 作业（ci-matrix.yml） | 车道归属 | 后端编译面 | 期望集 | 理由 |
+|:---|:---|:---|:---|:---|
+| core 的 linux ×3 与 windows Release ×2（`windows-msvc` / `windows-mingw`） | full（`fast-linux-gcc` 镜像 `linux-gcc-release`、`fast-windows-mingw` 镜像 `windows-mingw`） | 纯 Headless（X11/GLFW/D3D11 等默认 OFF） | 空 | 无真实后端编译进来，E2E 全部 skipped by policy（编译与注册面由内核自测覆盖）；空集是声明的事实而非疏漏 |
+| core 的 windows Debug（`windows-msvc-debug` / `windows-llvm`） | full（`fast-windows-clang-cl` 镜像 `windows-llvm`：Debug、PCH 关、ccache） | Win32 默认编译，Debug 下 DEBUG 宏生效 | `win32` | Win32 读回受 `AURORA_ENABLE_DEBUG` 门控——Release 型作业（DEBUG=AUTO→OFF）若声明期望必误红，win32 的 E2E 运行覆盖由 Debug 型作业承担；`windows-msvc-debug` 与 `windows-msvc` 同为 VS 多配置生成器、各自声明期望集 |
+| 统一 `macos` 作业 · unified 构建阶段（一次配置：默认装配 + 真实后端 + TLS provider 共存） | full（`fast-macos` 镜像该阶段） | MacOS/GLFW/WGPU 编译，DEBUG=ON，能力开关开满（音频 / 三枚图片解码 / SQLite / 压缩 / WebView 门面 / Tracing + wgpu 宿主）+ VERIFY_TOOLS；含 `demos-smoke` 与全量 ctest（含 SecureTransport 系统栈与 Homebrew OpenSSL provider 共存套件） | 空 | 合并原 core 默认装配、backends 真实后端/探针与 TLS provider 两遍，只付一次配置/构建与一套全量 ctest；以 `tools/verify/run_macos_probes.sh` 串跑全部 macOS 自动探针（含 `aurora_verify_macos_wgpu`，0 PASS / 2 或 3 SKIP / 1 FAIL）；无人值守会话无窗口系统，窗口类探针如实记 SKIP，故 E2E 期望集留空——全部 skipped by policy，编译与注册面仍被覆盖 |
+| backends `linux-x11-wayland-glfw` | full（`fast-linux-backends` 镜像同腿） | X11+GLFW+Wayland + 显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw` | Release 作业须显式 DEBUG=ON 使 X11 读回可用；xvfb + llvmpipe 实测可建 GLX 3.3 上下文（GLFW 可跑）；Wayland 无 compositor 不期望 |
+| backends `windows-d3d11-glfw` | full（`fast-windows-d3d11` 镜像同腿） | D3D11+GLFW + 显式 DEBUG=ON（Win32 随平台默认编译） | `win32,d3d11` | DEBUG=ON 使 Win32 读回可用；D3D11 读回无条件可用；GLFW 在该 runner 无 GL 环境实测不可建窗，不期望 |
+| fast-windows-mingw | fast | 同 core `windows-mingw`（Release、MinGW + ccache + unity） | 空 | 与全量 Release 腿同镜像，纯 Headless 无真实后端编译；`win32` 读回需 `AURORA_ENABLE_DEBUG`，由 Debug 型腿承担——期望集必须是空而不是 `win32` |
+| asan / coverage | full | 纯 Headless 默认面 | —（ctest 带 `-LE e2e` 排除） | 无真实后端可跑、全 skip 无信息量，排除以省 ctest 时间；coverage 聚合目标内置的 ctest 同口径排除 |
+| 统一 `macos` 作业 · asan / coverage 阶段（full 模式无条件运行） | full | macOS 腿，能力开关按各阶段 configure；`-LE e2e` 排除 | —（`-LE e2e`） | 与 Linux 同口径的 macOS ASan+UBSan / LLVM 覆盖率覆盖；coverage 阶段经 `tools/coverage/coverage_report_llvm.sh` 汇总 profraw 产 CSV/HTML artifact |
+| 统一 `macos` 作业 · tsan 阶段（full 模式无条件运行） | full | macOS 腿，头文件注入 `-fsanitize=thread -O1 -g` | —（`tsan_gate.sh` 定点四例） | 与 `tsan` 同口径与同一判据脚本，补 macOS 平台竞态覆盖 |
+| asan-graphics | full（无条件运行） | X11+GLFW 编入且 `AURORA_ENABLE_ASAN=ON`，显式 `-DAURORA_ENABLE_DEBUG=ON` | `x11,glfw`（只跑 `-L e2e`） | 真实图形栈 × 插桩的专用通道：平台 TU（X11Surface 建窗/上屏/输入、GlfwSurface 的 GLX 上下文）只在这里被 ASan+UBSan 覆盖。期望集与 backends `linux-x11-wayland-glfw` 同镜像同依赖，故照抄；`ASAN_OPTIONS=detect_leaks=0` 仅限本作业——GLX/llvmpipe 与 Xlib 未被插桩，其退出期分配属噪声，泄漏检测仍由纯 Headless 的 asan 作业承担 |
+| tsan | full（无条件运行） | 纯 Headless 默认面，C/C++ 全量插入 `-fsanitize=thread` | —（`-R` 定点四例，不跑 E2E） | 竞态定点红线，只跑四个网络用例；不装配网络能力公共前缀，避免扩大插桩面与第三方噪声 |
+| fast-wasm | fast | 同 `wasm` 默认遍（单线程；emcmake + `AURORA_BACKEND_WASM=ON`） | —（CMake 层无 E2E 面） | 只跑默认单线程遍的全量 ctest（能力缺失用例走 SKIP）；`-pthread` 遍留 full |
+| fast-tidy | fast | native(DEBUG OFF/ON) 与 wasm 三套编译库，增量选集 | —（不跑 ctest） | `--changed-only` 只扫改动集中本身即 TU 的文件；头文件或全局配置改动记 `idle: true`，闭包与间接宏覆盖留给 full 全量 tidy |
+
+full 模式不含 `fast-*` 腿；fast 模式不含 MSVC VS 两腿、sanitizers（asan / asan-graphics / tsan / macos 各插桩阶段）、
+coverage、install-consumer、toggles、tls-providers、wasm pthreads、全量 lint（主遍 6 片 / polarity / aux / windows / macos 阶段）与 demos 全量。
 
 **demo 编译面按腿分档**（CHG-170；`demos` 的全量语义不变）：
 
 | 作业 | demo 目标 | 说明 |
 |:---|:---|:---|
-| `core` 的 `linux-gcc-release` | `demos`（全量） | 唯一每 push 全量腿；每周 `schedule` 亦由它兜底，其余腿只编选集 |
-| `core` 的 `windows-llvm` | `demos-smoke` | clang 侧全量 demo 编译面由「每次」降为「每周一次」 |
+| `core` 的 `linux-gcc-release` | `demos`（全量） | full 车道每轮全量（PR / master / 周遍 / 手动）；`fast-linux-gcc` 镜像同一构建配置但只编 `demos-smoke`（同 ccache 桶，缓存共享） |
+| `core` 的 `windows-llvm` | `demos-smoke` | clang 侧全量 demo 编译面由 full 车道统一承担，单腿只编选集；`fast-windows-clang-cl` 同为 `demos-smoke` |
 | 统一 `macos` 作业 · unified 构建阶段 | `demos-smoke` | 原 core 与 backends 两条 macOS 编译面的 demo 编译统一并入一次 unified 构建阶段 |
 | 其余全部作业 | 不建 | demo 验的是「公开 API 写得出的程序能编能链」，不承担后端覆盖；后端覆盖由 `backends` 矩阵与探针承担 |
 
 smoke 十枚代表：`demo_button` / `demo_text` / `demo_form` / `demo_line_chart` / `demo_animation` / `demo_i18n` / `demo_image_view` / `demo_multi_window` / `demo_command_palette` / `demo_inspector`——控件族（基础控件 / 图表 / 动画）、能力面（i18n 外部词表 / 图像解码 / Inspector）、装配面（多窗口 / 锚定浮层）各有代表。选集判据与改名报错口径见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §2.1。
 
-**线程消毒定点判据**（`tools/check/tsan_gate.sh`，作业 4t）：判定必须同时看 ctest 退出码与 `TSAN_OPTIONS` 的 `log_path` 落盘报告正文，任一非零即红。三条假绿陷阱须同时防住——① data race 是 `WARNING` 级，不令断言失败却令进程退出码非零，只看 `[ RUN ]/[ OK ]` 会误判成测试逻辑挂了；② TSan 默认写 stderr，而 ctest 不回显通过用例的输出，`--output-log` 里命中数恒为零，不用 `log_path` 落盘就是零报告假绿；③ `halt_on_error=1` 也不保证非零退出。另两条纪律：每轮开头先清 `report.*` 残留，否则上轮报告被重复计数；`TSAN_OPTIONS` 绝不可含 `exitcode=0`——那是把红洗成绿的开关，只出现在变异自证里。`ignore_noninstrumented_modules=1` 用于抑制第三方未插桩库（glib / gio / dconf）内部噪声，实测该开关不掩盖本库竞态。项目无对应 CMake 开关，注入参数见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4。
+**线程消毒定点判据**（`tools/check/tsan_gate.sh`，`tsan` 作业）：判定必须同时看 ctest 退出码与 `TSAN_OPTIONS` 的 `log_path` 落盘报告正文，任一非零即红。三条假绿陷阱须同时防住——① data race 是 `WARNING` 级，不令断言失败却令进程退出码非零，只看 `[ RUN ]/[ OK ]` 会误判成测试逻辑挂了；② TSan 默认写 stderr，而 ctest 不回显通过用例的输出，`--output-log` 里命中数恒为零，不用 `log_path` 落盘就是零报告假绿；③ `halt_on_error=1` 也不保证非零退出。另两条纪律：每轮开头先清 `report.*` 残留，否则上轮报告被重复计数；`TSAN_OPTIONS` 绝不可含 `exitcode=0`——那是把红洗成绿的开关，只出现在变异自证里。`ignore_noninstrumented_modules=1` 用于抑制第三方未插桩库（glib / gio / dconf）内部噪声，实测该开关不掩盖本库竞态。项目无对应 CMake 开关，注入参数见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4。
 
 **覆盖引导模糊测试短跑判据**（`tools/check/fuzz_gate.sh`，独立 `.github/workflows/fuzz.yml`）：五个正式目标覆盖 URI list 往返、JSON 的 DOM 与 SAX 出口、HTTP 响应头与分块装配、WebSocket 解帧、内置 BMP 解码，各跑九十秒、输入长度上限四千零九十六字节；语料只入初始种子，每轮复制进临时目录，避免演化单元写回仓库。判定次序是**先让有效性自证转红**：`fuzz_effectiveness` 故意含一处有符号溢出与一处越界读，必须产生崩溃输入与消毒报告，否则说明 `UBSAN_OPTIONS=halt_on_error=1` 或插桩没接上，其余五个目标的零发现全部无效、作业整体失败。随后每个正式目标同时看退出码、崩溃输入文件、日志中的消毒报告正文与 `Done N runs` 正常收尾行；缺收尾行本身就是红信号（崩溃路径不打印它），通过用例的输出不会自动回显到作业日志，故日志须落盘后逐条 grep。每轮开头先清上轮残留。零发现只对内存错误与未定义行为成立，语义类缺陷（如合法解析出危险路径）不在此覆盖内；BMP 目标在头部校验即拒绝绝大多数输入，边覆盖显著偏低，其零发现置信度须打折。PNG / GIF / WebP 与 JPEG 走第三方解码器，归版本治理而非本仓模糊测试。
 
@@ -1187,8 +1194,8 @@ Emscripten 下仍强制排除 `tests/e2e/`）；install-consumer 作业只验证
 
 - **版本唯一真值源**是 `codespec/third_party_versions.json`，覆盖 `third_party/` 全部顶层项，每条记录名称、版本、权威源文件、解析正则、上游仓库、许可与 `version_kind`。无标准发布号的两项（`wgpu-native` 以 `Cargo.lock` 的 wgpu-core 版本、`webview2` 以 SDK 内嵌目标浏览器版本）标为 `proxy` 并写明原因，不与上游发布号比较；三段宏拼接的版本（FreeType、GLFW）用 `compose` 规则表达；跟固定版本线的库（mbedTLS 3.6 LTS、Wuffs 0.3、libwebp 1）用 `version_line` 限定上游比对范围。根目录许可台账只承担用途与许可全文索引，版本号改以清单为准。
 - **`check_third_party_versions`**（实现 `tools/check/check_third_party_versions.py`）逐条以声明正则从 vendored 源码解析版本并比对，另交叉核对 `cmake/AuroraImageCodecs.cmake` 的 libjpeg-turbo 镜像。硬失败项：清单缺失 / 无法解析 / 零条目、字段为空、名字重复、源文件不存在、正则 0 命中或多命中、版本漂移、以及**覆盖守卫**——清单与 `third_party/` 顶层项须双向齐备，新增库漏登即红灯。诊断全 ASCII。升级依赖的正确顺序是「先换源码 → 改清单 → 跑门禁」，清单不是可随手抄改的文档。
-- **`check_workflow_yaml`**（实现 `tools/check/check_workflow_yaml.py`）把 `.github/workflows/ci.yml` 里只写在注释中的折叠标量纪律变成强制判据：只检查 `env:` 下折叠（`>` / `>-`）标量的 `#` 行与含 `#` 的值，因为这些值会经 `${{ env.* }}` 折成单行 shell 命令；`run: |` 字面块内的 `#` 是传给 bash 的合法 shell 注释，不受影响。另做不依赖第三方解析库的结构自检（顶层键、`jobs:` 存在、tab 缩进、重复键、零命中守卫），PyYAML 可用时追加 `safe_load` 全解析。两枚门禁都在 `cmake/AuroraTests.cmake` 的静态门禁段注册，并列入 `tools/check/declared_gates.txt` 受 `check_declared_gates` 守护。
-- **用途边界**：`tools/sca/generate_sbom.py` 把清单转成 CycloneDX 物料清单（确定性字节、proxy 以属性保留）；`tools/sca/report_upstream.py` 按周向上游发布接口出「当前 / 上游最新 / 状态」表格，供人工复核，过滤预发布、按版本线限定、把不可读显式标为 `unavailable` 而非「无漏洞」。上游报告是人工复核输入，**不是自动漏洞裁决**：OSV 对这些 C++ 库按包名 + 版本查询连已知含漏洞的旧版本都返回零命中（库内以 Git 提交范围记录，无包版本映射）。周期性编排见 `.github/workflows/sca.yml`，它不修改 `ci.yml` 的全量矩阵。
+- **`check_workflow_yaml`**（实现 `tools/check/check_workflow_yaml.py`）把 `.github/workflows/` 下全部工作流 YAML 里只写在注释中的折叠标量纪律变成强制判据：只检查 `env:` 下折叠（`>` / `>-`）标量的 `#` 行与含 `#` 的值，因为这些值会经 `${{ env.* }}` 折成单行 shell 命令；`run: |` 字面块内的 `#` 是传给 bash 的合法 shell 注释，不受影响。另做不依赖第三方解析库的结构自检（顶层键、`jobs:` 存在、tab 缩进、重复键、零命中守卫），PyYAML 可用时追加 `safe_load` 全解析。两枚门禁都在 `cmake/AuroraTests.cmake` 的静态门禁段注册，并列入 `tools/check/declared_gates.txt` 受 `check_declared_gates` 守护。
+- **用途边界**：`tools/sca/generate_sbom.py` 把清单转成 CycloneDX 物料清单（确定性字节、proxy 以属性保留）；`tools/sca/report_upstream.py` 按周向上游发布接口出「当前 / 上游最新 / 状态」表格，供人工复核，过滤预发布、按版本线限定、把不可读显式标为 `unavailable` 而非「无漏洞」。上游报告是人工复核输入，**不是自动漏洞裁决**：OSV 对这些 C++ 库按包名 + 版本查询连已知含漏洞的旧版本都返回零命中（库内以 Git 提交范围记录，无包版本映射）。周期性编排见 `.github/workflows/sca.yml`，它不修改 `ci-matrix.yml` 的全量矩阵。
 
 ---
 

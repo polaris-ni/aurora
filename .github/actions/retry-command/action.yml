@@ -1,0 +1,30 @@
+name: Retry command
+description: >-
+  Run a bash command with three attempts and linear backoff (10s, 20s).
+  Used by fast-lane setup / network steps (apt, brew, rustup, cargo fetch) so
+  transient infrastructure failures do not red a run.
+inputs:
+  command:
+    description: Command line executed with bash -euo pipefail.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Run with retry
+      shell: bash
+      env:
+        RETRY_COMMAND: ${{ inputs.command }}
+      run: |
+        set -uo pipefail
+        for attempt in 1 2 3; do
+          if bash -euo pipefail -c "$RETRY_COMMAND"; then
+            exit 0
+          fi
+          if [ "$attempt" -eq 3 ]; then
+            echo "::error::command failed after 3 attempts"
+            exit 1
+          fi
+          delay=$((attempt * 10))
+          echo "::warning::attempt ${attempt}/3 failed; retrying in ${delay}s"
+          sleep "$delay"
+        done

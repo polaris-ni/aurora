@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# CI Fast - branch fast lane entry point.
+#
+# Contract: the caller job is named `fast` (checks appear as
+# `fast / <job>`), push to any branch except master and manual dispatch on
+# any non-master ref run the eight-leg fast lane. Master is handled by
+# CI Full; the workflow_dispatch guard keeps master manual runs empty.
+# ---------------------------------------------------------------------------
+name: CI Fast
+
+on:
+  push:
+    branches-ignore:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Same-SHA open PR dedup for the macOS leg only. API failure is fail-open:
+  # the leg still runs. Other fast legs always run (early signal is intentional).
+  mac-dedup:
+    name: mac-dedup
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/master' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Check same-SHA open PR (fail-open)
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+          skip=false
+          if shas=$(gh api "repos/${{ github.repository }}/pulls?state=open&per_page=100" --paginate --jq '.[].head.sha' 2>/tmp/gh-open-prs.err); then
+            if printf '%s\n' "$shas" | grep -Fxq "$HEAD_SHA"; then
+              skip=true
+            fi
+          else
+            echo "::warning::open-PR lookup failed; running fast-macos (fail-open)"
+            cat /tmp/gh-open-prs.err || true
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "skip fast-macos (same-SHA open PR present): $skip"
+
+  fast:
+    name: fast
+    needs: mac-dedup
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/master' }}
+    # Called workflows cannot elevate permissions: the calling job must grant
+    # actions: write for housekeeping cache prune. All other fast legs remain
+    # on the called workflow's top-level contents: read.
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/ci-matrix.yml
+    with:
+      mode: fast
+      skip_macos: ${{ needs.mac-dedup.outputs.skip == 'true' }}
