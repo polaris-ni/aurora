@@ -24,7 +24,8 @@ inline auto write_u_escape(std::string &out, std::uint32_t cp) -> void {
 /// @param s 输入字符串。
 /// @param i 序列起始字节下标。
 /// @return 码点与消耗字节数。
-[[nodiscard]] inline auto decode_utf8(std::string_view s, std::size_t i) noexcept -> std::pair<std::uint32_t, std::size_t> {
+[[nodiscard]] inline auto decode_utf8(std::string_view s, std::size_t i) noexcept
+    -> std::pair<std::uint32_t, std::size_t> {
     const auto c0 = static_cast<unsigned char>(s[i]);
     std::size_t len = 0;
     std::uint32_t cp = 0;

@@ -189,8 +189,8 @@ auto add_stub(std::string_view id, int priority, TlsBackendCreator creator) -> v
     registration.priority = priority;
     registration.create = std::move(creator);
     const auto result = aurora::net::register_tls_backend(registration);
-    AURORA_TEST_REQUIRE_MSG(result.ok(),
-                            "stub registration failed for " + std::string{id} + ": " + result.error().message);
+    AURORA_TEST_REQUIRE_MSG(result.ok(), "stub registration failed for " + std::string{id} + ": " +
+                                             (result.ok() ? std::string{} : result.error().message));
 }
 
 /// @brief 登记一枚总是成功的桩后端。

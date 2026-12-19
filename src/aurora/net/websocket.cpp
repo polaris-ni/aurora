@@ -488,7 +488,7 @@ auto WsSession::heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self)
     const auto interval = options_.heartbeat_interval.value_or(std::chrono::milliseconds{0});
     const auto pong_window = options_.pong_timeout.value_or(std::chrono::milliseconds{0});
     for (;;) {
-        co_await await_sleep(interval, lifecycle_);
+        (void)co_await await_sleep(interval, lifecycle_);
         if (settled_ || detached_) {
             co_return;
         }
@@ -506,7 +506,7 @@ auto WsSession::heartbeat_loop([[maybe_unused]] std::shared_ptr<WsSession> self)
         if (pong_window.count() <= 0) {
             continue;  // 没给 pong 窗口 = 发 ping 只为让中间设备看到流量，不据它判失联
         }
-        co_await await_sleep(pong_window, lifecycle_);
+        (void)co_await await_sleep(pong_window, lifecycle_);
         if (settled_ || detached_) {
             co_return;
         }

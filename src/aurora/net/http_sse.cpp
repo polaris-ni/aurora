@@ -375,7 +375,7 @@ auto Client::open_sse(Request request, SseSink &sink, Cancellation cancellation)
         const std::chrono::milliseconds window = retry_window.value_or(options.retry_default);
         AURORA_LOG_INFO("net", "event stream reconnect: stream ", exchanges, " ended, waiting ", window.count(),
                         "ms before reconnecting");
-        co_await detail::await_sleep(window, cancellation);
+        (void)co_await detail::await_sleep(window, cancellation);
     }
     co_return outcome;
 }

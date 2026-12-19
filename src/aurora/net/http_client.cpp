@@ -1625,7 +1625,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
                         failure_stage = HttpStage::Connect;  // 排队计入 connect 档
                         break;
                     }
-                    co_await detail::await_sleep(AURORA_POOL_QUEUE_POLL, token);
+                    (void)co_await detail::await_sleep(AURORA_POOL_QUEUE_POLL, token);
                     if (token.is_cancelled() && tstate->fired.load() == static_cast<int>(TimeoutStage::None)) {
                         one = Result<Response>{make_error_raw(
                             ErrorCode::NetCancelled, "the exchange was cancelled while queued for a connection")};
@@ -2137,7 +2137,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
                 asked_challenge = std::move(*challenge);
                 auto task = ring.provider->authenticate(*asked_challenge);
                 for (std::size_t polls = 0; !task.is_done() && polls < AURORA_AUTH_POLL_CEILING; ++polls) {
-                    co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
+                    (void)co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
                 }
                 if (!task.is_done()) {
                     outcome =
@@ -2193,7 +2193,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
         }
         AURORA_LOG_INFO("net", "http retry: attempt ", attempt, " of ", policy.attempts, " failed, waiting ",
                         wait->count(), "ms before retry");
-        co_await detail::await_sleep(*wait, sequence);
+        (void)co_await detail::await_sleep(*wait, sequence);
         if (sequence.is_cancelled()) {
             break;  // 墙在退避等待期间到点：剩余尝试不再发起
         }
@@ -2478,7 +2478,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
                         failure_stage = HttpStage::Connect;  // 排队计入 connect 档
                         break;
                     }
-                    co_await detail::await_sleep(AURORA_POOL_QUEUE_POLL, token);
+                    (void)co_await detail::await_sleep(AURORA_POOL_QUEUE_POLL, token);
                     if (token.is_cancelled() && tstate->fired.load() == static_cast<int>(TimeoutStage::None)) {
                         one = Result<StreamOutcome>{make_error_raw(
                             ErrorCode::NetCancelled, "the exchange was cancelled while queued for a connection")};
@@ -2865,7 +2865,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
                         asked_challenge = std::move(challenge);
                         auto task = ring.provider->authenticate(*asked_challenge);
                         for (std::size_t polls = 0; !task.is_done() && polls < AURORA_AUTH_POLL_CEILING; ++polls) {
-                            co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
+                            (void)co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
                         }
                         const std::optional<AuthReply> reply = [&]() -> std::optional<AuthReply> {
                             if (!task.is_done()) {
@@ -3149,7 +3149,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
             asked_challenge = std::move(challenge);  // 存活期契约同上：挑战住在交换作用域而非本块临时量里
             auto task = ring.provider->authenticate(*asked_challenge);
             for (std::size_t polls = 0; !task.is_done() && polls < AURORA_AUTH_POLL_CEILING; ++polls) {
-                co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
+                (void)co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
             }
             if (!task.is_done()) {
                 outcome =
@@ -3206,7 +3206,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
         }
         AURORA_LOG_INFO("net", "http stream retry: attempt ", attempt, " of ", policy.attempts, " failed, waiting ",
                         wait->count(), "ms before retry");
-        co_await detail::await_sleep(*wait, sequence);
+        (void)co_await detail::await_sleep(*wait, sequence);
         if (sequence.is_cancelled()) {
             break;  // 墙在退避等待期间到点：剩余尝试不再发起
         }
