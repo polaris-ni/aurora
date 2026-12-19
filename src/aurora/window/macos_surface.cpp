@@ -407,7 +407,7 @@ struct MacOSSurface::Impl {
             // 无障碍偏好（高对比 / 减弱动效）变化：NSWorkspace 广播，内容视图为观察者。
             // 选择器式登记（非 block 式）：通知中心不持有观察者，MRC 下无需管理 token 的所有权。
             [[NSNotificationCenter defaultCenter]
-                addObserver:[window contentView]
+                addObserver:view
                    selector:@selector(auroraAccessibilityDisplayOptionsDidChange:)
                        name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
                      object:nil];

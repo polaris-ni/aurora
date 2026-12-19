@@ -31,7 +31,8 @@
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
-    if (self = [super initWithFrame:frame]) {
+    self = [super initWithFrame:frame];
+    if (self != nil) {
         self.wantsLayer = YES;
         // 非不透明：透明窗口语义与 GPU 层共存时不强行铺黑底（透明 + wgpu 组合未申报支持）。
         self.layer.opaque = NO;

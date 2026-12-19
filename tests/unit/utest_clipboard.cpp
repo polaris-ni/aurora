@@ -753,7 +753,7 @@ AURORA_TEST_CASE(macos_backend_declares_content_changed_capability) {
         Clipboard::on_event(ClipboardEventKind::ContentChanged, [&changes](ClipboardEventKind) -> void { ++changes; });
     AURORA_TEST_REQUIRE(registered.ok());  // macOS 不再报 clipboard-listen-unsupported
     AURORA_TEST_CHECK_TRUE(cb_detail::has_content_changed_listeners());
-    static_cast<void>(registered.value().reset());
+    registered.value().reset();
     AURORA_TEST_CHECK_FALSE(cb_detail::has_content_changed_listeners());  // 退位后计数归零
 #else
     AURORA_TEST_SKIP("the changeCount polling capability declaration is macOS-specific");

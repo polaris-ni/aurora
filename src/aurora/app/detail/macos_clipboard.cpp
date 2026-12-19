@@ -410,7 +410,7 @@ auto install_platform_backend() -> void {
         .set_offer = platform_set_offer,
         .available_formats = platform_available_formats,
         // 能力探针槽位：门面从不调用本字段（纯存在性判据），真正的派发走轮询壳的 fire_change()。
-        .set_change_listener = [](std::function<void()> /*callback*/) { return Result<void>{}; },
+        .set_change_listener = [](const std::function<void()> & /*callback*/) { return Result<void>{}; },
     });
 }
 
