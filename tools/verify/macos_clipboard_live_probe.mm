@@ -154,7 +154,7 @@ auto main() -> int {
             if (mime == aurora::AURORA_MIME_TEXT_HTML) {
                 return bytes_of("<i>lazy</i>");
             }
-            return aurora::make_error(aurora::ErrorCode::ClipboardFormatUnsupported, "unexpected mime");
+            return aurora::make_error_raw(aurora::ErrorCode::ClipboardFormatUnsupported, "unexpected mime");
         };
         int ownership_lost = 0;
         auto ownership_subscription =
