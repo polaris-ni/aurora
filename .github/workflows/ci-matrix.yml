@@ -3267,10 +3267,12 @@ jobs:
           retry ./emsdk install 6.0.9
           retry ./emsdk activate 6.0.9
           export EMSDK_QUIET=1
+          set +u
           source ./emsdk_env.sh >/dev/null 2>&1 || true
-          echo "EMSDK=$EMSDK" >> "$GITHUB_ENV"
-          echo "EMSDK_NODE=$EMSDK_NODE" >> "$GITHUB_ENV"
-          echo "EMSDK_PYTHON=$EMSDK_PYTHON" >> "$GITHUB_ENV"
+          set -u
+          echo "EMSDK=${EMSDK:-}" >> "$GITHUB_ENV"
+          echo "EMSDK_NODE=${EMSDK_NODE:-}" >> "$GITHUB_ENV"
+          echo "EMSDK_PYTHON=${EMSDK_PYTHON:-}" >> "$GITHUB_ENV"
           printf '%s\n' "$PATH" | tr ':' '\n' | grep -F "$HOME/emsdk" >> "$GITHUB_PATH"
           command -v emcc
           emcc --version | head -n 1
@@ -3368,10 +3370,12 @@ jobs:
           retry ./emsdk install 6.0.9
           retry ./emsdk activate 6.0.9
           export EMSDK_QUIET=1
+          set +u
           source ./emsdk_env.sh >/dev/null 2>&1 || true
-          echo "EMSDK=$EMSDK" >> "$GITHUB_ENV"
-          echo "EMSDK_NODE=$EMSDK_NODE" >> "$GITHUB_ENV"
-          echo "EMSDK_PYTHON=$EMSDK_PYTHON" >> "$GITHUB_ENV"
+          set -u
+          echo "EMSDK=${EMSDK:-}" >> "$GITHUB_ENV"
+          echo "EMSDK_NODE=${EMSDK_NODE:-}" >> "$GITHUB_ENV"
+          echo "EMSDK_PYTHON=${EMSDK_PYTHON:-}" >> "$GITHUB_ENV"
           printf '%s\n' "$PATH" | tr ':' '\n' | grep -F "$HOME/emsdk" >> "$GITHUB_PATH"
           command -v emcc
 
