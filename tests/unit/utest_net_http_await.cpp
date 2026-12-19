@@ -248,6 +248,7 @@ class FakeStream {
 // 下面两条带按值 `std::shared_ptr` 形参的协程都标 `noexcept`：Emscripten/Clang 在带异常清理的帧里会把
 // byval 形参副本与移动进帧的副本一起保留，导致同一控制块被多析构一次（共享计数提前归零、破坏 dlmalloc）；
 // 去掉异常清理路径后 CoroSplit 只保留帧内一份，语义不变（协程体内的异常仍归 promise 处理）。
+// NOLINTBEGIN(bugprone-exception-escape): wasm 协程 noexcept 绕过（见下）
 /// @brief 一次窗口读的协程：把等待体交回的结局写进盒子。
 /// @param stream 假流指针（对象须比协程活得久；协程形参一律不用引用）。
 /// @param late 失者字节队列（同上，按值持有共享所有权）。
@@ -255,22 +256,21 @@ class FakeStream {
 /// @param window 等待窗口。
 /// @param out 结局落点（用例持有的栈上对象）。
 /// @return 恒 1（协程值不承载判据，判据都在 `out`）。
-// NOLINTNEXTLINE(bugprone-exception-escape)
 auto windowed_read(FakeStream *stream, std::shared_ptr<std::vector<char>> late, std::size_t capacity,
                    std::chrono::milliseconds window, WindowedRead *out) noexcept -> CoroTask<int> {
     auto handed = co_await await_read_within(*stream, capacity, window, late);
     // 等待体恒以成功态交出 `WindowedRead`（失败形态在结构体里，不在 Result 里），故这里只搬值不分支。
     *out = std::move(handed.value());
     co_return 1;
-}
+}  // NOLINTEND(bugprone-exception-escape)
 
+// NOLINTBEGIN(bugprone-exception-escape): wasm 协程 noexcept 绕过（见下）
 /// @brief 连续两轮窗口读的协程：按发起侧口径把「失者队列 + 本轮结局」拼成线上次序。
 /// @param stream 假流指针（对象须比协程活得久）。
 /// @param late 失者字节队列（两轮共用，每轮消费后清空）。
 /// @param out 两轮结局的落点（按声明序逐轮写入）。
 /// @param wire 复原出的线上字节序列。
 /// @return 恒 1。
-// NOLINTNEXTLINE(bugprone-exception-escape)
 auto two_windowed_reads(FakeStream *stream, std::shared_ptr<std::vector<char>> late, std::array<WindowedRead, 2> *out,
                         std::string *wire) noexcept -> CoroTask<int> {
     for (WindowedRead &slot : *out) {
@@ -283,7 +283,7 @@ auto two_windowed_reads(FakeStream *stream, std::shared_ptr<std::vector<char>> l
         }
     }
     co_return 1;
-}
+}  // NOLINTEND(bugprone-exception-escape)
 
 /// @brief 一次写加一次读的最朴素协程：把两个计数写进盒子。
 /// @param stream 假流指针（对象须比协程活得久）。
