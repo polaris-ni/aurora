@@ -13,8 +13,10 @@ namespace aurora {
 /// `visible` / `focusable` / `offscreen` 三个**派生位**由共享语义层（`core/accessibility.h`
 /// 的 `build_accessibility_node`）按可见性与几何统一填，控件无需关心。
 ///
-/// @note `disabled` 与 `selected` 是预留位：Widget 尚无禁用语义、List 选择模型尚未接入，
-///       二者当前无生产者（恒 false），待对应能力落地后由控件覆写填充。
+/// @note `disabled` 已接入：具备禁用语义的控件经 `accessibility_state()` 覆写填充
+///       （生产者见 `include/aurora/widget/text_input.h` 与 `include/aurora/widget/checkbox.h`）；
+///       `selected` 仍是预留位：List 选择模型尚未接入无障碍语义层（ListView 仅维护自身
+///       `is_selected`，未覆写本位），当前无生产者（恒 false），待对应能力落地后由控件覆写填充。
 /// @note Thread: main-thread only
 /// @note Side-effects: pure
 struct AccessibilityState {
@@ -23,7 +25,7 @@ struct AccessibilityState {
     bool checked = false;  ///< 当前勾选态
     bool selected = false;  ///< 列表选中项（预留位：选择模型未接入）
     bool read_only = false;  ///< 文本只读
-    bool disabled = false;  ///< 禁用态（预留位：Widget 尚无禁用语义）
+    bool disabled = false;  ///< 禁用态（具备禁用语义的控件覆写填充，如 TextInput / Checkbox）
     bool visible = false;  ///< 可见（自身 `show` 且祖先均可见；派生位）
     bool focusable = false;  ///< 可参与焦点序（派生位）
     bool offscreen = false;  ///< 视觉不可达：零尺寸 / 被祖先裁剪 / 滚出视口（派生位）

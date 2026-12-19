@@ -248,4 +248,21 @@ AURORA_TEST_CASE(form_describe_metadata) {
     AURORA_TEST_CHECK_TRUE(has_gap);
 }
 
+AURORA_TEST_CASE(form_field_accepts_localized_validator) {
+    // 回归 AI-017：校验回调可回词条，验证时解析为当前区域文本。
+    FormField field(
+        Text{"x"}, [] { return std::string{"bad"}; }, LocalizedValidator{[](const std::string &v) -> LocalizedString {
+            return LocalizedString{v == "bad" ? "Invalid value" : ""};
+        }});
+    AURORA_TEST_CHECK_FALSE(field.validate());
+    AURORA_TEST_CHECK_EQ(field.error_text(), std::string{"Invalid value"});
+
+    FormField ok(
+        Text{"x"}, [] { return std::string{"good"}; }, LocalizedValidator{[](const std::string &v) -> LocalizedString {
+            return LocalizedString{v == "bad" ? "Invalid value" : ""};
+        }});
+    AURORA_TEST_CHECK_TRUE(ok.validate());
+    AURORA_TEST_CHECK_TRUE(ok.error_text().empty());
+}
+
 }  // namespace aurora::test_cases::utest_form

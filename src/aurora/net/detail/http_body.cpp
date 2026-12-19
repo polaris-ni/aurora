@@ -26,7 +26,7 @@ namespace {
 /// @param detail 点名是哪一枚字段、为什么不合用。
 /// @return `http-request-invalid` 的错误对象。
 [[nodiscard]] auto declared_form_invalid(const std::string &detail) -> Error {
-    return make_error(ErrorCode::HttpRequestInvalid, detail);
+    return make_error_raw(ErrorCode::HttpRequestInvalid, detail);
 }
 
 /// @brief ASCII 单字节小写化；非大写字母原样返回（规避 locale 与负值 `char` 相关的 UB）。

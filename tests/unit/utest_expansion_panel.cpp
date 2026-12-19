@@ -121,4 +121,10 @@ AURORA_TEST_CASE(serialize_deserialize_roundtrip) {
     AURORA_TEST_CHECK_EQ(ep2.is_expanded(), false);
 }
 
+AURORA_TEST_CASE(expansion_panel_accepts_localized_header) {
+    // 回归 AI-018：标题可交词条，构造时刻解析为当前区域文本。
+    ExpansionPanel panel(LocalizedString{"Advanced"}, Node{std::make_shared<LeafProbe>()});
+    AURORA_TEST_CHECK_EQ(panel.header(), std::string{"Advanced"});
+}
+
 }  // namespace aurora::test_cases::utest_expansion_panel

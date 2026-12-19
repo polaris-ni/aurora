@@ -379,7 +379,7 @@ inline auto ax_worker_run(AxWorkerState &state) -> void {
 [[nodiscard]] inline auto ax_collect(const std::string &frame_title, std::vector<AxSemanticNode> &out,
                                      const std::function<void()> &pump, int timeout_ms) -> Result<void> {
     if (frame_title.empty()) {
-        return Result<void>{make_error(ErrorCode::GeneralInvalidArgument, "ax_collect: empty frame title")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralInvalidArgument, "ax_collect: empty frame title")};
     }
 
     detail::AxWorkerState state;
@@ -412,10 +412,10 @@ inline auto ax_worker_run(AxWorkerState &state) -> void {
         if (!state.observed.empty()) {
             detail += "; windows=[" + state.observed + "]";
         }
-        return Result<void>{
-            make_error(ErrorCode::GeneralNotSupported,
-                       state.frame_found ? "ax_collect: frame found but projection is empty (" + detail + ")"
-                                         : "ax_collect: target window not found on the AX protocol (" + detail + ")")};
+        return Result<void>{make_error_raw(
+            ErrorCode::GeneralNotSupported,
+            state.frame_found ? "ax_collect: frame found but projection is empty (" + detail + ")"
+                              : "ax_collect: target window not found on the AX protocol (" + detail + ")")};
     }
     return Result<void>{};
 }

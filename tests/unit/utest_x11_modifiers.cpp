@@ -4,7 +4,8 @@
 /// 测试说明: X11 事件 `state` 掩码 → `ModifierKey` 的折算表 —— 逐位口径（Mod1=Alt、Mod4=Meta
 ///           是 X 的 PC 惯例）、空掩码回 `None`、多位并存互不串扰。它与 `KeyEvent` / `MouseEvent` /
 ///           `ScrollEvent` 共用同一折算入口（X 核心协议里 `XKeyEvent` / `XButtonEvent` /
-///           `XMotionEvent` 的 `state` 字段同布局同语义），故错位会同时影响键盘热键与指针手势。
+///           `XMotionEvent` 的 `state` 字段同布局同语义），故错位会同时影响键盘热键与指针手势；
+///           以及反向折算 `mods_to_x11_state`（OS 级全局热键的 `XGrabKey` 用）与正向表的互逆。
 /// 平台门控: 依赖 `AURORA_PLATFORM_LINUX` ∧ `AURORA_BACKEND_X11`（头随门控裁掉）；
 ///           门控未开时每条用例落 SKIP 桩（声明无条件可见，满足 `runner --list` 与字面量一致）
 
@@ -114,6 +115,43 @@ AURORA_TEST_CASE(x11_state_composes_bits_without_cross_talk) {
     const auto with_ignored =
         aurora::detail::mods_from_x11_state(mask::AURORA_SHIFT_MASK | mask::AURORA_LOCK_MASK | mask::AURORA_MOD3_MASK);
     AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(with_ignored), static_cast<std::uint8_t>(ModifierKey::Shift));
+#else
+    AURORA_X11_MODIFIERS_SKIP;
+#endif
+}
+
+// 反向折算（`mods_to_x11_state`）：注册侧把应用组合键交给 X 去抓时用，必须与事件侧
+// （`mods_from_x11_state`）**逐位互逆**。两者不同源的症状是「热键注册成功但永远不触发」。
+AURORA_TEST_CASE(mods_to_x11_state_is_the_inverse_of_the_event_fold) {
+#if defined(AURORA_PLATFORM_LINUX) && !defined(AURORA_PLATFORM_ANDROID) && defined(AURORA_BACKEND_X11)
+    // 单个位：折进去再折回来，必须回到同一个语义位。
+    check_mods(aurora::detail::mods_from_x11_state(aurora::detail::mods_to_x11_state(ModifierKey::None)),
+               ModifierKey::None);
+    check_mods(aurora::detail::mods_from_x11_state(aurora::detail::mods_to_x11_state(ModifierKey::Shift)),
+               ModifierKey::Shift);
+    check_mods(aurora::detail::mods_from_x11_state(aurora::detail::mods_to_x11_state(ModifierKey::Control)),
+               ModifierKey::Control);
+    check_mods(aurora::detail::mods_from_x11_state(aurora::detail::mods_to_x11_state(ModifierKey::Alt)),
+               ModifierKey::Alt);
+    check_mods(aurora::detail::mods_from_x11_state(aurora::detail::mods_to_x11_state(ModifierKey::Meta)),
+               ModifierKey::Meta);
+    check_mods(aurora::detail::mods_from_x11_state(aurora::detail::mods_to_x11_state(ModifierKey::NumLock)),
+               ModifierKey::NumLock);
+
+    // 逐位口径：Mod1 = Alt、Mod4 = Meta（与正向表同源，不得在此处换个映射）。
+    AURORA_TEST_CHECK_EQ(aurora::detail::mods_to_x11_state(ModifierKey::Alt), mask::AURORA_MOD1_MASK);
+    AURORA_TEST_CHECK_EQ(aurora::detail::mods_to_x11_state(ModifierKey::Meta), mask::AURORA_MOD4_MASK);
+
+    // 组合值：四位齐按必须产出四个位的并集（0x4F = Shift|Ctrl|Mod1|Mod4）。
+    const auto all_four = ModifierKey::Shift | ModifierKey::Control | ModifierKey::Alt | ModifierKey::Meta;
+    AURORA_TEST_CHECK_EQ(
+        aurora::detail::mods_to_x11_state(all_four),
+        mask::AURORA_SHIFT_MASK | mask::AURORA_CONTROL_MASK | mask::AURORA_MOD1_MASK | mask::AURORA_MOD4_MASK);
+    check_mods(aurora::detail::mods_from_x11_state(aurora::detail::mods_to_x11_state(all_four)), all_four);
+
+    // `Lock` / `Mod3` 无对应语义位，故反向**恒不产出**：锁定态变体由抓键方自行叠加。
+    AURORA_TEST_CHECK_EQ(aurora::detail::mods_to_x11_state(all_four) & mask::AURORA_LOCK_MASK, 0U);
+    AURORA_TEST_CHECK_EQ(aurora::detail::mods_to_x11_state(all_four) & mask::AURORA_MOD3_MASK, 0U);
 #else
     AURORA_X11_MODIFIERS_SKIP;
 #endif

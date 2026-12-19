@@ -241,12 +241,12 @@ class StageTimer {
                           const std::vector<std::string> &touched = {}) -> Result<Request> {
     const auto location = response.header("Location");
     if (!location.has_value()) {
-        return Result<Request>{make_error(ErrorCode::HttpProtocolError, "redirect response carried no Location")};
+        return Result<Request>{make_error_raw(ErrorCode::HttpProtocolError, "redirect response carried no Location")};
     }
     const auto &base = current.url();
     if (!base.has_value()) {
         return Result<Request>{
-            make_error(ErrorCode::HttpProtocolError, "redirect from a target with no resolvable base")};
+            make_error_raw(ErrorCode::HttpProtocolError, "redirect from a target with no resolvable base")};
     }
     auto next = base->resolve(*location);
     if (!next) {
@@ -291,9 +291,10 @@ class StageTimer {
         // 与其发出一份注定错误的体，不如把失败如实交回调用方。
         if (auto *source = current.body_source(); source != nullptr) {
             if (!source->restart()) {
-                return Result<Request>{make_error(ErrorCode::HttpBodyNotReplayable,
-                                                  "a streaming request body cannot be replayed for the next hop of a "
-                                                  "redirect that preserves it")};
+                return Result<Request>{
+                    make_error_raw(ErrorCode::HttpBodyNotReplayable,
+                                   "a streaming request body cannot be replayed for the next hop of a "
+                                   "redirect that preserves it")};
             }
             redirected.body(*source);
         } else if (!current.body().empty()) {
@@ -737,7 +738,7 @@ struct HookPass {
         return pass;
     }
     if (cancellation.is_cancelled()) {
-        pass.failure = make_error(ErrorCode::NetCancelled, "the exchange was cancelled during the request hooks");
+        pass.failure = make_error_raw(ErrorCode::NetCancelled, "the exchange was cancelled during the request hooks");
         return pass;
     }
     if (const auto verdict = gate_origin(environment, tls, policy, origin); !verdict) {
@@ -879,16 +880,16 @@ class FetchExchangeAdapter {
             }
             case detail::FetchOutcome::Ending::Aborted:
                 // 打断的两个成因按令牌分辨：取消是调用方的决定，其余就是截止到点。
-                on_done(Result<std::size_t>{make_error(
+                on_done(Result<std::size_t>{make_error_raw(
                     token_.is_cancelled() ? ErrorCode::NetCancelled : ErrorCode::HttpTimeout,
                     token_.is_cancelled() ? "the exchange was cancelled while the browser fetch was in flight"
                                           : "exchange timeout: the fetch deadline fired (browser abort)")});
                 co_return;
             case detail::FetchOutcome::Ending::NetworkError:
-                on_done(Result<std::size_t>{
-                    make_error(ErrorCode::NetConnectFailed,
-                               "fetch failed: the browser does not disclose the cause (network error, CORS preflight "
-                               "refusal, or DNS resolution failure)")});
+                on_done(Result<std::size_t>{make_error_raw(
+                    ErrorCode::NetConnectFailed,
+                    "fetch failed: the browser does not disclose the cause (network error, CORS preflight "
+                    "refusal, or DNS resolution failure)")});
                 co_return;
         }
         on_done(serve_staged(buffer));
@@ -905,9 +906,9 @@ class FetchExchangeAdapter {
     [[nodiscard]] auto stage_response(const detail::FetchOutcome &outcome) -> Result<void> {
         if (outcome.status == 0) {
             return Result<void>{
-                make_error(ErrorCode::NetPlatformUnavailable,
-                           "the redirect response is opaque on this leg (browser fetch with manual redirect): the "
-                           "browser hides the redirect target, and redirects are never auto-followed here")};
+                make_error_raw(ErrorCode::NetPlatformUnavailable,
+                               "the redirect response is opaque on this leg (browser fetch with manual redirect): the "
+                               "browser hides the redirect target, and redirects are never auto-followed here")};
         }
         std::string head = "HTTP/1.1 " + std::to_string(outcome.status);
         head += outcome.reason.empty() ? " \r\n" : " " + outcome.reason + "\r\n";
@@ -1337,7 +1338,8 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
     // 取消先于一切判定：令牌到手时已取消，策略闸、缓存表、连接一概不问（口径见本头「取消」条）。
     // 排在最前是为了让这条判据与「一次都不触网」同样可断言——缓存命中虽不触网，也不该被当成一次交付。
     if (cancellation.is_cancelled()) {
-        co_return Result<Response>{make_error(ErrorCode::NetCancelled, "the exchange was cancelled before it started")};
+        co_return Result<Response>{
+            make_error_raw(ErrorCode::NetCancelled, "the exchange was cancelled before it started")};
     }
     // 策略取「请求覆盖 → 客户端缺省」两级；形态闸在起手就过，越界值不进入任何一次尝试。
     const RetryPolicy policy = request.retry_policy().value_or(retry_);
@@ -1386,9 +1388,9 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
     if (detail::fetch_leg_active() && origin.body_source() != nullptr) {
         record_local_outcome(origin, ErrorCode::NetPlatformUnavailable, 0, 0);
         co_return Result<Response>{
-            make_error(ErrorCode::NetPlatformUnavailable,
-                       "send: a streaming request body is not available on this leg (browser fetch delivers the "
-                       "whole exchange at once); materialize the body first")};
+            make_error_raw(ErrorCode::NetPlatformUnavailable,
+                           "send: a streaming request body is not available on this leg (browser fetch delivers the "
+                           "whole exchange at once); materialize the body first")};
     }
     // 缓存起手式：命中新鲜副本时一条连接都不发起就交出——§12 承诺的「同一 URL 二次请求不触网」正是这一条。
     // 命中陈旧副本时把两枚条件头挂在**原始请求**上，故重试环的每一次尝试都带着同一份校验子重跑（挂在逐跳
@@ -1417,7 +1419,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
     // 且本环就此不再发起新的尝试。登记时若已取消会立即触发（`Cancellation` 的竞态契约），故起手检查到这里
     // 之间那点空隙不会留下「取消了却没人掐」的窗口。
     cancellation.on_cancel([sequence]() mutable { sequence.cancel(); });
-    Result<Response> outcome{make_error(ErrorCode::HttpProtocolError, "send produced no outcome")};
+    Result<Response> outcome{make_error_raw(ErrorCode::HttpProtocolError, "send produced no outcome")};
     // 认证环的每次交换状态：提供方取自客户端（空即整环不存在）、问过没有、代理那侧的答复。源站那侧的答复直接
     // 并回 `origin`，故这里不留副本（口径见 `place_auth_decision`）。
     AuthRing ring{.provider = authenticator_};
@@ -1437,8 +1439,8 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
         // 这份事实，打过的那次留下它自己的错误码——本环不替调用方改写已经发生的事。
         if (sequence.is_cancelled()) {
             if (attempt == 1 && !replay_for_credentials) {
-                outcome =
-                    Result<Response>{make_error(ErrorCode::NetCancelled, "the exchange was cancelled before it ran")};
+                outcome = Result<Response>{
+                    make_error_raw(ErrorCode::NetCancelled, "the exchange was cancelled before it ran")};
                 // 取消发生在打标之后、第一次物理往来之前：仍记一条零 mark 的取消记录（配对不因「没触网」而缺）。
                 record_local_outcome(origin,
                                      wall->fired.load() == static_cast<int>(TimeoutStage::Budget)
@@ -1458,7 +1460,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
             // 「能否回到原点」给了两个答案——按不可重放收摊，绝不把半截体写上线。认证环的重跑与重试的重跑在
             // 这条判据上同构：都是「同一份请求再打一遍」，体自然也得再给一遍。
             if (auto *source = current.body_source(); source != nullptr && !source->restart()) {
-                outcome = Result<Response>{make_error(
+                outcome = Result<Response>{make_error_raw(
                     ErrorCode::HttpBodyNotReplayable,
                     "a streaming request body refused to return to its starting point before a retry attempt")};
                 break;
@@ -1473,7 +1475,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
         const Timeouts timeouts = current.timeouts();
         const int limit = current.max_redirects();
         int hops = 0;
-        Result<Response> one{make_error(ErrorCode::HttpProtocolError, "send produced no outcome")};
+        Result<Response> one{make_error_raw(ErrorCode::HttpProtocolError, "send produced no outcome")};
         const StreamOptions options;
         // fetch 腿的整单语义（§16 第 37 项）：跳环里的建连分支据此换挂适配器；代理由浏览器代管，
         // 逐跳路由以空代理环境跑同一条 plan_route（策略闸照常判定，代理决策恒 Direct）。
@@ -1530,7 +1532,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
 
             const auto port = target.effective_port();
             if (!port.has_value()) {
-                one = Result<Response>{make_error(ErrorCode::HttpProtocolError, "target has no effective port")};
+                one = Result<Response>{make_error_raw(ErrorCode::HttpProtocolError, "target has no effective port")};
                 break;
             }
             // 策略判定与代理决策同在这一处完成（`Direct` 与其余形态共用同一条建连路，见 `detail::await_connect_via`）：
@@ -1616,17 +1618,17 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
                     }
                     // 排队：让出宿主回合，空闲连接由并发的另一条交换归还；connect 档到点即停。
                     if (tstate->fired.load() != static_cast<int>(TimeoutStage::None)) {
-                        one = Result<Response>{make_error(
+                        one = Result<Response>{make_error_raw(
                             ErrorCode::HttpTimeout,
                             "connect timeout: queued too long for an idle connection (pool per-host limit)")};
                         queue_failed = true;
                         failure_stage = HttpStage::Connect;  // 排队计入 connect 档
                         break;
                     }
-                    co_await detail::await_sleep(AURORA_POOL_QUEUE_POLL, token);
+                    (void)co_await detail::await_sleep(AURORA_POOL_QUEUE_POLL, token);
                     if (token.is_cancelled() && tstate->fired.load() == static_cast<int>(TimeoutStage::None)) {
-                        one = Result<Response>{make_error(ErrorCode::NetCancelled,
-                                                          "the exchange was cancelled while queued for a connection")};
+                        one = Result<Response>{make_error_raw(
+                            ErrorCode::NetCancelled, "the exchange was cancelled while queued for a connection")};
                         queue_failed = true;
                         failure_stage = HttpStage::Connect;
                         break;
@@ -1958,7 +1960,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
                     }
                     if (!assembler.complete()) {
                         one = Result<Response>{
-                            make_error(ErrorCode::HttpProtocolError, "peer closed before the body was complete")};
+                            make_error_raw(ErrorCode::HttpProtocolError, "peer closed before the body was complete")};
                         failure_stage = read_failure_stage();
                         halted = true;
                         break;
@@ -2030,7 +2032,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
             }
             if (++hops > limit) {
                 one = Result<Response>{
-                    make_error(ErrorCode::HttpRedirectLimit, "redirect chain exceeded the configured limit")};
+                    make_error_raw(ErrorCode::HttpRedirectLimit, "redirect chain exceeded the configured limit")};
                 break;
             }
             auto next = follow(current, one.value(), hooks.run.touched);
@@ -2053,13 +2055,13 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
         if (!one) {
             switch (static_cast<TimeoutStage>(tstate->fired.load())) {
                 case TimeoutStage::Connect:
-                    one = Result<Response>{make_error(ErrorCode::HttpTimeout, "connect timeout")};
+                    one = Result<Response>{make_error_raw(ErrorCode::HttpTimeout, "connect timeout")};
                     break;
                 case TimeoutStage::ReadIdle:
-                    one = Result<Response>{make_error(ErrorCode::HttpTimeout, "read-idle timeout")};
+                    one = Result<Response>{make_error_raw(ErrorCode::HttpTimeout, "read-idle timeout")};
                     break;
                 case TimeoutStage::Total:
-                    one = Result<Response>{make_error(ErrorCode::HttpTimeout, "total timeout")};
+                    one = Result<Response>{make_error_raw(ErrorCode::HttpTimeout, "total timeout")};
                     break;
                 case TimeoutStage::Budget:  // 跨尝试的墙登记在外层，本段的 `tstate` 永远写不进这一档
                 case TimeoutStage::None:
@@ -2068,8 +2070,8 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
         }
         if (queue_failed && tstate->fired.load() == static_cast<int>(TimeoutStage::Connect)) {
             one = Result<Response>{
-                make_error(ErrorCode::HttpTimeout,
-                           "connect timeout: queued too long for an idle connection (pool per-host limit)")};
+                make_error_raw(ErrorCode::HttpTimeout,
+                               "connect timeout: queued too long for an idle connection (pool per-host limit)")};
         }
 
         // ── 本跳记账收摊：结局在这一刻定稿，存储与总线在此配对。
@@ -2135,17 +2137,19 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
                 asked_challenge = std::move(*challenge);
                 auto task = ring.provider->authenticate(*asked_challenge);
                 for (std::size_t polls = 0; !task.is_done() && polls < AURORA_AUTH_POLL_CEILING; ++polls) {
-                    co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
+                    (void)co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
                 }
                 if (!task.is_done()) {
-                    outcome = Result<Response>{make_error(ErrorCode::HttpTimeout, "the authenticator never answered")};
+                    outcome =
+                        Result<Response>{make_error_raw(ErrorCode::HttpTimeout, "the authenticator never answered")};
                     break;
                 }
                 // 双层解包：`CoroTask<Result<T>>::result()` 求得 `Result<Result<T>>`——外层是「这帧协程有没有
                 // 跑完」、内层才是「提供方有没有给出凭据」，两枚失败各有各的说法，不得合流。
                 const auto outer = task.result();
                 if (!outer) {
-                    outcome = Result<Response>{make_error(ErrorCode::RuntimeCoroutineException, outer.error().message)};
+                    outcome =
+                        Result<Response>{make_error_raw(ErrorCode::RuntimeCoroutineException, outer.error().message)};
                     break;
                 }
                 const auto &answered = outer.value();
@@ -2157,8 +2161,8 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
                 }
                 const auto reply = place_auth_decision(*asked_challenge, answered.value(), origin, ring);
                 if (reply == AuthReply::Malformed) {
-                    outcome = Result<Response>{make_error(ErrorCode::HttpRequestInvalid,
-                                                          "the authenticator answered with a field carrying CR or LF")};
+                    outcome = Result<Response>{make_error_raw(
+                        ErrorCode::HttpRequestInvalid, "the authenticator answered with a field carrying CR or LF")};
                     break;
                 }
                 if (reply != AuthReply::Declined) {
@@ -2189,7 +2193,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
         }
         AURORA_LOG_INFO("net", "http retry: attempt ", attempt, " of ", policy.attempts, " failed, waiting ",
                         wait->count(), "ms before retry");
-        co_await detail::await_sleep(*wait, sequence);
+        (void)co_await detail::await_sleep(*wait, sequence);
         if (sequence.is_cancelled()) {
             break;  // 墙在退避等待期间到点：剩余尝试不再发起
         }
@@ -2201,7 +2205,7 @@ auto Client::send(Request request, Cancellation cancellation) const -> CoroTask<
     // 被跨尝试的墙掐掉的尝试以 `net-cancelled` 形态抵达，那既不是对端说的也不是本库造的码——按 `total`
     // 档的先例改报 `http-timeout` 并在 detail 点名是 budget，使「超时」在两枚旋钮之间仍可分辨。
     if (!outcome && wall->fired.load() == static_cast<int>(TimeoutStage::Budget)) {
-        outcome = Result<Response>{make_error(ErrorCode::HttpTimeout, "retry budget exhausted")};
+        outcome = Result<Response>{make_error_raw(ErrorCode::HttpTimeout, "retry budget exhausted")};
     }
     // 收尾进表 / 换 304：一次交换至多写一次，写在重试环之外——中间那次尝试的应答不该进表。
     settle_cache(cache_, cache_options_, origin, opening.key, opening.revalidating, outcome, hooks.run.touched);
@@ -2226,7 +2230,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
     // 取消先于一切判定，且与 `send` 同一位置：已取消的令牌不问策略、不看本腿能力、不查表，也不调宿主任何一口。
     if (cancellation.is_cancelled()) {
         co_return Result<StreamOutcome>{
-            make_error(ErrorCode::NetCancelled, "the exchange was cancelled before it started")};
+            make_error_raw(ErrorCode::NetCancelled, "the exchange was cancelled before it started")};
     }
     // 策略取「请求覆盖 → 客户端缺省」两级；形态闸在起手就过，越界值不进入任何一次尝试。
     const RetryPolicy policy = request.retry_policy().value_or(retry_);
@@ -2258,7 +2262,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
     if (!Engine::instance().capabilities().streaming) {
         record_local_outcome(origin, ErrorCode::NetPlatformUnavailable, 0, 0);
         co_return Result<StreamOutcome>{
-            make_error(ErrorCode::NetPlatformUnavailable, "open_stream: this leg has no streaming response body")};
+            make_error_raw(ErrorCode::NetPlatformUnavailable, "open_stream: this leg has no streaming response body")};
     }
     // Jar 起手附着与 `send` 同一处同判据（排在查表之前，缓存键因此诚实）。
     attach_cookies_from_jar(origin, cookie_jar_);
@@ -2292,7 +2296,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
     // 同一个（少一层转发也就少一层「壳改变了宿主身份」的疑义）。环开着才套上记录头口的壳。
     HeadGuardSink guard{sink};  // 只借用：宿主由调用方持有，本壳随本帧存活到全部尝试结束
     DataSink &outlet = loop_open ? static_cast<DataSink &>(guard) : sink;
-    Result<StreamOutcome> outcome{make_error(ErrorCode::HttpProtocolError, "open_stream produced no outcome")};
+    Result<StreamOutcome> outcome{make_error_raw(ErrorCode::HttpProtocolError, "open_stream produced no outcome")};
     // 认证环同 `send`：每次交换一份状态、问过不再问、代理答复只留一份在环上（那条路下面另说）。
     AuthRing ring{.provider = authenticator_};
     std::optional<AuthChallenge> asked_challenge;
@@ -2307,7 +2311,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
         if (sequence.is_cancelled()) {
             if (attempt == 1 && !replay_for_credentials) {
                 outcome = Result<StreamOutcome>{
-                    make_error(ErrorCode::NetCancelled, "the exchange was cancelled before it ran")};
+                    make_error_raw(ErrorCode::NetCancelled, "the exchange was cancelled before it ran")};
                 record_local_outcome(origin,
                                      wall->fired.load() == static_cast<int>(TimeoutStage::Budget)
                                          ? ErrorCode::HttpTimeout
@@ -2325,7 +2329,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
             // 上一次把流式体读到了半途，本次须从原点重发；回退失败即按不可重放收摊（与 `send` 同判据，认证环的
             // 重跑同样算「再发一遍」）。
             if (auto *source = current.body_source(); source != nullptr && !source->restart()) {
-                outcome = Result<StreamOutcome>{make_error(
+                outcome = Result<StreamOutcome>{make_error_raw(
                     ErrorCode::HttpBodyNotReplayable,
                     "a streaming request body refused to return to its starting point before a retry attempt")};
                 break;
@@ -2340,7 +2344,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
         const Timeouts timeouts = current.timeouts();
         const int limit = current.max_redirects();
         int hops = 0;
-        Result<StreamOutcome> one{make_error(ErrorCode::HttpProtocolError, "open_stream produced no outcome")};
+        Result<StreamOutcome> one{make_error_raw(ErrorCode::HttpProtocolError, "open_stream produced no outcome")};
         const StreamOptions options;
         // 逐跳的路由与 `CONNECT` 补充事实留一份到尝试级，供下面两处认证问答读（口径同 `send`）。
         HopRoute hop;
@@ -2394,7 +2398,8 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
 
             const auto port = target.effective_port();
             if (!port.has_value()) {
-                one = Result<StreamOutcome>{make_error(ErrorCode::HttpProtocolError, "target has no effective port")};
+                one =
+                    Result<StreamOutcome>{make_error_raw(ErrorCode::HttpProtocolError, "target has no effective port")};
                 break;
             }
             // 策略判定与代理决策同在这一处完成；被拒时连头部都没渲染，更没建连。
@@ -2466,16 +2471,16 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
                         break;
                     }
                     if (tstate->fired.load() != static_cast<int>(TimeoutStage::None)) {
-                        one = Result<StreamOutcome>{make_error(
+                        one = Result<StreamOutcome>{make_error_raw(
                             ErrorCode::HttpTimeout,
                             "connect timeout: queued too long for an idle connection (pool per-host limit)")};
                         queue_failed = true;
                         failure_stage = HttpStage::Connect;  // 排队计入 connect 档
                         break;
                     }
-                    co_await detail::await_sleep(AURORA_POOL_QUEUE_POLL, token);
+                    (void)co_await detail::await_sleep(AURORA_POOL_QUEUE_POLL, token);
                     if (token.is_cancelled() && tstate->fired.load() == static_cast<int>(TimeoutStage::None)) {
-                        one = Result<StreamOutcome>{make_error(
+                        one = Result<StreamOutcome>{make_error_raw(
                             ErrorCode::NetCancelled, "the exchange was cancelled while queued for a connection")};
                         queue_failed = true;
                         failure_stage = HttpStage::Connect;
@@ -2780,8 +2785,8 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
                             break;
                         }
                         if (!assembler.complete()) {
-                            one = Result<StreamOutcome>{
-                                make_error(ErrorCode::HttpProtocolError, "peer closed before the body was complete")};
+                            one = Result<StreamOutcome>{make_error_raw(ErrorCode::HttpProtocolError,
+                                                                       "peer closed before the body was complete")};
                             failure_stage = read_failure_stage();
                             halted = true;
                             break;
@@ -2828,8 +2833,8 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
                         // 重定向跳：头部一判定即弃该跳载荷、直接发起下一跳。一条连接一个跳，收摊由 holder 的
                         // 作用域结束完成；`send` 逐跳物化，本入口不为注定被丢弃的体继续读字节。
                         if (++hops > limit) {
-                            one = Result<StreamOutcome>{make_error(ErrorCode::HttpRedirectLimit,
-                                                                   "redirect chain exceeded the configured limit")};
+                            one = Result<StreamOutcome>{make_error_raw(ErrorCode::HttpRedirectLimit,
+                                                                       "redirect chain exceeded the configured limit")};
                             halted = true;
                             break;
                         }
@@ -2860,12 +2865,12 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
                         asked_challenge = std::move(challenge);
                         auto task = ring.provider->authenticate(*asked_challenge);
                         for (std::size_t polls = 0; !task.is_done() && polls < AURORA_AUTH_POLL_CEILING; ++polls) {
-                            co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
+                            (void)co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
                         }
                         const std::optional<AuthReply> reply = [&]() -> std::optional<AuthReply> {
                             if (!task.is_done()) {
                                 one = Result<StreamOutcome>{
-                                    make_error(ErrorCode::HttpTimeout, "the authenticator never answered")};
+                                    make_error_raw(ErrorCode::HttpTimeout, "the authenticator never answered")};
                                 return std::nullopt;
                             }
                             // 双层解包：`CoroTask<Result<T>>::result()` 求得 `Result<Result<T>>`——外层是「这帧协程
@@ -2873,7 +2878,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
                             const auto outer = task.result();
                             if (!outer) {
                                 one = Result<StreamOutcome>{
-                                    make_error(ErrorCode::RuntimeCoroutineException, outer.error().message)};
+                                    make_error_raw(ErrorCode::RuntimeCoroutineException, outer.error().message)};
                                 return std::nullopt;
                             }
                             const auto &answered = outer.value();
@@ -2886,8 +2891,8 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
                             const auto placed = place_auth_decision(*asked_challenge, answered.value(), origin, ring);
                             if (placed == AuthReply::Malformed) {
                                 one = Result<StreamOutcome>{
-                                    make_error(ErrorCode::HttpRequestInvalid,
-                                               "the authenticator answered with a field carrying CR or LF")};
+                                    make_error_raw(ErrorCode::HttpRequestInvalid,
+                                                   "the authenticator answered with a field carrying CR or LF")};
                                 return std::nullopt;
                             }
                             return placed;
@@ -3041,7 +3046,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
             }
             if (!final_head.has_value()) {
                 one = Result<StreamOutcome>{
-                    make_error(ErrorCode::HttpProtocolError, "stream ended before the response head was settled")};
+                    make_error_raw(ErrorCode::HttpProtocolError, "stream ended before the response head was settled")};
                 break;
             }
             if (!stopped_by_sink) {
@@ -3075,13 +3080,13 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
         if (!one) {
             switch (static_cast<TimeoutStage>(tstate->fired.load())) {
                 case TimeoutStage::Connect:
-                    one = Result<StreamOutcome>{make_error(ErrorCode::HttpTimeout, "connect timeout")};
+                    one = Result<StreamOutcome>{make_error_raw(ErrorCode::HttpTimeout, "connect timeout")};
                     break;
                 case TimeoutStage::ReadIdle:
-                    one = Result<StreamOutcome>{make_error(ErrorCode::HttpTimeout, "read-idle timeout")};
+                    one = Result<StreamOutcome>{make_error_raw(ErrorCode::HttpTimeout, "read-idle timeout")};
                     break;
                 case TimeoutStage::Total:
-                    one = Result<StreamOutcome>{make_error(ErrorCode::HttpTimeout, "total timeout")};
+                    one = Result<StreamOutcome>{make_error_raw(ErrorCode::HttpTimeout, "total timeout")};
                     break;
                 case TimeoutStage::Budget:  // 跨尝试的墙登记在外层，本段的 `tstate` 永远写不进这一档
                 case TimeoutStage::None:
@@ -3090,8 +3095,8 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
         }
         if (queue_failed && tstate->fired.load() == static_cast<int>(TimeoutStage::Connect)) {
             one = Result<StreamOutcome>{
-                make_error(ErrorCode::HttpTimeout,
-                           "connect timeout: queued too long for an idle connection (pool per-host limit)")};
+                make_error_raw(ErrorCode::HttpTimeout,
+                               "connect timeout: queued too long for an idle connection (pool per-host limit)")};
         }
 
         // 进度收尾：与 `send` 同判据，两方向末值各发一次、不看闸号；成败由 `one` 表达。
@@ -3144,16 +3149,17 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
             asked_challenge = std::move(challenge);  // 存活期契约同上：挑战住在交换作用域而非本块临时量里
             auto task = ring.provider->authenticate(*asked_challenge);
             for (std::size_t polls = 0; !task.is_done() && polls < AURORA_AUTH_POLL_CEILING; ++polls) {
-                co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
+                (void)co_await detail::await_sleep(AURORA_AUTH_POLL_INTERVAL, token);
             }
             if (!task.is_done()) {
-                outcome = Result<StreamOutcome>{make_error(ErrorCode::HttpTimeout, "the authenticator never answered")};
+                outcome =
+                    Result<StreamOutcome>{make_error_raw(ErrorCode::HttpTimeout, "the authenticator never answered")};
                 break;
             }
             const auto outer = task.result();  // 双层解包：外层是帧跑完否，内层才是提供方给没给凭据
             if (!outer) {
                 outcome =
-                    Result<StreamOutcome>{make_error(ErrorCode::RuntimeCoroutineException, outer.error().message)};
+                    Result<StreamOutcome>{make_error_raw(ErrorCode::RuntimeCoroutineException, outer.error().message)};
                 break;
             }
             const auto &answered = outer.value();
@@ -3163,7 +3169,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
             }
             const auto reply = place_auth_decision(*asked_challenge, answered.value(), origin, ring);
             if (reply == AuthReply::Malformed) {
-                outcome = Result<StreamOutcome>{make_error(
+                outcome = Result<StreamOutcome>{make_error_raw(
                     ErrorCode::HttpRequestInvalid, "the authenticator answered with a field carrying CR or LF")};
                 break;
             }
@@ -3200,7 +3206,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
         }
         AURORA_LOG_INFO("net", "http stream retry: attempt ", attempt, " of ", policy.attempts, " failed, waiting ",
                         wait->count(), "ms before retry");
-        co_await detail::await_sleep(*wait, sequence);
+        (void)co_await detail::await_sleep(*wait, sequence);
         if (sequence.is_cancelled()) {
             break;  // 墙在退避等待期间到点：剩余尝试不再发起
         }
@@ -3212,7 +3218,7 @@ auto Client::open_stream_impl(Request request, DataSink &sink, Cancellation canc
     // 被跨尝试的墙掐掉的尝试以 `net-cancelled` 形态抵达，那既不是对端说的也不是本库造的码——按 `total`
     // 档的先例改报 `http-timeout` 并在 detail 点名是 budget，使「超时」在两枚旋钮之间仍可分辨。
     if (!outcome && wall->fired.load() == static_cast<int>(TimeoutStage::Budget)) {
-        outcome = Result<StreamOutcome>{make_error(ErrorCode::HttpTimeout, "retry budget exhausted")};
+        outcome = Result<StreamOutcome>{make_error_raw(ErrorCode::HttpTimeout, "retry budget exhausted")};
     }
     co_return outcome;
 }
@@ -3226,13 +3232,13 @@ auto Client::connect_websocket(Request request, WebSocketSink &sink, WebSocketOp
     // 那四个入口的任何一口——那次会话从未存在过，`on_closed` 也无从谈起。
     if (cancellation.is_cancelled()) {
         co_return Result<WebSocket>{
-            make_error(ErrorCode::NetCancelled, "the upgrade handshake was cancelled before it started")};
+            make_error_raw(ErrorCode::NetCancelled, "the upgrade handshake was cancelled before it started")};
     }
     // 方法闸在起手，而不是「静默改成 GET」：调用方以为发出去了体、对端收到的却是一条无体 GET，比一次失败
     // 更难排查。协议文法只承认 GET 升级（`RFC 6455 §5.1`）。
     if (request.method() != Method::Get) {
         co_return Result<WebSocket>{
-            make_error(ErrorCode::HttpRequestInvalid, "only GET can be upgraded to a WebSocket connection")};
+            make_error_raw(ErrorCode::HttpRequestInvalid, "only GET can be upgraded to a WebSocket connection")};
     }
     // 本腿要的是**一条可以被持续读写的裸连接**；wasm 的 `fetch` 连可读的 socket 都不给（裁决见提案 §16 第 3
     // 项）。绝不退化成别的形态：拿一次物化交换冒充一条不会结束的会话，比直接失败更误导调用方。
@@ -3245,7 +3251,7 @@ auto Client::connect_websocket(Request request, WebSocketSink &sink, WebSocketOp
     if (!Engine::instance().capabilities().streaming) {
         record_local_outcome(origin, ErrorCode::NetPlatformUnavailable, 0, 0);
         co_return Result<WebSocket>{
-            make_error(ErrorCode::NetPlatformUnavailable, "connect_websocket: this leg has no raw byte stream")};
+            make_error_raw(ErrorCode::NetPlatformUnavailable, "connect_websocket: this leg has no raw byte stream")};
     }
     // 策略读定与起手闸同另两腿：被拒时连头部都没渲染，更不发起连接。
     const NetPolicy security = effective_policy(policy_);
@@ -3302,7 +3308,7 @@ auto Client::connect_websocket(Request request, WebSocketSink &sink, WebSocketOp
     StageTimer const connect_timer(timeouts.connect, TimeoutStage::Connect, token, tstate);
     const StreamOptions stream_options;
     detail::ProxyNegotiation negotiation;  // 只带回 `CONNECT` 的补充事实；本腿不进认证环
-    Result<WebSocket> outcome{make_error(ErrorCode::HttpProtocolError, "connect_websocket produced no outcome")};
+    Result<WebSocket> outcome{make_error_raw(ErrorCode::HttpProtocolError, "connect_websocket produced no outcome")};
     // 本腿只收**握手**那一条：升级后的会话不进请求活动表（会话的收摊事实在 `WsCloseInfo` 里）。
     // 一次握手就是一次物理往来，`pass` 与 `hop` 恒 0（本腿无重试、无重定向）。
     ExchangeTrace trace = make_exchange_trace(origin, target, 0, 0, false);
@@ -3445,10 +3451,10 @@ auto Client::connect_websocket(Request request, WebSocketSink &sink, WebSocketOp
     if (!outcome) {
         switch (static_cast<TimeoutStage>(tstate->fired.load())) {
             case TimeoutStage::Connect:
-                outcome = Result<WebSocket>{make_error(ErrorCode::HttpTimeout, "connect timeout")};
+                outcome = Result<WebSocket>{make_error_raw(ErrorCode::HttpTimeout, "connect timeout")};
                 break;
             case TimeoutStage::Total:
-                outcome = Result<WebSocket>{make_error(ErrorCode::HttpTimeout, "total timeout")};
+                outcome = Result<WebSocket>{make_error_raw(ErrorCode::HttpTimeout, "total timeout")};
                 break;
             case TimeoutStage::ReadIdle:  // 本腿不设读空闲档：升级后的读环不属于这次交换
             case TimeoutStage::Budget:  // 跨尝试的墙属重试环，本腿既无重试也无外层登记

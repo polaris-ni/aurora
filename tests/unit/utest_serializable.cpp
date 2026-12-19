@@ -37,7 +37,7 @@ inline auto to_storage_json(const Note &n) -> aurora::json::Value {
 
 inline auto from_storage_json(Note &n, const aurora::json::Value &j) -> Result<void> {
     if (!j.contains("title")) {
-        return Result<void>{make_error(ErrorCode::StorageRecordCorrupt, "note missing title")};
+        return Result<void>{make_error_raw(ErrorCode::StorageRecordCorrupt, "note missing title")};
     }
     n.title = j.as_or<std::string>("title", "");
     n.priority = j.as_or<int>("priority", 0);
@@ -66,7 +66,7 @@ inline auto to_storage_bytes(const Chunk &c) -> aus::StorageBytes {
 
 inline auto from_storage_bytes(Chunk &c, const aus::StorageBytes &b) -> Result<void> {
     if (b.empty()) {
-        return Result<void>{make_error(ErrorCode::StorageRecordCorrupt, "chunk payload empty")};
+        return Result<void>{make_error_raw(ErrorCode::StorageRecordCorrupt, "chunk payload empty")};
     }
     std::string tag;
     for (std::size_t i = 0; i + 1 < b.size(); ++i) {

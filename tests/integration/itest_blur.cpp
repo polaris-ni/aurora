@@ -9,6 +9,10 @@
 #include "aurora/aurora.h"
 #include "framework/aurora_test.h"
 
+namespace aurora::test_cases::itest_blur {
+
+namespace {
+
 using au::BlurNode;
 using au::BuildContext;
 using au::Color;
@@ -21,7 +25,7 @@ using au::Rect;
 using au::Size;
 using au::Text;
 
-namespace aurora::test_cases::itest_blur {
+}  // namespace
 
 AURORA_TEST_CASE(blur_node_construction_degrades_negative_radius) {
     const BlurNode b1{4.0F};

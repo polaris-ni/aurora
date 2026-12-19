@@ -30,9 +30,10 @@
 
 #ifdef AURORA_ENABLE_WEBVIEW_WEBVIEW2
 
-#ifndef WIN32_LEAN_AND_MEAN
 // Windows SDK 规定的宏名，无法冠 AURORA_ 前缀，只能就地豁免。
 // NOLINTNEXTLINE(readability-identifier-naming): SDK 既定宏名，不可改。
+#ifndef WIN32_LEAN_AND_MEAN
+// NOLINTNEXTLINE(readability-identifier-naming)
 #define WIN32_LEAN_AND_MEAN
 #endif
 #ifndef NOMINMAX
@@ -41,13 +42,55 @@
 #include <ole2.h>  // `interface` 宏（WebView2.h 依赖）；须在 windows.h 之后
 #include <windows.h>
 #include <wrl/client.h>
-// vendored WebView2.h 含一枚枚举值超出 int 表示范围（`-Wmicrosoft-enum-value`）。
+// vendored WebView2.h 含两处只在特定工具链下告警的构造：
+//  - 枚举值超出 int 表示范围（clang：`-Wmicrosoft-enum-value`）；
+//  - MSVC 专属 `#pragma warning`（GCC：`-Wunknown-pragmas`）。
 // 三方头按项目惯例不纳入告警面（见 cmake/AuroraThirdParty.cmake 的第三方屏蔽口径），
-// 头文件无法借 -isystem 单独屏蔽，故就地收口这一条，仅覆盖本 include。
+// 头文件无法借 -isystem 单独屏蔽，故就地收口这两条，仅覆盖本 include。
+// 守卫写内建宏而非 AURORA_COMPILER_*：MSVC 下这些 pragma 属未知指令报 C4068（该告警
+// 组在 /W3 面既有红灯），内建宏形态对 MSVC 腿整体跳过；include 本身无条件（pragma 对
+// 只裹诊断、不裹 include——裹 include 会使未匹配腿整头丢失）。clang 也定义 __GNUC__，
+// 故 __GNUC__ 分支必须是 __clang__ 之后的 #elif。
+#ifdef __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wmicrosoft-enum-value"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunknown-pragmas"
+#endif
 #include "webview2/WebView2.h"
+#ifdef __clang__
 #pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
+// WebView2 SDK 头把每个界面的 IID 写在 `MIDL_INTERFACE("...")` 的串里：MSVC 将其落成
+// `__declspec(uuid)`（`__uuidof` 编译期内建、零符号），MinGW 的 MIDL_INTERFACE 只展开成
+// `struct`（串被丢弃），`__uuidof` 于是改走 `__mingw_uuidof<T>()` 模板——没有特化就是
+// 链接期未定义（`ComHandler<Iface>::QueryInterface` 按每个 handler 实例化，恰好 9 枚）。
+// 故按 SDK 头里的 GUID 串补 UUID 特化，只列本 TU 用到的 handler 界面；值须与
+// third_party/webview2/WebView2.h 的同名 `MIDL_INTERFACE` 串逐段一致（SDK 升级时随之核对）。
+#ifdef __MINGW32__
+__CRT_UUID_DECL(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, 0x4e8a3389, 0xc9d8, 0x4bd2, 0xb6, 0xb5,
+                0x12, 0x4f, 0xee, 0x6c, 0xc1, 0x4d)
+__CRT_UUID_DECL(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, 0x6c4819f3, 0xc9b7, 0x4260, 0x81, 0x27, 0xc9,
+                0xf5, 0xbd, 0xe7, 0xf6, 0x8c)
+__CRT_UUID_DECL(ICoreWebView2NavigationStartingEventHandler, 0x9adbe429, 0xf36d, 0x432b, 0x9d, 0xdc, 0xf8, 0x88, 0x1f,
+                0xbd, 0x76, 0xe3)
+__CRT_UUID_DECL(ICoreWebView2NavigationCompletedEventHandler, 0xd33a35bf, 0x1c49, 0x4f98, 0x93, 0xab, 0x00, 0x6e, 0x05,
+                0x33, 0xfe, 0x1c)
+__CRT_UUID_DECL(ICoreWebView2WebMessageReceivedEventHandler, 0x57213f19, 0x00e6, 0x49fa, 0x8e, 0x07, 0x89, 0x8e, 0xa0,
+                0x1e, 0xcb, 0xd2)
+__CRT_UUID_DECL(ICoreWebView2DocumentTitleChangedEventHandler, 0xf5f2b923, 0x953e, 0x4042, 0x9f, 0x95, 0xf3, 0xa1, 0x18,
+                0xe1, 0xaf, 0xd4)
+__CRT_UUID_DECL(ICoreWebView2ProcessFailedEventHandler, 0x79e0aea4, 0x990b, 0x42d9, 0xaa, 0x1d, 0x0f, 0xcc, 0x2e, 0x5b,
+                0xc7, 0xf1)
+__CRT_UUID_DECL(ICoreWebView2ExecuteScriptCompletedHandler, 0x49511172, 0xcc67, 0x4bca, 0x99, 0x23, 0x13, 0x71, 0x12,
+                0xf4, 0xc4, 0xcc)
+__CRT_UUID_DECL(ICoreWebView2CapturePreviewCompletedHandler, 0x697e05e9, 0x3d8f, 0x45fa, 0x96, 0xf4, 0x8f, 0xfe, 0x1e,
+                0xde, 0xda, 0xf5)
+#endif  // __MINGW32__
 
 #include "aurora/core/image.h"
 
@@ -62,6 +105,16 @@ using PfnGetVersion = HRESULT(STDMETHODCALLTYPE *)(PCWSTR browser_executable_fol
 
 namespace aurora::webview {
 namespace {
+
+// GetProcAddress 返回 FARPROC（Win32 头里为 `INT_PTR (*)()`，并非 void*）：直接转成
+// 入口点函数指针会踩 GCC 的 -Wcast-function-type，故经 void* 中转再还原
+// （与 window_factory.cpp / display_win32.cpp 的运行期解析同口径）。
+template <typename Pfn>
+[[nodiscard]] auto load_export(HMODULE module, const char *name) -> Pfn {
+    // NOLINTBEGIN(*-pro-type-reinterpret-cast, *-casting-through-void)
+    return reinterpret_cast<Pfn>(reinterpret_cast<void *>(GetProcAddress(module, name)));
+    // NOLINTEND(*-pro-type-reinterpret-cast, *-casting-through-void)
+}
 
 [[nodiscard]] auto to_wide(std::string_view u8) -> std::wstring {
     if (u8.empty()) {
@@ -184,7 +237,18 @@ class ComHandler : public Iface {
         return n;
     }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        // __uuidof(Iface) 的 IID 来源按编译器分两条：MSVC 读 SDK 头的 __declspec(uuid)
+        // （编译期内建），MinGW 读文件顶部补的 __CRT_UUID_DECL 特化（MIDL_INTERFACE 在
+        // 该工具链丢弃 uuid 串，缺特化即链接期未定义）；clang + -Wpedantic 对该扩展 token
+        // 报 -Wlanguage-extension-token（gcc/msvc 不报），就地 clang 定向抑制。
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
+#endif
         if (riid == IID_IUnknown || riid == __uuidof(Iface)) {
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
             *ppv = static_cast<Iface *>(this);
             return S_OK;
         }
@@ -592,7 +656,7 @@ HRESULT ControllerCompletedHandler::Invoke(HRESULT /*error_code*/, ICoreWebView2
 }
 
 [[nodiscard]] auto make_user_data_folder() -> std::wstring {
-    wchar_t tmp[MAX_PATH] = {0};
+    wchar_t tmp[MAX_PATH] = {};
     if (GetTempPathW(MAX_PATH, tmp) == 0) {
         return {};
     }
@@ -863,10 +927,7 @@ class WebView2Engine final : public NativeViewEngine {
                                        .availability = WebViewAvailability::MissingRuntime};
         }
         bool available = false;
-        // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): Win32 GetProcAddress 返回
-        // void*，须还原成入口点函数指针类型（与 audio_wasapi 的 COM 边界同口径）。
-        if (const auto get_ver =
-                reinterpret_cast<PfnGetVersion>(GetProcAddress(loader, "GetAvailableCoreWebView2BrowserVersionString"));
+        if (const auto get_ver = load_export<PfnGetVersion>(loader, "GetAvailableCoreWebView2BrowserVersionString");
             get_ver != nullptr) {
             LPWSTR version = nullptr;
             if (SUCCEEDED(get_ver(nullptr, &version))) {
@@ -874,7 +935,6 @@ class WebView2Engine final : public NativeViewEngine {
                 CoTaskMemFree(version);
             }
         }
-        // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
         FreeLibrary(loader);
         if (available) {
             return WebViewCapabilities{.interactive = true,
@@ -899,11 +959,8 @@ auto create_webview2_engine() -> std::shared_ptr<NativeViewEngine> {
     if (loader == nullptr) {
         return nullptr;
     }
-    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): Win32 GetProcAddress 返回 void*，须还原成
-    // 环境创建入口点的函数指针类型（零链接依赖的关键一步）。
-    const auto create_env =
-        reinterpret_cast<PfnCreateEnv>(GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions"));
-    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+    // 环境创建入口点（零链接依赖的关键一步）。
+    const auto create_env = load_export<PfnCreateEnv>(loader, "CreateCoreWebView2EnvironmentWithOptions");
     if (create_env == nullptr) {
         FreeLibrary(loader);
         return nullptr;

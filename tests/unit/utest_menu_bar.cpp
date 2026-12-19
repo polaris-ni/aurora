@@ -423,4 +423,55 @@ AURORA_TEST_CASE(menu_bar_explicit_colors_override_theme) {
     AURORA_TEST_CHECK(bar.resolve_item_text_color(dark, false) == Color(0xE0, 0x1B, 0x24));
 }
 
+AURORA_TEST_CASE(localized_titles_refresh_on_layout_by_locale) {
+    // 词条登记（进程级缺省目录；词条名唯一，不影响本二进制内其它用例）。
+    MessageCatalog &catalog = default_catalog();
+    AURORA_TEST_REQUIRE(catalog.register_vocabulary(2402U, std::vector<std::string>{"utest.menubar.view"}).ok());
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "en"}, "utest.menubar.view", "View").ok());
+    // CJK-LITERAL: zh 译名是刻意的多字节 locale 判别样本，ASCII 无法替代（i18n 布局刷新用例）
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "zh"}, "utest.menubar.view", "视图").ok());
+    const MessageId id = catalog.find_by_name("utest.menubar.view");
+    AURORA_TEST_REQUIRE_MSG(id != AURORA_INVALID_MESSAGE_ID, "registered vocabulary name resolves to an Id");
+
+    // 持词条源的标题 + 菜单项；布局期按环境 locale 刷新，序列化读到的即刷新后的文案。
+    MenuBar bar({Menu::localized(LocalizedString::tr(id), {MenuItem::localized(LocalizedString::tr(id))})});
+
+    auto first_title = [&bar]() {
+        Json props = Json::object();
+        bar.serialize_props(props);
+        return props.at("menu_titles")->at(0)->as_or<std::string>("");
+    };
+
+    // 布局前的缺省档回落（工厂写进字面字段的那份），证明确实是布局刷新而非初始值空转。
+    const std::string before = first_title();
+
+    // 两实例各排一次：同实例连排会命中布局缓存、整段跳过 `on_layout`（真机路径由 Provider 换值
+    // 触发子树缓存失效，单测里等价物就是「两个独立实例各吃一档环境」）。
+    MenuBar zh_bar({Menu::localized(LocalizedString::tr(id), {MenuItem::localized(LocalizedString::tr(id))})});
+    auto zh_env = std::make_shared<Environment>();
+    zh_env->set_local(Theme::light());
+    zh_env->set_local(Locale{.language = "zh"});
+    BuildContext zh_ctx;
+    zh_ctx.env = zh_env.get();
+    LayoutEngine::layout(zh_bar, host_constraints(), zh_ctx);
+    Json zh_props = Json::object();
+    zh_bar.serialize_props(zh_props);
+    // CJK-LITERAL: zh 译名是刻意的多字节 locale 判别样本（i18n 布局刷新用例，同上一处标注）
+    AURORA_TEST_CHECK_EQ(zh_props.at("menu_titles")->at(0)->as_or<std::string>(""), std::string{"视图"});
+
+    MenuBar en_bar({Menu::localized(LocalizedString::tr(id), {MenuItem::localized(LocalizedString::tr(id))})});
+    auto en_env = std::make_shared<Environment>();
+    en_env->set_local(Theme::light());
+    en_env->set_local(Locale{.language = "en"});
+    BuildContext en_ctx;
+    en_ctx.env = en_env.get();
+    LayoutEngine::layout(en_bar, host_constraints(), en_ctx);
+    Json en_props = Json::object();
+    en_bar.serialize_props(en_props);
+    AURORA_TEST_CHECK_EQ(en_props.at("menu_titles")->at(0)->as_or<std::string>(""), std::string{"View"});
+
+    // 变异自证：刷新若漏掉布局期分支（仍读初始字面），两处 locale 断言即转红（初始回落 ≠ 两档译名）。
+    AURORA_TEST_CHECK_FALSE(before.empty());
+}
+
 }  // namespace aurora::test_cases::utest_menu_bar

@@ -741,7 +741,7 @@ struct InspectorSession {
             err.set("ok", au::Json{false});
             au::Json diag_arr = au::Json::array();
             for (const auto &d : diags) {
-                if (auto parsed = au::json::parse(d.to_json_line()); parsed) {
+                if (auto parsed = au::json::parse(d.to_json()); parsed) {
                     diag_arr.push_back(std::move(parsed.value()));
                 } else {
                     diag_arr.push_back(au::Json{});

@@ -31,6 +31,13 @@ class SqliteBackend : public StorageBackend {
     /// @param opts 库路径与 WAL/内存模式选择；path 为空回退默认配置目录。
     explicit SqliteBackend(const SqliteOptions &opts = {});
 
+    /// @brief 按选项解析实际生效的库路径（`path` 为空时回退默认配置目录）。
+    /// @param opts 构造选项。
+    /// @return 绝对/相对路径原样（回退时取 `Preferences::default_config_dir()/"aurora_storage.db"`）。
+    /// @note 静态加密的密钥文件落在库文件旁边，故宿主要自己算密钥路径时须用同一份解析结果，
+    ///       不要另写一份「空则取默认」的判断（两条默认值迟早会漂移）。
+    [[nodiscard]] static auto resolve_path(const SqliteOptions &opts) -> std::filesystem::path;
+
     /// @brief 析构：释放连接（与 `close()` 走同一条实体路径，但**不经虚派发**——析构期派生
     ///        子对象已销毁，调虚 `close()` 会静默绕过派生侧收尾）。
     ~SqliteBackend() override;

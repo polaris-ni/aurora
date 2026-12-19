@@ -207,7 +207,8 @@ auto run_auto(std::chrono::milliseconds timeout) -> int {
     auto subscribed =
         monitor.subscribe([watcher](const aurora::net::ConnectivityChange &change) { watcher->record(change); });
     if (!subscribed) {
-        check(false, "subscribe() is accepted on a build with a compiled leg (" + subscribed.error().code + ")");
+        check(false, "subscribe() is accepted on a build with a compiled leg (" +
+                         std::string{subscribed.error().code()} + ")");
         return 1;
     }
     auto handle = std::move(subscribed.value());
@@ -237,7 +238,7 @@ auto run_auto(std::chrono::milliseconds timeout) -> int {
     // 4. `refresh()` 受理：返回 OK 即「请求已受理」，结果经快照或通知抵达。
     const auto refreshed = monitor.refresh();
     check(refreshed.ok(), std::string{"refresh() accepts the request"} +
-                              (refreshed.ok() ? std::string{} : " (" + refreshed.error().code + ")"));
+                              (refreshed.ok() ? std::string{} : " (" + std::string{refreshed.error().code()} + ")"));
     if (!refreshed.ok()) {
         return 1;
     }
@@ -282,7 +283,7 @@ auto run_expect(aurora::net::NetworkState expected, std::chrono::milliseconds ti
             skip("no probe leg in this build: subscribe() reports net-platform-unavailable");
             return 0;
         }
-        check(false, "subscribe() is accepted (" + subscribed.error().code + ")");
+        check(false, "subscribe() is accepted (" + std::string{subscribed.error().code()} + ")");
         return 1;
     }
     auto handle = std::move(subscribed.value());

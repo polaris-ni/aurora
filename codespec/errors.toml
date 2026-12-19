@@ -8,7 +8,7 @@
 # - slug         : frozen outward contract (e.g. "nav-depth-exceeded"); renaming
 #                  the enum does not affect it; out-of-process (JSON/log/IDE
 #                  tools) only recognize the slug, append-only
-# - domain       : which subsystem to look in (29 values, see the group markers
+# - domain       : which subsystem to look in (30 values, see the group markers
 #                  below). Explicitly declared, never derived from the slug
 #                  prefix: `not-restorable` / `recent-documents` / `system-drag-*`
 #                  all defeat a character-level rule.
@@ -503,9 +503,9 @@ kind = "unavailable"
 severity = "error"
 retryable = false
 message = "Compression operation unavailable: '{detail}'"
-hint = "No codec is registered for this format ID (the detail names it; check for typos against the predefined AURORA_COMPRESS_FORMAT_* constants), or the registered codec does not support this direction (a decompression-only codec refuses compress), or the build was configured with AURORA_ENABLE_COMPRESSION=OFF so the builtin decoders are absent. Register an implementation with aurora::register_codec (it can also replace builtin slots), or rebuild with AURORA_ENABLE_COMPRESSION=ON"
+hint = "No codec is registered for this format ID (the detail names it; check for typos against the predefined AURORA_COMPRESS_FORMAT_* constants), or the registered codec does not support this direction (a decompression-only codec refuses compress). Register an implementation with aurora::register_codec (it can also replace builtin slots)"
 
-# ---- storage: key-value storage backend and record errors (6) ----
+# ---- storage: key-value storage backend and record errors (9) ----
 
 [[error]]
 enum = "StorageBackendUnavailable"
@@ -566,6 +566,36 @@ severity = "error"
 retryable = false
 message = "Storage underlying I/O failed"
 hint = "Check disk space/permissions; rename failure may be a cross-volume move, use a same-volume path"
+
+[[error]]
+enum = "StorageVersionUnsupported"
+slug = "storage-version-unsupported"
+domain = "storage"
+kind = "unsupported"
+severity = "error"
+retryable = false
+message = "Storage record was written by a newer schema version and no downgrade hook is installed: '{detail}'"
+hint = "Provide `downgrade_storage(new_version, const T*, payload)` in T's namespace to convert the record back to the current version, or upgrade the reader; the record is left untouched"
+
+[[error]]
+enum = "StorageCryptoUnavailable"
+slug = "storage-crypto-unavailable"
+domain = "storage"
+kind = "unavailable"
+severity = "error"
+retryable = false
+message = "Storage encryption is unavailable: '{detail}'"
+hint = "Query storage_crypto_capabilities() first; on a platform without a keystore supply the master key via StorageKeySource::HostProvided, or install a custom StorageSealer"
+
+[[error]]
+enum = "StorageDecryptFailed"
+slug = "storage-decrypt-failed"
+domain = "storage"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Storage payload failed to unseal: '{detail}'"
+hint = "The record was sealed with a different master key or sealer, or it was tampered with; restore the matching key file or remove the record"
 
 # ---- i18n: localization message catalog errors (8) ----
 
@@ -921,7 +951,7 @@ kind = "unsupported"
 severity = "error"
 retryable = false
 message = "This platform cannot listen for clipboard changes: '{detail}'"
-hint = "No clipboard-change listener mechanism exists here (the platform anchors are AddClipboardFormatListener on Win32, QClipboard::dataChanged, and GdkClipboard::changed; AppKit only exposes changeCount polling, which this library deliberately does not turn into a listener). The absence is stable, so retrying cannot create it - sample available_formats() at the moments that matter instead of registering a listener that would never fire"
+hint = "No clipboard-change listener mechanism exists on this backend (Win32 anchors AddClipboardFormatListener, X11 anchors XFIXES events, Wayland anchors selection events; macOS anchors changeCount polling driven by the frame loop). The absence is stable, so retrying cannot create it - sample available_formats() at the moments that matter instead of registering a listener that would never fire"
 
 # ---- drag: system drag-and-drop errors (6) ----
 
@@ -1712,7 +1742,7 @@ kind = "unsupported"
 severity = "error"
 retryable = false
 message = "HTTP response content encoding is not supported: '{detail}'"
-hint = "The peer applied a content coding this client cannot undo - either the coding name is outside the advertised set (brotli and zstd are not built here) or the build was configured with AURORA_ENABLE_COMPRESSION=OFF, in which case no decoder exists and the request deliberately never advertised Accept-Encoding. Re-request with an encoding you can decode (Request::header sets Accept-Encoding; an identity body always arrives undecoded); never reinterpret the compressed bytes as text, which would hand the caller garbage"
+hint = "The peer applied a content coding this client cannot undo - either the coding name is outside the advertised set (brotli and zstd are not built here) or no codec is registered for one of the required slots (gzip / zlib / deflate). Re-request with an encoding you can decode (Request::header sets Accept-Encoding; an identity body always arrives undecoded); never reinterpret the compressed bytes as text, which would hand the caller garbage"
 
 [[error]]
 enum = "HttpBodyCorrupt"
@@ -1775,3 +1805,155 @@ severity = "warning"
 retryable = true
 message = "WebSocket send queue is full: '{detail}'"
 hint = "The producer outran the wire: pending outgoing payload reached its byte cap or the queue its entry cap. This refuses only the message that hit the limit and leaves the connection open, on purpose - whether to keep buffering, drop, or close is the caller's decision. Slow the producer down or raise the matching WebSocketOptions field"
+
+# ---- asset: logical asset path, manifest, source, loader and cache errors (15) ----
+
+[[error]]
+enum = "AssetPathInvalid"
+slug = "asset-path-invalid"
+domain = "asset"
+kind = "invalid"
+severity = "error"
+retryable = false
+message = "Asset path is invalid: '{path}'"
+hint = "Use lowercase ASCII segments separated by '/', no leading or trailing slash, no '.' or '..', and keep the path at or below 255 bytes"
+
+[[error]]
+enum = "AssetNotFound"
+slug = "asset-not-found"
+domain = "asset"
+kind = "not-found"
+severity = "error"
+retryable = false
+message = "Asset not found: '{path}'"
+hint = "Check the logical path and the mounted sources; run aurora_assets list to inspect the manifest view"
+
+[[error]]
+enum = "AssetVariantUnresolved"
+slug = "asset-variant-unresolved"
+domain = "asset"
+kind = "not-found"
+severity = "error"
+retryable = false
+message = "No asset variant matches the request: '{path}'"
+hint = "Check scale, appearance, locale, platform and tags; resolution uses the deterministic fallback chain documented in the asset specification"
+
+[[error]]
+enum = "AssetAmbiguous"
+slug = "asset-ambiguous"
+domain = "asset"
+kind = "conflict"
+severity = "error"
+retryable = false
+message = "Asset request is ambiguous: '{path}'"
+hint = "Two or more variants scored equally; make the request more specific or remove the duplicate"
+
+[[error]]
+enum = "AssetDuplicateEntry"
+slug = "asset-duplicate-entry"
+domain = "asset"
+kind = "conflict"
+severity = "error"
+retryable = false
+message = "Duplicate asset entry: '{path}'"
+hint = "Ensure each logical path has one kind and each variant appears once; run aurora_assets verify"
+
+[[error]]
+enum = "AssetUnsupportedKind"
+slug = "asset-unsupported-kind"
+domain = "asset"
+kind = "unsupported"
+severity = "error"
+retryable = false
+message = "Asset kind has no registered loader: '{kind}'"
+hint = "Register a loader for this kind or request Binary"
+
+[[error]]
+enum = "AssetUnsupportedCodec"
+slug = "asset-unsupported-codec"
+domain = "asset"
+kind = "unsupported"
+severity = "error"
+retryable = false
+message = "Asset pack uses an unsupported codec: '{codec}'"
+hint = "Rebuild the pack with codec=store or enable the matching decoder"
+
+[[error]]
+enum = "AssetSourceUnavailable"
+slug = "asset-source-unavailable"
+domain = "asset"
+kind = "unavailable"
+severity = "error"
+retryable = true
+message = "Asset source is unavailable: '{source}'"
+hint = "Mount the source, check the path, or use load_async for async-only sources"
+
+[[error]]
+enum = "AssetTooLarge"
+slug = "asset-too-large"
+domain = "asset"
+kind = "exhausted"
+severity = "error"
+retryable = false
+message = "Asset exceeds the size limit: '{path}'"
+hint = "Raise max_asset_bytes or use open() for streaming access"
+
+[[error]]
+enum = "AssetLeaseExhausted"
+slug = "asset-lease-exhausted"
+domain = "asset"
+kind = "exhausted"
+severity = "error"
+retryable = false
+message = "Asset lease limit reached"
+hint = "Release an existing AssetLease or raise lease_limit / lease_bytes_limit"
+
+[[error]]
+enum = "AssetManifestCorrupt"
+slug = "asset-manifest-corrupt"
+domain = "asset"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Asset manifest is corrupt: '{detail}'"
+hint = "Regenerate the manifest with aurora_assets scan; do not hand-edit it"
+
+[[error]]
+enum = "AssetPackCorrupt"
+slug = "asset-pack-corrupt"
+domain = "asset"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Asset pack is corrupt: '{detail}'"
+hint = "Run aurora_assets verify and rebuild the pack"
+
+[[error]]
+enum = "AssetHashMismatch"
+slug = "asset-hash-mismatch"
+domain = "asset"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Asset hash mismatch: '{path}'"
+hint = "The bytes changed after the manifest was generated; rescan or rebuild the pack"
+
+[[error]]
+enum = "AssetDecodeFailed"
+slug = "asset-decode-failed"
+domain = "asset"
+kind = "corrupt"
+severity = "error"
+retryable = false
+message = "Asset decode failed: '{path}'"
+hint = "Check the media type and the registered loader for this kind"
+
+[[error]]
+enum = "AssetWriteFailed"
+slug = "asset-write-failed"
+domain = "asset"
+kind = "io"
+severity = "error"
+retryable = false
+message = "Asset write failed: '{path}'"
+hint = "Check that the source is writable and the target directory exists"

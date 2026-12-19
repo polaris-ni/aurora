@@ -11,7 +11,8 @@
 // - Usage: ./bench_render
 //
 // Dimension matrix: logical sizes 1280x720 / 1920x1080 / 2560x1440; scales 1.0 / 1.5 / 2.0.
-// Primitive scenes: full-screen opaque/translucent fill_rect, linear/radial gradient, shadow, blur
+// Primitive scenes: full-screen opaque/translucent fill_rect, linear/radial gradient, gradient under a
+// large-radius rounded clip (broad anti-aliased band), shadow, blur
 // (multiple radii), composite (rotate + scale), rounded-clip fill, text (incl. CJK); end-to-end:
 // widget-tree whole frame, single-control dirtying (dirty-region clip path), single hit_test, plus a
 // paint-free unicode_cell_width per-code-point scan (isolates the width-decision cost itself).
@@ -26,8 +27,6 @@
 #include "aurora/perf/scroll_bench.h"
 #include "aurora/render/font_engine.h"
 #include "bench_common.h"
-
-#ifdef AURORA_BACKEND_HEADLESS
 
 namespace {
 
@@ -136,6 +135,17 @@ auto main() -> int {
                    aurora::bench::time_ms([&]() -> void { p.fill_rect(full, aurora::Color{255, 200, 0, 128}); }, warmup,
                                           fast_iters));
 
+            // 2b) wide slanted strokes (feather-band outer: squared bound skips zero-cover pixels).
+            report("stroke_wide_slanted", size_label, s, dw, dh,
+                   aurora::bench::time_ms(
+                       [&]() -> void {
+                           p.draw_line(aurora::Point{.x = 0.0F, .y = 0.0F}, aurora::Point{.x = w, .y = h}, 24.0F,
+                                       aurora::Color{200, 40, 40, 255});
+                           p.draw_line(aurora::Point{.x = 0.0F, .y = h}, aurora::Point{.x = w, .y = 0.0F}, 24.0F,
+                                       aurora::Color{40, 40, 200, 255});
+                       },
+                       warmup, fast_iters));
+
             // 3) full-screen linear gradient.
             const std::vector gcolors = {aurora::Color{250, 250, 255, 255}, aurora::Color{30, 30, 60, 255}};
             const std::vector gstops = {0.0F, 1.0F};
@@ -147,12 +157,25 @@ auto main() -> int {
                        },
                        warmup, fast_iters));
 
-            // 4) full-screen radial gradient.
+            // 4) full-screen radial gradient (two stops: SIMD fast path).
             report("radial_gradient_full", size_label, s, dw, dh,
                    aurora::bench::time_ms(
                        [&]() -> void {
                            p.draw_radial_gradient(full, aurora::Point{.x = w * 0.5F, .y = h * 0.5F}, w * 0.5F, gcolors,
                                                   gstops);
+                       },
+                       warmup, fast_iters));
+
+            // 4b) multi-stop radial gradient (non-SIMD path: segmented stop advance).
+            const std::vector mcolors = {aurora::Color{20, 30, 50, 255}, aurora::Color{70, 120, 180, 255},
+                                         aurora::Color{210, 200, 160, 255}, aurora::Color{240, 80, 40, 255},
+                                         aurora::Color{255, 255, 255, 255}};
+            const std::vector mstops = {0.0F, 0.2F, 0.5F, 0.8F, 1.0F};
+            report("radial_gradient_multistop", size_label, s, dw, dh,
+                   aurora::bench::time_ms(
+                       [&]() -> void {
+                           p.draw_radial_gradient(full, aurora::Point{.x = w * 0.5F, .y = h * 0.5F}, w * 0.5F, mcolors,
+                                                  mstops);
                        },
                        warmup, fast_iters));
 
@@ -186,12 +209,72 @@ auto main() -> int {
             report("composite_rot_scale", size_label, s, dw, dh,
                    aurora::bench::time_ms([&]() -> void { p.composite(off, m); }, warmup, slow_iters));
 
+            // 7b) 录制态离屏合成：临时源走移动版入池 vs 常量版 to_image() 整帧快照。
+            // 只测「录制命令 + 图像入池」，不回放，隔离拷贝开销；源取画布同尺寸以放大
+            // 整帧 memcpy 信号（256x256 的小源会被固定开销淹没）。每次新建临时源模拟
+            // 非恒等 Transform 的 Painter sub。
+            aurora::DisplayList snap_dl;
+            const int sub_lw = static_cast<int>(static_cast<float>(dw) / s);
+            const int sub_lh = static_cast<int>(static_cast<float>(dh) / s);
+            const aurora::Point sub_center{.x = static_cast<float>(dw) * 0.5F / s,
+                                           .y = static_cast<float>(dh) * 0.5F / s};
+            const aurora::Matrix2D snap_m = aurora::Matrix2D::from_rotate_about(30.0F, sub_center);
+            const auto make_sub = [&]() -> aurora::Painter {
+                aurora::Painter sub;
+                sub.set_scale(s);
+                sub.begin(sub_lw, sub_lh);
+                sub.fill_rect(aurora::Rect{.origin = aurora::Point{.x = 0, .y = 0},
+                                           .size = aurora::Size{.width = static_cast<float>(sub_lw),
+                                                                .height = static_cast<float>(sub_lh)}},
+                              aurora::Color{200, 80, 40, 255});
+                return sub;
+            };
+            report("composite_record_move", size_label, s, dw, dh,
+                   aurora::bench::time_ms(
+                       [&]() -> void {
+                           p.record(snap_dl);
+                           aurora::Painter sub = make_sub();
+                           p.composite(std::move(sub), snap_m);
+                           p.stop();
+                       },
+                       warmup, slow_iters));
+            report("composite_record_copy", size_label, s, dw, dh,
+                   aurora::bench::time_ms(
+                       [&]() -> void {
+                           p.record(snap_dl);
+                           aurora::Painter sub = make_sub();
+                           p.composite(sub, snap_m);
+                           p.stop();
+                       },
+                       warmup, slow_iters));
+
             // 8) rounded clip + full-screen fill (SDF coverage anti-aliased clip path).
             report("rounded_clip_fill", size_label, s, dw, dh,
                    aurora::bench::time_ms(
                        [&]() -> void {
                            p.push_clip_rounded(full, 24.0F);
                            p.fill_rect(full, aurora::Color{80, 160, 90, 255});
+                           p.pop_clip();
+                       },
+                       warmup, fast_iters));
+
+            // 8b) gradient under a large-radius rounded clip (stadium: every row carries a broad
+            // anti-aliased band; the transition band must stay bounded to it).
+            report("linear_gradient_pill_clip", size_label, s, dw, dh,
+                   aurora::bench::time_ms(
+                       [&]() -> void {
+                           p.push_clip_rounded(full, h * 0.5F);
+                           p.draw_linear_gradient(full, aurora::Point{.x = 0, .y = 0}, aurora::Point{.x = w, .y = h},
+                                                  mcolors, mstops);
+                           p.pop_clip();
+                       },
+                       warmup, fast_iters));
+            report("radial_gradient_pill_clip", size_label, s, dw, dh,
+                   aurora::bench::time_ms(
+                       [&]() -> void {
+                           p.push_clip_rounded(full, h * 0.5F);
+                           p.draw_radial_gradient(full, aurora::Point{.x = w * 0.5F, .y = h * 0.5F}, w * 0.5F, mcolors,
+                                                  mstops);
                            p.pop_clip();
                        },
                        warmup, fast_iters));
@@ -384,16 +467,3 @@ auto main() -> int {
     AURORA_LOG_RAW("bench", "\n", aurora::bench::AURORA_BENCH_DISCLAIMER, "\n");
     return aurora::bench::finalize_process("bench_render", "raster-matrix") ? 0 : 1;
 }
-
-#else  // !AURORA_BACKEND_HEADLESS
-
-// 无头后端未编译：本基准的唯一绘制目标是 `HeadlessSurface`，无替代实现——跳过并如实说明，
-// 不编译失败（基准的判据本身也无从成立）。
-auto main() -> int {
-    aurora::bench::process_result().identify("bench_render", "raster-matrix");
-    aurora::bench::process_result().skip("backend-unavailable");
-    AURORA_LOG_RAW("bench", "bench_render: skipped (AURORA_BACKEND_HEADLESS not enabled, no paint target)\n");
-    return aurora::bench::finalize_process("bench_render", "raster-matrix") ? 0 : 1;
-}
-
-#endif  // AURORA_BACKEND_HEADLESS

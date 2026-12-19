@@ -260,4 +260,50 @@ AURORA_TEST_CASE(projection_is_pure_and_repeatable) {
     // 上面源对象断言即转红。
 }
 
+AURORA_TEST_CASE(localized_projection_resolves_by_catalog_and_locale) {
+    // 词条登记：同一词条 Id 在两种 locale 各给一份模板（进程级缺省目录，用例结束不复原——
+    // 词条名唯一、不影响本二进制内其它用例的既有断言）。
+    MessageCatalog &catalog = default_catalog();
+    AURORA_TEST_REQUIRE(catalog.register_vocabulary(2401U, std::vector<std::string>{"utest.menu.file"}).ok());
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "en"}, "utest.menu.file", "File").ok());
+    // CJK-LITERAL: zh 译名是刻意的多字节 locale 判别样本，ASCII 无法替代（i18n 解析投影用例）
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "zh"}, "utest.menu.file", "文件").ok());
+    const MessageId id = catalog.find_by_name("utest.menu.file");
+    AURORA_TEST_REQUIRE_MSG(id != AURORA_INVALID_MESSAGE_ID, "registered vocabulary name resolves to an Id");
+
+    // 持词条源的顶级菜单 + 菜单项：工厂把缺省档回落写进字面字段，词条源另行持有。
+    Menu menu =
+        Menu::localized(LocalizedString::tr(id),
+                        {MenuItem::localized(LocalizedString::tr(id)), MenuItem::separator_item()}, "menu.file");
+    AURORA_TEST_CHECK_TRUE(menu.has_title_source);
+    AURORA_TEST_CHECK_TRUE(menu.items[0].has_label_source);
+
+    // 解析投影：同一棵源树按 locale 各得一份文案——标题与下拉项同源解析（单一真源口径）。
+    const MenuModel en = to_menu_model(menu, catalog, Locale{.language = "en"});
+    AURORA_TEST_CHECK_EQ(en.label, std::string{"File"});
+    AURORA_TEST_CHECK_EQ(en.children[0].label, std::string{"File"});
+    const MenuModel zh = to_menu_model(menu, catalog, Locale{.language = "zh"});
+    // CJK-LITERAL: zh 译名是刻意的多字节 locale 判别样本（i18n 解析投影用例，同上一处标注）
+    AURORA_TEST_CHECK_EQ(zh.label, std::string{"文件"});
+    AURORA_TEST_CHECK_EQ(zh.children[0].label, std::string{"文件"});
+    // CJK-LITERAL: zh 译名是刻意的多字节 locale 判别样本（i18n 解析投影用例，同上一处标注）
+    AURORA_TEST_CHECK_EQ(to_menu_models(std::vector<Menu>{menu}, catalog, Locale{.language = "zh"})[0].label,
+                         std::string{"文件"});
+
+    // 无词条源的项在解析投影下沿用已存文本（不空转、不误查表）。
+    MenuItem plain("Plain");
+    AURORA_TEST_CHECK_EQ(to_menu_model(plain, catalog, Locale{.language = "zh"}).label, std::string{"Plain"});
+
+    // 无参旧重载不受影响：仍取字面字段（工厂写入的缺省档回落）。
+    AURORA_TEST_CHECK_EQ(to_menu_model(menu).label, menu.title);
+    AURORA_TEST_CHECK_EQ(to_menu_model(menu.items[0]).label, menu.items[0].label);
+
+    // 投影纯度：解析投影不改写源对象的词条源与字面字段。
+    AURORA_TEST_CHECK_TRUE(menu.has_title_source);
+    AURORA_TEST_CHECK_TRUE(menu.items[0].has_label_source);
+
+    // 变异自证：解析投影若改读字面字段（漏掉 label_source / title_source 分支），上面的 en / zh
+    // 断言即转红；若把解析结果写回源对象，纯度断言即转红。
+}
+
 }  // namespace aurora::test_cases::utest_menu_model

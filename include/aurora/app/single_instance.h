@@ -104,7 +104,7 @@ class SingleInstance {
     SingleInstance(SingleInstance &&) = delete;
     auto operator=(SingleInstance &&) -> SingleInstance & = delete;
     /// @brief 析构：释放平台资源（与 `release()` 同款，幂等）。
-    ~SingleInstance();
+    ~SingleInstance() noexcept;
 
     /// @brief 尝试成为首个实例；已有实例时把命令行 URI 转交并等待确认。
     ///

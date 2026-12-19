@@ -46,8 +46,8 @@ struct CommandLine {
     const auto parsed = aurora::cli::parse_owned(spec, argc, argv);
     if (!parsed) {
         std::string detail = parsed.error().message;
-        if (!parsed.error().suggestion.empty()) {
-            detail += " — " + parsed.error().suggestion;  // 如 "Did you mean --interactive?"
+        if (!parsed.error().hint().empty()) {
+            detail += " — " + std::string{parsed.error().hint()};  // 如 "Did you mean --interactive?"
         }
         AURORA_LOG_ERROR("verify", detail);
         AURORA_LOG_ERROR("verify", "Run with --help for the accepted flags.");

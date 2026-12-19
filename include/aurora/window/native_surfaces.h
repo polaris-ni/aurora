@@ -13,7 +13,7 @@
 /// @endcode
 ///
 /// 说明：
-/// - `HeadlessSurface` 零三方依赖，默认即可用（由 `AURORA_BACKEND_HEADLESS` 控制）。
+/// - `HeadlessSurface` 零三方依赖，随库恒编入（无开关）。
 /// - `Win32Surface` 零三方依赖，仅当 `AURORA_BACKEND_WIN32` 定义（Windows 默认 ON）时包含。
 /// - `GlfwSurface` 仅当 `AURORA_BACKEND_GLFW` 定义（由 `AURORA_BACKEND_GLFW` 开关控制）时包含，
 /// 避免默认构建引入 GLFW/OpenGL 头文件与链接依赖。GLFW 以 `-DAURORA_BACKEND_GLFW=ON`
@@ -40,6 +40,10 @@
 
 #if defined(AURORA_BACKEND_GPU_WGPU) && defined(AURORA_BACKEND_WAYLAND)
 #include "aurora/window/wgpu_wayland_surface.h"  // wgpu GPU 栅格（Wayland 宿主，组合内嵌 WaylandSurface）
+#endif
+
+#if defined(AURORA_BACKEND_GPU_WGPU) && defined(AURORA_BACKEND_MACOS)
+#include "aurora/window/wgpu_macos_surface.h"  // wgpu GPU 栅格（AppKit 宿主，组合内嵌 MacOSSurface）
 #endif
 
 #ifdef AURORA_BACKEND_GLFW

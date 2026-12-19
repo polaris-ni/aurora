@@ -33,7 +33,7 @@ using ExtraAllowed = bool (*)(unsigned char);
 /// @param detail 人类可读的原因片段（ASCII，随输入文本回显）。
 /// @return 表驱动 Error。
 auto url_error(std::string detail) -> Error {
-    return make_error(ErrorCode::NetUrlInvalid, "detail=" + std::move(detail));
+    return make_error_raw(ErrorCode::NetUrlInvalid, "detail=" + std::move(detail));
 }
 
 /// @brief 单字节 ASCII 小写化；非大写字母原样返回（不经 locale 敏感的 `std::tolower`）。

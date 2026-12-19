@@ -11,6 +11,8 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "aurora/core/aurora_assert.h"
+
 namespace aurora {
 
 /// @brief key-value table of error args (message template {key} rendered from it)
@@ -48,6 +50,7 @@ enum class ErrorDomain : std::uint8_t {
     Net = 26,  ///< network socket layer errors
     Http = 27,  ///< HTTP client errors
     Ws = 28,  ///< WebSocket errors
+    Asset = 29,  ///< asset path, manifest, source, loader and cache errors
 };
 
 /// @brief failure nature of an error; answers "which layer broke and what action follows". Orthogonal to
@@ -131,123 +134,141 @@ enum class ErrorCode : std::uint16_t {  // NOLINT(*-enum-size)
     StorageTypeMismatch = 46,  ///< storage-type-mismatch: Typed read type mismatch
     StorageEncodingMismatch = 47,  ///< storage-encoding-mismatch: Serialized wire format mismatch
     StorageIoError = 48,  ///< storage-io-error: Storage underlying I/O failed
-    I18nBinMagicFailed = 49,  ///< i18n-bin-magic: Message catalog binary magic mismatch (expected AUM1)
-    I18nBinVersionUnsupported = 50,  ///< i18n-bin-version
-    I18nBinEndiannessInvalid = 51,  ///< i18n-bin-endianness
-    I18nBinTruncated = 52,  ///< i18n-bin-truncated
-    I18nIdOutOfRange = 53,  ///< i18n-id-out-of-range
-    I18nVocabularyOverlap = 54,  ///< i18n-vocabulary-overlap
-    I18nNameDuplicate = 55,  ///< i18n-name-duplicate
-    I18nUnknownName = 56,  ///< i18n-unknown-name: Unknown message name '{name}' (not in any registered vocabulary)
-    PrefsNotPersistent = 57,  ///< prefs-not-persistent: Preferences is in memory-only mode and cannot be persisted
-    PrefsOpenFailed = 58,  ///< prefs-open-failed: Failed to open config file: '{path}'
-    PrefsParseFailed = 59,  ///< prefs-parse-failed: Config file JSON parse failed: '{detail}'
-    PrefsWriteFailed = 60,  ///< prefs-write-failed: Config file write failed: '{detail}'
-    IconNameNotRegistered = 61,  ///< icon-name-not-registered: Icon name '{name}' is not registered: {detail}
-    IconGlyphUnavailable = 62,  ///< icon-glyph-unavailable: Icon glyph unavailable: {detail}
-    IconSvgUnsupported = 63,  ///< icon-svg-unsupported: Icon SVG source uses unsupported features: {detail}
-    PlatformUnavailable = 64,  ///< platform-unavailable: Platform feature unavailable: '{detail}'
-    PlatformPermissionDenied = 65,  ///< platform-permission-denied: Insufficient permissions: '{detail}'
-    PlatformComInitFailed = 66,  ///< platform-com-init-failed: COM initialization failed
-    OsHotkeyRegisterFailed = 67,  ///< os-hotkey-register-failed: OS global hotkey registration failed: '{detail}'
-    PrintSessionUnsupported = 68,  ///< print-session-unsupported
-    PrintSessionFailed = 69,  ///< print-session-failed: Print session failed: '{detail}'
-    UrlSchemeUnsupported = 70,  ///< url-scheme-unsupported: URL scheme registration is not supported on this platform
-    UrlSchemeFailed = 71,  ///< url-scheme-failed: URL scheme registration failed: '{detail}'
-    FileAssociationUnsupported = 72,  ///< file-association-unsupported
-    FileAssociationFailed = 73,  ///< file-association-failed: File association operation failed: '{detail}'
-    RunAtLoginUnsupported = 74,  ///< run-at-login-unsupported: Run-at-login is not supported on this platform
-    RunAtLoginFailed = 75,  ///< run-at-login-failed: Run-at-login update failed: '{detail}'
-    SurfaceLost = 76,  ///< surface-lost: Surface lost (e.g. window destroyed/device reset)
-    PlatformDialogCreateFailed = 77,  ///< platform-dialog-create-failed: Platform dialog creation failed
-    ClipboardAccessFailed = 78,  ///< clipboard-access-failed: System clipboard is inaccessible: '{detail}'
-    ClipboardWriteFailed = 79,  ///< clipboard-write-failed: Clipboard payload could not be committed: '{detail}'
-    ClipboardFormatUnsupported = 80,  ///< clipboard-format-unsupported
-    ClipboardProviderFailed = 81,  ///< clipboard-provider-failed
-    ClipboardListenUnsupported = 82,  ///< clipboard-listen-unsupported
-    SystemDragNotSupported = 83,  ///< system-drag-not-supported: System drag-and-drop unavailable: '{detail}'
-    SystemDragSessionFailed = 84,  ///< system-drag-session-failed: System drag-and-drop session failed: '{detail}'
-    SystemDragReadFailed = 85,  ///< system-drag-read-failed: System drag payload read failed for '{mime}': '{detail}'
-    SystemDragDecodeFailed = 86,  ///< system-drag-decode-failed
-    SystemDragCancelled = 87,  ///< system-drag-cancelled: System drag session was cancelled: '{detail}'
-    SystemDragMoveRollback = 88,  ///< system-drag-move-rollback
-    NativeMenuUnsupported = 89,  ///< native-menu-unsupported: Native menu bar is not supported on this platform
-    NativeMenuInstallFailed = 90,  ///< native-menu-install-failed: Native menu bar could not be installed: '{detail}'
-    NotificationPostFailed = 91,  ///< notification-post-failed: System notification could not be posted: '{detail}'
-    RecentDocumentsProjectionUnsupported = 92,  ///< recent-documents-projection-unsupported
-    WebViewRuntimeMissing = 93,  ///< webview-runtime-missing: No native web engine runtime available: '{detail}'
-    WebViewEngineInitFailed = 94,  ///< webview-engine-init-failed: Web engine initialization failed: '{detail}'
-    WebViewNavigationFailed = 95,  ///< webview-navigation-failed: Web navigation failed for '{uri}': '{detail}'
-    WebViewScriptEvalFailed = 96,  ///< webview-script-eval-failed: Script evaluation failed: '{detail}'
-    WebViewSnapshotUnsupported = 97,  ///< webview-snapshot-unsupported: Snapshot mode unavailable: '{detail}'
-    WebViewHostUnbound = 98,  ///< webview-host-unbound: Web view not bound to a native host: '{detail}'
-    WebViewUnsupportedMode = 99,  ///< webview-unsupported-mode: Web view mode unsupported on this backend: '{detail}'
-    AudioGraphCycle = 100,  ///< audio-graph-cycle: Audio graph connection would create a cycle ({src} -> {dst})
-    AudioEdgeNotFound = 101,  ///< audio-edge-not-found: Audio connection does not exist and cannot be disconnected
-    AudioContextClosed = 102,  ///< audio-context-closed
-    AudioParamInvalid = 103,  ///< audio-param-invalid: Invalid audio parameter automation ({reason})
-    AudioBufferInvalid = 104,  ///< audio-buffer-invalid: Invalid audio buffer ({reason})
-    AudioDeviceUnavailable = 105,  ///< audio-device-unavailable
-    AudioRecordingFailed = 106,  ///< audio-recording-failed: Audio recording failed: {reason}
-    CliSpecInvalid = 107,  ///< cli-spec-invalid: Invalid command spec: {reason}
-    CliUnknownOption = 108,  ///< cli-unknown-option: Unknown option '{option}' for command '{command}'
-    CliUnknownSubcommand = 109,  ///< cli-unknown-subcommand
-    CliMissingSubcommand = 110,  ///< cli-missing-subcommand: Command '{command}' requires a subcommand
-    CliMissingValue = 111,  ///< cli-missing-value: Option '{option}' requires a value
-    CliInvalidValue = 112,  ///< cli-invalid-value: Value '{value}' is not a valid {kind} for option '{option}'
-    CliChoiceInvalid = 113,  ///< cli-choice-invalid
-    CliRangeViolated = 114,  ///< cli-range-violated: Value '{value}' for option '{option}' is outside [{min}, {max}]
-    CliArityViolated = 115,  ///< cli-arity-violated
-    CliMissingRequired = 116,  ///< cli-missing-required
-    CliTooManyPositionals = 117,  ///< cli-too-many-positionals
-    CliConflictViolated = 118,  ///< cli-conflict-violated
-    NetRuntimeFailed = 119,  ///< net-runtime-failed: Socket runtime initialization failed
-    NetSocketFailed = 120,  ///< net-socket-failed: Socket creation failed
-    NetBindFailed = 121,  ///< net-bind-failed: Socket bind on loopback failed
-    NetListenFailed = 122,  ///< net-listen-failed: Socket listen failed
-    NetAcceptFailed = 123,  ///< net-accept-failed: Socket accept failed
-    NetConnectFailed = 124,  ///< net-connect-failed: Connect to loopback endpoint failed
-    NetTimeoutOptionFailed = 125,  ///< net-timeout-option-failed: Socket timeout option could not be set
-    NetWaitFailed = 126,  ///< net-wait-failed: Socket readiness wait failed
-    NetSendFailed = 127,  ///< net-send-failed: Socket send failed
-    NetRecvFailed = 128,  ///< net-recv-failed: Socket receive failed
-    NetRecvTimeout = 129,  ///< net-recv-timeout: Socket receive timed out
-    NetEndpointInvalid = 130,  ///< net-endpoint-invalid: Network endpoint is not a valid address: '{detail}'
-    NetCancelled = 131,  ///< net-cancelled: Network operation was cancelled
-    NetPlatformUnavailable = 132,  ///< net-platform-unavailable
-    NetUrlInvalid = 133,  ///< net-url-invalid: URL is not a valid absolute or resolvable reference: '{detail}'
-    NetProxyConfigInvalid = 134,  ///< net-proxy-config-invalid: Proxy configuration is not valid: '{detail}'
-    NetProxyUnsupported = 135,  ///< net-proxy-unsupported: This proxy protocol is not supported by the current build
-    NetProxyUnreachable = 136,  ///< net-proxy-unreachable: Proxy tunnel could not be established: '{detail}'
-    NetProxyAuthRequired = 137,  ///< net-proxy-auth-required: Proxy rejected the supplied credentials: '{detail}'
-    NetProxyProtocol = 138,  ///< net-proxy-protocol: Proxy handshake is not protocol-conformant: '{detail}'
-    NetDnsFailed = 139,  ///< net-dns-failed: Host name could not be resolved: '{detail}'
-    NetProxyConfigUnreadable = 140,  ///< net-proxy-config-unreadable
-    NetPolicyViolated = 141,  ///< net-policy-violated
-    NetOptionFailed = 142,  ///< net-option-failed: Socket option or shutdown call failed: '{detail}'
-    NetConnectTimeout = 143,  ///< net-connect-timeout: Connection attempt timed out: '{detail}'
-    NetBufferLimit = 144,  ///< net-buffer-limit: Transfer buffer limit exceeded: '{detail}'
-    NetFramerOverflow = 145,  ///< net-framer-overflow: Framed message exceeds its configured limit: '{detail}'
-    NetFramerConfigInvalid = 146,  ///< net-framer-config-invalid: Invalid framer configuration: '{detail}'
-    NetOptionConflict = 147,  ///< net-option-conflict
-    NetTlsHandshakeFailed = 148,  ///< net-tls-handshake-failed: TLS handshake failed: '{detail}'
-    NetTlsCertRejected = 149,  ///< net-tls-cert-rejected: TLS certificate rejected: '{detail}'
-    NetTlsVersionMismatch = 150,  ///< net-tls-version-mismatch: TLS protocol version mismatch: '{detail}'
-    NetTlsEngineUnavailable = 151,  ///< net-tls-engine-unavailable: No TLS backend available: '{detail}'
-    NetTlsPinMismatch = 152,  ///< net-tls-pin-mismatch: TLS certificate pin mismatch: '{detail}'
-    HttpRequestInvalid = 153,  ///< http-request-invalid: HTTP request cannot be sent as written: '{detail}'
-    HttpTimeout = 154,  ///< http-timeout: HTTP request timed out: '{detail}'
-    HttpRedirectLimit = 155,  ///< http-redirect-limit: HTTP redirect chain exceeded the configured limit: '{detail}'
-    HttpBodyTooLarge = 156,  ///< http-body-too-large: HTTP response body exceeds the configured limit: '{detail}'
-    HttpCharsetUnsupported = 157,  ///< http-charset-unsupported: HTTP response charset is not supported: '{detail}'
-    HttpProtocolError = 158,  ///< http-protocol-error: HTTP peer violated the message grammar: '{detail}'
-    HttpContentEncodingUnsupported = 159,  ///< http-content-encoding-unsupported
-    HttpBodyCorrupt = 160,  ///< http-body-corrupt: HTTP response body cannot be decoded: '{detail}'
-    HttpBodyNotReplayable = 161,  ///< http-body-not-replayable
-    WsClosed = 162,  ///< ws-closed: WebSocket connection is closed: '{detail}'
-    WsHandshakeRejected = 163,  ///< ws-handshake-rejected: WebSocket upgrade was refused: '{detail}'
-    WsProtocolError = 164,  ///< ws-protocol-error: WebSocket peer violated the frame grammar: '{detail}'
-    WsSendQueueFull = 165,  ///< ws-send-queue-full: WebSocket send queue is full: '{detail}'
+    StorageVersionUnsupported = 49,  ///< storage-version-unsupported
+    StorageCryptoUnavailable = 50,  ///< storage-crypto-unavailable: Storage encryption is unavailable: '{detail}'
+    StorageDecryptFailed = 51,  ///< storage-decrypt-failed: Storage payload failed to unseal: '{detail}'
+    I18nBinMagicFailed = 52,  ///< i18n-bin-magic: Message catalog binary magic mismatch (expected AUM1)
+    I18nBinVersionUnsupported = 53,  ///< i18n-bin-version
+    I18nBinEndiannessInvalid = 54,  ///< i18n-bin-endianness
+    I18nBinTruncated = 55,  ///< i18n-bin-truncated
+    I18nIdOutOfRange = 56,  ///< i18n-id-out-of-range
+    I18nVocabularyOverlap = 57,  ///< i18n-vocabulary-overlap
+    I18nNameDuplicate = 58,  ///< i18n-name-duplicate
+    I18nUnknownName = 59,  ///< i18n-unknown-name: Unknown message name '{name}' (not in any registered vocabulary)
+    PrefsNotPersistent = 60,  ///< prefs-not-persistent: Preferences is in memory-only mode and cannot be persisted
+    PrefsOpenFailed = 61,  ///< prefs-open-failed: Failed to open config file: '{path}'
+    PrefsParseFailed = 62,  ///< prefs-parse-failed: Config file JSON parse failed: '{detail}'
+    PrefsWriteFailed = 63,  ///< prefs-write-failed: Config file write failed: '{detail}'
+    IconNameNotRegistered = 64,  ///< icon-name-not-registered: Icon name '{name}' is not registered: {detail}
+    IconGlyphUnavailable = 65,  ///< icon-glyph-unavailable: Icon glyph unavailable: {detail}
+    IconSvgUnsupported = 66,  ///< icon-svg-unsupported: Icon SVG source uses unsupported features: {detail}
+    PlatformUnavailable = 67,  ///< platform-unavailable: Platform feature unavailable: '{detail}'
+    PlatformPermissionDenied = 68,  ///< platform-permission-denied: Insufficient permissions: '{detail}'
+    PlatformComInitFailed = 69,  ///< platform-com-init-failed: COM initialization failed
+    OsHotkeyRegisterFailed = 70,  ///< os-hotkey-register-failed: OS global hotkey registration failed: '{detail}'
+    PrintSessionUnsupported = 71,  ///< print-session-unsupported
+    PrintSessionFailed = 72,  ///< print-session-failed: Print session failed: '{detail}'
+    UrlSchemeUnsupported = 73,  ///< url-scheme-unsupported: URL scheme registration is not supported on this platform
+    UrlSchemeFailed = 74,  ///< url-scheme-failed: URL scheme registration failed: '{detail}'
+    FileAssociationUnsupported = 75,  ///< file-association-unsupported
+    FileAssociationFailed = 76,  ///< file-association-failed: File association operation failed: '{detail}'
+    RunAtLoginUnsupported = 77,  ///< run-at-login-unsupported: Run-at-login is not supported on this platform
+    RunAtLoginFailed = 78,  ///< run-at-login-failed: Run-at-login update failed: '{detail}'
+    SurfaceLost = 79,  ///< surface-lost: Surface lost (e.g. window destroyed/device reset)
+    PlatformDialogCreateFailed = 80,  ///< platform-dialog-create-failed: Platform dialog creation failed
+    ClipboardAccessFailed = 81,  ///< clipboard-access-failed: System clipboard is inaccessible: '{detail}'
+    ClipboardWriteFailed = 82,  ///< clipboard-write-failed: Clipboard payload could not be committed: '{detail}'
+    ClipboardFormatUnsupported = 83,  ///< clipboard-format-unsupported
+    ClipboardProviderFailed = 84,  ///< clipboard-provider-failed
+    ClipboardListenUnsupported = 85,  ///< clipboard-listen-unsupported
+    SystemDragNotSupported = 86,  ///< system-drag-not-supported: System drag-and-drop unavailable: '{detail}'
+    SystemDragSessionFailed = 87,  ///< system-drag-session-failed: System drag-and-drop session failed: '{detail}'
+    SystemDragReadFailed = 88,  ///< system-drag-read-failed: System drag payload read failed for '{mime}': '{detail}'
+    SystemDragDecodeFailed = 89,  ///< system-drag-decode-failed
+    SystemDragCancelled = 90,  ///< system-drag-cancelled: System drag session was cancelled: '{detail}'
+    SystemDragMoveRollback = 91,  ///< system-drag-move-rollback
+    NativeMenuUnsupported = 92,  ///< native-menu-unsupported: Native menu bar is not supported on this platform
+    NativeMenuInstallFailed = 93,  ///< native-menu-install-failed: Native menu bar could not be installed: '{detail}'
+    NotificationPostFailed = 94,  ///< notification-post-failed: System notification could not be posted: '{detail}'
+    RecentDocumentsProjectionUnsupported = 95,  ///< recent-documents-projection-unsupported
+    WebViewRuntimeMissing = 96,  ///< webview-runtime-missing: No native web engine runtime available: '{detail}'
+    WebViewEngineInitFailed = 97,  ///< webview-engine-init-failed: Web engine initialization failed: '{detail}'
+    WebViewNavigationFailed = 98,  ///< webview-navigation-failed: Web navigation failed for '{uri}': '{detail}'
+    WebViewScriptEvalFailed = 99,  ///< webview-script-eval-failed: Script evaluation failed: '{detail}'
+    WebViewSnapshotUnsupported = 100,  ///< webview-snapshot-unsupported: Snapshot mode unavailable: '{detail}'
+    WebViewHostUnbound = 101,  ///< webview-host-unbound: Web view not bound to a native host: '{detail}'
+    WebViewUnsupportedMode = 102,  ///< webview-unsupported-mode
+    AudioGraphCycle = 103,  ///< audio-graph-cycle: Audio graph connection would create a cycle ({src} -> {dst})
+    AudioEdgeNotFound = 104,  ///< audio-edge-not-found: Audio connection does not exist and cannot be disconnected
+    AudioContextClosed = 105,  ///< audio-context-closed
+    AudioParamInvalid = 106,  ///< audio-param-invalid: Invalid audio parameter automation ({reason})
+    AudioBufferInvalid = 107,  ///< audio-buffer-invalid: Invalid audio buffer ({reason})
+    AudioDeviceUnavailable = 108,  ///< audio-device-unavailable
+    AudioRecordingFailed = 109,  ///< audio-recording-failed: Audio recording failed: {reason}
+    CliSpecInvalid = 110,  ///< cli-spec-invalid: Invalid command spec: {reason}
+    CliUnknownOption = 111,  ///< cli-unknown-option: Unknown option '{option}' for command '{command}'
+    CliUnknownSubcommand = 112,  ///< cli-unknown-subcommand
+    CliMissingSubcommand = 113,  ///< cli-missing-subcommand: Command '{command}' requires a subcommand
+    CliMissingValue = 114,  ///< cli-missing-value: Option '{option}' requires a value
+    CliInvalidValue = 115,  ///< cli-invalid-value: Value '{value}' is not a valid {kind} for option '{option}'
+    CliChoiceInvalid = 116,  ///< cli-choice-invalid
+    CliRangeViolated = 117,  ///< cli-range-violated: Value '{value}' for option '{option}' is outside [{min}, {max}]
+    CliArityViolated = 118,  ///< cli-arity-violated
+    CliMissingRequired = 119,  ///< cli-missing-required
+    CliTooManyPositionals = 120,  ///< cli-too-many-positionals
+    CliConflictViolated = 121,  ///< cli-conflict-violated
+    NetRuntimeFailed = 122,  ///< net-runtime-failed: Socket runtime initialization failed
+    NetSocketFailed = 123,  ///< net-socket-failed: Socket creation failed
+    NetBindFailed = 124,  ///< net-bind-failed: Socket bind on loopback failed
+    NetListenFailed = 125,  ///< net-listen-failed: Socket listen failed
+    NetAcceptFailed = 126,  ///< net-accept-failed: Socket accept failed
+    NetConnectFailed = 127,  ///< net-connect-failed: Connect to loopback endpoint failed
+    NetTimeoutOptionFailed = 128,  ///< net-timeout-option-failed: Socket timeout option could not be set
+    NetWaitFailed = 129,  ///< net-wait-failed: Socket readiness wait failed
+    NetSendFailed = 130,  ///< net-send-failed: Socket send failed
+    NetRecvFailed = 131,  ///< net-recv-failed: Socket receive failed
+    NetRecvTimeout = 132,  ///< net-recv-timeout: Socket receive timed out
+    NetEndpointInvalid = 133,  ///< net-endpoint-invalid: Network endpoint is not a valid address: '{detail}'
+    NetCancelled = 134,  ///< net-cancelled: Network operation was cancelled
+    NetPlatformUnavailable = 135,  ///< net-platform-unavailable
+    NetUrlInvalid = 136,  ///< net-url-invalid: URL is not a valid absolute or resolvable reference: '{detail}'
+    NetProxyConfigInvalid = 137,  ///< net-proxy-config-invalid: Proxy configuration is not valid: '{detail}'
+    NetProxyUnsupported = 138,  ///< net-proxy-unsupported: This proxy protocol is not supported by the current build
+    NetProxyUnreachable = 139,  ///< net-proxy-unreachable: Proxy tunnel could not be established: '{detail}'
+    NetProxyAuthRequired = 140,  ///< net-proxy-auth-required: Proxy rejected the supplied credentials: '{detail}'
+    NetProxyProtocol = 141,  ///< net-proxy-protocol: Proxy handshake is not protocol-conformant: '{detail}'
+    NetDnsFailed = 142,  ///< net-dns-failed: Host name could not be resolved: '{detail}'
+    NetProxyConfigUnreadable = 143,  ///< net-proxy-config-unreadable
+    NetPolicyViolated = 144,  ///< net-policy-violated
+    NetOptionFailed = 145,  ///< net-option-failed: Socket option or shutdown call failed: '{detail}'
+    NetConnectTimeout = 146,  ///< net-connect-timeout: Connection attempt timed out: '{detail}'
+    NetBufferLimit = 147,  ///< net-buffer-limit: Transfer buffer limit exceeded: '{detail}'
+    NetFramerOverflow = 148,  ///< net-framer-overflow: Framed message exceeds its configured limit: '{detail}'
+    NetFramerConfigInvalid = 149,  ///< net-framer-config-invalid: Invalid framer configuration: '{detail}'
+    NetOptionConflict = 150,  ///< net-option-conflict
+    NetTlsHandshakeFailed = 151,  ///< net-tls-handshake-failed: TLS handshake failed: '{detail}'
+    NetTlsCertRejected = 152,  ///< net-tls-cert-rejected: TLS certificate rejected: '{detail}'
+    NetTlsVersionMismatch = 153,  ///< net-tls-version-mismatch: TLS protocol version mismatch: '{detail}'
+    NetTlsEngineUnavailable = 154,  ///< net-tls-engine-unavailable: No TLS backend available: '{detail}'
+    NetTlsPinMismatch = 155,  ///< net-tls-pin-mismatch: TLS certificate pin mismatch: '{detail}'
+    HttpRequestInvalid = 156,  ///< http-request-invalid: HTTP request cannot be sent as written: '{detail}'
+    HttpTimeout = 157,  ///< http-timeout: HTTP request timed out: '{detail}'
+    HttpRedirectLimit = 158,  ///< http-redirect-limit: HTTP redirect chain exceeded the configured limit: '{detail}'
+    HttpBodyTooLarge = 159,  ///< http-body-too-large: HTTP response body exceeds the configured limit: '{detail}'
+    HttpCharsetUnsupported = 160,  ///< http-charset-unsupported: HTTP response charset is not supported: '{detail}'
+    HttpProtocolError = 161,  ///< http-protocol-error: HTTP peer violated the message grammar: '{detail}'
+    HttpContentEncodingUnsupported = 162,  ///< http-content-encoding-unsupported
+    HttpBodyCorrupt = 163,  ///< http-body-corrupt: HTTP response body cannot be decoded: '{detail}'
+    HttpBodyNotReplayable = 164,  ///< http-body-not-replayable
+    WsClosed = 165,  ///< ws-closed: WebSocket connection is closed: '{detail}'
+    WsHandshakeRejected = 166,  ///< ws-handshake-rejected: WebSocket upgrade was refused: '{detail}'
+    WsProtocolError = 167,  ///< ws-protocol-error: WebSocket peer violated the frame grammar: '{detail}'
+    WsSendQueueFull = 168,  ///< ws-send-queue-full: WebSocket send queue is full: '{detail}'
+    AssetPathInvalid = 169,  ///< asset-path-invalid: Asset path is invalid: '{path}'
+    AssetNotFound = 170,  ///< asset-not-found: Asset not found: '{path}'
+    AssetVariantUnresolved = 171,  ///< asset-variant-unresolved: No asset variant matches the request: '{path}'
+    AssetAmbiguous = 172,  ///< asset-ambiguous: Asset request is ambiguous: '{path}'
+    AssetDuplicateEntry = 173,  ///< asset-duplicate-entry: Duplicate asset entry: '{path}'
+    AssetUnsupportedKind = 174,  ///< asset-unsupported-kind: Asset kind has no registered loader: '{kind}'
+    AssetUnsupportedCodec = 175,  ///< asset-unsupported-codec: Asset pack uses an unsupported codec: '{codec}'
+    AssetSourceUnavailable = 176,  ///< asset-source-unavailable: Asset source is unavailable: '{source}'
+    AssetTooLarge = 177,  ///< asset-too-large: Asset exceeds the size limit: '{path}'
+    AssetLeaseExhausted = 178,  ///< asset-lease-exhausted: Asset lease limit reached
+    AssetManifestCorrupt = 179,  ///< asset-manifest-corrupt: Asset manifest is corrupt: '{detail}'
+    AssetPackCorrupt = 180,  ///< asset-pack-corrupt: Asset pack is corrupt: '{detail}'
+    AssetHashMismatch = 181,  ///< asset-hash-mismatch: Asset hash mismatch: '{path}'
+    AssetDecodeFailed = 182,  ///< asset-decode-failed: Asset decode failed: '{path}'
+    AssetWriteFailed = 183,  ///< asset-write-failed: Asset write failed: '{path}'
 };
 
 /// @brief static metadata row of one error code (everything the catalog knows about it).
@@ -264,7 +285,7 @@ struct ErrorMeta {
 };
 
 /// @brief one ErrorMeta row per codespec/errors.toml entry, indexed by ErrorCode's underlying value.
-inline constexpr std::array<ErrorMeta, 166> AURORA_ERROR_TABLE = {
+inline constexpr std::array<ErrorMeta, 184> AURORA_ERROR_TABLE = {
     {
         {
             .code = ErrorCode::GeneralUnknown,
@@ -748,10 +769,8 @@ inline constexpr std::array<ErrorMeta, 166> AURORA_ERROR_TABLE = {
             .message_tpl = "Compression operation unavailable: '{detail}'",
             .hint = "No codec is registered for this format ID (the detail names it; check for typos against the "
                     "predefined AURORA_COMPRESS_FORMAT_* constants), or the registered codec does not support this "
-                    "direction (a decompression-only codec refuses compress), or the build was configured with "
-                    "AURORA_ENABLE_COMPRESSION=OFF so the builtin decoders are absent. Register an implementation with "
-                    "aurora::register_codec (it can also replace builtin slots), or rebuild with "
-                    "AURORA_ENABLE_COMPRESSION=ON",
+                    "direction (a decompression-only codec refuses compress). Register an implementation with "
+                    "aurora::register_codec (it can also replace builtin slots)",
         },
         {
             .code = ErrorCode::StorageBackendUnavailable,
@@ -820,6 +839,43 @@ inline constexpr std::array<ErrorMeta, 166> AURORA_ERROR_TABLE = {
             .retryable = false,
             .message_tpl = "Storage underlying I/O failed",
             .hint = "Check disk space/permissions; rename failure may be a cross-volume move, use a same-volume path",
+        },
+        {
+            .code = ErrorCode::StorageVersionUnsupported,
+            .ident = "StorageVersionUnsupported",
+            .slug = "storage-version-unsupported",
+            .domain = ErrorDomain::Storage,
+            .kind = ErrorKind::Unsupported,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl =
+                "Storage record was written by a newer schema version and no downgrade hook is installed: '{detail}'",
+            .hint = "Provide `downgrade_storage(new_version, const T*, payload)` in T's namespace to convert the "
+                    "record back to the current version, or upgrade the reader; the record is left untouched",
+        },
+        {
+            .code = ErrorCode::StorageCryptoUnavailable,
+            .ident = "StorageCryptoUnavailable",
+            .slug = "storage-crypto-unavailable",
+            .domain = ErrorDomain::Storage,
+            .kind = ErrorKind::Unavailable,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Storage encryption is unavailable: '{detail}'",
+            .hint = "Query storage_crypto_capabilities() first; on a platform without a keystore supply the master key "
+                    "via StorageKeySource::HostProvided, or install a custom StorageSealer",
+        },
+        {
+            .code = ErrorCode::StorageDecryptFailed,
+            .ident = "StorageDecryptFailed",
+            .slug = "storage-decrypt-failed",
+            .domain = ErrorDomain::Storage,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Storage payload failed to unseal: '{detail}'",
+            .hint = "The record was sealed with a different master key or sealer, or it was tampered with; restore the "
+                    "matching key file or remove the record",
         },
         {
             .code = ErrorCode::I18nBinMagicFailed,
@@ -1222,11 +1278,11 @@ inline constexpr std::array<ErrorMeta, 166> AURORA_ERROR_TABLE = {
             .severity = ErrorSeverity::Error,
             .retryable = false,
             .message_tpl = "This platform cannot listen for clipboard changes: '{detail}'",
-            .hint = "No clipboard-change listener mechanism exists here (the platform anchors are "
-                    "AddClipboardFormatListener on Win32, QClipboard::dataChanged, and GdkClipboard::changed; AppKit "
-                    "only exposes changeCount polling, which this library deliberately does not turn into a listener). "
-                    "The absence is stable, so retrying cannot create it - sample available_formats() at the moments "
-                    "that matter instead of registering a listener that would never fire",
+            .hint = "No clipboard-change listener mechanism exists on this backend (Win32 anchors "
+                    "AddClipboardFormatListener, X11 anchors XFIXES events, Wayland anchors selection events; macOS "
+                    "anchors changeCount polling driven by the frame loop). The absence is stable, so retrying cannot "
+                    "create it - sample available_formats() at the moments that matter instead of registering a "
+                    "listener that would never fire",
         },
         {
             .code = ErrorCode::SystemDragNotSupported,
@@ -2180,11 +2236,10 @@ inline constexpr std::array<ErrorMeta, 166> AURORA_ERROR_TABLE = {
             .retryable = false,
             .message_tpl = "HTTP response content encoding is not supported: '{detail}'",
             .hint = "The peer applied a content coding this client cannot undo - either the coding name is outside the "
-                    "advertised set (brotli and zstd are not built here) or the build was configured with "
-                    "AURORA_ENABLE_COMPRESSION=OFF, in which case no decoder exists and the request deliberately never "
-                    "advertised Accept-Encoding. Re-request with an encoding you can decode (Request::header sets "
-                    "Accept-Encoding; an identity body always arrives undecoded); never reinterpret the compressed "
-                    "bytes as text, which would hand the caller garbage",
+                    "advertised set (brotli and zstd are not built here) or no codec is registered for one of the "
+                    "required slots (gzip / zlib / deflate). Re-request with an encoding you can decode "
+                    "(Request::header sets Accept-Encoding; an identity body always arrives undecoded); never "
+                    "reinterpret the compressed bytes as text, which would hand the caller garbage",
         },
         {
             .code = ErrorCode::HttpBodyCorrupt,
@@ -2272,12 +2327,220 @@ inline constexpr std::array<ErrorMeta, 166> AURORA_ERROR_TABLE = {
                     "purpose - whether to keep buffering, drop, or close is the caller's decision. Slow the producer "
                     "down or raise the matching WebSocketOptions field",
         },
+        {
+            .code = ErrorCode::AssetPathInvalid,
+            .ident = "AssetPathInvalid",
+            .slug = "asset-path-invalid",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Invalid,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset path is invalid: '{path}'",
+            .hint = "Use lowercase ASCII segments separated by '/', no leading or trailing slash, no '.' or '..', and "
+                    "keep the path at or below 255 bytes",
+        },
+        {
+            .code = ErrorCode::AssetNotFound,
+            .ident = "AssetNotFound",
+            .slug = "asset-not-found",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::NotFound,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset not found: '{path}'",
+            .hint =
+                "Check the logical path and the mounted sources; run aurora_assets list to inspect the manifest view",
+        },
+        {
+            .code = ErrorCode::AssetVariantUnresolved,
+            .ident = "AssetVariantUnresolved",
+            .slug = "asset-variant-unresolved",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::NotFound,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "No asset variant matches the request: '{path}'",
+            .hint = "Check scale, appearance, locale, platform and tags; resolution uses the deterministic fallback "
+                    "chain documented in the asset specification",
+        },
+        {
+            .code = ErrorCode::AssetAmbiguous,
+            .ident = "AssetAmbiguous",
+            .slug = "asset-ambiguous",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Conflict,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset request is ambiguous: '{path}'",
+            .hint = "Two or more variants scored equally; make the request more specific or remove the duplicate",
+        },
+        {
+            .code = ErrorCode::AssetDuplicateEntry,
+            .ident = "AssetDuplicateEntry",
+            .slug = "asset-duplicate-entry",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Conflict,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Duplicate asset entry: '{path}'",
+            .hint = "Ensure each logical path has one kind and each variant appears once; run aurora_assets verify",
+        },
+        {
+            .code = ErrorCode::AssetUnsupportedKind,
+            .ident = "AssetUnsupportedKind",
+            .slug = "asset-unsupported-kind",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Unsupported,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset kind has no registered loader: '{kind}'",
+            .hint = "Register a loader for this kind or request Binary",
+        },
+        {
+            .code = ErrorCode::AssetUnsupportedCodec,
+            .ident = "AssetUnsupportedCodec",
+            .slug = "asset-unsupported-codec",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Unsupported,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset pack uses an unsupported codec: '{codec}'",
+            .hint = "Rebuild the pack with codec=store or enable the matching decoder",
+        },
+        {
+            .code = ErrorCode::AssetSourceUnavailable,
+            .ident = "AssetSourceUnavailable",
+            .slug = "asset-source-unavailable",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Unavailable,
+            .severity = ErrorSeverity::Error,
+            .retryable = true,
+            .message_tpl = "Asset source is unavailable: '{source}'",
+            .hint = "Mount the source, check the path, or use load_async for async-only sources",
+        },
+        {
+            .code = ErrorCode::AssetTooLarge,
+            .ident = "AssetTooLarge",
+            .slug = "asset-too-large",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Exhausted,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset exceeds the size limit: '{path}'",
+            .hint = "Raise max_asset_bytes or use open() for streaming access",
+        },
+        {
+            .code = ErrorCode::AssetLeaseExhausted,
+            .ident = "AssetLeaseExhausted",
+            .slug = "asset-lease-exhausted",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Exhausted,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset lease limit reached",
+            .hint = "Release an existing AssetLease or raise lease_limit / lease_bytes_limit",
+        },
+        {
+            .code = ErrorCode::AssetManifestCorrupt,
+            .ident = "AssetManifestCorrupt",
+            .slug = "asset-manifest-corrupt",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset manifest is corrupt: '{detail}'",
+            .hint = "Regenerate the manifest with aurora_assets scan; do not hand-edit it",
+        },
+        {
+            .code = ErrorCode::AssetPackCorrupt,
+            .ident = "AssetPackCorrupt",
+            .slug = "asset-pack-corrupt",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset pack is corrupt: '{detail}'",
+            .hint = "Run aurora_assets verify and rebuild the pack",
+        },
+        {
+            .code = ErrorCode::AssetHashMismatch,
+            .ident = "AssetHashMismatch",
+            .slug = "asset-hash-mismatch",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset hash mismatch: '{path}'",
+            .hint = "The bytes changed after the manifest was generated; rescan or rebuild the pack",
+        },
+        {
+            .code = ErrorCode::AssetDecodeFailed,
+            .ident = "AssetDecodeFailed",
+            .slug = "asset-decode-failed",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::Corrupt,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset decode failed: '{path}'",
+            .hint = "Check the media type and the registered loader for this kind",
+        },
+        {
+            .code = ErrorCode::AssetWriteFailed,
+            .ident = "AssetWriteFailed",
+            .slug = "asset-write-failed",
+            .domain = ErrorDomain::Asset,
+            .kind = ErrorKind::IO,
+            .severity = ErrorSeverity::Error,
+            .retryable = false,
+            .message_tpl = "Asset write failed: '{path}'",
+            .hint = "Check that the source is writable and the target directory exists",
+        },
     },
 };
+
+namespace detail {
+
+/// @brief AURORA_ERROR_TABLE indices sorted ascending by frozen slug for binary-search lookup.
+inline constexpr std::array<std::size_t, 184> AURORA_ERROR_SLUG_ORDER = {
+    172, 182, 173, 181, 178, 179, 170, 180, 169, 176, 177, 175, 174, 171, 183, 29,  107, 105, 108, 104, 103, 106, 109,
+    118, 116, 121, 115, 119, 113, 114, 117, 110, 120, 111, 112, 81,  83,  85,  84,  82,  40,  41,  42,  76,  75,  18,
+    1,   2,   0,   26,  163, 164, 159, 160, 162, 161, 158, 156, 157, 54,  52,  55,  53,  56,  58,  59,  57,  65,  64,
+    66,  31,  33,  35,  34,  32,  37,  36,  38,  39,  4,   5,   3,   6,   93,  92,  19,  20,  126, 124, 147, 134, 127,
+    146, 142, 133, 149, 148, 125, 150, 145, 135, 144, 140, 137, 143, 141, 139, 138, 131, 132, 122, 130, 123, 128, 152,
+    154, 151, 155, 153, 136, 129, 12,  94,  70,  69,  80,  68,  67,  60,  61,  62,  63,  72,  71,  95,  17,  13,  14,
+    15,  16,  78,  77,  28,  30,  27,  43,  50,  51,  47,  48,  45,  44,  46,  49,  79,  90,  89,  91,  86,  88,  87,
+    74,  73,  21,  25,  22,  23,  24,  97,  101, 98,  96,  99,  100, 102, 11,  8,   10,  9,   7,   165, 166, 167, 168,
+};
+
+}  // namespace detail
 
 /// @brief number of declared error codes.
 /// @return rows in AURORA_ERROR_TABLE.
 constexpr auto error_count() -> std::size_t { return std::size(AURORA_ERROR_TABLE); }
+
+/// @brief look up the metadata row of a frozen external slug.
+/// @param[in] slug frozen external error code as declared in errors.toml.
+/// @return pointer to the matching row in AURORA_ERROR_TABLE, or nullptr when the slug is unknown.
+[[nodiscard]] constexpr auto find_error_by_slug(std::string_view slug) -> const ErrorMeta * {
+    std::size_t lo = 0;
+    std::size_t hi = detail::AURORA_ERROR_SLUG_ORDER.size();
+    while (lo < hi) {
+        const std::size_t mid = lo + ((hi - lo) / 2);
+        const auto &row = AURORA_ERROR_TABLE.at(detail::AURORA_ERROR_SLUG_ORDER.at(mid));
+        if (row.slug < slug) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo < detail::AURORA_ERROR_SLUG_ORDER.size()) {
+        const auto &row = AURORA_ERROR_TABLE.at(detail::AURORA_ERROR_SLUG_ORDER.at(lo));
+        if (row.slug == slug) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
 
 /// @brief frozen external code of an error.
 /// @param[in] c error code to look up.
@@ -2377,6 +2640,8 @@ constexpr auto to_string(ErrorDomain d) -> std::string_view {
             return "http";
         case ErrorDomain::Ws:
             return "ws";
+        case ErrorDomain::Asset:
+            return "asset";
     }
     return "unknown";
 }
@@ -2434,7 +2699,8 @@ constexpr auto to_string(ErrorSeverity s) -> std::string_view {
 /// @brief render a message template, substituting {key} occurrences from params.
 /// @param[in] tpl message template as declared in errors.toml.
 /// @param[in] params key-value table supplying the substitutions.
-/// @return rendered text; a {key} missing from params is kept verbatim.
+/// @return rendered text; a {key} missing from params triggers AURORA_ASSERT in debug builds and is kept
+///         verbatim in release builds.
 inline auto format_message(std::string_view tpl, const ErrorParams &params) -> std::string {
     std::string out;
     out.reserve(tpl.size());
@@ -2444,6 +2710,8 @@ inline auto format_message(std::string_view tpl, const ErrorParams &params) -> s
             if (j != std::string_view::npos) {
                 std::string_view key = tpl.substr(i + 1, j - i - 1);
                 auto it = params.find(std::string(key));
+                AURORA_ASSERT(it != params.end(),
+                              std::string("format_message: missing placeholder param '") + std::string(key) + "'");
                 if (it != params.end()) {
                     out += it->second;
                     i = j;

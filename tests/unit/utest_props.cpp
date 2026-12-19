@@ -524,11 +524,13 @@ AURORA_TEST_CASE(shows_token_row_emits_quoted_registry_names) {
     AURORA_TEST_CHECK_EQ(default_of(shows, "free"), std::string{"darkened color"});
 
     // 真实控件逐字节等价：把手抄串换成由表反查只改来源，不改发射面。`Button.padding` 是本轮唯一
-    // 有意换形的显示串（旧的手写拼法是 `theme.spacing(large/small)`，现按登记表逐枚点名）。
+    // 有意换形的显示串（旧的手写拼法是 `theme.spacing(large/small)`，现按登记表逐枚点名；
+    // `size_tier` 落地后水平间距多出 `spacing.medium` 一枚，故三枚并列）。
     const WidgetDescriptor button = Button::describe_static();
     AURORA_TEST_CHECK_EQ(
         default_of(button, "padding"),
-        std::string{R"("theme.spacing.large" / "theme.spacing.small")"});  // THEME-LITERAL: 钉住发射拼法
+        std::string{
+            R"("theme.spacing.large" / "theme.spacing.medium" / "theme.spacing.small")"});  // THEME-LITERAL: 发射拼法
     const WidgetDescriptor text = Text::describe_static();
     AURORA_TEST_CHECK_EQ(default_of(text, "decoration_color"),
                          std::string{R"("theme.on_surface")"});  // THEME-LITERAL: 钉住发射拼法

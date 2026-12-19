@@ -30,7 +30,7 @@ namespace {
 /// @param err 结构化错误。
 /// @return slug 与枚举码同时匹配时为 true。
 auto is_url_invalid(const aurora::Error &err) -> bool {
-    return err.code == "net-url-invalid" && err.code_enum == aurora::ErrorCode::NetUrlInvalid;
+    return err.code() == "net-url-invalid" && err.code_enum == aurora::ErrorCode::NetUrlInvalid;
 }
 
 /// @brief 黄金语料的一行：行号只用于失败诊断，列按制表符切分。
@@ -205,7 +205,7 @@ AURORA_TEST_CASE(golden_resolve_vectors_match_rfc3986_table) {
         const auto resolved = base.value().resolve(row.cols[0]);
         // 逐行降级为非致命：一条失配不该遮住同表其余各条的判据。
         if (!resolved.ok()) {
-            AURORA_TEST_CHECK_MSG(false, what + " rejected: " + resolved.error().code);
+            AURORA_TEST_CHECK_MSG(false, what + " rejected: " + std::string{resolved.error().code()});
             continue;
         }
         AURORA_TEST_CHECK_MSG(resolved.value().to_string() == row.cols[1],
@@ -233,7 +233,7 @@ AURORA_TEST_CASE(golden_parse_vectors_match_normalized_form) {
             continue;
         }
         if (!parsed.ok()) {
-            AURORA_TEST_CHECK_MSG(false, what + " rejected: " + parsed.error().code);
+            AURORA_TEST_CHECK_MSG(false, what + " rejected: " + std::string{parsed.error().code()});
             continue;
         }
         AURORA_TEST_CHECK_MSG(parsed.value().to_string() == row.cols[1],

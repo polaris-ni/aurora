@@ -195,7 +195,7 @@ AURORA_TEST_CASE(accepts_the_whole_must_accept_corpus) {
     for (const auto &name : names) {
         const auto parsed = aj::parse(read_bytes(dir / name));
         if (!parsed.ok()) {
-            AURORA_TEST_FAIL(name + " must be accepted, but was rejected: " + parsed.error().code);
+            AURORA_TEST_FAIL(name + " must be accepted, but was rejected: " + std::string{parsed.error().code()});
         }
     }
 }
@@ -247,12 +247,14 @@ AURORA_TEST_CASE(round_trips_the_transform_corpus_through_dump) {
         }
         const auto text = aj::dump(once.value());
         if (!text.ok()) {
-            AURORA_TEST_FAIL(std::string{row.file} + " parsed but could not be serialised: " + text.error().code);
+            AURORA_TEST_FAIL(std::string{row.file} +
+                             " parsed but could not be serialised: " + std::string{text.error().code()});
             continue;
         }
         const auto twice = aj::parse(text.value());
         if (!twice.ok()) {
-            AURORA_TEST_FAIL(std::string{row.file} + " dump output failed to parse back: " + twice.error().code);
+            AURORA_TEST_FAIL(std::string{row.file} +
+                             " dump output failed to parse back: " + std::string{twice.error().code()});
             continue;
         }
         AURORA_TEST_CHECK_MSG(once.value() == twice.value(),

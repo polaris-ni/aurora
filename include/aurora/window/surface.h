@@ -409,8 +409,8 @@ class Surface {
         const std::uint8_t *px = data();
         if (px == nullptr) {
             return Result<bool>{
-                make_error(ErrorCode::GeneralNotSupported,
-                           "save_snapshot: Surface::data() returned nullptr (framebuffer capture unavailable)")};
+                make_error_raw(ErrorCode::GeneralNotSupported,
+                               "save_snapshot: Surface::data() returned nullptr (framebuffer capture unavailable)")};
         }
         const auto sz = framebuffer_size();
         const auto r = write_png(path.c_str(), static_cast<int>(sz.width), static_cast<int>(sz.height), px);
@@ -429,9 +429,9 @@ class Surface {
     /// @return 截图写盘成功 true；后端未覆写时 false 及 unsupported 错误。
     [[nodiscard]] virtual auto capture_window(const std::string &path) -> Result<bool> {
         (void)path;
-        return Result<bool>{
-            make_error(ErrorCode::GeneralNotSupported,
-                       "capture_window: not supported on this backend (Win32/X11/GLFW/MacOS provide window capture)")};
+        return Result<bool>{make_error_raw(
+            ErrorCode::GeneralNotSupported,
+            "capture_window: not supported on this backend (Win32/X11/GLFW/MacOS provide window capture)")};
     }
 
     /// @brief 已呈现帧数（诊断/测试用）：真实后端在各自 `present()` 上屏后自增，
@@ -490,11 +490,13 @@ class Surface {
     /// NOLINTNEXTLINE(performance-unnecessary-value-param)
     virtual auto set_composition_caret_provider([[maybe_unused]] std::function<Rect()> provider) -> void {}
 
-    /// @brief GPU 帧调度挂点：后端提供 GPU 栅格（`rhi::RhiFrameSink`）时返回其指针，默认 nullptr。
-    /// `Window::present_root` 据此选择「帧级 DisplayList 录制 → GPU 回放」或软件栅格路径；
+    /// @brief 帧级命令汇挂点：后端提供整帧命令消费者（`rhi::RhiFrameSink`）时返回其指针，默认 nullptr。
+    /// `Window::present_root` 据此选择「帧级 DisplayList 录制 → 命令汇回放」或软件栅格路径；
     /// 两路径不做逐命令混合（同帧软硬混渲引入合成次序歧义）。返回非空后若首帧
-    /// `begin_frame` 失败，Window 即永久回退软件路径（该 Surface 生命周期内不再尝试 GPU）。
-    /// @return GPU 帧 sink 裸指针（所有权归后端）；默认 nullptr（走软件栅格路径）。
+    /// `begin_frame` 失败，Window 即永久回退软件路径（该 Surface 生命周期内不再尝试该命令汇）。
+    /// 名称保留 `gpu_backend` 是历史兼容：机制上是中立的命令汇，消费者可以是 GPU 后端，
+    /// 也可以是终端单元格栅格（`TuiSurface`）等非 GPU 实现。
+    /// @return 帧 sink 裸指针（所有权归后端）；默认 nullptr（走软件栅格路径）。
     [[nodiscard]] virtual auto gpu_backend() -> rhi::RhiFrameSink * { return nullptr; }
 
     /// @brief 程序化设定窗口几何态（**目标态语义**，幂等）：直达目标档，不做切换翻转。
@@ -595,12 +597,11 @@ class Surface {
     OsColorSchemeHandler os_color_scheme_handler_;  // NOLINT(cppcoreguidelines-non-private-member-variables-in-classes)
 };
 
-#ifdef AURORA_BACKEND_HEADLESS
 /// @brief 无头表面：在内存 `Painter` 帧缓冲上绘制，`present()` 时可写 PNG（specification/03-layout-render.md §8.4）。
 ///
 /// 用于无窗口系统的单元测试与无头校验；不依赖 GLFW/SDL/OpenGL。
 /// 窗口可见性策略（WindowVisibility）不在此落地：无 OS 窗口。
-/// 恒提供：无头后端随库编入，`AURORA_BACKEND_HEADLESS` 宏恒定义（`BUILD_OPTIONS.md` §6 固定注入）。
+/// 无头后端随库恒编入（无开关）。
 ///
 class HeadlessSurface : public Surface {
   public:
@@ -819,6 +820,5 @@ class HeadlessSurface : public Surface {
     bool always_on_top_ = false;  ///< 置顶记录值（`set_always_on_top` seam；初值 false = 未置顶）。
     std::vector<CursorShape> cursor_log_;  ///< 悬停光标下发序列（无头验收入口；见 set_cursor）。
 };
-#endif  // AURORA_BACKEND_HEADLESS
 
 }  // namespace aurora

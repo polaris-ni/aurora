@@ -13,6 +13,7 @@
 #include "aurora/core/transform.h"
 #include "aurora/core/types.h"
 #include "aurora/render/blend.h"
+#include "aurora/render/effects.h"
 
 /// @brief Aurora 根命名空间：本头在其中提供软件栅格绘制器 Painter 与光栅耗时排查接口。
 namespace aurora {
@@ -38,6 +39,12 @@ struct TextRun {
 }  // namespace render
 
 class DisplayList;  // 前向声明（完整定义见 display_list.h）；录制/回放接口
+
+namespace detail {
+struct FrameBaseAccess;  // 前向声明（定义于 src/aurora/render/detail/frame_base.h）：帧基底内部通道
+struct GlyphBlitAccess;  // 前向声明（定义于 src/aurora/render/detail/glyph_blit.h）：字形位图整块混合通道
+struct ScrollShiftAccess;  // 前向声明（定义于 render/detail/scroll_shift.h）：离屏缓冲可见行段搬移通道
+}  // namespace detail
 
 /// @brief 软件栅格绘制器：在 RGBA8 像素缓冲上绘制矩形/文本/图像。
 ///
@@ -316,6 +323,69 @@ class Painter {
     /// @param strength 强度（0..1）；默认 1.0。
     auto mask_region(const Rect &region, ShaderMaskKind kind, float strength = 1.0F) -> void;
 
+    /// @brief 就地对 `region` 内像素施加 4x5 颜色矩阵（sRGB 空间，含 alpha 行）。
+    /// `ColorMatrix::identity()` 或 `strength <= 0` 走快速路径，像素逐位不变；
+    /// 其余矩阵按归一化通道值逐像素浮点乘加，写回时夹取 [0,1] 并四舍五入到 8bit
+    /// （同一输入恒得同一输出，确定性口径）。用于 `Modifier::color_matrix`。
+    /// @param region 作用区域（逻辑 dp）。
+    /// @param matrix 4x5 颜色矩阵（见 `ColorMatrix`）。
+    /// @param strength 应用强度（0..1；0 = 不变，1 = 完全应用）。
+    auto color_matrix_region(const Rect &region, const ColorMatrix &matrix, float strength = 1.0F) -> void;
+
+    /// @brief 形状背景滤镜：对 `region` 背后的已绘像素按 spec 做模糊 + 颜色调整 + 染色。
+    /// 三段依次生效，各段参数为默认值时跳过；`corner_radius > 0` 且 `respect_shape` 时按形状
+    /// 覆盖度加权，覆盖度为 0 的像素逐位退回效果前（形状外不写、不参与模糊采样）。
+    /// `corner_radius = 0` 与「`blur_region` → `color_matrix_region` → `blend_region`」串联逐位等价。
+    /// @param region 作用区域（逻辑 dp）。
+    /// @param spec 滤镜参数（见 `BackdropFilterSpec`）。
+    auto backdrop_filter_region(const Rect &region, const BackdropFilterSpec &spec) -> void;
+
+    /// @brief 背景折射：把形状内像素按「朝中心方向 + 边缘带位移」重采样模拟透镜。
+    /// 位移在形状边界处取 `strength`、向内随 `edge_width` 线性衰减到 0；双线性取样自效果前
+    /// 快照，越界钳制到区域边界；`chromatic_shift` 给 R / B 通道各加一档反向位移。
+    /// `strength <= 0` 或 `edge_width <= 0` 逐位不变。
+    /// @param region 作用区域（逻辑 dp）。
+    /// @param spec 折射参数（见 `RefractionSpec`）。
+    auto refract_region(const Rect &region, const RefractionSpec &spec) -> void;
+
+    /// @brief 形状阴影：按 spec 绘制外阴影（圆角形状 / spread / 高斯近似）。
+    /// 投影域为形状按 `spread` 外扩后整体偏移；`blur > 0` 时内部整块填充、外侧按形状距离场
+    /// 线性衰减，`blur = 0` 退化为硬边填充；`inner = true` 只画形状内侧并按内侧深度衰减。
+    /// `corner_radius = 0` 且 `spread = 0` 且非内阴影时与既有矩形阴影逐位一致。
+    /// @param shape 源形状矩形（逻辑 dp）。
+    /// @param spec 阴影参数（见 `ShadowSpec`）。
+    auto draw_shadow(const Rect &shape, const ShadowSpec &spec) -> void;
+
+    /// @brief 渐变描边：沿圆角矩形轮廓向内绘制 `spec.width` dp 描边带（纯色 / 渐变档）。
+    /// 带状覆盖度与羽化口径与单色版一致（中心线 `width/2`、两侧 1px 羽化），源色沿
+    /// `angle_deg` 轴在盒内投影取渐变样；色标不足两枚或与停靠长度不等时回落 `spec.color` 纯色档
+    /// （与既有单色描边逐位一致）。
+    /// @param shape 外框矩形（逻辑 dp）。
+    /// @param spec 描边参数（见 `BorderSpec`）。
+    auto draw_rounded_border(const Rect &shape, const BorderSpec &spec) -> void;
+
+    /// @brief 噪声颗粒：按确定性种子对 `region` 内像素叠加噪声层（同 seed 同输出）。
+    /// 胞元按绝对物理像素切分（`cell_size` dp，<1 视同 1），同胞元同值；每通道用与
+    /// `blend_region` 同一算式与 `mode` 混合、强度取 `intensity`，alpha 通道不参与。
+    /// `intensity = 0` 逐位不变。
+    /// @param region 作用区域（逻辑 dp）。
+    /// @param spec 噪声参数（见 `NoiseSpec`）。
+    auto noise_region(const Rect &region, const NoiseSpec &spec) -> void;
+
+    /// @brief 填充抗锯齿椭圆（`bounds` 的内切椭圆，SDF 覆盖度 1px 羽化）。
+    /// 距离场为归一化半径差乘短半轴，覆盖度 `saturate(0.5 − d)` 与圆角裁剪同口径；
+    /// 非正尺寸或全透明色不写像素。
+    /// @param bounds 外接矩形（逻辑 dp）。
+    /// @param color 填充色。
+    auto fill_ellipse(const Rect &bounds, Color color) -> void;
+
+    /// @brief 描边抗锯齿椭圆轮廓（`thickness` dp 环带，向内夹取）。
+    /// 环带以椭圆周线为中心线、向两侧各 `thickness/2`，边缘 1px 羽化（与圆角描边同式）。
+    /// @param bounds 外接矩形（逻辑 dp）。
+    /// @param thickness 环带宽度（逻辑 dp）。
+    /// @param color 描边色。
+    auto stroke_ellipse(const Rect &bounds, float thickness, Color color) -> void;
+
     /// @brief 把已渲染的离屏子树（源缓冲）按仿射矩阵合成回本缓冲。
     ///
     /// 用于修饰节点的旋转 / 缩放 / 任意仿射变换：子树先渲染到离屏 Painter，
@@ -325,6 +395,15 @@ class Painter {
     /// @param src 源 Painter（已 begin，逻辑尺寸 = 其 begin 尺寸，物理 = *scale_）。
     /// @param matrix 逻辑 dp 空间仿射矩阵（含平移/旋转/缩放，建议绕内容中心构造）。
     auto composite(const Painter &src, const Matrix2D &matrix) -> void;
+    /// @brief 把已渲染的离屏子树按矩阵合成回来，并在录制态接管源的像素缓冲。
+    ///
+    /// 与 `composite(const Painter &, ...)` 像素语义一致，差别仅在录制态：`src` 的帧缓冲
+    /// 被直接移动进显示列表的图像池，省掉一次整帧拷贝。适用于「离屏子树是本次合成的临时
+    /// 产物、合成后不再使用」的调用点（非恒等 Transform 的 `Painter sub`）。Direct 态与
+    /// 常量引用版完全相同，不消耗 `src`。
+    /// @param src 源 Painter（合成后其像素缓冲被移走，仅可析构或重新 `begin`）。
+    /// @param matrix 逻辑 dp 空间仿射矩阵（含平移/旋转/缩放，建议绕内容中心构造）。
+    auto composite(Painter &&src, const Matrix2D &matrix) -> void;
     /// @brief 把离屏位图（Image）按矩阵合成到当前画布（回放 Composite 命令用，含源缩放）。
     /// @param src 源位图（RGBA8）。
     /// @param matrix 逻辑 dp 空间仿射矩阵。
@@ -410,6 +489,45 @@ class Painter {
     auto draw_layer(std::uint64_t key, const Matrix2D &matrix, float src_scale) const -> void;
 
   private:
+    friend struct detail::FrameBaseAccess;  ///< 帧基底内部通道（引擎/窗口后端专用，不属于公共 API 面）
+    friend struct detail::GlyphBlitAccess;  ///< 字形位图整块混合通道（文本引擎专用，不属于公共 API 面）
+    friend struct detail::ScrollShiftAccess;  ///< 离屏缓冲可见行段搬移通道（滚动重锚专用，不属于公共 API 面）
+
+    /// @brief `begin` 的实现：按需跳过整缓冲清零。
+    /// @param width 画布宽（逻辑 dp）。
+    /// @param height 画布高（逻辑 dp）。
+    /// @param skip_clear true 时在「尺寸未变、scale 未变、缓冲容量吻合」的前提下保留既有像素，
+    ///        由调用方保证本帧紧接着以不透明底色铺满整块缓冲；其余情况一律回到全零基底。
+    auto begin_with_base(int width, int height, bool skip_clear) -> void;
+
+    /// @brief 字形位图整块混合的内部实现（`detail::GlyphBlitAccess` 转发，不属于公共 API 面）。
+    ///        多行覆盖率位图一次进入：入口检查、裁剪判定与源色查表按块做一次，逐行只跑像素循环。
+    /// @param x0 位图左上角 x（物理像素）。
+    /// @param y0 位图左上角 y（物理像素）。
+    /// @param c 文字颜色。
+    /// @param src 位图首字节（Gray 每像素 1 字节 / LCD 每像素 3 字节）。
+    /// @param w 位图宽（像素列数）。
+    /// @param h 位图行数。
+    /// @param pitch 位图行步长（字节）。
+    /// @param lcd true = LCD 三通道子像素覆盖率。
+    /// @param src_alpha 源 alpha 归一因子。
+    auto blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *src, int w, int h, int pitch, bool lcd,
+                              float src_alpha) -> void;
+
+    /// @brief 彩色字形位图整块混合的内部实现（`detail::GlyphBlitAccess` 转发，不属于公共 API 面）。
+    ///
+    /// 与 `blend_subpixel_block` 的差别是**源自带颜色**：覆盖度模式下颜色由调用方给（整块同色），
+    /// 彩色字形则每个像素有各自的颜色与 alpha（emoji 的语义是用字形自身的颜色，不受文字色影响）。
+    /// 源是 FreeType 在 `FT_LOAD_COLOR` 下产出的**预乘** BGRA：混合按 `dst = src + dst·(1-a)`
+    /// 在 sRGB 解码后的线性空间进行，与其余混合口径一致。
+    /// @param x0 位图左上角 x（物理像素）。
+    /// @param y0 位图左上角 y（物理像素）。
+    /// @param src 位图首字节（每像素 4 字节，内存序 B,G,R,A，alpha 已预乘）。
+    /// @param w 位图宽（像素列数）。
+    /// @param h 位图行数。
+    /// @param pitch 位图行步长（字节）。
+    auto blend_color_block(int x0, int y0, const std::uint8_t *src, int w, int h, int pitch) -> void;
+
     struct ClipRegion {
         Rect rect;  ///< 裁剪矩形（物理像素）
         bool rounded = false;  ///< 是否圆角裁剪（叠加 SDF 覆盖度）
@@ -441,6 +559,11 @@ class Painter {
     /// @return 交集非空返回 true；为空返回 false（调用方应早退）。
     [[nodiscard]] auto shrink_to_clips(int &x0, int &y0, int &x1, int &y1) const -> bool;
 
+    /// @brief 重算裁剪交集缓存（`clip_x0_` … `clip_y1_`）：各层矩形求交后取整，
+    ///        与 `ClipRegion::coverage` 的 `rect.contains` 门槛像素级等价；栈空时即画布范围。
+    ///        仅在裁剪栈变更（begin / push_clip / push_clip_rounded / pop_clip）时调用。
+    auto rebuild_clip_bounds() -> void;
+
     /// @brief 给定扫描线 y，计算圆角裁剪 SDF ≤ t 的全覆写 x 范围（半开区间）。
     /// @param cr 圆角裁剪区域。
     /// @param y 扫描线（物理像素行）。
@@ -470,9 +593,29 @@ class Painter {
     int width_ = 0;  ///< 物理缓冲宽（begin 时按 dp × scale 取整）
     int height_ = 0;  ///< 物理缓冲高（dp × scale 取整）
     float scale_ = 1.0F;  ///< device pixel ratio（dp → 物理像素）
+    float begin_scale_ = 0.0F;  ///< 最近一次 `begin` 时的 scale（0 = 尚未分配，首帧必清零）
     std::vector<std::uint8_t> pixels_;  ///< RGBA8 帧缓冲（宽 × 高 × 4 字节）
+    /// @brief `blur_region` 分离式两遍的中间缓冲（容量 ≥ 区域宽×高×4 字节）；按容量复用，
+    /// 避免每帧分配与零初始化（水平遍会整块覆写，无需预清零）。
+    std::vector<std::uint8_t> blur_scratch_;
+    /// @brief 效果原语的区域快照缓冲（容量 ≥ 区域宽×高×4 字节）：背景滤镜要在「形状外不写」时
+    /// 拿模糊前的像素回填，折射要按位移重采样效果前的像素。与 `blur_scratch_` 同形态按容量复用
+    /// （两块必须并存：模糊内核自身占用 `blur_scratch_` 作水平遍中间态）。
+    std::vector<std::uint8_t> effect_scratch_;
+    /// @brief `draw_image` 缩放路径的列映射暂存（按列分解为三个并列数组，供 SIMD 内核连续读取）；
+    /// 按容量复用，避免每次调用分配临时表。
+    std::vector<int> image_i0_;  ///< 源列左下标（已钳制到图宽内）
+    std::vector<int> image_i1_;  ///< 源列右下标（已钳制到图宽内）
+    std::vector<float> image_tx_;  ///< 列内插值权重
+    /// @brief `composite_pixels` 一般仿射路径的列暂存：前半为 `inv.m11 * xc`、后半为
+    /// `inv.m21 * xc`（含像素中心的 0.5）。按容量复用，把逐像素的两次乘法降为每次调用一次。
+    std::vector<float> composite_x_;
     std::vector<ClipRegion> clip_stack_;  ///< 裁剪栈（矩形 + 圆角，滚动/圆角容器用）
     bool has_rounded_clip_ = false;  ///< 裁剪栈中是否存在圆角裁剪（blend_pixel 快速路径判定）
+    int clip_x0_ = 0;  ///< 裁剪交集左界（含；物理像素，push/pop 时重算）
+    int clip_y0_ = 0;  ///< 裁剪交集上界（含）
+    int clip_x1_ = -1;  ///< 裁剪交集右界（含；< 左界表示空交集）
+    int clip_y1_ = -1;  ///< 裁剪交集下界（含）
     double global_alpha_ = 1.0;  ///< 全局绘制透明度（set_alpha 设置）
     bool skip_dl_record_ =
         false;  ///< Window 脏区裁剪绘制期间设为 true，抑制 DL 录制/回放（partial clip 下录制会丢失 clip 外子节点）

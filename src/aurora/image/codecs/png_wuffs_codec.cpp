@@ -39,7 +39,7 @@ class PngWuffsCodec : public ImageCodec {
         auto deleter = [](void *p) -> void { std::free(p); };  // NOLINT(*-no-malloc)
         const std::unique_ptr<wuffs_png__decoder, decltype(deleter)> dec(wuffs_png__decoder__alloc(), deleter);
         if (!dec) {
-            return make_error(ErrorCode::IOImageDecodeFailed, "wuffs png: alloc failed");
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, "wuffs png: alloc failed");
         }
 
         wuffs_base__io_buffer src{};
@@ -51,7 +51,7 @@ class PngWuffsCodec : public ImageCodec {
         wuffs_base__image_config ic{};
         wuffs_base__status status = wuffs_png__decoder__decode_image_config(dec.get(), &ic, &src);
         if (status.repr != nullptr) {
-            return make_error(ErrorCode::IOImageDecodeFailed, std::string("wuffs png: config ") + status.repr);
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, std::string("wuffs png: config ") + status.repr);
         }
 
         // 强制输出为 RGBA 非预乘：保证每行固定 4 字节，与 aurora::Image 的像素格式一致，
@@ -60,7 +60,7 @@ class PngWuffsCodec : public ImageCodec {
         const int w = static_cast<int>(wuffs_base__pixel_config__width(&pixel_config));
         const int h = static_cast<int>(wuffs_base__pixel_config__height(&pixel_config));
         if (w <= 0 || h <= 0) {
-            return make_error(ErrorCode::LayoutInvalidConstraints, "wuffs png: bad dimensions");
+            return make_error_raw(ErrorCode::LayoutInvalidConstraints, "wuffs png: bad dimensions");
         }
         wuffs_base__pixel_config__set(&pixel_config, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL, 0,
                                       static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h));
@@ -73,12 +73,12 @@ class PngWuffsCodec : public ImageCodec {
         status = wuffs_base__pixel_buffer__set_from_slice(&pb, &pixel_config,
                                                           wuffs_base__make_slice_u8(pix_mem.data(), pix_buf_len));
         if (status.repr != nullptr) {
-            return make_error(ErrorCode::IOImageDecodeFailed, std::string("wuffs png: pb ") + status.repr);
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, std::string("wuffs png: pb ") + status.repr);
         }
         status = wuffs_png__decoder__decode_frame(dec.get(), &pb, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
                                                   wuffs_base__make_slice_u8(work_mem.data(), work_buf_len), nullptr);
         if (status.repr != nullptr) {
-            return make_error(ErrorCode::IOImageDecodeFailed, std::string("wuffs png: decode ") + status.repr);
+            return make_error_raw(ErrorCode::IOImageDecodeFailed, std::string("wuffs png: decode ") + status.repr);
         }
 
         const wuffs_base__table_u8 plane = wuffs_base__pixel_buffer__plane(&pb, 0);

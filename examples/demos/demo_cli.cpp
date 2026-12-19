@@ -266,9 +266,9 @@ auto report_ok(const cli::Invocation &invocation, const cli::CommandSpec &root) 
 
 /// @brief 结构化错误的回显：slug + message + suggestion（人读），附带 JSON（机读）。
 auto report_error(const au::Error &error) -> void {
-    AURORA_LOG_ERROR("cli-demo", error.code, ": ", error.message);
-    if (!error.suggestion.empty()) {
-        AURORA_LOG_WARN("cli-demo", "hint: ", error.suggestion);
+    AURORA_LOG_ERROR("cli-demo", error.code(), ": ", error.message);
+    if (!error.hint().empty()) {
+        AURORA_LOG_WARN("cli-demo", "hint: ", error.hint());
     }
     AURORA_LOG_INFO("cli-demo", "payload: ", error.to_json());
 }

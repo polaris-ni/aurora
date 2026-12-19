@@ -12,6 +12,10 @@
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
 
+namespace aurora::test_cases::itest_shadow {
+
+namespace {
+
 using au::Color;
 using au::Json;
 using au::Modifier;
@@ -23,7 +27,7 @@ using au::ShadowNode;
 using au::Size;
 using au::Text;
 
-namespace aurora::test_cases::itest_shadow {
+}  // namespace
 using aurora::testing::require_child;
 using aurora::testing::require_field;
 

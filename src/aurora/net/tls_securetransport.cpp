@@ -47,7 +47,9 @@
 //     链接）。曾考虑的 `SecTransform` + `kSecDigestSHA2` 已被文档判死（"SecTransform is no longer
 //     supported"），故不用。
 
-#ifdef AURORA_ENABLE_NET_TLS_SECURE_TRANSPORT
+#include "aurora/core/platform.h"  // NOLINT 门控平台宏来源：纯宏头，零 include
+
+#if defined(AURORA_ENABLE_NET_TLS_SYSTEM) && defined(AURORA_PLATFORM_MACOS)
 
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -88,6 +90,9 @@ constexpr std::size_t AURORA_MAX_ALPN_PROTOCOL_ID_BYTES = 255;  ///< RFC 7301 �
 /// DER 通用标签（X.680 标签号；本层只用得到这些）。
 constexpr std::uint8_t AURORA_TAG_SEQUENCE = 0x30;
 constexpr std::uint8_t AURORA_TAG_OID = 0x06;
+constexpr std::uint8_t AURORA_TAG_INTEGER = 0x02;
+constexpr std::uint8_t AURORA_TAG_OCTET_STRING = 0x04;
+constexpr std::uint8_t AURORA_TAG_CONTEXT_0 = 0xA0;
 constexpr std::uint8_t AURORA_TAG_UTC_TIME = 0x17;
 constexpr std::uint8_t AURORA_TAG_GENERALIZED_TIME = 0x18;
 constexpr std::uint8_t AURORA_TAG_UNIVERSAL_STRING = 0x1C;
@@ -98,7 +103,7 @@ auto tls_error(ErrorCode code, std::string text) -> Error {
     // 渲染会把「哪一项不对」整段丢掉，而这类错误里调用方唯一需要的就是那一段（tls_backend.cpp 的
     // make_invalid 记录了同一处取舍）。故该码按覆盖 message 构造，其余码仍走模板。
     if (code == ErrorCode::GeneralInvalidArgument) {
-        return make_error(code, text);
+        return make_error_raw(code, text);
     }
     return make_error(code, ErrorParams{{"detail", std::move(text)}});
 }
@@ -108,7 +113,7 @@ auto tls_error(ErrorCode code, std::string text) -> Error {
 /// 为什么只带数字而不带符号名：SecureTransport 的结果码有百余个，符号名要再引一张表，而现场需要的只是
 /// 「哪一次调用的哪个码」这一枚可对账的标识；数值也正是 Apple 文档与 bug 报告里用来指认结果码的形态。
 auto hex_status(OSStatus status) -> std::string {
-    char buffer[16] = {};
+    char buffer[32] = {};
     std::snprintf(buffer, sizeof(buffer), "0x%08lx", static_cast<unsigned long>(status));
     return {buffer};
 }
@@ -491,6 +496,352 @@ struct DerElement {
     return text;
 }
 
+// ---- PEM 客户端私钥与身份装配（mTLS）----
+
+/// PEM 私钥块形态：PKCS#8、PKCS#1、SEC1 三种未加密形态，加密块与「找不到」各占一档。
+enum class PemKeyForm : std::uint8_t {
+    Missing,
+    Pkcs8,
+    RsaPkcs1,
+    EcSec1,
+    Encrypted,
+};
+
+struct PemKeyBlock {
+    PemKeyForm form = PemKeyForm::Missing;
+    std::vector<std::uint8_t> der;
+};
+
+/// 从 PEM 文本里挑出第一枚私钥块（`CERTIFICATE` 块直接跳过）；加密块保留形态但不解码正文。
+[[nodiscard]] auto find_pem_private_key(std::string_view pem) -> PemKeyBlock {
+    constexpr std::string_view prefix = "-----BEGIN ";
+    for (std::size_t cursor = 0; cursor < pem.size();) {
+        const auto start = pem.find(prefix, cursor);
+        if (start == std::string_view::npos) {
+            break;
+        }
+        const auto label_start = start + prefix.size();
+        const auto label_end = pem.find("-----", label_start);
+        if (label_end == std::string_view::npos) {
+            break;
+        }
+        const auto label = pem.substr(label_start, label_end - label_start);
+        const auto body_start = label_end + 5U;
+        PemKeyForm form = PemKeyForm::Missing;
+        if (label == "PRIVATE KEY") {
+            form = PemKeyForm::Pkcs8;
+        } else if (label == "RSA PRIVATE KEY") {
+            form = PemKeyForm::RsaPkcs1;
+        } else if (label == "EC PRIVATE KEY") {
+            form = PemKeyForm::EcSec1;
+        } else if (label == "ENCRYPTED PRIVATE KEY") {
+            form = PemKeyForm::Encrypted;
+        }
+        cursor = body_start;
+        if (form == PemKeyForm::Missing) {
+            continue;
+        }
+        PemKeyBlock block;
+        block.form = form;
+        if (form == PemKeyForm::Encrypted) {
+            return block;
+        }
+        const std::string footer = "-----END " + std::string{label} + "-----";
+        const auto stop = pem.find(footer, body_start);
+        if (stop == std::string_view::npos) {
+            return PemKeyBlock{};
+        }
+        block.der = from_base64(pem.substr(body_start, stop - body_start));
+        return block;
+    }
+    return PemKeyBlock{};
+}
+
+/// 读 DER 顶层 SEQUENCE 并要求整段恰好用完；返回子元素列表。
+[[nodiscard]] auto der_root_sequence(std::span<const std::uint8_t> der) -> std::optional<std::vector<DerElement>> {
+    std::size_t offset = 0;
+    const auto root = der_read(der, offset);
+    if (!root || root->tag != AURORA_TAG_SEQUENCE || offset != der.size()) {
+        return std::nullopt;
+    }
+    return der_children(root->value);
+}
+
+struct EcPrivateParts {
+    std::span<const std::uint8_t> scalar;  ///< 私钥标量，指向输入 DER 内部，调用期输入必须存活
+    std::string curve_oid;  ///< `[0] parameters` 里的命名曲线 OID（缺省为空）
+};
+
+/// SEC1 `ECPrivateKey` → 标量 + 可选命名曲线 OID（RFC 5915）。
+[[nodiscard]] auto parse_sec1_ec_key(std::span<const std::uint8_t> der) -> std::optional<EcPrivateParts> {
+    const auto children = der_root_sequence(der);
+    if (!children || children->size() < 2U) {
+        return std::nullopt;
+    }
+    if ((*children)[0].tag != AURORA_TAG_INTEGER || (*children)[1].tag != AURORA_TAG_OCTET_STRING) {
+        return std::nullopt;
+    }
+    EcPrivateParts parts;
+    parts.scalar = (*children)[1].value;
+    for (std::size_t index = 2U; index < children->size(); ++index) {
+        const auto &child = (*children)[index];
+        if (child.tag != AURORA_TAG_CONTEXT_0) {
+            continue;
+        }
+        std::size_t offset = 0;
+        const auto curve = der_read(child.value, offset);
+        if (!curve || curve->tag != AURORA_TAG_OID || offset != child.value.size()) {
+            return std::nullopt;
+        }
+        parts.curve_oid = der_oid_text(curve->value);
+        break;
+    }
+    return parts;
+}
+
+/// 命名曲线 OID → 密钥位数；本腿只接 `SecKeyCreateWithData` 认得的 NIST 三档。
+[[nodiscard]] auto ec_curve_key_bits(std::string_view oid) -> int {
+    if (oid == "1.2.840.10045.3.1.7") {
+        return 256;  // prime256v1 / secp256r1
+    }
+    if (oid == "1.3.132.0.34") {
+        return 384;  // secp384r1
+    }
+    if (oid == "1.3.132.0.35") {
+        return 521;  // secp521r1
+    }
+    return 0;
+}
+
+/// 消费一枚 CFError 并转成可嵌进错误消息的文本（传 nullptr 回空串）。
+[[nodiscard]] auto consume_cf_error(CFErrorRef error) -> std::string {
+    if (error == nullptr) {
+        return {};
+    }
+    const CfReleaser guard{error};
+    return describe_cferror(error);
+}
+
+/// PKCS#1 RSAPrivateKey DER → `SecKeyRef`（Create 规则，失败回 nullptr 并带出 CFError）。
+[[nodiscard]] auto create_rsa_private_key(std::span<const std::uint8_t> der, CFErrorRef *error) -> SecKeyRef {
+    const CFDataRef data = ::CFDataCreate(kCFAllocatorDefault, der.data(), static_cast<CFIndex>(der.size()));
+    if (data == nullptr) {
+        return nullptr;
+    }
+    const CfReleaser data_guard{data};
+    const void *keys[] = {kSecAttrKeyType, kSecAttrKeyClass};
+    const void *values[] = {kSecAttrKeyTypeRSA, kSecAttrKeyClassPrivate};
+    const CFDictionaryRef attributes = ::CFDictionaryCreate(
+        kCFAllocatorDefault, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (attributes == nullptr) {
+        return nullptr;
+    }
+    const CfReleaser attributes_guard{attributes};
+    return ::SecKeyCreateWithData(data, attributes, error);
+}
+
+/// EC 私钥标量 → `SecKeyRef`（X9.63 形态：标量左补零到曲线宽度）。
+[[nodiscard]] auto create_ec_private_key(std::span<const std::uint8_t> scalar, int bits, CFErrorRef *error)
+    -> SecKeyRef {
+    const auto width = (static_cast<std::size_t>(bits) + 7U) / 8U;
+    if (scalar.empty() || scalar.size() > width) {
+        return nullptr;
+    }
+    std::vector<std::uint8_t> padded(width, std::uint8_t{0});
+    std::copy(scalar.begin(), scalar.end(), padded.begin() + static_cast<std::ptrdiff_t>(width - scalar.size()));
+    const CFDataRef data = ::CFDataCreate(kCFAllocatorDefault, padded.data(), static_cast<CFIndex>(padded.size()));
+    if (data == nullptr) {
+        return nullptr;
+    }
+    const CfReleaser data_guard{data};
+    int size_bits = bits;
+    const CFNumberRef size = ::CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &size_bits);
+    if (size == nullptr) {
+        return nullptr;
+    }
+    const CfReleaser size_guard{size};
+    const void *keys[] = {kSecAttrKeyType, kSecAttrKeyClass, kSecAttrKeySizeInBits};
+    const void *values[] = {kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeyClassPrivate, size};
+    const CFDictionaryRef attributes = ::CFDictionaryCreate(
+        kCFAllocatorDefault, keys, values, 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (attributes == nullptr) {
+        return nullptr;
+    }
+    const CfReleaser attributes_guard{attributes};
+    return ::SecKeyCreateWithData(data, attributes, error);
+}
+
+/// PEM 私钥块 → `SecKeyRef`。失败一律 `general-invalid-argument`，消息钉住是哪一步读不开。
+[[nodiscard]] auto load_pem_private_key(const PemKeyBlock &block) -> Result<SecKeyRef> {
+    if (block.form == PemKeyForm::Encrypted) {
+        return tls_error(ErrorCode::GeneralInvalidArgument,
+                         "client private key is encrypted; decrypt it first or pass client_identity as PKCS#12");
+    }
+    if (block.form == PemKeyForm::Missing) {
+        return tls_error(ErrorCode::GeneralInvalidArgument, "client private key holds no usable PEM private key block");
+    }
+    if (block.der.empty()) {
+        return tls_error(ErrorCode::GeneralInvalidArgument, "client private key PEM body is not valid base64");
+    }
+
+    CFErrorRef cf_error = nullptr;
+    SecKeyRef key = nullptr;
+    if (block.form == PemKeyForm::RsaPkcs1) {
+        if (!der_root_sequence(block.der)) {
+            return tls_error(ErrorCode::GeneralInvalidArgument,
+                             "client private key is not a decodable PKCS#1 structure");
+        }
+        key = create_rsa_private_key(block.der, &cf_error);
+    } else if (block.form == PemKeyForm::EcSec1) {
+        const auto parts = parse_sec1_ec_key(block.der);
+        if (!parts) {
+            return tls_error(ErrorCode::GeneralInvalidArgument, "client private key is not a decodable SEC1 structure");
+        }
+        const int bits = ec_curve_key_bits(parts->curve_oid);
+        if (bits == 0) {
+            return tls_error(ErrorCode::GeneralInvalidArgument,
+                             "client private key names no elliptic curve supported by this leg");
+        }
+        key = create_ec_private_key(parts->scalar, bits, &cf_error);
+    } else {
+        const auto children = der_root_sequence(block.der);
+        if (!children || children->size() < 3U || (*children)[0].tag != AURORA_TAG_INTEGER ||
+            (*children)[1].tag != AURORA_TAG_SEQUENCE || (*children)[2].tag != AURORA_TAG_OCTET_STRING) {
+            return tls_error(ErrorCode::GeneralInvalidArgument,
+                             "client private key is not a decodable PKCS#8 structure");
+        }
+        const auto algorithm = der_children((*children)[1].value);
+        if (!algorithm || algorithm->empty() || (*algorithm)[0].tag != AURORA_TAG_OID) {
+            return tls_error(ErrorCode::GeneralInvalidArgument, "client private key algorithm identifier is malformed");
+        }
+        const std::string algorithm_oid = der_oid_text((*algorithm)[0].value);
+        const auto key_bytes = (*children)[2].value;
+        if (algorithm_oid == "1.2.840.113549.1.1.1") {
+            key = create_rsa_private_key(key_bytes, &cf_error);
+        } else if (algorithm_oid == "1.2.840.10045.2.1") {
+            const auto inner = parse_sec1_ec_key(key_bytes);
+            if (!inner) {
+                return tls_error(ErrorCode::GeneralInvalidArgument,
+                                 "client private key is not a decodable SEC1 EC private key");
+            }
+            std::string curve_oid = inner->curve_oid;
+            if (curve_oid.empty() && algorithm->size() >= 2U && (*algorithm)[1].tag == AURORA_TAG_OID) {
+                curve_oid = der_oid_text((*algorithm)[1].value);
+            }
+            const int bits = ec_curve_key_bits(curve_oid);
+            if (bits == 0) {
+                return tls_error(ErrorCode::GeneralInvalidArgument,
+                                 "client private key names no elliptic curve supported by this leg");
+            }
+            key = create_ec_private_key(inner->scalar, bits, &cf_error);
+        } else {
+            return tls_error(ErrorCode::GeneralInvalidArgument,
+                             "client private key algorithm is not supported by this leg: " + algorithm_oid);
+        }
+    }
+
+    const std::string detail = consume_cf_error(cf_error);
+    if (key == nullptr) {
+        return tls_error(ErrorCode::GeneralInvalidArgument,
+                         "client private key cannot be represented by Security.framework" + detail);
+    }
+    return key;
+}
+
+/// PEM 证书链 + PEM 私钥 → `[SecIdentityRef, 中间证书...]`（Create 规则：调用方释放数组）。
+[[nodiscard]] auto build_pem_identity_chain(const TlsContext &context) -> Result<CFArrayRef> {
+    const std::string empty;
+    const std::string &certificate_pem =
+        context.client_certificate_pem.has_value() ? *context.client_certificate_pem : empty;
+    const std::string &private_key_pem =
+        context.client_private_key_pem.has_value() ? *context.client_private_key_pem : empty;
+    const auto certificate_blocks = pem_blocks(certificate_pem);
+    if (certificate_blocks.empty()) {
+        return tls_error(ErrorCode::GeneralInvalidArgument,
+                         "client certificate chain holds no usable X.509 certificate block");
+    }
+    const auto key_block = find_pem_private_key(private_key_pem);
+    auto loaded_key = load_pem_private_key(key_block);
+    if (!loaded_key) {
+        return loaded_key.error();
+    }
+    const CfReleaser private_key_guard{loaded_key.value()};
+
+    const CFDataRef leaf_data = ::CFDataCreate(kCFAllocatorDefault, certificate_blocks[0].data(),
+                                               static_cast<CFIndex>(certificate_blocks[0].size()));
+    if (leaf_data == nullptr) {
+        return tls_error(ErrorCode::GeneralInvalidArgument, "client certificate cannot be buffered");
+    }
+    const CfReleaser leaf_data_guard{leaf_data};
+    const SecCertificateRef leaf = ::SecCertificateCreateWithData(kCFAllocatorDefault, leaf_data);
+    if (leaf == nullptr) {
+        return tls_error(ErrorCode::GeneralInvalidArgument, "client certificate is not a decodable X.509 certificate");
+    }
+    const CfReleaser leaf_guard{leaf};
+
+    // 配对校验：证书公钥与私钥导出的公钥必须逐字节一致（RSA 皆为 PKCS#1，EC 皆为 X9.63 `04||X||Y`）。
+    const SecKeyRef certificate_key = ::SecCertificateCopyKey(leaf);
+    if (certificate_key == nullptr) {
+        return tls_error(ErrorCode::GeneralInvalidArgument,
+                         "client private key does not match the client certificate (certificate has no usable key)");
+    }
+    const CfReleaser certificate_key_guard{certificate_key};
+    const SecKeyRef private_public_key = ::SecKeyCopyPublicKey(loaded_key.value());
+    if (private_public_key == nullptr) {
+        return tls_error(ErrorCode::GeneralInvalidArgument,
+                         "client private key does not match the client certificate (key exposes no public key)");
+    }
+    const CfReleaser private_public_key_guard{private_public_key};
+    const CFDataRef certificate_public_bytes = ::SecKeyCopyExternalRepresentation(certificate_key, nullptr);
+    const CFDataRef key_public_bytes = ::SecKeyCopyExternalRepresentation(private_public_key, nullptr);
+    if (certificate_public_bytes == nullptr || key_public_bytes == nullptr) {
+        if (certificate_public_bytes != nullptr) {
+            ::CFRelease(certificate_public_bytes);
+        }
+        if (key_public_bytes != nullptr) {
+            ::CFRelease(key_public_bytes);
+        }
+        return tls_error(ErrorCode::GeneralInvalidArgument,
+                         "client private key does not match the client certificate (public key unavailable)");
+    }
+    const CfReleaser certificate_public_guard{certificate_public_bytes};
+    const CfReleaser key_public_guard{key_public_bytes};
+    if (::CFEqual(certificate_public_bytes, key_public_bytes) == 0) {
+        return tls_error(ErrorCode::GeneralInvalidArgument, "client private key does not match the client certificate");
+    }
+
+    const SecIdentityRef identity = ::SecIdentityCreate(kCFAllocatorDefault, leaf, loaded_key.value());
+    if (identity == nullptr) {
+        return tls_error(ErrorCode::GeneralInvalidArgument,
+                         "client PEM identity cannot be assembled by Security.framework");
+    }
+    const CfReleaser identity_guard{identity};
+    const CFMutableArrayRef chain = ::CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
+    if (chain == nullptr) {
+        return tls_error(ErrorCode::NetTlsEngineUnavailable, "cannot allocate the client certificate array");
+    }
+    ::CFArrayAppendValue(chain, identity);
+    for (std::size_t index = 1U; index < certificate_blocks.size(); ++index) {
+        const CFDataRef data = ::CFDataCreate(kCFAllocatorDefault, certificate_blocks[index].data(),
+                                              static_cast<CFIndex>(certificate_blocks[index].size()));
+        if (data == nullptr) {
+            ::CFRelease(chain);
+            return tls_error(ErrorCode::GeneralInvalidArgument, "client certificate cannot be buffered");
+        }
+        const CfReleaser data_guard{data};
+        const SecCertificateRef certificate = ::SecCertificateCreateWithData(kCFAllocatorDefault, data);
+        if (certificate == nullptr) {
+            ::CFRelease(chain);
+            return tls_error(ErrorCode::GeneralInvalidArgument,
+                             "client certificate chain holds a block that is not a decodable X.509 certificate");
+        }
+        ::CFArrayAppendValue(chain, certificate);
+        ::CFRelease(certificate);
+    }
+    const CFArrayRef result = chain;
+    return result;
+}
+
 /// 属性类型 OID → 简名（RFC 5280 表 1 里常见的几枚）；未知名即回点分 OID 本身。
 [[nodiscard]] auto attribute_type_name(std::string_view oid) -> std::string {
     if (oid == "2.5.4.3") {
@@ -821,14 +1172,6 @@ class SecureTransportBackend final : public TlsBackend {
 
 auto SecureTransportBackend::create(const TlsContext &context, std::string_view server_name)
     -> Result<std::unique_ptr<SecureTransportBackend>> {
-    // PEM 形态的客户端身份在本腿没有通路：`SSLSetCertificate` 要的是 `SecIdentityRef`，而它只能由钥匙串
-    // 或 PKCS#12 导入得到。此处落显式失败（`net-platform-unavailable`，口径见 `net/tls.h` 的支持腿说明），
-    // 而不是收下字段再静默不带证书——静默会让调用方以为 mTLS 已生效，而现场只是对端拒绝了握手。
-    if (context.client_certificate_pem || context.client_private_key_pem) {
-        return tls_error(ErrorCode::NetPlatformUnavailable,
-                         "this platform's TLS engine cannot install a PEM client identity; give "
-                         "client_identity as a PKCS#12 archive on this leg");
-    }
     std::unique_ptr<SecureTransportBackend> backend{new SecureTransportBackend()};
     backend->host_display_ = std::string{server_name};
     backend->insecure_ = context.allow_insecure_certificate;
@@ -928,9 +1271,20 @@ auto SecureTransportBackend::create(const TlsContext &context, std::string_view 
         backend->anchors_ = static_cast<CFArrayRef>(::CFRetain(anchors));
     }
 
-    // 客户端身份（mTLS）：PKCS#12 就地导入（不落钥匙串），取 item 0 的 `SecIdentityRef` 装进数组交给
-    // `SSLSetCertificate`——文档要求数组第 0 位必须是身份，且必须在 `SSLHandshake` 之前设好。
-    if (context.client_identity) {
+    // 客户端身份（mTLS）：PEM 形态先由 Security.framework 就地装配（`SecIdentityCreate`，不落钥匙串），
+    // 再交给 `SSLSetCertificate`——文档要求数组第 0 位必须是身份，且必须在 `SSLHandshake` 之前设好。
+    if (context.client_certificate_pem) {
+        const auto pem_chain = build_pem_identity_chain(context);
+        if (!pem_chain) {
+            return pem_chain.error();
+        }
+        const CfReleaser chain_guard{pem_chain.value()};
+        if (const auto status = ::SSLSetCertificate(backend->context_, pem_chain.value()); status != noErr) {
+            return status_error(status, "tls client identity");
+        }
+        backend->certificate_refs_ = static_cast<CFArrayRef>(::CFRetain(pem_chain.value()));
+    } else if (context.client_identity) {
+        // PKCS#12 就地导入（不落钥匙串），取 item 0 的 `SecIdentityRef` 装进数组交给 `SSLSetCertificate`。
         // ⚠️ `CFDataCreate` 形参是 `const UInt8 *`，而 `std::string::data()` 是 `const char *`——两端无关
         // 类型只能 reinterpret_cast（同 `der_time_text`，经 `const void *` 中转触 casting-through-void）。
         // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -1075,18 +1429,16 @@ auto SecureTransportBackend::verify_peer_trust() -> Result<void> {
     // 其他腿可行的口径在这里必然落在不可用的链上。故把对端叶子自己登记为唯一信任锚：评估因此得出
     // 「可信」结论，链对象随之可用，pin 摘要才拿得到（危险开关不豁免 pin 判定，公共面口径见
     // utest_net_tls 的 pin_mismatch_rejects_a_trusted_peer_and_insecure_switch_does_not_mask_it）。
-    if (insecure_) {
-        if (::SecTrustGetCertificateCount(trust) > 0) {
-            const SecCertificateRef leaf = ::SecTrustGetCertificateAtIndex(trust, 0);  // Get 规则：不拥有
-            if (leaf != nullptr) {
-                const void *values[] = {leaf};
-                const CFArrayRef anchors = ::CFArrayCreate(nullptr, values, 1, &kCFTypeArrayCallBacks);
-                if (anchors != nullptr) {
-                    ::SecTrustSetAnchorCertificates(trust, anchors);
-                    ::SecTrustSetAnchorCertificatesOnly(
-                        trust, static_cast<Boolean>(true));  // 只认这一张：即「信任对端」的语义
-                    ::CFRelease(anchors);
-                }
+    if (insecure_ && ::SecTrustGetCertificateCount(trust) > 0) {
+        const SecCertificateRef leaf = ::SecTrustGetCertificateAtIndex(trust, 0);  // Get 规则：不拥有
+        if (leaf != nullptr) {
+            const void *values[] = {leaf};
+            const CFArrayRef anchors = ::CFArrayCreate(nullptr, values, 1, &kCFTypeArrayCallBacks);
+            if (anchors != nullptr) {
+                ::SecTrustSetAnchorCertificates(trust, anchors);
+                ::SecTrustSetAnchorCertificatesOnly(trust,
+                                                    static_cast<Boolean>(true));  // 只认这一张：即「信任对端」的语义
+                ::CFRelease(anchors);
             }
         }
     }
@@ -1386,4 +1738,4 @@ auto make_tls_backend_securetransport(const TlsContext &context, std::string_vie
 
 #pragma GCC diagnostic pop
 
-#endif  // AURORA_ENABLE_NET_TLS_SECURE_TRANSPORT
+#endif  // AURORA_ENABLE_NET_TLS_SYSTEM && AURORA_PLATFORM_MACOS

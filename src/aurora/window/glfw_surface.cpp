@@ -17,6 +17,7 @@
 // `macro-usage` 建议换 constexpr，但 GLFW 判的是「该宏是否已定义」，常量无法满足，故同厂商命名
 // 一并豁免。
 #define GL_SILENCE_DEPRECATION 1  // NOLINT(*-identifier-naming,*-macro-usage)
+#include <CoreGraphics/CoreGraphics.h>
 #include <OpenGL/gl.h>
 #else
 #include <GL/gl.h>
@@ -68,11 +69,8 @@
 #ifdef AURORA_PLATFORM_WINDOWS
 #include "aurora/window/win32_capture.h"
 #endif
-#include "aurora/window/window_state.h"
-
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
 #include "aurora/render/rhi/gpu_gl_rhi.h"
-#endif
+#include "aurora/window/window_state.h"
 
 namespace aurora {
 
@@ -116,11 +114,31 @@ auto glfw_live_surfaces() -> int & {
     return count;
 }
 
+/// @brief macOS 当前会话是否有可用的主显示器。
+///
+/// 无人值守 / 无 WindowServer 的 macOS CI 会话里，GLFW 的 AppKit 初始化或建窗可能在
+/// 窗口服务器握手处无限阻塞（实测 `backends (macos-appkit-glfw)` 的 GL golden 用例因此
+/// 卡死至作业超时）。没有主显示器即没有可建窗的图形会话，提前按无显示环境失败返回。
+[[nodiscard]] auto macos_display_session_available() -> bool {
+#ifdef AURORA_PLATFORM_MACOS
+    const CGDirectDisplayID main_display = CGMainDisplayID();
+    if (main_display == 0U) {
+        return false;
+    }
+    const CGRect bounds = CGDisplayBounds(main_display);
+    return bounds.size.width > 0.0 && bounds.size.height > 0.0;
+#else
+    return true;
+#endif
+}
+
 /// @brief 取得一个 GLFW 使用期：计数由 0 起跳时才真正 `glfwInit`。
 /// @throw std::runtime_error GLFW 初始化失败（无显示环境 / 无可用 GL 驱动）。
 auto glfw_acquire() -> void {
-    if (glfw_live_surfaces() == 0 && glfwInit() == 0) {
-        throw std::runtime_error("GlfwSurface: glfwInit failed");
+    if (glfw_live_surfaces() == 0) {
+        if (!macos_display_session_available() || glfwInit() == 0) {
+            throw std::runtime_error("GlfwSurface: glfwInit failed");
+        }
     }
     ++glfw_live_surfaces();
 }
@@ -171,7 +189,6 @@ struct GlfwSurface::Impl {
     int tex_w = 0;
     int tex_h = 0;
 
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
     // ---- GPU 栅格（DisplayList → OpenGL 3.3 core 批渲染；非空 = GPU 模式生效）----
     // 初始化失败（函数表缺项/着色器链接失败/上下文过老）即置空回退软件纹理路径。
     std::unique_ptr<rhi::GpuGlRhi> gpu;
@@ -179,7 +196,6 @@ struct GlfwSurface::Impl {
     /// Release 恒空。mutable：data() 为 const 而读回时机由访问触发。
     mutable std::vector<std::uint8_t> gpu_readback;
     mutable bool gpu_readback_fresh = false;
-#endif
 
     WindowStateHandler window_state_handler;
     WindowModeHandler window_mode_handler;
@@ -227,7 +243,6 @@ struct GlfwSurface::Impl {
     auto wait_events(double timeout_ms) const -> void;
     static auto request_wake() -> void { glfwPostEmptyEvent(); }
     [[nodiscard]] auto data() const -> const std::uint8_t * {
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
         if (gpu != nullptr) {
             // GPU 模式：像素在显存，经 DEBUG 抓帧缓存读回；懒读回——本帧首次访问才执行
             // （present 置失效），无消费者时零全屏 GPU→CPU 读回停顿。Release 恒空 → nullptr。
@@ -240,17 +255,10 @@ struct GlfwSurface::Impl {
             return nullptr;
 #endif
         }
-#endif
         return painter_impl.data();
     }
     [[nodiscard]] auto frame_count() const -> int { return frame; }
-    [[nodiscard]] auto gpu_backend() const -> rhi::RhiFrameSink * {
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
-        return gpu.get();
-#else
-        return nullptr;
-#endif
-    }
+    [[nodiscard]] auto gpu_backend() const -> rhi::RhiFrameSink * { return gpu.get(); }
 
     auto ensure_gl_objects() -> void;
     auto upload_and_draw() -> void;
@@ -300,16 +308,7 @@ struct GlfwSurface::Impl {
 GlfwSurface::Impl::Impl(const Config &cfg) {
     // 进程级引用计数：首个窗口初始化 GLFW（失败即抛，不计入存活数）。
     glfw_acquire();
-    bool want_gpu = false;
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
-    want_gpu = cfg.render_mode == RenderMode::HardwareGL;
-#else
-    if (cfg.render_mode == RenderMode::HardwareGL) {
-        AURORA_LOG_WARN("gpu-gl",
-                        "HardwareGL render mode requested but built without"
-                        " AURORA_ENABLE_GLFW_GPU_GL; using software texture path");
-    }
-#endif
+    bool want_gpu = cfg.render_mode == RenderMode::HardwareGL;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, cfg.gl_major);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, cfg.gl_minor);
     // GPU 模式请求 core profile（GLSL 管线需要；软件模式维持兼容剖面走 1.1 立即模式）。
@@ -347,9 +346,7 @@ GlfwSurface::Impl::Impl(const Config &cfg) {
     if (window == nullptr && want_gpu) {
         // core profile 创建失败（驱动过老/远程桌面/虚拟机等）：降级软件模式重建窗口，不整体失败。
         AURORA_LOG_INFO("gpu-gl", "core-profile window creation failed; retrying with software compat profile");
-        // 本行在 AURORA_ENABLE_GLFW_GPU_GL 关闭的配置下看似死存储（其后续唯一读点在 #ifdef 内），
-        // 但它是降级路径对 want_gpu 的如实更新：GPU_GL 开启时该读点决定要不要装载 GL 函数表，删不得。
-        // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): 死存储只在 GPU_GL=OFF 配置下成立，开启后读点要用它
+        // 降级路径如实更新 want_gpu：后续读点据此决定是否装载 GL 函数表，删不得。
         want_gpu = false;
         glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_COMPAT_PROFILE);
         window = glfwCreateWindow(create_w, create_h, cfg.title.c_str(), nullptr, nullptr);
@@ -362,7 +359,6 @@ GlfwSurface::Impl::Impl(const Config &cfg) {
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);  // 启用 VSync（帧循环调度，见 specification/06-app-platform.md §3.1）
 
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
     if (want_gpu) {
         // 装载 GL 3.3 core 函数表（经 glfwGetProcAddress）并初始化 GPU 栅格后端；
         // 失败（函数表缺项/着色器链接失败/GL 错误）→ gpu 置空，软件纹理路径兜底。
@@ -376,7 +372,6 @@ GlfwSurface::Impl::Impl(const Config &cfg) {
             gpu.reset();
         }
     }
-#endif
 
     // 转发 GLFW 回调到本实例（ARCHITECTURE.md §3.1 事件来源）。用户指针存 Impl*，回调据此取回。
     glfwSetWindowUserPointer(window, this);
@@ -605,10 +600,7 @@ auto GlfwSurface::Impl::begin_frame(int width, int height) -> Result<bool> {
 
     // 默认帧缓冲清屏仅软件路径需要（立即模式全屏 quad 不覆盖区外的边角）；
     // GPU 路径 end_frame 整帧 blit 覆盖默认帧缓冲，清屏纯冗余。
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
-    if (gpu == nullptr)
-#endif
-    {
+    if (gpu == nullptr) {
         glViewport(0, 0, fb_w, fb_h);
         glClearColor(0.961F, 0.961F, 0.969F, 1.0F);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -617,7 +609,6 @@ auto GlfwSurface::Impl::begin_frame(int width, int height) -> Result<bool> {
 }
 
 auto GlfwSurface::Impl::present() -> Result<bool> {
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
     if (gpu != nullptr) {
         // GPU 路径：栅格已在 GpuGlRhi::end_frame 内完成（blit 至默认帧缓冲），跳过 CPU 上传直接 swap。
         // 抓帧缓存置失效：data() 下次访问时懒读回（未访问即零 GPU→CPU 读回成本）。
@@ -626,7 +617,6 @@ auto GlfwSurface::Impl::present() -> Result<bool> {
         ++frame;
         return Result<bool>{true};
     }
-#endif
     upload_and_draw();
     glfwSwapBuffers(window);
     ++frame;
@@ -764,8 +754,25 @@ auto GlfwSurface::Impl::on_char(GLFWwindow *w, unsigned int codepoint) -> void {
 }
 
 auto GlfwSurface::Impl::on_window_size(GLFWwindow *w, int /*width*/, int /*height*/) -> void {  // NOLINT
-    // 实际尺寸在 beginFrame 中读取并应用；此处仅确保事件被消费。
-    (void)w;
+    auto *self = static_cast<Impl *>(glfwGetWindowUserPointer(w));
+    if (self == nullptr) {
+        return;
+    }
+    // 帧缓冲物理像素是真值源，与 begin_frame 同一口径：回调参数虽在多数平台也是物理像素，
+    // 但重读帧缓冲可避开平台间 window-size 单位差异（Retina 上的 point/pixel）。
+    // 逻辑尺寸在此同步，evaluate_dirty_plan 才能在下一帧看出 size_changed 并走重排重绘——
+    // 若只等 begin_frame 更新，idle 帧跳过 begin_frame，尺寸缓存永不刷新（idle 死锁）。
+    int fb_w = 0;
+    int fb_h = 0;
+    glfwGetFramebufferSize(w, &fb_w, &fb_h);
+    if (fb_w <= 0 || fb_h <= 0) {
+        return;  // 最小化等尺寸不可得：保留上次有效缓存，begin_frame 有入参兜底。
+    }
+    const Size want{.width = static_cast<float>(detail::glfw_dp_from_px(fb_w, self->scale)),
+                    .height = static_cast<float>(detail::glfw_dp_from_px(fb_h, self->scale))};
+    if (want.width != self->logical_size.width || want.height != self->logical_size.height) {
+        self->logical_size = want;
+    }
 }
 
 auto GlfwSurface::Impl::on_content_scale(GLFWwindow *w, float xscale, float /*yscale*/) -> void {
@@ -835,6 +842,45 @@ auto GlfwSurface::set_window_state_handler(WindowStateHandler h) -> void {
     pimpl_->window_state_handler = std::move(h);
 }
 auto GlfwSurface::set_window_mode_handler(WindowModeHandler h) -> void { pimpl_->window_mode_handler = std::move(h); }
+
+auto GlfwSurface::set_visible(bool on) -> void {
+    GLFWwindow *window = pimpl_ != nullptr ? pimpl_->window : nullptr;
+    if (window == nullptr) {
+        return;
+    }
+    // 幂等先读 GLFW 实值：重复的 show/hide 会引来无谓的重绘与焦点事件。
+    if (glfwGetWindowAttrib(window, GLFW_VISIBLE) == (on ? GLFW_TRUE : GLFW_FALSE)) {
+        return;
+    }
+    if (on) {
+        glfwShowWindow(window);
+    } else {
+        glfwHideWindow(window);
+    }
+}
+
+auto GlfwSurface::is_visible() const -> bool {
+    GLFWwindow *window = pimpl_ != nullptr ? pimpl_->window : nullptr;
+    return window != nullptr && glfwGetWindowAttrib(window, GLFW_VISIBLE) == GLFW_TRUE;
+}
+
+auto GlfwSurface::set_always_on_top(bool on) -> void {
+    GLFWwindow *window = pimpl_ != nullptr ? pimpl_->window : nullptr;
+    if (window == nullptr) {
+        return;
+    }
+    const int target = on ? GLFW_TRUE : GLFW_FALSE;
+    if (glfwGetWindowAttrib(window, GLFW_FLOATING) == target) {
+        return;
+    }
+    // FLOATING 是 window attribute 而非 hint：只对已创建的窗口生效，不改动后续建窗缺省。
+    glfwSetWindowAttrib(window, GLFW_FLOATING, target);
+}
+
+auto GlfwSurface::is_always_on_top() const -> bool {
+    GLFWwindow *window = pimpl_ != nullptr ? pimpl_->window : nullptr;
+    return window != nullptr && glfwGetWindowAttrib(window, GLFW_FLOATING) == GLFW_TRUE;
+}
 
 auto GlfwSurface::set_window_mode(WindowMode m) -> void {
     if (pimpl_ != nullptr) {
@@ -908,6 +954,9 @@ auto GlfwSurface::set_size(Size s) -> void {
     // 窗口会比请求的 dp 小一个 scale 倍（与建窗路径 `glfwCreateWindow` 同一换算）。
     glfwSetWindowSize(pimpl_->window, detail::glfw_px_from_dp(static_cast<int>(std::lround(s.width)), pimpl_->scale),
                       detail::glfw_px_from_dp(static_cast<int>(std::lround(s.height)), pimpl_->scale));
+    // 同步逻辑尺寸缓存：几何恢复在首帧之前下发，若等回调才更新，首帧会按旧尺寸布局。
+    // 回调稍后按帧缓冲物理像素重算，二者同源收敛（同 X11 set_size 口径）。
+    pimpl_->logical_size = s;
 }
 
 [[nodiscard]] auto GlfwSurface::framebuffer_size() const -> Size { return pimpl_->framebuffer_size(); }
@@ -959,7 +1008,8 @@ auto GlfwSurface::capture_window(const std::string &path) -> Result<bool> {
 #if defined(AURORA_PLATFORM_WINDOWS) && defined(AURORA_ENABLE_DEBUG)
     // Windows 上 GLFW 窗口底层是 Win32 HWND，直接复用 PrintWindow 路径抓取含非客户区画面。
     if (pimpl_ == nullptr || pimpl_->window == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: GLFW window not available")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: GLFW window not available")};
     }
     const HWND hwnd = glfwGetWin32Window(pimpl_->window);
     return detail::capture_window_by_hwnd(hwnd, path);
@@ -968,36 +1018,34 @@ auto GlfwSurface::capture_window(const std::string &path) -> Result<bool> {
     // 未定义，故软件路径先重放一次 upload_and_draw（绘向 back buffer，不 swap，画面无感），
     // 再 glFinish + glReadPixels 得到确定内容；GPU 路径走 GpuGlRhi::read_pixels 诊断读回。
     if (pimpl_ == nullptr || pimpl_->window == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: GLFW window not available")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: GLFW window not available")};
     }
     if (pimpl_->frame == 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: no frame presented yet")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: no frame presented yet")};
     }
     int w = 0;
     int h = 0;
     glfwGetFramebufferSize(pimpl_->window, &w, &h);
     if (w <= 0 || h <= 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: zero-size framebuffer")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: zero-size framebuffer")};
     }
     std::vector<std::uint8_t> gl_rows(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
     // glfwGetCurrentContext 返回的是「当前上下文所属窗口」指针（GLFW ABI），据以还原。
     GLFWwindow *prev = glfwGetCurrentContext();
     glfwMakeContextCurrent(pimpl_->window);
-#ifdef AURORA_ENABLE_GLFW_GPU_GL
     if (pimpl_->gpu != nullptr) {
         const bool ok = pimpl_->gpu->read_pixels(gl_rows);
         glfwMakeContextCurrent(prev);
         if (!ok) {
-            return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: GPU readback failed")};
+            return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: GPU readback failed")};
         }
         // read_pixels 以设备尺寸 resize；与当前 framebuffer 不一致 = 末帧后窗口已缩放，拒绝错位出图。
         if (gl_rows.size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U) {
-            return Result<bool>{
-                make_error(ErrorCode::GeneralNotSupported, "capture_window: framebuffer resized since last present")};
+            return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported,
+                                               "capture_window: framebuffer resized since last present")};
         }
-    } else
-#endif
-    {
+    } else {
         pimpl_->upload_and_draw();  // 重放上一帧 → back buffer 内容确定（不 swap，屏幕无变化）
         glFinish();  // 等待绘批落定后读回
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -1017,11 +1065,11 @@ auto GlfwSurface::capture_window(const std::string &path) -> Result<bool> {
     if (write_png(path.c_str(), w, h, rgba.data())) {
         return Result<bool>{true};
     }
-    return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
+    return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
 #else
     (void)path;
     return Result<bool>{
-        make_error(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
 #endif
 }
 

@@ -51,7 +51,7 @@ auto make_detail(ErrorCode code, std::string text) -> Error {
 // 模板渲染等于把「哪一项不对」整段丢掉，而注册表拒绝入参时调用方唯一需要的就是那一段。故按覆盖 message
 // 的重载构造——severity/domain/kind/retryable 仍来自表，只有文本由调用方给全。
 auto make_invalid(std::string_view text) -> Error {
-    return make_error(ErrorCode::GeneralInvalidArgument, std::string{text});
+    return make_error_raw(ErrorCode::GeneralInvalidArgument, std::string{text});
 }
 
 // 一条在案的后端。
@@ -98,10 +98,10 @@ auto install_builtins_locked(Registry &state) -> void {
     [[maybe_unused]] auto add = [&state](std::string_view id, int priority, TlsBackendCreator creator) {
         state.entries.push_back(Entry{.id = std::string{id}, .priority = priority, .create = std::move(creator)});
     };
-#ifdef AURORA_ENABLE_NET_TLS_SCHANNEL
+#if defined(AURORA_ENABLE_NET_TLS_SYSTEM) && defined(AURORA_PLATFORM_WINDOWS)
     add(AURORA_ID_SCHANNEL, AURORA_PRIORITY_SYSTEM, &detail::make_tls_backend_schannel);
 #endif
-#ifdef AURORA_ENABLE_NET_TLS_SECURE_TRANSPORT
+#if defined(AURORA_ENABLE_NET_TLS_SYSTEM) && defined(AURORA_PLATFORM_MACOS)
     add(AURORA_ID_SECURE_TRANSPORT, AURORA_PRIORITY_SYSTEM, &detail::make_tls_backend_securetransport);
 #endif
 #ifdef AURORA_ENABLE_NET_TLS_OPENSSL

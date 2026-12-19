@@ -38,6 +38,9 @@ AURORA_TEST_CASE(macos_surface_type_contract) {
     // 截图同理：漏写即落回基类的 unsupported，macOS 的 OnScreenWindow 截图永远拿不到。
     using CaptureMethod = aurora::Result<bool> (aurora::MacOSSurface::*)(const std::string &);
     static_assert(std::is_same_v<decltype(&aurora::MacOSSurface::capture_window), CaptureMethod>);
+    // 内容视图访问器（WgpuMacOSSurface 的 Metal 装配挂载点）：无窗口壳时按契约返回 nullptr。
+    using ContentViewGetter = void *(aurora::MacOSSurface::*)() const;
+    static_assert(std::is_same_v<decltype(&aurora::MacOSSurface::content_view), ContentViewGetter>);
 #else
     AURORA_TEST_SKIP("macOS backend builds only under AURORA_PLATFORM_MACOS && AURORA_BACKEND_MACOS; not enabled");
 #endif

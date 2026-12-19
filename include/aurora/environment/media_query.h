@@ -8,6 +8,7 @@ namespace aurora {
 
 class Surface;  ///< 前向声明：from_surface 仅按 const 引用取尺寸/缩放因子。
 class BuildContext;  ///< 前向声明：of(ctx) / media_query_of(ctx) 仅按 const 引用读取环境链。
+enum class SurfaceKind : std::uint8_t;  ///< 前向声明：折算只按枚举值分派，不引入 window 头依赖。
 
 /// @brief 屏幕方向（屏幕逻辑尺寸派生）。
 ///
@@ -53,13 +54,16 @@ struct MediaQuery {
     float text_scale_factor = 1.0F;  ///< 系统字体缩放（辅助功能）。
     ScreenOrientation orientation = ScreenOrientation::Portrait;  ///< 由 `screen_size` 派生。
     Size screen_size{};  ///< 物理屏幕的逻辑尺寸（dp）；无 Provider 时为 0。
-    /// @brief 后端类别折算的平台位：只在 Win32 后端填 `Windows`，其余（含 Linux 桌面 + GLFW/X11）
-    /// 恒 `Unknown`。**表的是渲染后端，不是 OS 家族**——要 OS 家族请用 `platform().kind`，
-    /// 按它做平台判断会把 Linux 桌面误判成「未知平台」（风格解算即此判据的来源，见 `Theme::default_style`）。
+    /// @brief 渲染后端折算出的家族位：由 `auto_detect_surface()` 的 `SurfaceKind` 折算（Win32/D3D11→
+    /// `Windows`、X11/Wayland→`Linux`、MacOS→`MacOs`、Wasm→`Web`、GLFW→编译期 OS、Headless→
+    /// `Unknown`）。与 `platform().kind` 的「编译期 OS 直接推断」来源不同，风格解算须用后者（见
+    /// `Theme::default_style`），不得用本栏替 OS 家族判断。
     PlatformKind platform = PlatformKind::Unknown;
-    DeviceKind device = DeviceKind::Unknown;  ///< 编译期常量，非桌面为 Unknown。
+    /// @brief 设备形态：真实桌面窗口后端 + 编译期桌面 OS 得 `Desktop`，Web / Headless 为 `Unknown`。
+    DeviceKind device = DeviceKind::Unknown;
     EdgeInsets padding{};  ///< 安全区（刘海/状态栏）内边距（dp）。
-    bool prefer_reduced_motion = false;  ///< 系统「减弱动效」偏好。
+    /// @brief 减弱动效偏好：从进程级 `current_accessibility_settings()` 读取（由宿主通知链播种）。
+    bool prefer_reduced_motion = false;
 
     /// @brief 便捷构造：仅给定缩放因子（保留其余默认），用于轻量注入。
     /// @param scale 设备像素比（dp → device px）。
@@ -70,9 +74,9 @@ struct MediaQuery {
         return mq;
     }
 
-    /// @brief 从 `Surface` 成型：读取尺寸与缩放因子；Win32 下经 `win32_media_query` 取真实屏幕/减弱动效。
+    /// @brief 从 `Surface` 成型：读取尺寸与缩放因子；Win32 下经 `win32_media_query` 取真实屏幕尺寸。
     /// @param s 源 Surface（提供尺寸、缩放因子与 CSD 装饰内边距）。
-    /// @return 据表面事实成型的 MediaQuery（非 Win32 下 platform/device 为 Unknown）。
+    /// @return 据表面事实成型的 MediaQuery（platform/device 按渲染后端折算，减弱动效取进程级单例）。
     [[nodiscard]] static auto from_surface(const Surface &s) -> MediaQuery;
 
     /// @brief 读取最近祖先 Provider 注入的 `MediaQuery`；无注入来源时静默返回进程级默认实例。
@@ -85,5 +89,22 @@ struct MediaQuery {
 /// @param ctx 构建上下文（沿其环境注入链向上查找）。
 /// @return 生效实例指针；链上无 `MediaQuery` Provider 时为 nullptr。
 [[nodiscard]] auto media_query_of(const BuildContext &ctx) -> const MediaQuery *;
+
+namespace detail {
+
+/// @brief 把渲染后端折算为平台家族位（供 `from_surface` 与映射完备性单测共用）。
+/// @param kind 渲染后端标签（`auto_detect_surface()` 的返回值）。
+/// @param compile_os_family 编译期 OS 家族（GLFW 跨平台时由它兜底）。
+/// @return 后端对应的家族位；Headless 为 `Unknown`，GLFW 取 `compile_os_family`。
+[[nodiscard]] auto platform_from_surface_kind(SurfaceKind kind, PlatformKind compile_os_family) noexcept
+    -> PlatformKind;
+
+/// @brief 把渲染后端折算为设备形态。
+/// @param kind 渲染后端标签。
+/// @param compile_os_device 编译期 OS 设备形态（GLFW 由它兜底）。
+/// @return 真实桌面后端为 `Desktop`，Web / Headless 为 `Unknown`，GLFW 取 `compile_os_device`。
+[[nodiscard]] auto device_from_surface_kind(SurfaceKind kind, DeviceKind compile_os_device) noexcept -> DeviceKind;
+
+}  // namespace detail
 
 }  // namespace aurora

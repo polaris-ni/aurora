@@ -76,7 +76,7 @@ class Fixture {
             fake.last_uris = uris;
             fake.sink = sink;
             if (fake.acquire_fails) {
-                return make_error(ErrorCode::GeneralInvalidArgument, fake.failure_message);
+                return make_error_raw(ErrorCode::GeneralInvalidArgument, fake.failure_message);
             }
             return fake.outcome;
         };

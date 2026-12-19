@@ -771,7 +771,7 @@ AURORA_TEST_CASE(sse_subscription_surfaces_the_last_failure_when_the_budget_runs
     AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(outcome));
     AURORA_TEST_CHECK_EQ(outcome.error().code_enum, aurora::ErrorCode::NetRecvFailed);
     AURORA_TEST_CHECK(outcome.error().message.find("reconnect budget of 2") != std::string::npos);
-    AURORA_TEST_CHECK_EQ(outcome.error().retryable, false);  // 旗位来自错误表，本件没改写它
+    AURORA_TEST_CHECK_EQ(outcome.error().retryable(), false);  // 旗位来自错误表，本件没改写它
     AURORA_TEST_CHECK_EQ(peer.accepts(), 3);
     AURORA_TEST_CHECK_EQ(sink.ends, 0);  // 失败结局不收尾
 }

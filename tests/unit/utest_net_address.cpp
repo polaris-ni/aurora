@@ -37,7 +37,7 @@ auto must_parse(std::string_view text, std::uint16_t port) -> Endpoint {
 void expect_rejected(std::string_view text) {
     auto built = Endpoint::from_ip(text, 80);
     AURORA_TEST_REQUIRE_FALSE(built.ok());
-    AURORA_TEST_CHECK_EQ(built.error().code, std::string("net-endpoint-invalid"));
+    AURORA_TEST_CHECK_EQ(built.error().code(), std::string("net-endpoint-invalid"));
 }
 
 }  // namespace
@@ -190,7 +190,7 @@ AURORA_TEST_CASE(local_path_endpoint) {
 
     auto empty = Endpoint::local("");
     AURORA_TEST_REQUIRE_FALSE(empty.ok());
-    AURORA_TEST_CHECK_EQ(empty.error().code, std::string("net-endpoint-invalid"));
+    AURORA_TEST_CHECK_EQ(empty.error().code(), std::string("net-endpoint-invalid"));
 
     const std::string at_limit(aurora::net::AURORA_NET_MAX_LOCAL_PATH, 'x');
     AURORA_TEST_CHECK_TRUE(Endpoint::local(at_limit).ok());

@@ -12,8 +12,7 @@
 ///             仍累计全部跳（跨跳口径与 `delivered_bytes` 只算终跳的口径必须能分别证出来）。
 ///           另验三档超时同判据（到点改道 `http-timeout`）、进度以线上字节计且末值恰一次、支持集外的编码名在建链
 ///             就落 `http-content-encoding-unsupported`、无体应答不校验编码名，以及本腿无流式能力时直接落
-///             `net-platform-unavailable` 而不悄悄退化成物化路径。内容编码那三项只在能力编入的腿成立，缺席的腿
-///             按 `AURORA_TEST_SKIP` 登记。
+///             `net-platform-unavailable` 而不悄悄退化成物化路径。内容编码各项由随库恒编入的内置解码器服务。
 ///           重试那三条验的是流式路径独有的资格口径：**`on_head` 交出即耗尽**——头没交出去的超时可以把三扇
 ///             时限窗口跑满（虚拟时钟 ≥150 ms），头已经交出去的只剩一扇（≤90 ms）；越界的 `RetryPolicy` 在建协程
 ///             前就被拒（对端一条连接都没被连上）。物化路径的逐值退避与 `Retry-After` 尊重在
@@ -209,7 +208,6 @@ class RecordingSink final : public DataSink {
 };
 
 // `hello aurora` 的金样包装：gzip（RFC 1952）与裸 DEFLATE（RFC 1951）、zlib 包装（RFC 1950）。
-#ifdef AURORA_ENABLE_COMPRESSION
 /// @brief 把无符号字节表转成消息体缓冲（压缩字节常 ≥ 0x80，写成 char 字面量会踩实现定义转换）。
 /// @tparam N 表长。
 /// @param table 字节表。
@@ -233,7 +231,6 @@ const unsigned char AURORA_ZLIB_HELLO[] = {120, 156, 203, 72, 205, 201, 201, 87,
 // 使两路径对照只差交付入口这一件事。取 50 字节上限时线上过得去、产物过不去。
 const unsigned char AURORA_GZIP_EXPANDS[] = {31,  139, 8, 0, 0,   0,   0,   0,   2,   255, 75, 76,
                                              164, 61,  0, 0, 100, 122, 112, 175, 100, 0,   0,  0};
-#endif
 
 /// @brief 拼一份 `Content-Length` 分帧的 200 应答：头部字段 + 原样字节体。
 /// @param fields 头部字段行（每行以 `\\r\\n` 结尾，可空）。
@@ -925,8 +922,6 @@ AURORA_TEST_CASE(stream_refuses_to_run_on_a_leg_without_streaming_semantics) {
     AURORA_TEST_CHECK_EQ(sink.ends, 0);
 }
 
-#ifdef AURORA_ENABLE_COMPRESSION
-
 AURORA_TEST_CASE(stream_decompresses_a_gzip_body_with_two_byte_counters) {
 #ifdef AURORA_PLATFORM_WASM
     AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
@@ -1026,38 +1021,6 @@ AURORA_TEST_CASE(stream_enforces_the_decompressed_ceiling) {
     AURORA_TEST_REQUIRE_MSG(static_cast<bool>(passed), passed ? std::string{} : passed.error().message);
     AURORA_TEST_CHECK_EQ(loose.text, "hello aurora");
 }
-
-#else
-
-AURORA_TEST_CASE(stream_decompresses_a_gzip_body_with_two_byte_counters) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_deflate_locks_the_format_from_the_wrapper_header) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_enforces_the_decompressed_ceiling) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-AURORA_TEST_CASE(stream_decompression_ceiling_does_not_follow_materialized_body_bytes) {
-#ifdef AURORA_PLATFORM_WASM
-    AURORA_TEST_SKIP("the browser runtime has no BSD socket semantics; aurora::net is not built for wasm");
-#endif
-    AURORA_TEST_SKIP("AURORA_ENABLE_COMPRESSION is not enabled (build with -DAURORA_ENABLE_COMPRESSION=ON)");
-}
-
-#endif
 
 AURORA_TEST_CASE(stream_replays_a_timeout_raised_before_any_head_is_handed) {
 #ifdef AURORA_PLATFORM_WASM

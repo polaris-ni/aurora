@@ -17,6 +17,10 @@
 #include "aurora/render/rhi/rhi_backend.h"
 #include "framework/aurora_test.h"
 
+namespace aurora::test_cases::itest_gpu_layer_cache {
+
+namespace {
+
 using au::BuildContext;
 using au::CmdKind;
 using au::Color;
@@ -32,7 +36,7 @@ using au::Rect;
 using au::Size;
 using au::Stack;
 
-namespace aurora::test_cases::itest_gpu_layer_cache {
+}  // namespace
 
 namespace {
 

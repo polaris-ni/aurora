@@ -175,7 +175,7 @@ auto backend_register_scheme(std::string_view scheme, std::string_view display_n
         !write_string(HKEY_CURRENT_USER, key + L"\\DefaultIcon", L"",
                       L"\"" + widen(identity.executable_path) + L"\",0") ||
         !write_string(HKEY_CURRENT_USER, key + L"\\shell\\open\\command", L"", command)) {
-        return make_error(ErrorCode::UrlSchemeFailed, "url-scheme: failed to write HKCU\\" + narrow(key.c_str()));
+        return make_error_raw(ErrorCode::UrlSchemeFailed, "url-scheme: failed to write HKCU\\" + narrow(key.c_str()));
     }
     notify_association_changed();
     return Result<void>{};
@@ -208,12 +208,12 @@ auto backend_unregister_scheme(std::string_view scheme, const AppIdentity &ident
     }
     const auto command = narrow(direct->c_str());
     if (!command_is_ours(command, identity)) {
-        return make_error(ErrorCode::UrlSchemeFailed,
-                          "url-scheme: '" + name + "' is registered by another application: " + command);
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: '" + name + "' is registered by another application: " + command);
     }
     if (!delete_tree(HKEY_CURRENT_USER, scheme_key(name))) {
-        return make_error(ErrorCode::UrlSchemeFailed,
-                          "url-scheme: failed to delete HKCU\\" + narrow(scheme_key(name).c_str()));
+        return make_error_raw(ErrorCode::UrlSchemeFailed,
+                              "url-scheme: failed to delete HKCU\\" + narrow(scheme_key(name).c_str()));
     }
     notify_association_changed();
     return Result<void>{};
@@ -245,15 +245,15 @@ auto backend_query_association(std::string_view extension) -> Result<Association
             error == ERROR_NO_ASSOCIATION) {
             return AssociationInfo{};  // 没有关联：空集合不是错误
         }
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: AssocQueryString failed for " + std::string(extension));
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: AssocQueryString failed for " + std::string(extension));
     }
     if (size == 0) {
         return AssociationInfo{};
     }
     std::wstring buffer(size, L'\0');
     if (AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, dotted.c_str(), nullptr, buffer.data(), &size) != S_OK) {
-        return make_error(
+        return make_error_raw(
             ErrorCode::FileAssociationFailed,
             "file-association: AssocQueryString could not read the handler for " + std::string(extension));
     }
@@ -284,7 +284,7 @@ auto backend_declare_association(const AssociationDeclaration &declaration, std:
         write_string(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", app_id, capabilities);
     (void)mime;  // Windows 的 ProgID 归属不按 MIME 记录；MIME 只用于 Linux 侧声明
     if (!ok) {
-        return make_error(
+        return make_error_raw(
             ErrorCode::FileAssociationFailed,
             "file-association: failed to write the user-level registration for ." + declaration.extension);
     }
@@ -300,12 +300,12 @@ auto backend_undeclare_association(std::string_view extension, const AppIdentity
         return Result<void>{};  // 本应用没声明过这个扩展名：幂等成功
     }
     if (!delete_tree(HKEY_CURRENT_USER, L"Software\\Classes\\" + *registered)) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: failed to delete the ProgID for ." + ext);
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: failed to delete the ProgID for ." + ext);
     }
     if (!delete_value(HKEY_CURRENT_USER, capabilities + L"\\FileAssociations", L"." + widen(ext))) {
-        return make_error(ErrorCode::FileAssociationFailed,
-                          "file-association: failed to remove the capability entry for ." + ext);
+        return make_error_raw(ErrorCode::FileAssociationFailed,
+                              "file-association: failed to remove the capability entry for ." + ext);
     }
     notify_association_changed();
     return Result<void>{};
@@ -345,7 +345,7 @@ auto backend_run_at_login_set(bool enabled, const AppIdentity &identity) -> Resu
     const std::wstring name = widen(executable_stem(identity));
     if (enabled) {
         if (!write_string(HKEY_CURRENT_USER, AURORA_RUN_KEY, name, login_command(identity))) {
-            return make_error(ErrorCode::RunAtLoginFailed, "run-at-login: failed to write the HKCU Run value");
+            return make_error_raw(ErrorCode::RunAtLoginFailed, "run-at-login: failed to write the HKCU Run value");
         }
         // 用户此前在任务管理器里禁用过时，StartupApproved 会留一条禁用记录；显式开启要覆盖它，
         // 否则 Run 值写了也不生效（删掉记录即回到 OS 默认的「启用」）。
@@ -353,7 +353,7 @@ auto backend_run_at_login_set(bool enabled, const AppIdentity &identity) -> Resu
         return Result<void>{};
     }
     if (!delete_value(HKEY_CURRENT_USER, AURORA_RUN_KEY, name)) {
-        return make_error(ErrorCode::RunAtLoginFailed, "run-at-login: failed to remove the HKCU Run value");
+        return make_error_raw(ErrorCode::RunAtLoginFailed, "run-at-login: failed to remove the HKCU Run value");
     }
     return Result<void>{};
 }
@@ -370,15 +370,15 @@ auto backend_run_at_login_set(bool enabled, const AppIdentity &identity) -> Resu
         } else if (error == ERROR_FILE_NOT_FOUND || needed == 0) {
             return std::vector<PrintTarget>{};  // 没有打印机：空集合不是错误
         } else {
-            return make_error(ErrorCode::PrintSessionFailed,
-                              "print: EnumPrinters failed with error " + std::to_string(error));
+            return make_error_raw(ErrorCode::PrintSessionFailed,
+                                  "print: EnumPrinters failed with error " + std::to_string(error));
         }
     }
     std::vector<std::uint8_t> buffer(needed, 0);
     if (needed > 0 && EnumPrintersW(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS, nullptr, 4, buffer.data(),
                                     static_cast<DWORD>(buffer.size()), &needed, &returned) == 0) {
-        return make_error(ErrorCode::PrintSessionFailed,
-                          "print: EnumPrinters failed with error " + std::to_string(GetLastError()));
+        return make_error_raw(ErrorCode::PrintSessionFailed,
+                              "print: EnumPrinters failed with error " + std::to_string(GetLastError()));
     }
     auto *infos = reinterpret_cast<PRINTER_INFO_4W *>(buffer.data());
     const std::span<const PRINTER_INFO_4W> info_view(infos, returned);
@@ -419,16 +419,16 @@ class Win32PrintSession final : public desktop_shell::PrintSessionBackend {
 
     [[nodiscard]] auto submit_page(const Image &page) -> Result<void> override {
         if (dc_ == nullptr || finished_) {
-            return make_error(ErrorCode::PrintSessionFailed, "print: session is no longer open");
+            return make_error_raw(ErrorCode::PrintSessionFailed, "print: session is no longer open");
         }
         if (page.width <= 0 || page.height <= 0 ||
             page.pixels.size() != static_cast<std::size_t>(page.width) * static_cast<std::size_t>(page.height) * 4U) {
-            return make_error(ErrorCode::GeneralInvalidArgument, "print: page image must be RGBA8");
+            return make_error_raw(ErrorCode::GeneralInvalidArgument, "print: page image must be RGBA8");
         }
         const int horizontal = GetDeviceCaps(dc_, HORZRES);
         const int vertical = GetDeviceCaps(dc_, VERTRES);
         if (horizontal <= 0 || vertical <= 0) {
-            return make_error(ErrorCode::PrintSessionFailed, "print: printer device reports no drawable area");
+            return make_error_raw(ErrorCode::PrintSessionFailed, "print: printer device reports no drawable area");
         }
         const auto left = static_cast<int>(spec_.margins.left_mm / spec_.width_mm * horizontal);
         const auto top = static_cast<int>(spec_.margins.top_mm / spec_.height_mm * vertical);
@@ -437,7 +437,7 @@ class Win32PrintSession final : public desktop_shell::PrintSessionBackend {
         const int target_width = right - left;
         const int target_height = bottom - top;
         if (target_width <= 0 || target_height <= 0) {
-            return make_error(ErrorCode::PrintSessionFailed, "print: margins leave no drawable area");
+            return make_error_raw(ErrorCode::PrintSessionFailed, "print: margins leave no drawable area");
         }
         // RGBA（已合成不透明）→ BGR 自底向上、每行 4 字节对齐。
         const auto stride = static_cast<std::size_t>(((page.width * 3) + 3) & ~3);
@@ -461,13 +461,13 @@ class Win32PrintSession final : public desktop_shell::PrintSessionBackend {
         info.bmiHeader.biBitCount = 24;
         info.bmiHeader.biCompression = BI_RGB;
         if (StartPage(dc_) <= 0) {
-            return make_error(ErrorCode::PrintSessionFailed, "print: StartPage failed");
+            return make_error_raw(ErrorCode::PrintSessionFailed, "print: StartPage failed");
         }
         const int copied = StretchDIBits(dc_, left, top, target_width, target_height, 0, 0, page.width, page.height,
                                          bgr.data(), &info, DIB_RGB_COLORS, SRCCOPY);
         const int ended = EndPage(dc_);
         if (copied <= 0 || ended <= 0) {  // 成功时返回拷贝的扫描行数（> 0），失败为 GDI_ERROR
-            return make_error(ErrorCode::PrintSessionFailed, "print: GDI page transfer failed");
+            return make_error_raw(ErrorCode::PrintSessionFailed, "print: GDI page transfer failed");
         }
         return Result<void>{};
     }
@@ -481,7 +481,7 @@ class Win32PrintSession final : public desktop_shell::PrintSessionBackend {
         DeleteDC(dc_);
         dc_ = nullptr;
         if (result <= 0) {
-            return make_error(ErrorCode::PrintSessionFailed, "print: EndDoc failed");
+            return make_error_raw(ErrorCode::PrintSessionFailed, "print: EndDoc failed");
         }
         return Result<void>{};
     }
@@ -508,8 +508,8 @@ auto backend_open_print_session(std::string_view target_id, const PageSpec &spec
     const std::wstring printer = widen(std::string(target_id));
     HDC dc = CreateDCW(L"WINSPOOL", printer.c_str(), nullptr, nullptr);
     if (dc == nullptr) {
-        return make_error(ErrorCode::PrintSessionFailed,
-                          "print: cannot open a device context for printer '" + std::string(target_id) + "'");
+        return make_error_raw(ErrorCode::PrintSessionFailed,
+                              "print: cannot open a device context for printer '" + std::string(target_id) + "'");
     }
     DOCINFOW doc{};
     doc.cbSize = sizeof(doc);
@@ -517,7 +517,7 @@ auto backend_open_print_session(std::string_view target_id, const PageSpec &spec
     doc.lpszDatatype = L"RAW";
     if (StartDocW(dc, &doc) <= 0) {
         DeleteDC(dc);
-        return make_error(ErrorCode::PrintSessionFailed, "print: StartDoc was rejected by the spooler");
+        return make_error_raw(ErrorCode::PrintSessionFailed, "print: StartDoc was rejected by the spooler");
     }
     return std::unique_ptr<desktop_shell::PrintSessionBackend>(std::make_unique<Win32PrintSession>(dc, spec));
 }
@@ -600,7 +600,7 @@ auto backend_acquire_instance(const AppIdentity &identity, const std::vector<std
     const std::wstring mutex_name = L"Local\\AuroraInstance_" + key;
     HANDLE mutex = CreateMutexW(nullptr, TRUE, mutex_name.c_str());
     if (mutex == nullptr) {
-        return make_error(ErrorCode::PlatformUnavailable, "single-instance: CreateMutex failed");
+        return make_error_raw(ErrorCode::PlatformUnavailable, "single-instance: CreateMutex failed");
     }
     const bool primary = GetLastError() != ERROR_ALREADY_EXISTS;
     if (primary) {
@@ -611,7 +611,7 @@ auto backend_acquire_instance(const AppIdentity &identity, const std::vector<std
             ReleaseMutex(mutex);
             CloseHandle(mutex);
             state.mutex = nullptr;
-            return make_error(ErrorCode::PlatformUnavailable, "single-instance: RegisterClassEx failed");
+            return make_error_raw(ErrorCode::PlatformUnavailable, "single-instance: RegisterClassEx failed");
         }
         state.window = CreateWindowExW(0, AURORA_INSTANCE_WINDOW_CLASS, key.c_str(), 0, 0, 0, 0, 0, HWND_MESSAGE,
                                        nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -620,7 +620,8 @@ auto backend_acquire_instance(const AppIdentity &identity, const std::vector<std
             CloseHandle(mutex);
             state.mutex = nullptr;
             state.sink = nullptr;
-            return make_error(ErrorCode::PlatformUnavailable, "single-instance: CreateWindowEx(HWND_MESSAGE) failed");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "single-instance: CreateWindowEx(HWND_MESSAGE) failed");
         }
         const std::wstring ack_name = L"Local\\AuroraInstanceAck_" + key;
         state.ack = CreateEventW(nullptr, FALSE, FALSE, ack_name.c_str());

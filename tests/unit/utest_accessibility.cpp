@@ -488,11 +488,16 @@ AURORA_TEST_CASE(build_tree_self_fills_name_and_value_from_widgets) {
     AURORA_TEST_CHECK_EQ(aurora::build_accessibility_tree(progress).value, std::to_string(0.25));
 
     // 编辑框：name 取占位提示、value 取当前内容，两者互不相干。
+    // 占位符行直持词条源，显示文本在布局期解析缓存——先布局再建树（真实场景树也从已布局控件建）。
     aurora::TextInput input;
     input.set_placeholder("收货人");  // CJK-LITERAL: cjk-fixture - Han placeholder asserted as a11y name
     input.set_value("张三");  // CJK-LITERAL: cjk-fixture - Han input value asserted as a11y value
+    aurora::LayoutEngine::layout(input, aurora::Constraints{.min = aurora::Size{.width = 0.0F, .height = 0.0F},
+                                                            .max = aurora::Size{.width = 200.0F, .height = 40.0F}});
     const auto input_tree = aurora::build_accessibility_tree(input);
+    // CJK-LITERAL: cjk-fixture - Han placeholder asserted as a11y name（同上一处标注）
     AURORA_TEST_CHECK_EQ(input_tree.name, std::string{"收货人"});
+    // CJK-LITERAL: cjk-fixture - Han input value asserted as a11y value（同上一处标注）
     AURORA_TEST_CHECK_EQ(input_tree.value, std::string{"张三"});
 }
 

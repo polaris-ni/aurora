@@ -464,7 +464,7 @@ auto run_windows_stage(const std::string &exe, const aurora::AppIdentity &identi
     const auto enabled = aurora::set_run_at_login(true, identity);
     aurora_verify::check(enabled.ok(), "[enable] set_run_at_login(true) succeeds");
     if (!enabled.ok()) {
-        aurora_verify::note("[enable] error: " + enabled.error().code + " / " + enabled.error().message);
+        aurora_verify::note("[enable] error: " + std::string{enabled.error().code()} + " / " + enabled.error().message);
         (void)restore_windows(baseline, name);
         return 1;
     }
@@ -558,7 +558,7 @@ auto run_linux_stage(const std::string &exe, const aurora::AppIdentity &identity
     const auto enabled = aurora::set_run_at_login(true, identity);
     aurora_verify::check(enabled.ok(), "[enable] set_run_at_login(true) succeeds");
     if (!enabled.ok()) {
-        aurora_verify::note("[enable] error: " + enabled.error().code + " / " + enabled.error().message);
+        aurora_verify::note("[enable] error: " + std::string{enabled.error().code()} + " / " + enabled.error().message);
         return 1;
     }
     aurora_verify::check(aurora::run_at_login(identity).status == aurora::RunAtLoginStatus::Enabled,
@@ -657,7 +657,7 @@ auto run_auto_stage(const std::string &exe, const aurora::AppIdentity &identity)
             return 2;
         }
         aurora_verify::check(false, "[enable] set_run_at_login(true) succeeds");
-        aurora_verify::note("[enable] error: " + enabled.error().code + " / " + enabled.error().message);
+        aurora_verify::note("[enable] error: " + std::string{enabled.error().code()} + " / " + enabled.error().message);
         return 1;
     }
     aurora_verify::check(aurora::run_at_login(identity).status == aurora::RunAtLoginStatus::Enabled,

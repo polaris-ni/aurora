@@ -48,6 +48,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -154,6 +155,7 @@ struct X11Surface::Impl {
     Atom st_max_v = 0;
     Atom st_max_h = 0;
     Atom st_fullscreen = 0;
+    Atom st_above = 0;  ///< EWMH `_NET_WM_STATE_ABOVE`（运行期置顶四槽）
     Atom net_wm_name = 0;
     Atom utf8_string = 0;
     // 输入法（XIM，R6 公共头）：`ime_setup()` 协商 XIMPreeditCallbacks 风格（组合事件回推），
@@ -178,6 +180,11 @@ struct X11Surface::Impl {
     /// @param s1 第一状态原子（如 `_NET_WM_STATE_MAXIMIZED_VERT`）。
     /// @param s2 第二状态原子（如 `_NET_WM_STATE_MAXIMIZED_HORZ`；无则传 0）。
     auto send_net_wm_state(std::int32_t action, Atom s1, Atom s2) const -> void;
+    /// @brief 发一条 EWMH `_NET_WM_MOVERESIZE` ClientMessage（窗口移动 / 八向缩放请求）。
+    /// @param direction EWMH 方向码（0..7 缩放、8 移动）。
+    /// @param x_root 指针的屏幕 x 坐标（X button event 的 x_root）。
+    /// @param y_root 指针的屏幕 y 坐标。
+    auto send_moveresize(int direction, int x_root, int y_root) const -> void;
     XPoint ime_last_spot{};  ///< 上次下发的锚点（去重）
     bool ime_spot_valid = false;
     bool ime_focused = false;  ///< XSetICFocus 已发且未 XUnsetICFocus（观测面）
@@ -253,6 +260,24 @@ auto X11Surface::Impl::send_net_wm_state(std::int32_t action, Atom s1, Atom s2) 
     m.data.l[1] = static_cast<long>(s1);  // NOLINT(*-pro-type-union-access)
     m.data.l[2] = static_cast<long>(s2);  // NOLINT(*-pro-type-union-access)
     m.data.l[3] = 1L;  // source indication: application  // NOLINT(*-pro-type-union-access)
+    const ::Window root = RootWindow(dpy, DefaultScreen(dpy));
+    // NOLINTNEXTLINE(*-pro-type-reinterpret-cast)
+    XSendEvent(dpy, root, False, SubstructureRedirectMask | SubstructureNotifyMask,
+               reinterpret_cast<XEvent *>(&m));  // NOLINT(*-pro-type-reinterpret-cast)
+    XFlush(dpy);
+}
+
+auto X11Surface::Impl::send_moveresize(int direction, int x_root, int y_root) const -> void {
+    XClientMessageEvent m{};
+    m.type = ClientMessage;
+    m.window = win;
+    m.message_type = net_wm_moveresize;
+    m.format = 32;
+    m.data.l[0] = static_cast<long>(win);  // NOLINT(*-pro-type-union-access)
+    m.data.l[1] = static_cast<long>(x_root);  // NOLINT(*-pro-type-union-access)
+    m.data.l[2] = static_cast<long>(y_root);  // NOLINT(*-pro-type-union-access)
+    m.data.l[3] = static_cast<long>(direction);  // NOLINT(*-pro-type-union-access)
+    m.data.l[4] = static_cast<long>(Button1);  // NOLINT(*-pro-type-union-access)
     const ::Window root = RootWindow(dpy, DefaultScreen(dpy));
     // NOLINTNEXTLINE(*-pro-type-reinterpret-cast)
     XSendEvent(dpy, root, False, SubstructureRedirectMask | SubstructureNotifyMask,
@@ -639,6 +664,7 @@ X11Surface::X11Surface(int w, int h, const std::string &title, const WindowStyle
     d.st_max_v = XInternAtom(d.dpy, "_NET_WM_STATE_MAXIMIZED_VERT", 0);
     d.st_max_h = XInternAtom(d.dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
     d.st_fullscreen = XInternAtom(d.dpy, "_NET_WM_STATE_FULLSCREEN", 0);
+    d.st_above = XInternAtom(d.dpy, "_NET_WM_STATE_ABOVE", 0);
     d.net_wm_name = XInternAtom(d.dpy, "_NET_WM_NAME", 0);
     d.utf8_string = XInternAtom(d.dpy, "UTF8_STRING", 0);
     d.apply_title(title);
@@ -845,6 +871,53 @@ auto X11Surface::set_cursor(CursorShape shape) -> void {
 
 auto X11Surface::is_available() const -> bool { return impl_->dpy != nullptr && impl_->win != 0; }
 
+auto X11Surface::begin_window_move() -> void {
+    Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0) {
+        return;
+    }
+    // EWMH _NET_WM_MOVERESIZE 需要指针的屏幕坐标（button event 的 x_root）：控件在 Press
+    // 派发栈内同步调用，此刻指针位置即触发键位置——XQueryPointer 现取，无需缓存。
+    ::Window root = 0;
+    ::Window child = 0;
+    int root_x = 0;
+    int root_y = 0;
+    int win_x = 0;
+    int win_y = 0;
+    unsigned int mask = 0;
+    if (XQueryPointer(d.dpy, d.win, &root, &child, &root_x, &root_y, &win_x, &win_y, &mask) == False) {
+        return;  // 指针不在该窗口所在屏幕：无有效起点，不发请求。
+    }
+    d.send_moveresize(8 /*_NET_WM_MOVERESIZE_MOVE*/, root_x, root_y);
+}
+
+auto X11Surface::begin_window_resize(WindowResizeEdge edge) -> void {
+    // WindowResizeEdge 紧凑序：None/Top/Bottom/Left/Right/TopLeft/TopRight/BottomLeft/BottomRight。
+    // EWMH _NET_WM_MOVERESIZE 方向码：TL=0 T=1 TR=2 RIGHT=3 BR=4 BOTTOM=5 BL=6 LEFT=7 MOVE=8
+    // （freedesktop wm-spec §4.3）；与构造函数内 CSD 热区的 zone_to_moveresize 同口径。
+    constexpr std::array<int, 9> edge_to_moveresize{0, 1, 5, 7, 3, 0, 2, 6, 4};
+    const auto idx = static_cast<std::size_t>(edge);
+    if (idx == 0 || idx >= edge_to_moveresize.size()) {
+        return;
+    }
+    Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0) {
+        return;
+    }
+    ::Window root = 0;
+    ::Window child = 0;
+    int root_x = 0;
+    int root_y = 0;
+    int win_x = 0;
+    int win_y = 0;
+    unsigned int mask = 0;
+    if (XQueryPointer(d.dpy, d.win, &root, &child, &root_x, &root_y, &win_x, &win_y, &mask) == False) {
+        return;
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
+    d.send_moveresize(edge_to_moveresize.at(idx), root_x, root_y);
+}
+
 auto X11Surface::begin_frame(int width, int height) -> Result<bool> {
     Impl &d = *impl_;
     // 新帧默认全量上屏；present_root 会在 present 前重新 set_present_dirty。
@@ -911,21 +984,23 @@ auto X11Surface::capture_window(const std::string &path) -> Result<bool> {
 #ifdef AURORA_ENABLE_DEBUG
     Impl &d = *impl_;
     if (d.dpy == nullptr || d.win == 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: X11 surface not available")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: X11 surface not available")};
     }
     XWindowAttributes wa{};
     if (XGetWindowAttributes(d.dpy, d.win, &wa) == 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: XGetWindowAttributes failed")};
+        return Result<bool>{
+            make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: XGetWindowAttributes failed")};
     }
     const int w = wa.width;
     const int h = wa.height;
     if (w <= 0 || h <= 0) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: zero-size window")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: zero-size window")};
     }
     XImage *ximg =
         XGetImage(d.dpy, d.win, 0, 0, static_cast<unsigned>(w), static_cast<unsigned>(h), AllPlanes, ZPixmap);
     if (ximg == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: XGetImage failed")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: XGetImage failed")};
     }
     // X 原生像素 → RGBA：按 Visual 掩码提取（XGetPixel 已处理字节序与掩码，慢但正确）。
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
@@ -963,11 +1038,11 @@ auto X11Surface::capture_window(const std::string &path) -> Result<bool> {
     if (write_png(path.c_str(), w, h, rgba.data())) {
         return Result<bool>{true};
     }
-    return Result<bool>{make_error(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
+    return Result<bool>{make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: write_png failed")};
 #else
     (void)path;
     return Result<bool>{
-        make_error(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
 #endif
 }
 
@@ -1072,6 +1147,79 @@ auto X11Surface::cancel_close() -> void {
     if (!impl_->window_gone) {
         impl_->close_requested = false;
     }
+}
+
+auto X11Surface::set_visible(bool on) -> void {
+    Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone) {
+        return;
+    }
+    // 幂等先读原生 map_state：重复的 XMapWindow / XUnmapWindow 会引来无谓的 WM 重排与重绘。
+    XWindowAttributes attrs{};
+    if (XGetWindowAttributes(d.dpy, d.win, &attrs) != 0 && (attrs.map_state == IsViewable) == on) {
+        return;
+    }
+    if (on) {
+        XMapWindow(d.dpy, d.win);
+    } else {
+        XUnmapWindow(d.dpy, d.win);
+    }
+    XFlush(d.dpy);
+}
+
+auto X11Surface::is_visible() const -> bool {
+    const Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone) {
+        return false;
+    }
+    XWindowAttributes attrs{};
+    if (XGetWindowAttributes(d.dpy, d.win, &attrs) == 0) {
+        return false;
+    }
+    return attrs.map_state == IsViewable;
+}
+
+auto X11Surface::set_always_on_top(bool on) -> void {
+    Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone || d.st_above == 0) {
+        return;
+    }
+    // 与建窗期直接写 _NET_WM_STATE 属性不同：置顶是 WM 状态，必须走客户机消息请 WM 重排。
+    // WM 可不受理，故不设本地布尔——读回一律看属性实值。
+    if (is_always_on_top() == on) {
+        return;
+    }
+    d.send_net_wm_state(on ? 1 : 0, d.st_above, 0);
+}
+
+auto X11Surface::is_always_on_top() const -> bool {
+    const Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone || d.st_above == 0) {
+        return false;
+    }
+    Atom actual_type = 0;
+    int actual_format = 0;
+    unsigned long nitems = 0;
+    unsigned long bytes_after = 0;
+    unsigned char *prop = nullptr;
+    const Status ok = XGetWindowProperty(d.dpy, d.win, d.net_wm_state, 0L, 1024L, False, XA_ATOM, &actual_type,
+                                         &actual_format, &nitems, &bytes_after, &prop);
+    bool above = false;
+    if (ok == Success && actual_type == XA_ATOM && actual_format == 32 && prop != nullptr) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto *atoms = reinterpret_cast<const Atom *>(prop);
+        const std::span<const Atom> atoms_view{atoms, static_cast<std::size_t>(nitems)};
+        for (const Atom atom : atoms_view) {
+            if (atom == d.st_above) {
+                above = true;
+                break;
+            }
+        }
+    }
+    if (prop != nullptr) {
+        XFree(prop);
+    }
+    return above;
 }
 
 auto X11Surface::set_window_mode(WindowMode m) -> void {
@@ -1267,21 +1415,7 @@ auto X11Surface::poll_platform_events() -> void {
     constexpr std::array<int, 9> zone_to_moveresize{
         -1, 7, 3, 1, 5, 0, 2, 6, 4};  // 按枚举定义序：None/Left/Right/Top/Bottom/TL/TR/BL/BR
     const auto csd_send_moveresize = [&](int direction, int x_root, int y_root) -> void {
-        XClientMessageEvent m{};
-        m.type = ClientMessage;
-        m.window = d.win;
-        m.message_type = d.net_wm_moveresize;
-        m.format = 32;
-        m.data.l[0] = static_cast<long>(d.win);  // NOLINT(*-pro-type-union-access)
-        m.data.l[1] = static_cast<long>(x_root);  // NOLINT(*-pro-type-union-access)
-        m.data.l[2] = static_cast<long>(y_root);  // NOLINT(*-pro-type-union-access)
-        m.data.l[3] = static_cast<long>(direction);  // NOLINT(*-pro-type-union-access)
-        m.data.l[4] = static_cast<long>(Button1);  // NOLINT(*-pro-type-union-access)
-        const ::Window root = RootWindow(d.dpy, DefaultScreen(d.dpy));
-        // NOLINTNEXTLINE(*-pro-type-reinterpret-cast)
-        XSendEvent(d.dpy, root, False, SubstructureRedirectMask | SubstructureNotifyMask,
-                   reinterpret_cast<XEvent *>(&m));  // NOLINT(*-pro-type-reinterpret-cast)
-        XFlush(d.dpy);
+        d.send_moveresize(direction, x_root, y_root);
     };
     // EWMH 目标态请求（ADD/REMOVE）：一次性消掉 _NET_WM_STATE_TOGGLE 的切换语义——
     // CSD 钮据此按本地 mode 快照算目标态；几何恢复腿（set_window_mode）更只能用目标态。

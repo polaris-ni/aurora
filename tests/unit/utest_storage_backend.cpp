@@ -28,7 +28,7 @@ class ProbeBackend final : public aus::StorageBackend {
 
     auto put_record(const std::string &id, const aus::StorageRecord &rec) -> Result<void> override {
         if (broken) {
-            return Result<void>{make_error(ErrorCode::StorageIoError, "probe broken")};
+            return Result<void>{make_error_raw(ErrorCode::StorageIoError, "probe broken")};
         }
         store[id] = rec;
         return Result<void>{};
@@ -36,18 +36,18 @@ class ProbeBackend final : public aus::StorageBackend {
 
     auto get_record(const std::string &id) -> Result<aus::StorageRecord> override {
         if (broken) {
-            return Result<aus::StorageRecord>{make_error(ErrorCode::StorageIoError, "probe broken")};
+            return Result<aus::StorageRecord>{make_error_raw(ErrorCode::StorageIoError, "probe broken")};
         }
         const auto it = store.find(id);
         if (it == store.end()) {
-            return Result<aus::StorageRecord>{make_error(ErrorCode::StorageRecordNotFound, "probe missing: " + id)};
+            return Result<aus::StorageRecord>{make_error_raw(ErrorCode::StorageRecordNotFound, "probe missing: " + id)};
         }
         return Result<aus::StorageRecord>{it->second};
     }
 
     auto remove(const std::string &id) -> Result<void> override {
         if (broken) {
-            return Result<void>{make_error(ErrorCode::StorageIoError, "probe broken")};
+            return Result<void>{make_error_raw(ErrorCode::StorageIoError, "probe broken")};
         }
         store.erase(id);
         return Result<void>{};
@@ -55,7 +55,7 @@ class ProbeBackend final : public aus::StorageBackend {
 
     auto list() -> Result<std::vector<std::string>> override {
         if (broken) {
-            return Result<std::vector<std::string>>{make_error(ErrorCode::StorageIoError, "probe broken")};
+            return Result<std::vector<std::string>>{make_error_raw(ErrorCode::StorageIoError, "probe broken")};
         }
         std::vector<std::string> ids;
         ids.reserve(store.size());
@@ -167,7 +167,7 @@ AURORA_TEST_CASE(default_transaction_executes_body_and_propagates) {
             return r;
         }
         // body 收到的即本后端：体内写入立即可见。
-        return b.get_record("txn").ok() ? Result<void>{} : Result<void>{make_error(ErrorCode::GeneralUnknown, "?")};
+        return b.get_record("txn").ok() ? Result<void>{} : Result<void>{make_error_raw(ErrorCode::GeneralUnknown, "?")};
     });
     AURORA_TEST_REQUIRE(ok.ok());
     AURORA_TEST_REQUIRE(be.store.contains("txn"));
@@ -175,7 +175,7 @@ AURORA_TEST_CASE(default_transaction_executes_body_and_propagates) {
     // 失败透传；默认实现无回滚——体内已完成写入保留（接口注明的已知限制）。
     const auto failed = base.transaction([](aus::StorageBackend &b) -> Result<void> {
         (void)b.put_record("kept", make_json_record("kept", testing::json_obj({{"v", 2}})));
-        return Result<void>{make_error(ErrorCode::GeneralUnknown, "abort")};
+        return Result<void>{make_error_raw(ErrorCode::GeneralUnknown, "abort")};
     });
     AURORA_TEST_CHECK(!failed.ok());
     AURORA_TEST_CHECK_EQ(failed.error().code_enum, ErrorCode::GeneralUnknown);

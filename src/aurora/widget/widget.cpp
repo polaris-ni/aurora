@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <numbers>
 #include <ranges>
 
@@ -344,16 +345,33 @@ auto Widget::layout(const Constraints &c, const BuildContext &ctx) -> Size {
         cc.max.height = c.max.height;
     }
 
-    std::function measure = [this, &ctx](const Constraints &inner) -> Size { return this->on_layout(inner, ctx); };
-
-    const Modifier &mod = modifier();
-    for (const auto &it : std::views::reverse(mod.nodes())) {
-        const ModifierNode *node = it.get();
-        auto inner = std::move(measure);
-        measure = [node, inner](const Constraints &child_c) -> Size { return node->layout(child_c, inner); };
-    }
-
-    size_ = measure(cc);
+    // 修饰链测量：逐层只捕获「外层闭包引用 + 层号」两个机器字，构成传给 `layout` 的
+    // `std::function` 时落在小对象缓冲内；旧写法逐层按值捕获上一层 `std::function`
+    // （32 字节，超出缓冲），每个修饰节点一次堆分配，随控件数量与图层深度放大。
+    const std::vector<std::shared_ptr<ModifierNode>> &nodes = modifier().nodes();
+    auto measure_at = [&](auto &&self, std::size_t index, const Constraints &inner) -> Size {
+        if (index >= nodes.size()) {
+            Size s = on_layout(inner, ctx);
+            // 内容轴的**下限收口**（specification/03-layout-render.md §2「约束传递不变量」：子节点
+            // 返回的尺寸必须落在 [min, max] 内）。缺了这一步，紧约束（flex 槽位 min == max == 分配量）
+            // 对「不读 min、只按内容测量」的叶子（Text 等）不生效：槽位 668 的条目区仍返回内容宽 40，
+            // 父级按 40 记账，后继固定宽兄弟被前移并与之重叠（侧栏/详情面板消失的直接成因）。
+            // 只抬 `min` 地板、不压 `max` 上限：内容大于约束是既有的溢出语义（OverflowStrategy::Scroll
+            // / Clip 依赖它拿到真实内容尺寸），回压会把滚动范围算成 0。
+            // 判定点放在修饰链**内侧**（`inner`）：`Modifier::size` 等显式盒已经把自己的
+            // min/max 写进 `inner`，显式值仍优先；只有未声明显式尺寸的轴才吃这条地板。
+            if (width_.kind == LengthKind::WrapContent) {
+                s.width = std::max(s.width, inner.min.width);
+            }
+            if (height_.kind == LengthKind::WrapContent) {
+                s.height = std::max(s.height, inner.min.height);
+            }
+            return s;
+        }
+        return nodes[index]->layout(
+            inner, [&self, index](const Constraints &child_c) -> Size { return self(self, index + 1, child_c); });
+    };
+    size_ = measure_at(measure_at, 0, cc);
     // 首次成功测量：`window_bounds()` 据此区分「从未布局过」（返回空值）与「布局过但零尺寸」
     // （是有效答案——零尺寸控件同样有确定位置）。上方两条早返回路径不置位：`show == false` 本次
     // 未参与测量；布局缓存命中则由「缓存存在本身以测量过一次为前提」隐含已测量。
@@ -425,6 +443,26 @@ auto Widget::paint_content(Painter &p, const Rect &visual_box, const Rect &conte
             case ModifierNode::PaintKind::Shadow: {
                 const auto *sh = dynamic_cast<ShadowNode *>(mn);
                 p.draw_shadow(node_box, sh->offset_x(), sh->offset_y(), sh->blur(), sh->color());
+                break;
+            }
+            case ModifierNode::PaintKind::BackdropFilter: {
+                const auto *bf = dynamic_cast<BackdropFilterNode *>(mn);
+                // 形状背景滤镜（spec 档）：与旧毛玻璃同段——绘内容前作用于背后已绘像素。
+                p.backdrop_filter_region(node_box, bf->spec());
+                break;
+            }
+            case ModifierNode::PaintKind::Refraction: {
+                const auto *rf = dynamic_cast<RefractionNode *>(mn);
+                // 背景折射：与毛玻璃同段——绘内容前重采样背后像素（外扩可见，不压裁剪）。
+                p.refract_region(node_box, rf->spec());
+                break;
+            }
+            case ModifierNode::PaintKind::ShadowSDF: {
+                const auto *ss = dynamic_cast<ShadowSpecNode *>(mn);
+                if (!ss->spec().inner) {
+                    // 形状外阴影（spec 档）：与旧阴影同段——内容前、无裁剪（外扩羽化不被切）。
+                    p.draw_shadow(node_box, ss->spec());
+                }
                 break;
             }
             default:
@@ -570,6 +608,32 @@ auto Widget::paint_content(Painter &p, const Rect &visual_box, const Rect &conte
                 p.mask_region(node_box, sm->mask_kind(), sm->strength());
                 break;
             }
+            case ModifierNode::PaintKind::ShadowSDF: {
+                const auto *ss = dynamic_cast<ShadowSpecNode *>(mn);
+                if (ss->spec().inner) {
+                    // 内阴影（spec 档）：只画形状边界内侧，内容后段执行（受裁剪约束）。
+                    p.draw_shadow(node_box, ss->spec());
+                }
+                break;
+            }
+            case ModifierNode::PaintKind::ColorMatrix: {
+                const auto *cm = dynamic_cast<ColorMatrixNode *>(mn);
+                // 颜色矩阵：内容绘制完成后对整盒像素施加（与 Blend/Mask 同段同序）。
+                p.color_matrix_region(node_box, cm->matrix(), cm->strength());
+                break;
+            }
+            case ModifierNode::PaintKind::Noise: {
+                const auto *ns = dynamic_cast<NoiseNode *>(mn);
+                // 噪声颗粒：内容绘制完成后按确定性种子叠加。
+                p.noise_region(node_box, ns->spec());
+                break;
+            }
+            case ModifierNode::PaintKind::BorderGradient: {
+                const auto *bg = dynamic_cast<BorderGradientNode *>(mn);
+                // 渐变描边（spec 档）：与旧 Border 同段——绘制于内容之上。
+                p.draw_rounded_border(node_box, bg->spec());
+                break;
+            }
             default:
                 break;
         }
@@ -620,6 +684,65 @@ auto Widget::paint_content(Painter &p, const Rect &visual_box, const Rect &conte
     }
 }
 
+namespace {
+
+/// @brief 非恒等变换离屏合成用的 `Painter` 复用池（函数内 `thread_local` 惰性构造）。
+///
+/// 每个带旋转 / 缩放的控件每帧都要一块离屏缓冲，`begin` 会按尺寸 `assign` 整块像素。
+/// 每帧新建 `Painter` 会让这块缓冲走「malloc + 首次触页」：同机实测同尺寸下 2.0MB 档
+/// 新建 411µs / 复用 44µs，8.1MB 档 1613µs / 189µs（页面错误占大头）。缓冲仍须整块清零
+/// （透明区域不清零会叠上上帧残影），故复用的只是容量。按嵌套深度 LIFO 取用，
+/// 容量上限 `AURORA_OFFSCREEN_PAINTER_POOL_MAX`：超出即析构，避免长尾保留过多大缓冲。
+auto offscreen_painter_pool() -> std::vector<std::unique_ptr<Painter>> & {
+    thread_local std::vector<std::unique_ptr<Painter>>
+        pool;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+    return pool;
+}
+
+/// @brief 离屏 `Painter` 的 RAII 租借：构造时从池中取（池空即新建），析构时归还。
+class OffscreenPainterLease {
+  public:
+    OffscreenPainterLease() {
+        auto &pool = offscreen_painter_pool();
+        if (pool.empty()) {
+            painter_ = std::make_unique<Painter>();
+            return;
+        }
+        painter_ = std::move(pool.back());
+        pool.pop_back();
+    }
+    // 析构期归还只做一次 `push_back`（池容量已在构造路径分配过，稳态不再增长）；
+    // 即便分配失败，回收池也不该把绘制路径拖进 terminate——宁可丢一个缓冲，
+    // 也不影响本帧已完成的合成。故此处按现状豁免「析构可能抛出」检查。
+    // NOLINTNEXTLINE(bugprone-exception-escape)
+    ~OffscreenPainterLease() {
+        if (painter_ == nullptr) {
+            return;
+        }
+        auto &pool = offscreen_painter_pool();
+        if (pool.size() >= AURORA_OFFSCREEN_PAINTER_POOL_MAX) {
+            return;  // 超出上限：随本对象析构
+        }
+        // `begin` 不复位全局透明度，归还前恢复默认值，避免下一次租借继承本次的 opacity。
+        painter_->set_alpha(1.0);
+        pool.push_back(std::move(painter_));
+    }
+    OffscreenPainterLease(const OffscreenPainterLease &) = delete;
+    auto operator=(const OffscreenPainterLease &) -> OffscreenPainterLease & = delete;
+    OffscreenPainterLease(OffscreenPainterLease &&) = delete;
+    auto operator=(OffscreenPainterLease &&) -> OffscreenPainterLease & = delete;
+
+    /// @brief 取出租借的离屏绘制器。
+    /// @return 池中缓冲的引用；其尺寸 / 透明度由调用方按本次合成设置。
+    [[nodiscard]] auto get() -> Painter & { return *painter_; }
+
+  private:
+    static constexpr std::size_t AURORA_OFFSCREEN_PAINTER_POOL_MAX = 2;  ///< 池容量上限（典型嵌套深度）
+    std::unique_ptr<Painter> painter_;  ///< 本次租借的离屏绘制器（归还时移回池）
+};
+
+}  // namespace
+
 auto Widget::render_into(Painter &dst, const Rect &local, const BuildContext &ctx) -> void {
 #ifdef AURORA_ENABLE_DEBUG
     // 标记本控件本帧实际重绘（仅 render_into 入口，DL 缓存 replay / 缓存命中路径不进此处），
@@ -645,14 +768,18 @@ auto Widget::render_into(Painter &dst, const Rect &local, const BuildContext &ct
         const Matrix2D mtx =
             Matrix2D::from_translate(t.x, t.y).compose(tf.matrix).compose(Matrix2D::from_translate(-t.x, -t.y));
 
-        Painter sub;
+        OffscreenPainterLease lease;
+        Painter &sub = lease.get();
         sub.set_scale(dst.scale());
         sub.begin(static_cast<int>(local.size.width), static_cast<int>(local.size.height));
         paint_content(sub, Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = local.size},
                       Rect{.origin = t, .size = tf.content_size}, ctx);
 
         const Matrix2D abs = Matrix2D::from_translate(local.origin.x, local.origin.y).compose(mtx);
-        dst.composite(sub, abs);
+        // sub 是本次合成专用的离屏缓冲（由池租借、lease 析构时归还），且此处可能正处于
+        // 祖先 DL 录制中：走移动版 composite，录制态直接接管其像素入池，省掉 to_image() 的
+        // 整帧拷贝；该路径下缓冲被接管，下一次租借重新 `begin` 分配（与改动前等价）。
+        dst.composite(std::move(sub), abs);
     }
 
     dst.set_alpha(saved_alpha);
@@ -873,16 +1000,19 @@ auto Widget::hit_test_chain(const Point &local, const Rect &bounds, const BuildC
                 break;
             }
         }
-        std::vector<HitNode> result;
-        result.reserve(descendants.size() + 1);
+        // 原地前插而非新建 result 再整链拷贝：省掉了逐层 vector 分配与整链拷贝。
+        // 残余成本并未归零：每层前插把已收集的 k 个元素整体后移一位，深度 k 累计 O(k²) 次移动；
+        // 且 `size == capacity` 时仍按几何级数扩容，每次命中有约 ⌈log₂k⌉ 次分配。
+        // 进一步降本要改收集方向（尾插 + 最外层 reverse，需一枚递归深度）或改
+        // `on_hit_test_chain` 为出参收集（公共签名 + 全部覆写）；链深 5–15 时两者差值在亚微秒级，
+        // 低于测量噪声，故保留现状。
         if (!self_in_chain) {
             // 记入链的 origin 必须是**内容盒**原点（self_box.origin），与绘制同源：
             // 派发器按 `global - it.origin` 本地化坐标，用布局盒原点会让 `local_position`
             // 少减沿途累计的 `tf.translation`（Dropdown 按 local.y 反算选项序号即错位一档）。
-            result.emplace_back(this, weak_from_this(), self_box.origin);
+            descendants.insert(descendants.begin(), HitNode(this, weak_from_this(), self_box.origin));
         }
-        result.insert(result.end(), descendants.begin(), descendants.end());
-        return result;
+        return descendants;
     }
     return descendants;
 }
@@ -941,12 +1071,21 @@ auto Widget::window_bounds() const -> std::optional<Rect> {
         // 比对回本控件在父子视图里的盒。虚拟化容器的 live_ 项不在 `child_nodes()` 里，那种形态
         // 走下面的 nullopt 出口（几何不可定），不猜。
         const std::vector<Node> &siblings = parent->child_nodes();
-        const auto it =
-            std::ranges::find_if(siblings, [&child](const Node &n) -> bool { return &n.widget() == child; });
-        if (it == siblings.end()) {
-            return std::nullopt;
+        // 兄弟下标的可校验缓存：命中只做一次「下标未越界 + 该槽仍是本控件」的地址比对，
+        // 未命中（首次查询、父容器增删兄弟导致位移）才退回线性扫描并回写下标。上溯链每层
+        // 只查一次，故缓存让重复查询（弹层锚定 / 焦点滚入视野 / 无障碍盒查询）从每层 O(兄弟数)
+        // 降到 O(1)；有效性由指针比对而非失效通知保证——容器改子表无需知情。
+        std::size_t index = child->sibling_index_hint_;
+        if (index >= siblings.size() || &siblings[index].widget() != child) {
+            const auto it =
+                std::ranges::find_if(siblings, [&child](const Node &n) -> bool { return &n.widget() == child; });
+            if (it == siblings.end()) {
+                return std::nullopt;
+            }
+            index = static_cast<std::size_t>(it - siblings.begin());
+            child->sibling_index_hint_ = index;
         }
-        const Rect cb = it->bounds();
+        const Rect cb = siblings[index].bounds();
         if (child == this) {
             self_in_parent = cb;  // 只取**本控件自身**那一份；后续迭代拿到的是祖先的盒
         }
@@ -977,8 +1116,16 @@ auto Widget::covers_own_extra_hit_box(const Point &local, const BuildContext &ct
     return extra.has_value() && extra->contains(local);
 }
 
+auto Widget::may_declare_extra_hit_box() const -> bool { return may_declare_extra_hit_box_at(); }
+
 auto Widget::covers_extra_hit_box(const Point &local, const BuildContext &ctx, const Point &ancestor_offset) const
     -> bool {
+    // 子树申报位为假 ⇒ 自身与全部后代都不可能申报追加盒，整段聚合（自身申报 + 递归下降）跳过。
+    // 判定是保守下界（缺省 true），故不覆写者的结果逐位不变；省掉的是「注定全假」的虚调用与
+    // 逐层坐标折算——普通卡片表里这类子树占绝大多数（全库仅三处覆写 extra_hit_box）。
+    if (!may_declare_extra_hit_box_at()) {
+        return false;
+    }
     // 聚合 = 自身申报 ∪ 子树申报。自身段 O(1)，后代段沿 child_nodes() 逐层折算偏移下探，
     // 与 on_hit_test_chain 的下降式同构 —— 故结果等价于「从本控件出发走一次命中链」。
     if (covers_own_extra_hit_box(local, ctx, ancestor_offset)) {
@@ -1115,8 +1262,9 @@ auto Widget::begin_system_drag() -> Result<void> {
     const std::optional<DragOffer> offer = on_provide_drag();
     if (!offer.has_value()) {
         // 控件自称无要约：从未发起过会话，故不派发终态（无可收尾的拖出态）。
-        return make_error(ErrorCode::SystemDragNotSupported,
-                          "begin_system_drag: the widget provides no drag offer (on_provide_drag returned nullopt)");
+        return make_error_raw(
+            ErrorCode::SystemDragNotSupported,
+            "begin_system_drag: the widget provides no drag offer (on_provide_drag returned nullopt)");
     }
     // 双轨判活（与 HitNode 同款）：由 shared_ptr 持有的控件以 weak_from_this() 守卫，
     // 回收后跳过派发；栈 / 成员对象的控件其生命周期由持有者保证，靠「析构即取消」+

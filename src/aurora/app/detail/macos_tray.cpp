@@ -289,7 +289,7 @@ void MacOSTrayBridge::show_notification(const std::string &title, const std::str
     notification.urgency = NotificationUrgency::Normal;
     const auto result = NotificationCenter::notify(notification);
     if (!result.ok()) {
-        AURORA_LOG_WARN("system_tray", "tray balloon notification failed: ", result.error().code);
+        AURORA_LOG_WARN("system_tray", "tray balloon notification failed: ", result.error().code());
     }
 }
 

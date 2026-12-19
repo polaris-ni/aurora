@@ -16,7 +16,7 @@ class PngWriteCodec : public ImageCodec {
     [[nodiscard]] auto encode(const Image &img, const EncodeOptions & /*opt*/) const
         -> Result<std::vector<std::uint8_t>> override {
         if (img.pixels.empty() || img.width <= 0 || img.height <= 0) {
-            return make_error(ErrorCode::LayoutInvalidConstraints, "PngWriteCodec: empty image");
+            return make_error_raw(ErrorCode::LayoutInvalidConstraints, "PngWriteCodec: empty image");
         }
         return detail::write_png_to_memory(img.pixels.data(), img.width, img.height);
     }

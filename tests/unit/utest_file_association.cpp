@@ -65,7 +65,7 @@ void install_fake_backend(FakeAssociation &state) {
         ++state.query_calls;
         state.last_extension = std::string(extension);
         if (state.query_fails) {
-            return make_error(ErrorCode::FileAssociationFailed, state.failure_message);
+            return make_error_raw(ErrorCode::FileAssociationFailed, state.failure_message);
         }
         return state.query_result;
     };
@@ -77,7 +77,7 @@ void install_fake_backend(FakeAssociation &state) {
         state.last_display_name = declaration.display_name;
         state.last_path = identity.executable_path;
         if (state.declare_fails) {
-            return make_error(ErrorCode::FileAssociationFailed, state.failure_message);
+            return make_error_raw(ErrorCode::FileAssociationFailed, state.failure_message);
         }
         return Result<void>{};
     };
@@ -86,7 +86,7 @@ void install_fake_backend(FakeAssociation &state) {
         state.last_extension = std::string(extension);
         state.last_path = identity.executable_path;
         if (state.undeclare_fails) {
-            return make_error(ErrorCode::FileAssociationFailed, state.failure_message);
+            return make_error_raw(ErrorCode::FileAssociationFailed, state.failure_message);
         }
         return Result<void>{};
     };

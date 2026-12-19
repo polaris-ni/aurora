@@ -54,6 +54,14 @@ AURORA_TEST_CASE(glfw_surface_type_contract) {
     static_assert(!std::is_copy_constructible_v<aurora::GlfwSurface>);
     static_assert(!std::is_move_constructible_v<aurora::GlfwSurface>);
     static_assert(!std::is_default_constructible_v<aurora::GlfwSurface>);
+    // 四枚运行期开关必须真覆写：类型只在类内声明过成员时才是 `GlfwSurface::*`，漏写即继承
+    // 基类空实现、类型退回 `Surface::*`——能力位声称已接线而开关仍是 no-op 的情形由此拦住。
+    using VisibilitySetter = void (aurora::GlfwSurface::*)(bool);
+    using VisibilityGetter = bool (aurora::GlfwSurface::*)() const;
+    static_assert(std::is_same_v<decltype(&aurora::GlfwSurface::set_visible), VisibilitySetter>);
+    static_assert(std::is_same_v<decltype(&aurora::GlfwSurface::is_visible), VisibilityGetter>);
+    static_assert(std::is_same_v<decltype(&aurora::GlfwSurface::set_always_on_top), VisibilitySetter>);
+    static_assert(std::is_same_v<decltype(&aurora::GlfwSurface::is_always_on_top), VisibilityGetter>);
     AURORA_TEST_CHECK_TRUE(std::is_base_of_v<aurora::Surface, aurora::GlfwSurface>);
 }
 

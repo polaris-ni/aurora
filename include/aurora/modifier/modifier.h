@@ -8,7 +8,9 @@
 /// - `modifier_layout.h`：Padding / PaddingEdges / FlexWeight / SizeModifier
 /// - `modifier_transform.h`：AlignNode / OffsetNode / TransformNode
 /// - `modifier_paint.h`：Background / GradientBackground / ShadowNode / BlendNode /
-///   ShaderMaskNode / CacheLayerNode / Border / Clip / ClipRounded / OpacityNode / BlurNode
+///   ShaderMaskNode / CacheLayerNode / Border / Clip / ClipRounded / OpacityNode / BlurNode /
+///   BackdropFilterNode / RefractionNode / ColorMatrixNode / NoiseNode / ShadowSpecNode /
+///   BorderGradientNode
 /// - `modifier_input.h`：Clickable / Draggable / LongPress / TouchListener / TooltipNode / ContextMenuNode
 
 // clang-format off
@@ -53,7 +55,7 @@ class Modifier {
     /// @param p [in] 内边距像素；负值在入链前降级为 0 并记录 layout 降级诊断。
     /// @return 追加 Padding 节点后的新链副本（本链不变）。
     [[nodiscard]] auto padding(float p) const -> Modifier {
-        const float clamped = p < 0.0F ? (Diagnostics::degraded("layout", "Modifier::padding degrade to 0"), 0.0F) : p;
+        const float clamped = p < 0.0F ? (Diagnostics::degraded("Modifier::padding degrade to 0", "layout"), 0.0F) : p;
         Modifier c = *this;
         c.nodes_.push_back(std::make_shared<Padding>(clamped));
         return c;
@@ -327,6 +329,76 @@ class Modifier {
         return cc;
     }
 
+    /// @brief 形状背景滤镜（spec 档）：内容绘制前按参数对背后已绘像素做滤镜
+    /// （模糊 + 颜色调整 + 染色），支持圆角形状（形状外不写、不多采）。
+    /// @param spec [in] 滤镜参数（见 `BackdropFilterSpec`）。
+    /// @return 追加 BackdropFilterNode 节点后的新链副本。
+    [[nodiscard]] auto backdrop_filter(const BackdropFilterSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<BackdropFilterNode>(spec));
+        return cc;
+    }
+
+    /// @brief 背景折射：内容绘制前把背后像素按「朝中心方向 + 边缘带位移」重采样，
+    /// 模拟厚玻璃透镜边缘折射（`chromatic_shift` 可开色散）。
+    /// @param spec [in] 折射参数（见 `RefractionSpec`）。
+    /// @return 追加 RefractionNode 节点后的新链副本。
+    [[nodiscard]] auto refraction(const RefractionSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<RefractionNode>(spec));
+        return cc;
+    }
+
+    /// @brief 颜色矩阵：内容绘制完成后对内容盒像素施加 4x5 颜色矩阵（sRGB 空间）。
+    /// @param matrix [in] 颜色矩阵（见 `ColorMatrix`；单位阵输出逐位不变）。
+    /// @param strength [in] 应用强度 0..1，默认 1（完全应用）。
+    /// @return 追加 ColorMatrixNode 节点后的新链副本。
+    [[nodiscard]] auto color_matrix(const ColorMatrix &matrix, float strength = 1.0F) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<ColorMatrixNode>(matrix, strength));
+        return cc;
+    }
+
+    /// @brief 噪声颗粒：内容绘制完成后按确定性种子叠加噪声颗粒层（同 seed 同输出）。
+    /// @param spec [in] 噪声参数（见 `NoiseSpec`）。
+    /// @return 追加 NoiseNode 节点后的新链副本。
+    [[nodiscard]] auto noise(const NoiseSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<NoiseNode>(spec));
+        return cc;
+    }
+
+    /// @brief 形状阴影（spec 档）：按参数绘制阴影，支持圆角形状与 spread 外扩。
+    /// @param spec [in] 阴影参数（见 `ShadowSpec`；默认值与四标量档一致）。
+    /// @return 追加 ShadowSpecNode（spec.inner=false）节点后的新链副本。
+    [[nodiscard]] auto shadow(const ShadowSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        ShadowSpec normalized = spec;
+        normalized.inner = false;
+        cc.nodes_.push_back(std::make_shared<ShadowSpecNode>(normalized));
+        return cc;
+    }
+
+    /// @brief 内阴影：只画形状边界内侧的阴影（内容绘制完成后）。
+    /// @param spec [in] 阴影参数（`inner` 标志由本工厂强制置 true）。
+    /// @return 追加 ShadowSpecNode（spec.inner=true）节点后的新链副本。
+    [[nodiscard]] auto inner_shadow(const ShadowSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        ShadowSpec normalized = spec;
+        normalized.inner = true;
+        cc.nodes_.push_back(std::make_shared<ShadowSpecNode>(normalized));
+        return cc;
+    }
+
+    /// @brief 描边（spec 档）：按参数在内容之上描边，支持渐变档与圆角形状。
+    /// @param spec [in] 描边参数（见 `BorderSpec`；`colors` 非空时走渐变档）。
+    /// @return 追加 BorderGradientNode 节点后的新链副本。
+    [[nodiscard]] auto border(const BorderSpec &spec) const -> Modifier {
+        Modifier cc = *this;
+        cc.nodes_.push_back(std::make_shared<BorderGradientNode>(spec));
+        return cc;
+    }
+
     /// @brief 像素混合：内容绘制完成后，把内容盒像素与 `tint` 按 `mode` 混合。
     /// 对标 CSS `mix-blend-mode` 的常用子集；`strength`（0..1）控制强度。
     /// @param mode [in] 混合模式。
@@ -526,6 +598,10 @@ class Modifier {
     /// @brief 获取当前应显示的 Tooltip 文本（无则返回空字符串）。
     /// @return 链上首个已可见 TooltipNode 的文本；无可见提示时为空字符串。
     [[nodiscard]] auto active_tooltip() const -> std::string;
+
+    /// @brief 声明态提示文本：修饰链上首个 TooltipNode 的原文，不依赖悬停计时与可见性。
+    /// @return 声明的提示文本；无提示节点时为空串。供无障碍名兜底使用（读屏用户不悬停也应有名）。
+    [[nodiscard]] auto declared_tooltip() const -> std::string;
     /// @brief 检查修饰链是否含任意 `TooltipNode`（用于决定是否需每帧 tick 驱动延迟计时）。
     /// @return 链上存在 TooltipNode 时为 true。
     [[nodiscard]] auto has_tooltip() const -> bool;
@@ -550,7 +626,33 @@ class Modifier {
     [[nodiscard]] auto active_context_menu_position() const -> Point;
 
   private:
+    /// @brief 绘制期变换解释所需的节点语义类型（由链序重建时一次解析，此后不再做 RTTI）。
+    enum class TransformOpKind : std::uint8_t {
+        None,  ///< 不参与绘制期变换解释（背景、边框等）
+        Align,  ///< `AlignNode`：平移并收缩内容盒 / 命中盒
+        Offset,  ///< `OffsetNode`：只平移
+        Padding,  ///< `Padding`：平移 (p, p) 并收缩内容盒（不收缩命中盒）
+        PaddingEdges,  ///< `PaddingEdges`：按四边平移 / 收缩内容盒
+        Transform,  ///< `TransformNode`：按链序组合仿射矩阵
+        Opacity,  ///< `OpacityNode`：乘入总不透明度
+    };
+
+    /// @brief 链上单个位置的分派项（与 `nodes_` 同下标对齐，便于 `paint_boxes` 逐节点取盒）。
+    struct TransformOp {
+        TransformOpKind kind = TransformOpKind::None;  ///< 该位置的语义类型
+        const ModifierNode *node = nullptr;  ///< 该位置节点指针（空 shared_ptr 时为 nullptr）
+    };
+
+    /// @brief 确保分派缓存与当前链一致：`size` 相同且逐项节点指针相同时直接复用，
+    ///        否则按链序重建（这一次重建仍走 `dynamic_cast`，此后稳态为零 RTTI）。
+    ///
+    /// `Modifier` 每帧每控件至少被解释两次（`Widget::paint` 判 DL 可缓存、`Widget::render_into`
+    /// 取变换信息），而逐节点 `dynamic_cast` 实测约 60 ns/节点；缓存后的校验是 O(n) 次指针比较。
+    auto ensure_transform_ops() const -> void;
+
     std::vector<std::shared_ptr<ModifierNode>> nodes_;
+    mutable std::vector<TransformOp> transform_ops_;  ///< 分派缓存（与 `nodes_` 同下标；惰性重建）
+    mutable bool transform_ops_any_shrink_ = false;  ///< 链上是否存在收缩盒的 Align / Offset
 };
 
 }  // namespace aurora

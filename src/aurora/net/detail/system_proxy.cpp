@@ -21,14 +21,14 @@ namespace {
 /// @param detail 语境文本，须指到第几项。
 /// @return 构造好的错误。
 auto config_failed(std::string_view detail) -> Error {
-    return make_error(ErrorCode::NetProxyConfigInvalid, "detail=system proxy: " + std::string{detail});
+    return make_error_raw(ErrorCode::NetProxyConfigInvalid, "detail=system proxy: " + std::string{detail});
 }
 
 /// @brief 生成 `net-proxy-unsupported`（本库认得但不实现的形态）。
 /// @param detail 说明为什么本库不实现该项。
 /// @return 构造好的错误。
 auto unsupported(std::string_view detail) -> Error {
-    return make_error(ErrorCode::NetProxyUnsupported, "detail=system proxy: " + std::string{detail});
+    return make_error_raw(ErrorCode::NetProxyUnsupported, "detail=system proxy: " + std::string{detail});
 }
 
 /// @brief 去掉内层错误 message 的 `detail=` 前缀，便于拼上层语境（与配置侧同形态）。
@@ -160,8 +160,8 @@ auto build_config(std::string_view authority, bool socks5, std::string_view sour
     if (parsed) {
         return parsed;
     }
-    return make_error(parsed.error().code_enum,
-                      "detail=system proxy: " + context + ": " + strip_detail(parsed.error().message));
+    return make_error_raw(parsed.error().code_enum,
+                          "detail=system proxy: " + context + ": " + strip_detail(parsed.error().message));
 }
 
 }  // namespace

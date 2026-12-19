@@ -1,66 +1,55 @@
 #include "aurora/core/diagnostics.h"
 
+#include <utility>
+
 #include "aurora/core/json.h"
 #include "aurora/core/strict_mode.h"
 
 namespace aurora {
 
-auto Diagnostic::to_json_line() const -> std::string {
-    auto j = json::Value::object();
-    j.set("severity", std::string(to_string(severity)));
-    j.set("domain", std::string(to_string(domain)));
-    j.set("kind", std::string(to_string(kind)));
-    j.set("message", message);
-    if (!where.empty()) {
-        j.set("where", where);
+void Diagnostics::record(Diagnostic &&diagnostic, bool is_degraded) {
+    if (diagnostic.code_enum == ErrorCode::GeneralUnknown) {
+        diagnostic.severity = is_degraded ? ErrorSeverity::Error : ErrorSeverity::Warning;
     }
-    if (!code.empty()) {
-        j.set("code", code);
+
+    const std::string line = diagnostic.to_json();
+    const bool severe = diagnostic.severity == ErrorSeverity::Error || diagnostic.severity == ErrorSeverity::Fatal;
+    const LogLevel level = severe ? LogLevel::Error : LogLevel::Warn;
+    Logger::instance().log(AURORA_FILE_NAME, __LINE__, level, "diagnostics", line);
+
+    Diagnostics &self = instance();
+    self.log_.push_back(std::move(diagnostic));
+    if (self.recent_.size() >= AURORA_RECENT_CAP) {
+        self.recent_.erase(self.recent_.begin());
     }
-    const auto text = json::dump(j);
-    return text ? std::move(text).value() : std::string{};
+    self.recent_.push_back(self.log_.back());
 }
 
 void Diagnostics::report(std::string_view message, std::string_view where, std::string_view code, bool is_degraded) {
-    Diagnostic d;
-    d.message = std::string(message);
-    d.where = std::string(where);
-    d.code = std::string(code);
-
-    // 表驱动：code 为冻结 slug 时，从 g_error_table 注入 severity / domain / kind / code_enum。
-    // 无 code 时退化为 General / Internal / Warning，并由 is_degraded 决定日志级别。
-    if (!d.code.empty()) {
-        for (const auto &m : AURORA_ERROR_TABLE) {
-            if (m.slug == d.code) {
-                d.severity = m.severity;
-                d.domain = m.domain;
-                d.kind = m.kind;
-                d.code_enum = m.code;
-                break;
-            }
+    Error error;
+    error.message = std::string(message);
+    if (!where.empty()) {
+        error.set_where_override(std::string(where));
+    }
+    if (!code.empty()) {
+        if (const ErrorMeta *meta = find_error_by_slug(code)) {
+            error.code_enum = meta->code;
+            error.severity = meta->severity;
+            error.has_code_ = true;
+        } else {
+            error.set_code_override(std::string(code));
         }
     }
-    if (d.code_enum == ErrorCode::GeneralUnknown) {
-        d.severity = is_degraded ? ErrorSeverity::Error : ErrorSeverity::Warning;
-        d.domain = ErrorDomain::General;
-        d.kind = ErrorKind::Internal;
-    }
-
-    std::string const line = d.to_json_line();
-    const LogLevel lvl = (d.severity == ErrorSeverity::Error) ? LogLevel::Error : LogLevel::Warn;
-    Logger::instance().log(AURORA_FILE_NAME, __LINE__, lvl, "diagnostics", line);
-
-    Diagnostics &self = instance();
-    self.log_.push_back(d);
-    self.recent_.push_back(d);
-    if (self.recent_.size() > AURORA_RECENT_CAP) {
-        self.recent_.erase(self.recent_.begin());
-    }
+    record(Diagnostic(std::move(error)), is_degraded);
 }
+
+void Diagnostics::report(const Error &error, bool is_degraded) { record(Diagnostic(error), is_degraded); }
 
 void Diagnostics::warn(std::string_view message, std::string_view where, std::string_view code) {
     report(message, where, code, false);
 }
+
+void Diagnostics::warn(const Error &error) { report(error, false); }
 
 void Diagnostics::degraded(std::string_view message, std::string_view where, std::string_view code) {
     report(message, where, code, true);
@@ -68,6 +57,13 @@ void Diagnostics::degraded(std::string_view message, std::string_view where, std
     // 改为 on_strict_failure 保证 Release/CI 构建也能被阻断（默认 std::terminate）。
     if (strict_mode() == StrictMode::On) {
         on_strict_failure("[strict] degraded diagnostic: " + std::string(code) + ": " + std::string(message));
+    }
+}
+
+void Diagnostics::degraded(const Error &error) {
+    report(error, true);
+    if (strict_mode() == StrictMode::On) {
+        on_strict_failure("[strict] degraded diagnostic: " + std::string(error.code()) + ": " + error.message);
     }
 }
 
@@ -83,10 +79,8 @@ auto Diagnostics::get_last_diagnostics() -> std::vector<Diagnostic> { return ins
 
 auto Diagnostics::explain_diagnostic(std::string_view code) -> std::string {
     // 表驱动：诊断码即 errors.toml 的 slug，解释文本取自 ErrorMeta.hint（单一声明源）。
-    for (const auto &m : AURORA_ERROR_TABLE) {
-        if (m.slug == code) {
-            return std::string(m.hint);
-        }
+    if (const ErrorMeta *meta = find_error_by_slug(code)) {
+        return std::string(meta->hint);
     }
     return std::string("Unknown diagnostic code '") + std::string(code) +
            "'. Available codes are listed in codespec/ERROR_CATALOG.md.";

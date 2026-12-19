@@ -10,6 +10,10 @@
 
 #include "aurora/environment/build_context.h"
 #include "aurora/environment/environment.h"
+#include "aurora/i18n/locale.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
+#include "aurora/i18n/message_id.h"
 #include "aurora/layout/layout_engine.h"
 #include "aurora/theming/theme.h"
 #include "aurora/widget/rich_text.h"
@@ -179,6 +183,36 @@ AURORA_TEST_CASE(split_words_collapses_repeated_spaces) {
     AURORA_TEST_REQUIRE_EQ(collapsed.size(), 2U);
     AURORA_TEST_CHECK_EQ(collapsed[0], std::string{"a"});
     AURORA_TEST_CHECK_EQ(collapsed[1], std::string{"b"});
+}
+
+AURORA_TEST_CASE(layout_resolves_spans_against_the_supplied_catalog) {
+    // 两个目录为同一 Id 登记不同模板：传入哪个目录就落哪条译文；传空指针回落进程级缺省目录
+    // （该 Id 在缺省目录未登记 → 解析为空串、行内无词）。
+    MessageCatalog short_catalog;
+    AURORA_TEST_REQUIRE(short_catalog.register_vocabulary(9216U, std::vector<std::string>{"utest.rt"}).ok());
+    AURORA_TEST_REQUIRE(short_catalog.add(Locale{.language = "en"}, "utest.rt", "ok").ok());
+    MessageCatalog long_catalog;
+    AURORA_TEST_REQUIRE(long_catalog.register_vocabulary(9216U, std::vector<std::string>{"utest.rt"}).ok());
+    AURORA_TEST_REQUIRE(long_catalog.add(Locale{.language = "en"}, "utest.rt", "a much longer scoped sentence").ok());
+
+    const MessageId id{9216U};
+    const std::vector<TextSpan> spans{TextSpan{.text = LocalizedString::tr(id), .font = Font{.size_pt = 18.0F}}};
+
+    const auto short_lines = layout_rich_text(spans, 600.0F, Locale{.language = "en"}, &short_catalog);
+    AURORA_TEST_REQUIRE_EQ(short_lines.size(), 1U);
+    AURORA_TEST_REQUIRE_EQ(short_lines[0].words.size(), 1U);
+    AURORA_TEST_CHECK_EQ(short_lines[0].words[0].text, std::string{"ok"});
+
+    const auto long_lines = layout_rich_text(spans, 600.0F, Locale{.language = "en"}, &long_catalog);
+    AURORA_TEST_REQUIRE_EQ(long_lines.size(), 1U);
+    AURORA_TEST_REQUIRE_EQ(long_lines[0].words.size(), 5U);  // 单词贪心换行：600dp 内整句不折行
+    AURORA_TEST_CHECK_EQ(long_lines[0].words[0].text, std::string{"a"});
+    AURORA_TEST_CHECK_EQ(long_lines[0].words[4].text, std::string{"sentence"});
+
+    // 缺省回落：不传目录即 default_catalog()，本 Id 未登记 → 无可放置的词。
+    const auto fallback_lines = layout_rich_text(spans, 600.0F, Locale{.language = "en"});
+    AURORA_TEST_REQUIRE_EQ(fallback_lines.size(), 1U);
+    AURORA_TEST_CHECK_TRUE(fallback_lines[0].words.empty());
 }
 
 }  // namespace aurora::test_cases::utest_rich_text

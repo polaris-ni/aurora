@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -17,14 +18,18 @@
 #include "aurora/environment/build_context.h"  // 带上下文的读件需完整类型以解主题作用域
 #include "aurora/event/event.h"
 #include "aurora/event/keycode.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
+#include "aurora/state/undo_stack.h"
 #include "aurora/theming/color_roles.h"  // 活令牌回落点：roles.on_surface / on_surface_variant / outline ...
 #include "aurora/theming/control_metrics.h"  // 活令牌回落点：controls.border_thickness
 #include "aurora/theming/theme_scope.h"  // inherit_theme
 #include "aurora/theming/type_scale.h"  // 非正字号兜底取字阶声明默认值，不另立常量
 #include "aurora/widget/props.h"
+#include "aurora/widget/provider.h"  // resolve_display_text：占位符按当前 locale 解析
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -114,6 +119,20 @@ class TextInputProps : public AbstractProps<TextInputProps> {
             .bounds("0")
             .fallback(&TextInputProps::padding_default)
             .note("Padding");
+    }
+
+    /// @brief 可空值件：主框高度（dp）。参与度量 ⇒ 布局档；下界 0。
+    ///
+    /// 未表态时取主题 `controls.control_height`（与 `Dropdown` / `SegmentedControl` 同一令牌档）：
+    /// 文本在框内垂直居中，超大字号请显式设高避免截断；表态过即以表态值为准。
+    /// @return 本行的表行对象。
+    [[nodiscard]] static constexpr auto box_height_row() {
+        return prop_row<&TextInputProps::box_height_>("box_height")
+            .layout()
+            .paint()
+            .bounds("0")
+            .fallback<&ControlMetrics::control_height>()
+            .note("Box height (dp; follows theme control_height when unset)");
     }
 
     /// @brief 可空值件：光标色。未表态时取主题 `roles.on_surface`，换肤即随动。
@@ -250,8 +269,8 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @return 按声明顺序排列的行元组（发射面与序列化面都遍历它）。
     [[nodiscard]] static constexpr auto rows() {
         return make_prop_rows(value_row(), placeholder_row(), font_size_row(), corner_radius_row(), padding_row(),
-                              cursor_color_row(), enabled_row(), text_color_row(), placeholder_color_row(),
-                              background_row(), focused_background_row(), border_color_row(),
+                              box_height_row(), cursor_color_row(), enabled_row(), text_color_row(),
+                              placeholder_color_row(), background_row(), focused_background_row(), border_color_row(),
                               focused_border_color_row(), border_width_row(), selection_color_row(), max_length_row(),
                               read_only_row(), obscure_text_row(), direction_row());
     }
@@ -262,9 +281,9 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @return 文本的 UTF-8 副本（不含组合期 preedit）。
     [[nodiscard]] auto value() const -> std::string { return get(value_row()); }
 
-    /// @brief 当前生效占位提示。
-    /// @return 占位文本；未表态时为空串。
-    [[nodiscard]] auto placeholder() const -> std::string { return stated(placeholder_row()); }
+    /// @brief 当前生效占位词条（字面词条原样持；词条档以 Id 表示，显示文本经解析口径取得）。
+    /// @return 占位词条；未表态时为空词条。
+    [[nodiscard]] auto placeholder() const -> LocalizedString { return stated(placeholder_row()); }
 
     /// @brief 当前作用域下生效的字号（pt）：回落点是主题正文档 ⇒ 带上下文读件。
     /// @param ctx 构建上下文：未表态时据此解主题 `type_scale.body_medium`。
@@ -278,6 +297,11 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @brief 当前生效内边距。
     /// @return 四边内边距。
     [[nodiscard]] auto padding() const -> EdgeInsets { return stated(padding_row()); }
+
+    /// @brief 当前作用域下生效的主框高度（dp）：回落点是主题 `controls.control_height` ⇒ 带上下文读件。
+    /// @param ctx 构建上下文：未表态时据此解主题令牌。
+    /// @return 生效盒高（dp）；表态过即表态值。
+    [[nodiscard]] auto box_height(const BuildContext &ctx) const -> float { return resolve(box_height_row(), ctx); }
 
     /// @brief 当前作用域下生效的光标色。
     /// @param ctx 构建上下文：未表态时据此解主题 `roles.on_surface`。
@@ -374,10 +398,25 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @return 引用本属性对象，便于链式续写。
     auto set_value(State<std::string> source) -> TextInputProps & { return rebind(value_row(), std::move(source)); }
 
-    /// @brief 装入占位提示。
-    /// @param value 空值时显示的文本（也充当无障碍名称）。
+    /// @brief 装入词条占位提示（行内直持词条源，布局 / 绘制期按当前 locale 解析）。
+    /// @param value 占位词条；解析失败时回落到词条自带文本。
     /// @return 引用本属性对象，便于链式续写。
-    auto set_placeholder(const std::string &value) -> TextInputProps & { return assign(placeholder_row(), value); }
+    /// @note 未布局时按缺省档解析；布局后随当前 locale 热切换。
+    auto set_placeholder(const LocalizedString &value) -> TextInputProps & { return assign(placeholder_row(), value); }
+
+    /// @brief 装入字面占位提示（std::string 形态；转成字面词条存行，避免与词条重载歧义）。
+    /// @param value 空值时显示的文本。
+    /// @return 引用本属性对象，便于链式续写。
+    auto set_placeholder(const std::string &value) -> TextInputProps & {
+        return assign(placeholder_row(), LocalizedString{value});
+    }
+
+    /// @brief 装入字面占位提示（`const char *` 精确匹配，避免与词条重载歧义）。
+    /// @param value 空值时显示的文本。
+    /// @return 引用本属性对象，便于链式续写。
+    auto set_placeholder(const char *value) -> TextInputProps & {
+        return set_placeholder(value != nullptr ? std::string{value} : std::string{});
+    }
 
     /// @brief 装入字号（pt）。
     /// @param value 新字号；<= 0 时绘制/度量按字阶正文档兜底（见 `TextInput::effective_font_size`）。
@@ -393,6 +432,11 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     /// @param value 新的四边内边距。
     /// @return 引用本属性对象，便于链式续写。
     auto set_padding(EdgeInsets value) -> TextInputProps & { return assign(padding_row(), value); }
+
+    /// @brief 设置主框高度（dp）。
+    /// @param value 盒高；未表态时布局期取主题 `controls.control_height`。
+    /// @return 引用 *this。
+    auto set_box_height(float value) -> TextInputProps & { return assign(box_height_row(), value); }
 
     /// @brief 装入光标色常量值（表态即脱离主题 `roles.on_surface`）。
     /// @param value 新光标色。
@@ -467,8 +511,8 @@ class TextInputProps : public AbstractProps<TextInputProps> {
     // ---- 回落点提供者：常量档与派生档的唯一基线（同族互读只经读件） ----
 
     /// @brief 占位提示回落基线。
-    /// @return 空串（无占位）。
-    [[nodiscard]] static auto placeholder_default() -> std::string { return {}; }
+    /// @return 空词条（无占位）。
+    [[nodiscard]] static auto placeholder_default() -> LocalizedString { return {}; }
 
     /// @brief 圆角回落基线。
     /// @return 0.0F（直角）。
@@ -523,10 +567,11 @@ class TextInputProps : public AbstractProps<TextInputProps> {
 
   private:
     State<std::string> value_;  ///< 文本来源（必填 ⇒ 裸句柄；可写 ⇒ 编辑落进当前源）
-    std::optional<std::string> placeholder_;  ///< 占位提示表态位
+    std::optional<LocalizedString> placeholder_;  ///< 占位词条源表态位（字面词条原样持，词条按 Id 布局期解析）
     std::optional<float> font_size_;  ///< 字号表态位（pt）
     std::optional<float> corner_radius_;  ///< 圆角半径表态位（dp）
     std::optional<EdgeInsets> padding_;  ///< 内边距表态位
+    std::optional<float> box_height_;  ///< 主框高度表态位（dp）
     std::optional<Color> cursor_color_;  ///< 光标色表态位
     std::optional<bool> enabled_;  ///< 启用位表态位
     std::optional<Color> text_color_;  ///< 文本色表态位
@@ -640,7 +685,7 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @brief 无障碍名称：无宿主覆写时以占位提示充当（编辑框的屏幕阅读器惯例）。
     /// @return 占位提示文本（UTF-8；未设置占位时为空串）。
     /// @note Side-effects: pure
-    [[nodiscard]] auto accessibility_label() const -> std::string override { return placeholder(); }
+    [[nodiscard]] auto accessibility_label() const -> std::string override { return current_placeholder(); }
 
     /// @brief 无障碍值：取当前编辑内容（`value()`）。
     /// @return 当前文本；组合态含光标处的 preedit（与绘制显示一致）。
@@ -880,9 +925,9 @@ class TextInput : public LeafWidget, public TextInputProps {
         }
     }
 
-    /// @brief 键盘编辑派发：Ctrl+A/C/X/V 全选/复制/剪切/粘贴（只读降级），Enter 提交，
-    ///        ←/→/Home/End 移动与 Shift 扩选（RTL 下方向键按视觉方向反转），Backspace 删除；
-    ///        非 Down、未聚焦或禁用态直接放行。
+    /// @brief 键盘编辑派发：主修饰键（Windows / Linux 的 Ctrl、macOS 的 ⌘）+ A/C/X/V 全选/复制/剪切/
+    ///        粘贴（只读降级），Enter 提交，←/→/Home/End 移动与 Shift 扩选（RTL 下方向键按视觉方向
+    ///        反转），Backspace 删除；非 Down、未聚焦或禁用态直接放行。
     /// @param e 键盘事件（消费时置 `is_handled`）。
     auto on_key_event(KeyEvent &e) -> void override {  // NOLINT
         if (!enabled() || !is_focused() || e.action != KeyAction::Down) {
@@ -891,10 +936,18 @@ class TextInput : public LeafWidget, public TextInputProps {
         const std::string &v = value_ref();
         const Font f{.size_pt = effective_font_size()};
         const bool shift = (e.modifiers & ModifierKey::Shift) != 0u;  // NOLINT
-        const bool ctrl = (e.modifiers & ModifierKey::Control) != 0u;  // NOLINT
+        const bool primary = has_primary_modifier(e.modifiers);
         const size_t n = cp_count(v);
 
-        if (ctrl && e.key == static_cast<int>(KeyCode::A)) {
+        // 主修饰键+Z（或 +Shift 反向）、主修饰键+Y：撤销 / 重做（与 RichTextEdit 同键位）。
+        if (primary && (e.key == static_cast<int>(KeyCode::Z) || e.key == static_cast<int>(KeyCode::Y))) {
+            const bool redo = (e.key == static_cast<int>(KeyCode::Y)) || shift;
+            (void)(redo ? undo_stack().redo() : undo_stack().undo());
+            e.is_handled = true;
+            return;
+        }
+
+        if (primary && e.key == static_cast<int>(KeyCode::A)) {
             if (n > 0) {
                 sel_start_ = 0;
                 sel_end_ = n - 1;  // 含尾：最后一个字符下标
@@ -907,25 +960,25 @@ class TextInput : public LeafWidget, public TextInputProps {
             e.is_handled = true;
             return;
         }
-        if (ctrl && e.key == static_cast<int>(KeyCode::C)) {
+        if (primary && e.key == static_cast<int>(KeyCode::C)) {
             const std::string t = selected_text();
             // 复制失败是「用户按了复制却没复制上」，控件层无法补救，但必须留痕：Result 只到调用方，
             // 而这条路径的调用方就是控件自己。
             if (const auto copied = Clipboard::set_text(t.empty() ? v : t); !copied) {
                 Diagnostics::warn("TextInput Ctrl+C copy failed: " + copied.error().message, "TextInput::on_key_event",
-                                  copied.error().code);
+                                  copied.error().code());
             }
             e.is_handled = true;
             return;
         }
-        // Ctrl+X: 剪切（只读态降级为仅复制）
-        if (ctrl && e.key == static_cast<int>(KeyCode::X)) {
+        // 主修饰键+X: 剪切（只读态降级为仅复制）
+        if (primary && e.key == static_cast<int>(KeyCode::X)) {
             const std::string t = selected_text();
             if (!t.empty()) {
                 const auto copied = Clipboard::set_text(t);
                 if (!copied) {
                     Diagnostics::warn("TextInput Ctrl+X copy failed: " + copied.error().message,
-                                      "TextInput::on_key_event", copied.error().code);
+                                      "TextInput::on_key_event", copied.error().code());
                 }
                 // 复制没成就不删：剪切删了便无处可粘，宁可让选区留在原地等用户重试。
                 if (!read_only() && copied) {
@@ -937,8 +990,8 @@ class TextInput : public LeafWidget, public TextInputProps {
             e.is_handled = true;
             return;
         }
-        // Ctrl+V: 粘贴（只读态忽略；超出 max_length 部分截断）
-        if (ctrl && e.key == static_cast<int>(KeyCode::V)) {
+        // 主修饰键+V: 粘贴（只读态忽略；超出 max_length 部分截断）
+        if (primary && e.key == static_cast<int>(KeyCode::V)) {
             if (read_only()) {
                 e.is_handled = true;
                 return;
@@ -949,7 +1002,7 @@ class TextInput : public LeafWidget, public TextInputProps {
                 clip = fetched.value();
             } else {
                 Diagnostics::warn("TextInput Ctrl+V read failed: " + fetched.error().message, "TextInput::on_key_event",
-                                  fetched.error().code);
+                                  fetched.error().code());
             }
             if (!clip.empty()) {
                 if (sel_end_ != AURORA_NO_SEL) {
@@ -1142,7 +1195,7 @@ class TextInput : public LeafWidget, public TextInputProps {
         const float fs = effective_font_size();
         const Font f{.size_pt = fs};
         const bool empty = value_ref().empty() && !is_composing();
-        const std::string shown = composed_text(empty ? placeholder() : display_value());
+        const std::string shown = composed_text(empty ? current_placeholder() : display_value());
         const float th = render::FontEngine::measure_height(f);
         const render::TextLayoutOpts opts = layout_opts();
         const float text_w = render::FontEngine::measure_width(shown, f, opts);
@@ -1182,6 +1235,29 @@ class TextInput : public LeafWidget, public TextInputProps {
         return cp_slice(value_ref(), a, b - a + 1);  // 含尾计数
     }
 
+    // ---- 撤销 / 重做 ----
+
+    /// @brief 绑定外部撤销栈（不持有所有权）。
+    /// @param stack 外部撤销栈指针；传 nullptr 时回落到控件自带的撤销栈。
+    /// @return 本控件引用（链式调用）。
+    /// @note 控件自带一枚 `UndoStack` 并默认使用它——单行框的撤销是编辑器固有语义，
+    ///       不该要求宿主先接线才可用（与 `RichTextEdit` 的「外部注入」口径不同：
+    ///       那边是富文本编辑器的可选项，这边是单行框的基本编辑行为）。
+    auto set_undo_stack(UndoStack *stack) -> TextInput & {
+        undo_override_ = stack;
+        return *this;
+    }
+
+    /// @brief 当前生效的撤销栈（外部注入优先，否则控件自带）。
+    /// @return 撤销栈引用；生命周期随控件（外部注入时随宿主）。
+    [[nodiscard]] auto undo_stack() -> UndoStack & { return undo_override_ != nullptr ? *undo_override_ : undo_; }
+
+    /// @brief 当前生效的撤销栈（只读重载）。
+    /// @return 撤销栈常引用。
+    [[nodiscard]] auto undo_stack() const -> const UndoStack & {
+        return undo_override_ != nullptr ? *undo_override_ : undo_;
+    }
+
   protected:
     // ---- 内部读件：属性面上的行读件在控件侧的取用形态 ----
 
@@ -1204,6 +1280,20 @@ class TextInput : public LeafWidget, public TextInputProps {
     ///        只能复用那份缓存 —— 与 `cached_direction_` 同模式（见 `on_layout`）。
     /// @return 严格为正的字号（pt）。
     [[nodiscard]] auto effective_font_size() const -> float { return layout_font_size_; }
+
+    /// @brief 按当前作用域刷新词条占位符（字面占位符无需刷新，解析结果恒为其自带文本）。
+    /// @param ctx 构建上下文：提供 locale 与词表作用域。
+    auto refresh_placeholder(const BuildContext &ctx) -> void {
+        if (present(placeholder_row())) {
+            display_placeholder_ = resolve_display_text(placeholder(), ctx);
+        }
+    }
+
+    /// @brief 当前展示用占位符：表态行走布局期解析缓存，未表态为空。
+    /// @return 当前 locale 下的占位文本。
+    [[nodiscard]] auto current_placeholder() const -> std::string {
+        return present(placeholder_row()) ? display_placeholder_ : placeholder().text;
+    }
 
     // ---- 继承扩展点 ----
 
@@ -1275,12 +1365,14 @@ class TextInput : public LeafWidget, public TextInputProps {
         // 与 Text 缓存 resolved_text 同模式——布局期解析一次，事件/绘制共用。
         cached_direction_ =
             present(direction_row()) ? std::optional<TextDirection>{direction()} : explicit_text_direction(ctx);
+        refresh_placeholder(ctx);
         layout_font_size_ = effective_font_size(ctx);
         const float fs = layout_font_size_;
         const Font f{.size_pt = fs};
-        const std::string shown = composed_text(value_ref().empty() ? placeholder() : display_value());
+        const std::string shown = composed_text(value_ref().empty() ? current_placeholder() : display_value());
         const float tw = render::FontEngine::measure_width(shown, f) + padding().left + padding().right;
-        const float h = render::FontEngine::measure_height(f) + padding().top + padding().bottom;
+        // 盒高：显式表态优先，未表态跟随主题 control_height（文本框内垂直居中，超大字号请显式设高）。
+        const float h = box_height(ctx);
         const float w = (c.max.width != Size::infinity().width) ? c.max.width : tw;
         const Size sz = c.constrain(Size{.width = w, .height = h});
         // 盒宽变化（含收窄）后光标可能落到视口外：布局期即回卷，绘制不会出现「光标失踪」。
@@ -1289,6 +1381,7 @@ class TextInput : public LeafWidget, public TextInputProps {
     }
 
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
+        refresh_placeholder(ctx);  // 布局缓存命中时 on_layout 会被跳过，绘制侧是主刷新点
         layout_font_size_ = effective_font_size(ctx);  // 未经布局也要让事件路径拿到本轮作用域的字号
         const float fs = layout_font_size_;
         const Font f{.size_pt = fs};
@@ -1305,7 +1398,7 @@ class TextInput : public LeafWidget, public TextInputProps {
         }
 
         const bool empty = value_ref().empty() && !is_composing();
-        const std::string shown = composed_text(empty ? placeholder() : display_value());
+        const std::string shown = composed_text(empty ? current_placeholder() : display_value());
         const Color text_col = [&] {  // NOLINT
             if (disabled) {
                 return inherit_theme(ctx).roles.outline;
@@ -1416,8 +1509,20 @@ class TextInput : public LeafWidget, public TextInputProps {
         if (text.empty()) {
             return;
         }
+        // 满额且无选区：先判额度再开撤销点，免得留下一条第「什么也没发生」的空撤销。
+        if (max_length() > 0 && sel_end_ == AURORA_NO_SEL && cp_count(value_ref()) >= max_length()) {
+            return;
+        }
+        // 撤销点必须在改动之前定，且选区替换算**一次**编辑（删除不另记条目）。
+        // 连续单字符输入并入同一串：光标仍在上一串落点时才合并，方向键/点击移走光标的下一笔
+        // 自动另起一条，不必在每个移动分支里显式收尾。
+        const bool single = cp_count(text) == 1 && sel_end_ == AURORA_NO_SEL;
+        if (!can_merge_typing(single)) {
+            begin_edit_run(single ? "typing" : "insert");
+            active_run_->typing = single;
+        }
         if (sel_end_ != AURORA_NO_SEL) {
-            delete_selection();  // 选区替换
+            delete_selection_impl(false);  // 选区替换（撤销点已由上面覆盖）
         }
         std::string ins = text;
         if (max_length() > 0) {
@@ -1442,6 +1547,7 @@ class TextInput : public LeafWidget, public TextInputProps {
         ensure_caret_visible();
         notify_changed();
         mark_needs_paint();
+        update_edit_run();
     }
 
     /// @brief 组合显示串：把 preedit 插到 `base` 的光标处（`base` 可为掩码后的显示值）。
@@ -1533,6 +1639,7 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @brief 生效字号缓存（pt）：on_layout / on_paint 经 ctx 解析一次（未表态取主题正文档），
     ///        供无 BuildContext 的事件、命中与滚动路径共用；初值取字阶声明默认值，未布局也不为 0。
     float layout_font_size_ = TypeScale{}.body_medium.size_pt;
+    std::string display_placeholder_;  ///< 词条占位符的布局期解析缓存（字面占位符不使用）
     std::function<void(const std::string &)> on_changed_;  ///< 每次编辑后触发
     std::function<void(const std::string &)> on_submit_;  ///< Enter 提交触发
 
@@ -1541,6 +1648,10 @@ class TextInput : public LeafWidget, public TextInputProps {
     size_t sel_start_ = 0;
     size_t sel_end_ = AURORA_NO_SEL;
     size_t caret_ = 0;
+    // 撤销：自带一枚栈（单行框的撤销是固有编辑语义，不该要求宿主先接线），
+    // 宿主经 set_undo_stack 注入时改用它（不持有所有权）。
+    UndoStack undo_;
+    UndoStack *undo_override_ = nullptr;
     /// @brief 水平视口：文本空间左缘已滚出的距离（dp，0 = 首字符贴左内边距）。
     ///        只由 `ensure_caret_visible()` 推进；绘制/命中读生效值（按当前文本宽度与盒宽夹取）。
     float view_x_ = 0.0F;
@@ -1586,9 +1697,18 @@ class TextInput : public LeafWidget, public TextInputProps {
         }
         return cp;
     }
-    auto delete_selection() -> void {
+    /// @brief 删除当前选区（自成一条撤销）。
+    auto delete_selection() -> void { delete_selection_impl(true); }
+
+    /// @brief 删除选区主体。
+    /// @param record 是否自行记录撤销点：插入路径会先开好撤销点再调本函数（选区替换是一次编辑，
+    ///        不是「删 + 插」两条），此时传 false 以免多记一条。
+    auto delete_selection_impl(bool record) -> void {
         if (!has_selection()) {
             return;
+        }
+        if (record) {
+            begin_edit_run("delete selection");
         }
         const size_t a = std::min(sel_start_, sel_end_);
         const size_t b = std::max(sel_start_, sel_end_);
@@ -1610,11 +1730,17 @@ class TextInput : public LeafWidget, public TextInputProps {
         sel_start_ = a;
         sel_end_ = AURORA_NO_SEL;  // 删除后无选区
         ensure_caret_visible();
+        if (record) {
+            update_edit_run();
+        }
     }
+
+    /// @brief 删除光标前一个码点（自成一条撤销，不并进上一串输入）。
     auto delete_before_caret() -> void {
         if (caret_ == 0) {
             return;
         }
+        begin_edit_run("backspace");
         std::string v = value_ref();
         size_t i = 0;
         size_t cp = 0;
@@ -1634,6 +1760,90 @@ class TextInput : public LeafWidget, public TextInputProps {
         sel_start_ = caret_;
         sel_end_ = AURORA_NO_SEL;  // 退格后无选区
         ensure_caret_visible();
+        update_edit_run();
+    }
+
+    // ---- 撤销记录 ----
+
+    /// @brief 一次编辑的前后快照（撤销点）。`after_*` 由编辑过程就地刷新，
+    ///        故一条「打字串」只需在开头入栈一次，后续每敲一个字符只更新尾部状态。
+    struct EditRun {
+        std::string before_value;
+        std::size_t before_caret = 0;
+        std::size_t before_sel_start = 0;
+        std::size_t before_sel_end = AURORA_NO_SEL;
+        std::string after_value;
+        std::size_t after_caret = 0;
+        std::size_t after_sel_start = 0;
+        std::size_t after_sel_end = AURORA_NO_SEL;
+        bool typing = false;  ///< 由普通单字符输入打开：同串继续输入时不再另记撤销
+    };
+
+    std::shared_ptr<EditRun> active_run_;  ///< 当前未收尾的撤销点（打字串合并用；编辑结束即失效）
+
+    /// @brief 应用一条编辑快照（前向 = 重做，反向 = 撤销）。
+    /// @param run 快照。
+    /// @param forward true = 落到 `after_*`；false = 回到 `before_*`。
+    auto apply_edit_run(const EditRun &run, bool forward) -> void {
+        // 撤销/重做本身不再记录撤销点，否则会自我嵌套。
+        active_run_.reset();
+        const std::string &target = forward ? run.after_value : run.before_value;
+        // 值没变就不通知：`UndoStack::push` 会在入栈时立刻执行一次 redo，而此刻
+        // `after_*` 与 `before_*` 相同（编辑还没发生）——那次调用必须是无副作用的空操作，
+        // 否则一次键入会让 on_changed 触发两次。
+        const bool changed = target != value_ref();
+        TextInputProps::set_value(target);
+        caret_ = forward ? run.after_caret : run.before_caret;
+        sel_start_ = forward ? run.after_sel_start : run.before_sel_start;
+        sel_end_ = forward ? run.after_sel_end : run.before_sel_end;
+        ensure_caret_visible();
+        if (changed) {
+            notify_changed();
+            mark_needs_paint();
+        }
+    }
+
+    /// @brief 以当前状态为「编辑前」开一条撤销点并入栈。
+    /// @param description 命令描述（供历史面板/调试）。
+    /// @note 入栈时 `after_*` 与 `before_*` 相同，故 `push` 立即执行的那次 redo 是幂等的空操作；
+    ///       随后的实际编辑由 `update_edit_run` 刷新 `after_*`。
+    auto begin_edit_run(const char *description) -> void {
+        auto run = std::make_shared<EditRun>();
+        run->before_value = value_ref();
+        run->before_caret = caret_;
+        run->before_sel_start = sel_start_;
+        run->before_sel_end = sel_end_;
+        run->after_value = run->before_value;
+        run->after_caret = run->before_caret;
+        run->after_sel_start = run->before_sel_start;
+        run->after_sel_end = run->before_sel_end;
+        undo_stack().push(UndoCommand{
+            .redo = [this, run]() -> void { apply_edit_run(*run, true); },
+            .undo = [this, run]() -> void { apply_edit_run(*run, false); },
+            .description = description,
+        });
+        active_run_ = std::move(run);
+    }
+
+    /// @brief 编辑完成后刷新当前撤销点的「后」状态。
+    auto update_edit_run() -> void {
+        if (active_run_ == nullptr) {
+            return;
+        }
+        active_run_->after_value = value_ref();
+        active_run_->after_caret = caret_;
+        active_run_->after_sel_start = sel_start_;
+        active_run_->after_sel_end = sel_end_;
+    }
+
+    /// @brief 当前是否有可继续合并的打字串。
+    /// @param single 本次是否为单字符插入。
+    /// @return 可并入上一条撤销时为 true。
+    /// @note 合并判据含「光标仍在上一串的落点」——方向键 / Home / End / 点击把光标移走后
+    ///       自动断开，不必在每个移动分支里显式收尾。
+    [[nodiscard]] auto can_merge_typing(bool single) const -> bool {
+        return single && active_run_ != nullptr && active_run_->typing && caret_ == active_run_->after_caret &&
+               sel_end_ == AURORA_NO_SEL;
     }
 };
 

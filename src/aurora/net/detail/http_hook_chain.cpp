@@ -166,7 +166,7 @@ class HookStackGuard {
   public:
     /// @brief 压栈。
     /// @param hook 即将回调的钩子。
-    explicit HookStackGuard(const http::ExchangeHook *hook) : hook_{hook} { hook_stack().push_back(hook); }
+    explicit HookStackGuard(const http::ExchangeHook *hook) { hook_stack().push_back(hook); }
 
     HookStackGuard(const HookStackGuard &) = delete;
     auto operator=(const HookStackGuard &) -> HookStackGuard & = delete;
@@ -180,9 +180,6 @@ class HookStackGuard {
             stack.pop_back();
         }
     }
-
-  private:
-    const http::ExchangeHook *hook_{nullptr};  ///< 本层钩子
 };
 
 /// @brief 构造一条拒绝。

@@ -16,8 +16,8 @@ on:
 permissions:
   contents: read
 
-# This workflow is deliberately separate from ci.yml. ci.yml owns the full
-# 11-job lint gate matrix and its four fixed exits (push / PR / weekly / manual);
+# This workflow is deliberately separate from ci-matrix.yml / CI Full. CI Full
+# owns the full CI matrix and its fixed exits (PR / master push / weekly / manual);
 # adding a job there would change that matrix and need a change proposal.
 # Everything here is read-only reporting plus the local inventory gate.
 jobs:
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 

@@ -41,9 +41,9 @@ namespace {
 [[nodiscard]] auto validate_extension(std::string_view raw) -> Result<std::string> {
     auto normalized = desktop_shell::normalize_extension(raw);
     if (!normalized.has_value()) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "file-association: '" + std::string(raw) +
-                              "' is not a valid extension (expect a non-empty name without dots or separators)");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "file-association: '" + std::string(raw) +
+                                  "' is not a valid extension (expect a non-empty name without dots or separators)");
     }
     return *normalized;
 }
@@ -72,14 +72,14 @@ auto register_file_association(const AssociationDeclaration &declaration, const 
     if (mime.empty()) {
         const auto mapped = mime_type_for_extension(normalized.value());
         if (!mapped.has_value()) {
-            return make_error(ErrorCode::GeneralInvalidArgument,
-                              "file-association: no MIME type for extension '" + normalized.value() +
-                                  "'; provide AssociationDeclaration.mime_type explicitly");
+            return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                  "file-association: no MIME type for extension '" + normalized.value() +
+                                      "'; provide AssociationDeclaration.mime_type explicitly");
         }
         mime = std::string(*mapped);
     }
     if (identity.executable_path.empty()) {
-        return make_error(
+        return make_error_raw(
             ErrorCode::GeneralInvalidArgument,
             "file-association: AppIdentity.executable_path is empty, the OS command template cannot be built");
     }
@@ -99,8 +99,8 @@ auto unregister_file_association(std::string_view extension, const AppIdentity &
         return normalized.error();
     }
     if (identity.executable_path.empty()) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "file-association: AppIdentity.executable_path is empty, ownership cannot be verified");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "file-association: AppIdentity.executable_path is empty, ownership cannot be verified");
     }
     const auto *backend = file_association_backend();
     if (backend == nullptr) {

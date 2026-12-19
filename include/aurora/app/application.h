@@ -172,9 +172,9 @@ class Application {
         // 经稳定入口把自定义 Surface 组装为 Window：失败即返回错误、不吞错，成功值供下方接管。
         auto res = create_window(std::move(surface), opts);
         if (!res) {
-            return make_error(
-                ErrorCode::PlatformUnavailable, std::string("open_window(Surface): ") + res.error().message,
-                "Pass a valid Surface, or use the Window-based open_window overload.", "aurora/app/application.h");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  std::string("open_window(Surface): ") + res.error().message,
+                                  {.hint = "Pass a valid Surface, or use the Window-based open_window overload."});
         }
         // 以组装结果里的 Window 实值回填画布尺寸与标题（void，直接改写成员）。
         adopt_window_metrics(res.value());
@@ -324,6 +324,8 @@ class Application {
 
     /// @brief 快捷键注册表：在键盘事件派发到焦点控件前优先匹配（specification/06-app-platform.md §8.4）。
     /// 用法：`app.shortcuts().add(KeyCombo{ModifierKey::Control, KeyCode::O}, []{ open(); })`。
+    /// 申报的 `Control` 位按**平台主修饰键**读：Windows / Linux 上就是 Ctrl，macOS 上 ⌘ 与 Ctrl 同解
+    /// （折算见 `event/event.h` 的 `fold_primary_modifier`）；OS 级热键不走这层折算，见 `os_hotkeys()`。
     /// @return 应用级快捷键注册表引用。
     [[nodiscard]] auto shortcuts() -> ShortcutRegistry & { return shortcuts_; }
 
@@ -417,6 +419,21 @@ class Application {
     /// @note Thread: main-thread only
     /// @note 平台无探测能力或探测失败时返回 `Unspecified`（不回落明/暗，与 State 口径一致）。
     auto refresh_os_color_scheme() -> void;
+
+    /// @brief 显式重读 OS 无障碍偏好（高对比 / 减弱动效 / 字号缩放）并写进进程级单例。
+    ///
+    /// 正常路径不需要调用：首个真实窗口建立时 `create_window` 已播种一次，之后 Win32
+    /// （`WM_SETTINGCHANGE`）与 macOS（`NSWorkspace` 通知）各自推送。**Linux 是个例外**——那里没有
+    /// 与 `WM_SETTINGCHANGE` 对等的广播，`refresh_os_accessibility_settings()` 是系统开关变化后
+    /// 让界面跟上的唯一手段（可由应用在自己的设置页收尾、或定时器里调）。
+    ///
+    /// 幂等：与当前单例逐位相同即不写（也不触发任何标脏——各窗的差量比对见
+    /// `Window::sync_accessibility_fold()`）。与 `refresh_os_color_scheme()` 的差别是它写的是
+    /// **进程级单例**而不是应用级 State：无障碍三档本来就是进程级输入，没有 per-app 聚合口径。
+    /// @note Side-effects: 读系统设置（Win32 三次系统调用 / macOS 两次 ObjC 消息 / Linux 一次
+    ///       配置文件读）。
+    /// @note Thread: main-thread only
+    auto refresh_os_accessibility_settings() -> void;
 
     /// @brief 设置运行时严格模式（specification/01-core.md §4.3 / CI 门禁）。
     /// `run()` 期间套用到线程级开关；默认 Off。
@@ -981,13 +998,11 @@ class App {
             auto kind = auto_detect_surface();
             std::unique_ptr<Window> window;
             switch (kind) {
-#ifdef AURORA_BACKEND_HEADLESS
                 case SurfaceKind::Headless:
                     if (auto res = create_window(HeadlessOptions{opts})) {
                         window = std::move(res.value());
                     }
                     break;
-#endif
 #ifdef AURORA_BACKEND_WIN32
                 case SurfaceKind::Win32:
                     if (auto res = create_window(Win32Options{opts})) {

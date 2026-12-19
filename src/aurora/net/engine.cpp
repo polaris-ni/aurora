@@ -147,7 +147,7 @@ class PollEngine final : public Engine {
         }
         std::scoped_lock lock(mutex_);
         if (stop_requested_) {
-            return make_error(ErrorCode::NetPlatformUnavailable, "post: engine already shutting down");
+            return make_error_raw(ErrorCode::NetPlatformUnavailable, "post: engine already shutting down");
         }
         tasks_.push_back(std::move(task));
         return wake_locked();
@@ -164,7 +164,7 @@ class PollEngine final : public Engine {
         }
         std::scoped_lock lock(mutex_);
         if (stop_requested_) {
-            return make_error(ErrorCode::NetPlatformUnavailable, "post_after: engine already shutting down");
+            return make_error_raw(ErrorCode::NetPlatformUnavailable, "post_after: engine already shutting down");
         }
         const auto window = delay.count() > 0 ? delay : std::chrono::milliseconds{0};
         timers_.push_back(TimerEntry{.deadline = EngineClock::now() + window, .task = std::move(task)});
@@ -213,7 +213,7 @@ class PollEngine final : public Engine {
         session_.emplace();
         if (!session_->ok()) {
             session_.reset();
-            return make_error(ErrorCode::NetRuntimeFailed, "engine: platform network runtime unavailable");
+            return make_error_raw(ErrorCode::NetRuntimeFailed, "engine: platform network runtime unavailable");
         }
         // 唤醒通道 = 一对回环 TCP 流：两平台的 poll 族都认得 socket 句柄，且不需要任何新平台代码。
         auto bound = blocking::Listener::listen_loopback(0, 4);
@@ -381,14 +381,14 @@ class NullEngine final : public Engine {
 
     [[nodiscard]] auto post(std::function<void()> task) -> Result<void> override {
         (void)task;  // 本腿不受理任何任务：一律以不可用形态回报，不排队也不静默丢弃
-        return make_error(ErrorCode::NetPlatformUnavailable, "post: this leg has no transport engine");
+        return make_error_raw(ErrorCode::NetPlatformUnavailable, "post: this leg has no transport engine");
     }
 
     [[nodiscard]] auto post_after(std::chrono::milliseconds delay, std::function<void()> task)
         -> Result<void> override {
         (void)delay;  // 同 `post`：无引擎腿不登记定时
         (void)task;
-        return make_error(ErrorCode::NetPlatformUnavailable, "post_after: this leg has no transport engine");
+        return make_error_raw(ErrorCode::NetPlatformUnavailable, "post_after: this leg has no transport engine");
     }
 
     [[nodiscard]] auto running() const -> bool override { return false; }

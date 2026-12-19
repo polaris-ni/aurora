@@ -91,7 +91,7 @@ auto lookup_hook() -> const LookupFn & { return hook_slot(); }
 auto Resolver::lookup(std::string_view host, std::uint16_t port) -> Result<std::vector<Endpoint>> {
     if (host.empty()) {
         // 用法错误不落网络故障码：`net-dns-failed` 的 hint 会让调用方去重试一个永远不会成功的入参。
-        return make_error(ErrorCode::NetEndpointInvalid, "name resolution needs a non-empty host");
+        return make_error_raw(ErrorCode::NetEndpointInvalid, "name resolution needs a non-empty host");
     }
     // 字面量短路在钩子**之前**：注入接缝只替换「查网」这条腿，因此测试能同时证明字面量没走 DNS。
     if (auto literal = Endpoint::from_ip(host, port)) {
@@ -104,8 +104,8 @@ auto Resolver::lookup(std::string_view host, std::uint16_t port) -> Result<std::
     }
     auto normalized = dedup(std::move(list.value()));
     if (normalized.empty()) {
-        return make_error(ErrorCode::NetDnsFailed,
-                          "host=" + std::string{host} + ", resolver returned no usable address record");
+        return make_error_raw(ErrorCode::NetDnsFailed,
+                              "host=" + std::string{host} + ", resolver returned no usable address record");
     }
     return normalized;
 }
@@ -119,8 +119,8 @@ auto Resolver::resolve(std::string_view host, std::uint16_t port, ResolveDone on
         [host_text = std::string(host), port, slot] { deliver(slot, Resolver::lookup(host_text, port)); });
     if (!queued) {
         // 不静默悬挂：把引擎的失败原因原样带进回调，并标明是排队失败而非解析失败。
-        deliver(slot,
-                make_error(queued.error().code_enum, "name resolution could not be queued: " + queued.error().message));
+        deliver(slot, make_error_raw(queued.error().code_enum,
+                                     "name resolution could not be queued: " + queued.error().message));
     }
 }
 

@@ -283,7 +283,7 @@ AURORA_TEST_CASE(environment_takes_over_before_the_system_is_asked) {
 
     // 通道在而读失败：原样上抛，绝不退化成「按环境变量算了」。
     sys::set_system_proxy_hook([]() -> Result<std::optional<sys::SystemProxySnapshot>> {
-        return make_error(ErrorCode::NetProxyConfigUnreadable, "detail=system proxy: registry access denied");
+        return make_error_raw(ErrorCode::NetProxyConfigUnreadable, "detail=system proxy: registry access denied");
     });
     const auto refused = ProxyEnvironment::from_environment_or_system(make_reader({}));
     AURORA_TEST_REQUIRE_FALSE(static_cast<bool>(refused));

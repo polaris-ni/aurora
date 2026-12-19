@@ -17,7 +17,7 @@ namespace aurora {
 /// au::Canvas(200, 100, [](Painter& p, Rect b){ p.fillRect(b, au::colors::Blue); });
 /// @endcode
 /// @note Thread: main-thread only
-/// @note Rebuildable: yes, via from_json
+/// @note Rebuildable: no（绘制回调不可序列化；工厂注册为已知类型并报 GeneralNotSupported）
 ///
 class Canvas : public Widget {
   public:
@@ -101,11 +101,30 @@ class Canvas : public Widget {
     /// @param out 输出参数，收集响应式来源；Canvas 无信号，恒不写入。
     auto collect_signals([[maybe_unused]] StateSink &out) -> void override {}
 
-    /// @brief 序列化画布属性：基类通用属性之外附加一条不可序列化说明。
-    /// @param props 目标 JSON 对象，写入 width/height/show 及 note 提示。
+    /// @brief 序列化画布属性：基类通用属性之外以自有尺寸覆盖 `width` / `height`，并附加不可序列化说明。
+    /// @param props 目标 JSON 对象。
+    /// @note 尺寸真源是 Canvas 自有成员（`width()` / `height()` 与 `on_layout` 都读这一套）；
+    ///       基类实现写的是基类尺寸意图（对 Canvas 恒为 `auto`）。同名键由 `Json::Value::set`
+    ///       覆盖值并保留首次插入位，故快照里每键只出现一次、键序仍与全库一致。
     auto serialize_props(Json &props) const -> void override {
         Widget::serialize_props(props);
+        props.set("width", length_to_json(width_));
+        props.set("height", length_to_json(height_));
         props.set("note", "Canvas paint callback is not serializable");
+    }
+
+    /// @brief 从 JSON 恢复画布尺寸（与 `serialize_props` 对偶；键缺失则保留现值）。
+    /// @param props 来源 JSON 对象。
+    /// @note 尺寸写回 Canvas 自有成员而非基类成员——与 setter / `on_layout` 保持同一真源；
+    ///       静态重建本身仍对 Canvas 关闭（绘制回调不可序列化），本覆写服务属性往返契约。
+    auto deserialize_props(const Json &props) -> void override {
+        Widget::deserialize_props(props);
+        if (const auto *v = props.at("width"); v != nullptr) {
+            width_ = json_to_length(*v);
+        }
+        if (const auto *v = props.at("height"); v != nullptr) {
+            height_ = json_to_length(*v);
+        }
     }
 
   protected:

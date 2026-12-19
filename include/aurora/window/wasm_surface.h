@@ -40,6 +40,7 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -60,6 +61,13 @@
 #endif
 
 namespace aurora {
+
+// HTML5 拖放桥的装配口：实现在 src/aurora/window/wasm_drag.cpp（内部 TU，不随本安装头分发）。
+// 这里只放前向声明，使本头不必 include src/ 下的内部头；两个入口都由构造 / 析构按 canvas 配对调用。
+namespace detail {
+auto wasm_drag_install(std::intptr_t surface, const char *canvas_selector) -> void;
+auto wasm_drag_uninstall(std::intptr_t surface, const char *canvas_selector) -> void;
+}  // namespace detail
 
 /// @brief WASM/Canvas Surface（ARCHITECTURE.md §8.4）：仅在 defined(AURORA_PLATFORM_WASM) 时提供。
 /// 渲染到 HTML5 Canvas 的 ImageData。其他平台降级为 HeadlessSurface。
@@ -87,6 +95,10 @@ class WasmSurface : public Surface {
         emscripten_set_mousedown_callback(canvas_selector_.c_str(), this, true, &on_mouse);
         emscripten_set_mouseup_callback(canvas_selector_.c_str(), this, true, &on_mouse);
         emscripten_set_mousemove_callback(canvas_selector_.c_str(), this, true, &on_mouse);
+        // HTML5 DnD 没有 Emscripten html5.h 回调（拖放事件族未纳入该头文件），由内部桥用
+        // EM_JS 在同一 canvas 上挂原生监听器；按 canvas 选择器隔离，多窗口互不串台。
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        detail::wasm_drag_install(reinterpret_cast<std::intptr_t>(this), canvas_selector_.c_str());
         // 键盘 / resize 注册在 document / window 级：多窗口下必须「单一分发器 + 按焦点路由」，
         // 否则各 Surface 各自注册 document 级键盘回调会被后者覆盖，仅最后创建的窗口能收到。
         // 故全局仅注册一次，由全局回调按 focused_surface_ 路由键盘、按实例集合广播 resize。
@@ -114,6 +126,8 @@ class WasmSurface : public Surface {
         emscripten_set_mousedown_callback(canvas_selector_.c_str(), nullptr, true, nullptr);
         emscripten_set_mouseup_callback(canvas_selector_.c_str(), nullptr, true, nullptr);
         emscripten_set_mousemove_callback(canvas_selector_.c_str(), nullptr, true, nullptr);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        detail::wasm_drag_uninstall(reinterpret_cast<std::intptr_t>(this), canvas_selector_.c_str());
         // 桥先于实例表清算：析构内 deactivate 会注销广播表并移除本页镜像容器（防孤儿树）。
         aria_bridge_.reset();
         std::erase(instances_, this);
@@ -256,6 +270,14 @@ class WasmSurface : public Surface {
     /// @brief 注册事件处理器：后端把原生事件翻译为 aurora::Event 后经此回调上抛。
     /// @param h 事件接收器；document/window 级分发器路由到本窗口后同步调用。
     auto set_event_handler(const EventHandler &h) -> void override { event_handler_ = h; }
+
+    /// @brief 内部拖放桥回投系统拖放事件（经本 Surface 的宿主处理器派发）。
+    /// @param e 已折算好的事件；桥在 `system_drag::ingress::dispatch` 的槽里调用本入口。
+    auto dispatch_wasm_drop(SystemDropEvent &e) -> void {
+        if (event_handler_) {
+            event_handler_(e);
+        }
+    }
 
     /// @brief 声明本窗口标题：**先落每窗口缓存**，仅当本窗口是焦点窗口时才写 `document.title`
     ///        （页面标题是单值，多窗口下由焦点窗口代表——同桌面「活动窗口标题在标题栏」）。

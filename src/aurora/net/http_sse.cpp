@@ -247,7 +247,7 @@ auto Client::open_sse(Request request, SseSink &sink, Cancellation cancellation)
     // 取消先于一切判定，与 `send` / `open_stream` 同一位置：已取消的令牌不问方法、不看本腿能力，也不调宿主任何一口。
     if (cancellation.is_cancelled()) {
         co_return Result<SseOutcome>{
-            make_error(ErrorCode::NetCancelled, "the subscription was cancelled before it started")};
+            make_error_raw(ErrorCode::NetCancelled, "the subscription was cancelled before it started")};
     }
     // 方法闸在起手：事件流的语义就是一条 GET 出来的长应答。其余方法既不静默改成 GET（那会让调用方以为
     // 发出去了体），也不照发（那会打出一个本库不认识的协议）。
@@ -261,7 +261,7 @@ auto Client::open_sse(Request request, SseSink &sink, Cancellation cancellation)
     // 那等于把一条不会结束的流等成一次也不会结束的挂死。
     if (!Engine::instance().capabilities().streaming) {
         co_return Result<SseOutcome>{
-            make_error(ErrorCode::NetPlatformUnavailable, "open_sse: this leg has no streaming response body")};
+            make_error_raw(ErrorCode::NetPlatformUnavailable, "open_sse: this leg has no streaming response body")};
     }
 
     // 口径取「请求覆盖 → 客户端缺省」两级，读定在起手：此后改 `Client::sse()` 不影响在途的订阅。
@@ -305,7 +305,7 @@ auto Client::open_sse(Request request, SseSink &sink, Cancellation cancellation)
         // 取消落在两次交换之间（含退避等待期间）：这里就是唯一的收摊口。已交付给宿主的事件不回滚，
         // 库也不替它假装「收完了」——失败结局不调 `on_end`，口径与 `DataSink` 同源。
         if (cancellation.is_cancelled()) {
-            outcome = Result<SseOutcome>{make_error(ErrorCode::NetCancelled, "the subscription was cancelled")};
+            outcome = Result<SseOutcome>{make_error_raw(ErrorCode::NetCancelled, "the subscription was cancelled")};
             break;
         }
         Request current = origin;
@@ -332,8 +332,8 @@ auto Client::open_sse(Request request, SseSink &sink, Cancellation cancellation)
             // 这条流以失败收场。取消与本地拒绝（策略闸、请求形态、本腿能力、重定向上限）不重连——
             // 它们不是「流断了」，再来一次拿到的还是同一个答案。
             if (cancellation.is_cancelled()) {
-                outcome = Result<SseOutcome>{
-                    make_error(ErrorCode::NetCancelled, "the subscription was cancelled while a stream was in flight")};
+                outcome = Result<SseOutcome>{make_error_raw(
+                    ErrorCode::NetCancelled, "the subscription was cancelled while a stream was in flight")};
                 break;
             }
             const bool stream_broke = !refused_before_the_wire(one.error().code_enum);
@@ -375,7 +375,7 @@ auto Client::open_sse(Request request, SseSink &sink, Cancellation cancellation)
         const std::chrono::milliseconds window = retry_window.value_or(options.retry_default);
         AURORA_LOG_INFO("net", "event stream reconnect: stream ", exchanges, " ended, waiting ", window.count(),
                         "ms before reconnecting");
-        co_await detail::await_sleep(window, cancellation);
+        (void)co_await detail::await_sleep(window, cancellation);
     }
     co_return outcome;
 }

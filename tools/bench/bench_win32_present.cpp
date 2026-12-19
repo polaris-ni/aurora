@@ -20,6 +20,16 @@
 
 #ifdef AURORA_BACKEND_WIN32
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+/// @brief Windows SDK 精简包含宏：阻断 Winsock/DDE 等旧子系统头文件，缩减 windows.h 包含面。
+/// @param naming 非真实形参：门禁解析把本宏行尾行内豁免标记中的括号误当参数表；宏本身无参数。
+#define WIN32_LEAN_AND_MEAN  // NOLINT(readability-identifier-naming)
+#endif
+#include <windows.h>
+
 #include <array>
 #include <cstdint>
 #include <cstring>

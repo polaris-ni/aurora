@@ -152,7 +152,7 @@ constexpr std::string_view AURORA_UTF8_BOM{"\xEF\xBB\xBF", 3};
 /// @param detail 点名是哪一枚旋钮、为什么不能用。
 /// @return `http-request-invalid` 的错误对象。
 [[nodiscard]] auto request_form_invalid(const std::string &detail) -> Error {
-    return make_error(ErrorCode::HttpRequestInvalid, detail);
+    return make_error_raw(ErrorCode::HttpRequestInvalid, detail);
 }
 
 }  // namespace
@@ -173,7 +173,7 @@ auto method_from_text(std::string_view text) -> Result<Method> {
         }
     }
     return Result<Method>{
-        make_error(ErrorCode::HttpRequestInvalid, "unknown HTTP method text: '" + std::string{text} + "'")};
+        make_error_raw(ErrorCode::HttpRequestInvalid, "unknown HTTP method text: '" + std::string{text} + "'")};
 }
 
 auto ByteRange::is_valid() const -> bool {
@@ -429,7 +429,7 @@ auto Response::text() const -> Result<std::string> {
     }
 
     return Result<std::string>{
-        make_error(ErrorCode::HttpCharsetUnsupported, "unsupported response charset: '" + charset + "'")};
+        make_error_raw(ErrorCode::HttpCharsetUnsupported, "unsupported response charset: '" + charset + "'")};
 }
 
 auto error_class_of(ErrorCode code) -> HttpErrorClass {

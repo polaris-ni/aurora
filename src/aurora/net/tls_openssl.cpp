@@ -98,7 +98,9 @@ auto tls_error(ErrorCode code, std::string text) -> Error {
 /// 「Invalid argument supplied」），于是「PEM 的哪一步、缺什么」会在现场被整段吃掉——本节目的全部是替调用方
 /// 指认他给错了哪一份材料，指认丢了就等于没指认。同文件其余各码（`net-tls-*` / `net-platform-unavailable`）
 /// 的模板带槽，仍走 `tls_error`。
-auto identity_error(const std::string &text) -> Error { return make_error(ErrorCode::GeneralInvalidArgument, text); }
+auto identity_error(const std::string &text) -> Error {
+    return make_error_raw(ErrorCode::GeneralInvalidArgument, text);
+}
 
 /// 取 OpenSSL 错误队列的栈顶原因文本。
 ///

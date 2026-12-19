@@ -18,6 +18,7 @@
 #include "aurora/event/event.h"
 #include "aurora/perf/counters.h"
 #include "aurora/render/detail/paint_timing.h"
+#include "aurora/render/detail/scroll_shift.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
@@ -682,31 +683,52 @@ class Scroll : public Container, public ScrollProps {
         // 视口是否仍完全落在已录制的缓冲窗口 [origin, origin+buffer_h] 内（纯 blit 的前提）。
         const bool in_buffer =
             offset_y_ >= buffer_origin_y_ && (offset_y_ + viewport_h_) <= (buffer_origin_y_ + buffer_h);
-        // reanchor（增量条带重录）触发条件：
-        //  (1) 视口已脱离缓冲（安全网，正常不应发生）；
-        //  (2) 长内容（max_origin>0）且正在滚动 —— 每个滚动帧都重锚点并向后偏移缓冲，delta 仅为一帧
-        //      滚动量（≈12dp），暴露条带极小 → 单帧成本稳定且低。若只在临近缓冲边缘才重锚点，delta 会
-        //      累积到 ~0.75 屏，条带重绘反而更贵（最坏帧 37ms 的根源）。短内容（max_origin==0）缓冲
-        //      已覆盖全部可滚内容，永不重锚点，走 pure_scroll_blit 只做平移合成（最廉价）。
+        // 增量重绘触发条件：内容缓冲有效，且滚动偏移自上次绘制后发生变化（滚轮 / 程序化跳转 /
+        //  收位滑动）或视口脱离缓冲窗口。视口仍在缓冲窗口内时**不搬移缓冲**：新进视口的行段按
+        //  内容坐标原位补绘，锚点保持不动，每帧省掉一次整屏 `memmove`，只有视口逼近缓冲边缘才
+        //  真正重锚一次。重锚点只搬移新视口内能由**旧视口像素**覆盖的行段
+        //  （`detail::ScrollShiftAccess`），覆盖不到的前导条带按段重绘；视口之外的缓冲行从不参与
+        //  合成，不搬移（整块搬 3 屏时其中 2 屏是纯带宽浪费）。短内容（max_origin==0）永不重锚点，
+        //  走 blit 只做平移合成（最廉价）。
         //  content_valid_ 是增量路径的前提：缓冲刚重建/内容尺寸变化时里面没有可复用像素，
         //  此时若走增量只绘条带会漏画其余部分，必须回落整块重录。
-        // 重录策略（按优先级）：
+        // 重录策略（同一帧可叠加）：
         //  ① 整块重录：缓冲无效（首建/尺寸变化/刚 resize）或后代布局标脏（content_dirty_）。
-        //  ② 局部重录：后代仅绘制标脏（动画）——只重录合并脏带，其余缓冲像素经下方 blit 复用，
-        //     避免整块 3 屏离屏缓冲每帧全量重录（动画后代标脏拖垮帧率的症结，见 on_descendant_dirty）。
-        //  ③ 增量重锚：长内容滚动（reanchor，见下方注释）。
-        //  ④ 其余（缓冲有效、内容未变、非重锚、无脏带）仅平移合成（blit），不重栅。
+        //  ② 增量重绘：偏移变化——视口在缓冲内原位补绘新进行段，逼近边缘时才搬移重锚（见下方注释）。
+        //  ③ 局部重录：后代仅绘制标脏（动画）——只重录合并脏带（按本帧锚点位移换算到新锚点），
+        //     与 ② 同帧时两者都做，其余缓冲像素经下方 blit 复用。
+        //  ④ 其余（缓冲有效、内容未变、非增量重绘、无脏带）仅平移合成（blit），不重栅。
         // 全局光栅状态世代（AA 模式 / 默认字体，见 FontEngine::raster_generation）：content_ 把整棵
         // 子树的光栅结果固化在录制那一刻，而 mark_needs_paint 只沿父链向上失效、不触及后代缓存，故世代
         // 是「缓冲内旧光栅是否过期」的唯一 O(1) 判据。世代不匹配一律整块重录，避免回放切换 AA 前的旧
         // 光栅（表现为「F6 切了没变化、直到某子控件标脏时局部才零星刷新」）。
         const std::uint64_t raster_gen = render::FontEngine::raster_generation();
         bool whole_redraw = !content_valid_ || content_dirty_ || content_raster_gen_ != raster_gen;
-        // 计算脏带（缓冲局部坐标，夹到缓冲窗口）；无效则降级整块重录。
+        // 原位补绘要求 blit 的物理位移是整数（纯平移映射），否则映射会与「搬移 + 前导条带」路径
+        // 分叉（合成按 floor 取最近源行），故亚像素偏移与缩放比不成整数时仍走逐帧重锚。
+        const float sc_content = content_->scale();
+        const bool offset_changed = content_valid_ && !whole_redraw && offset_y_ != last_painted_offset_y_;
+        const bool aligned_now =
+            std::round((buffer_origin_y_ - offset_y_) * sc_content) == (buffer_origin_y_ - offset_y_) * sc_content;
+        // 既有重锚路径的 blit 位移恒为 -overscan，须同为整数才能与既有像素基线同口径。
+        const bool aligned_anchor = std::round(-overscan_h * sc_content) == (-overscan_h * sc_content);
+        const bool defer_shift = offset_changed && in_buffer && aligned_now && aligned_anchor;
+        const bool moved = content_valid_ && !whole_redraw && (offset_changed || !in_buffer);
+        const bool recenter = moved && !defer_shift;
+        float delta = 0.0F;
+        float new_origin = buffer_origin_y_;
+        if (recenter) {
+            new_origin = std::clamp(offset_y_ - overscan_h, 0.0F, max_origin);
+            delta = buffer_origin_y_ - new_origin;  // 逻辑 dp：旧像素相对新锚点的位移（>0=下移，露出顶条带）
+        }
+        // 脏带坐标是「上次绘制所用锚点」下的缓冲局部坐标；本帧若重锚点，先按 delta 换到新锚点。
+        // 重锚点后只有当前视口行会被后续帧读取（搬移源 = 旧视口行），故脏带夹到视口行段：
+        // 视口外的动画更新不必重绘，等其滚入视口时由前导条带按段绘出。
         Rect band;
         bool band_redraw = false;
         if (has_dirty_band_ && !whole_redraw) {
             Rect b = dirty_band_;
+            b.origin.y += delta;
             b.origin.x = std::max(0.0F, b.origin.x - 1.0F);  // 外扩 1dp 吸收圆角 AA / dp→物理取整
             b.origin.y = std::max(0.0F, b.origin.y - 1.0F);
             const float bx1 = std::min(content_w_, b.right() + 1.0F);
@@ -715,25 +737,33 @@ class Scroll : public Container, public ScrollProps {
                 .origin = Point{.x = b.origin.x, .y = b.origin.y},
                 .size = Size{.width = std::max(0.0F, bx1 - b.origin.x), .height = std::max(0.0F, by1 - b.origin.y)}};
             if (b.size.width > 0.0F && b.size.height > 0.0F) {
-                band = b;
-                band_redraw = true;
+                const float band_origin = moved ? new_origin : buffer_origin_y_;
+                const float vp_top = offset_y_ - band_origin;
+                const float vy0 = std::max({0.0F, vp_top, b.origin.y});
+                const float vy1 = std::min({buffer_h, vp_top + viewport_h_, b.bottom()});
+                if (vy1 > vy0) {
+                    band = Rect{.origin = Point{.x = b.origin.x, .y = vy0},
+                                .size = Size{.width = b.size.width, .height = vy1 - vy0}};
+                    band_redraw = true;
+                }
             } else {
                 content_dirty_ = true;  // 脏带无效/越界：保守降级整块重录
                 whole_redraw = true;
             }
         }
-        const bool reanchor = content_valid_ && !whole_redraw && (!in_buffer || (max_origin > 0.0F && scrolling_));
-        const bool need_redraw = whole_redraw || band_redraw || reanchor;
+        const bool reanchor = recenter && !whole_redraw;
+        const bool inplace = moved && !recenter && !whole_redraw;
+        const bool need_redraw = whole_redraw || band_redraw || reanchor || inplace;
         // [性能排查] 累积计数：本帧「整块/脏带/重锚重录」vs「仅平移合成」，归因滚动缓冲开销。
         auto &pt = detail::paint_timing();
         if (!need_redraw) {
             pt.scroll_r_blit++;
         } else if (whole_redraw) {
             pt.scroll_r_whole++;
-        } else if (band_redraw) {
-            pt.scroll_r_band++;
+        } else if (reanchor || inplace) {
+            pt.scroll_r_reanchor++;  // 增量重绘帧数（重锚搬移或锚点不动的原位补绘）
         } else {
-            pt.scroll_r_reanchor++;
+            pt.scroll_r_band++;
         }
         // 渲染前清脏（时序与 present_root 一致）：下方重录会调用内容子树的 paint，自驱动动画
         // （骨架微光、banner 入场/轮播）在其 on_paint 内 mark_needs_paint 以驱动下一帧，该标记经
@@ -764,47 +794,112 @@ class Scroll : public Container, public ScrollProps {
                 content_->pop_clip();
                 content_valid_ = true;
                 content_raster_gen_ = raster_gen;  // 整块重录后全缓冲统一为当前光栅世代
-            } else if (band_redraw) {
-                // 局部重录：仅重绘脏带（动画后代区域），其余缓冲像素（静态内容）经下方 blit 复用，
-                // 不再把整块 3 屏离屏缓冲每帧全量重录。脏带已夹到缓冲窗口（见上方计算）。
-                content_->clear_rect(band);
-                content_->push_clip(band);
-                children_[0].widget().paint(*content_,
-                                            Rect{.origin = Point{.x = 0.0F, .y = -buffer_origin_y_},
-                                                 .size = Size{.width = content_w_, .height = content_h_}},
-                                            ctx);
-                content_->pop_clip();
-                // content_valid_ 保持 true（仅更新带内像素，带外像素仍有效）
+                valid_lo_ = 0.0F;  // 整块重录后缓冲每一行都与当前锚点一致
+                valid_hi_ = buffer_h;
             } else {
-                // 增量条带重录：缓冲里已栅格化的像素按新旧锚点差**原地按行 memmove**
-                // 搬移（Painter::shift_pixels），只重绘新进入窗口的条带。
-                // 旧做法是「分配 scratch 缓冲 + 整块 composite 位移 + swap」，composite 的逐像素
-                // 矩阵求逆让单次位移在 3 屏缓冲上稳定 ~30ms —— 与整块重绘同量级，正是最坏帧
-                // 击穿 33.3ms 的直接原因；memmove 是连续块搬移，同尺寸下降到 ~1ms。
-                const float old_origin = buffer_origin_y_;
-                const float new_origin = std::clamp(offset_y_ - overscan_h, 0.0F, max_origin);
-                const float delta = old_origin - new_origin;  // 逻辑 dp：旧像素相对新锚点的位移（>0=下移，露出顶条带）
-                if (delta != 0.0F) {
-                    content_->shift_pixels(delta);
-                    buffer_origin_y_ = new_origin;
-                    // 让出的条带：delta>0 露顶、delta<0 露底；|delta| ≥ buffer_h 时条带覆盖整块，
-                    // 自然退化为全量重录。两端各外扩 1dp 吸收 dp→物理像素的取整差，
-                    // 避免接缝处残留半行陈旧像素。
-                    const float exposed_top_content = (delta > 0.0F) ? new_origin : (old_origin + buffer_h);
-                    const float raw_top = exposed_top_content - new_origin;
-                    const float top = std::max(0.0F, raw_top - 1.0F);
-                    const float bottom = std::min(buffer_h, raw_top + std::fabs(delta) + 1.0F);
-                    const Rect re_band{.origin = Point{.x = 0.0F, .y = top},
-                                       .size = Size{.width = content_w_, .height = bottom - top}};
-                    // 外扩的 1dp 落在仍有效的旧像素上，须先归零基底再重绘，
-                    // 否则半透明内容会与旧像素 source-over 二次叠加（阴影逐帧变黑）。
-                    content_->clear_rect(re_band);
-                    content_->push_clip(re_band);
-                    children_[0].widget().paint(*content_,
-                                                Rect{.origin = Point{.x = 0.0F, .y = -buffer_origin_y_},
-                                                     .size = Size{.width = content_w_, .height = content_h_}},
-                                                ctx);
+                const float sc = content_->scale();
+                const int h_px = content_->height();
+                auto to_px = [sc, h_px](float dp) {
+                    return std::clamp(static_cast<int>(std::lround(dp * sc)), 0, h_px);
+                };
+                // 视口内覆盖不到的行段重绘（重锚时的前导条带 / 原位补绘时的新进视口行）：
+                // 两端各外扩 1 物理像素吸收 dp→px 取整差；外扩落在仍有效的旧像素上，须先归零
+                // 基底再重绘（否则半透明内容二次叠加变黑）。
+                auto repaint_rows = [&](int y0, int y1) {
+                    y0 = std::max(0, y0);
+                    y1 = std::min(h_px, y1);
+                    if (y1 <= y0) {
+                        return;
+                    }
+                    const Rect strip{.origin = Point{.x = 0.0F, .y = static_cast<float>(y0) / sc},
+                                     .size = Size{.width = content_w_, .height = static_cast<float>(y1 - y0) / sc}};
+                    content_->clear_rect(strip);
+                    content_->push_clip(strip);
+                    {
+                        // 局部条带是 partial clip：与 Window 脏区裁剪绘制同一纪律，必须抑制
+                        // Display List 的录制/回放，否则 ① 命中旧 DL 时回放的是按旧条带裁剪过的
+                        // 命令集，新条带缺内容；② 未命中时整棵子树重录，条带重绘退化为全树录制。
+                        const bool prev_skip = content_->skip_dl_record();
+                        content_->set_skip_dl_record(true);
+                        children_[0].widget().paint(*content_,
+                                                    Rect{.origin = Point{.x = 0.0F, .y = -buffer_origin_y_},
+                                                         .size = Size{.width = content_w_, .height = content_h_}},
+                                                    ctx);
+                        content_->set_skip_dl_record(prev_skip);
+                    }
                     content_->pop_clip();
+                };
+                if (reanchor) {
+                    // 增量重锚：只有新视口内能由「旧视口像素」覆盖的行段需要搬移
+                    // （Painter::shift_pixels 整块搬 3 屏，其中 2 屏从不参与合成）；覆盖不到的
+                    // 前导行段按段重绘。旧做法是整块 memmove，再在缓冲边缘补画让出的条带。
+                    buffer_origin_y_ = new_origin;
+                    const int shift_px = static_cast<int>(std::lround(delta * sc));
+                    const float b0_new = offset_y_ - new_origin;  // 新锚点下视口顶（缓冲行）
+                    // 位移取整为 0（亚像素）时不做像素搬移，映射按恒等处理；否则旧有效行段整体
+                    // 平移 delta 后与新视口取交。`valid_lo_/hi_` 记录当前锚点下仍可读的行段：
+                    // 整块重录后为整块缓冲，发生行搬移后收窄为新视口，再随后续条带重绘扩展。
+                    const float cov_off = shift_px != 0 ? delta : 0.0F;
+                    const float cov_lo = std::max(b0_new, valid_lo_ + cov_off);
+                    const float cov_hi = std::min(b0_new + viewport_h_, valid_hi_ + cov_off);
+                    int cov_lo_px = to_px(cov_lo);
+                    int cov_hi_px = to_px(cov_hi);
+                    if (shift_px != 0) {
+                        const auto moved_rows =
+                            detail::ScrollShiftAccess::shift_rows(*content_, delta, cov_lo_px, cov_hi_px);
+                        cov_lo_px = moved_rows.first;
+                        cov_hi_px = moved_rows.second;
+                    }
+                    const int vtop_px = to_px(b0_new);
+                    const int vbot_px = to_px(b0_new + viewport_h_);
+                    if (cov_lo_px > vtop_px) {
+                        repaint_rows(vtop_px - 1, cov_lo_px + 1);
+                    }
+                    if (vbot_px > cov_hi_px) {
+                        repaint_rows(cov_hi_px - 1, vbot_px + 1);
+                    }
+                    // 搬移会改写映射：视口之外的旧有效行与新锚点不再对应，有效段收窄为新视口；
+                    // 未搬移（亚像素 / 锚点未变）时映射不变，有效段按新旧视口并集生长。
+                    if (shift_px != 0) {
+                        valid_lo_ = b0_new;
+                        valid_hi_ = b0_new + viewport_h_;
+                    } else {
+                        valid_lo_ = std::min(valid_lo_, b0_new);
+                        valid_hi_ = std::max(valid_hi_, b0_new + viewport_h_);
+                    }
+                } else if (inplace) {
+                    // 锚点不动：视口仍在缓冲窗口内，新进视口的行段按内容坐标原位补绘即可，
+                    // 不做任何像素搬移（本帧 blit 位移为整数，映射与原「搬移 + 前导条带」路径同口径）。
+                    const float b0 = offset_y_ - buffer_origin_y_;
+                    const float lo = std::max(0.0F, b0);
+                    const float hi = std::min(buffer_h, b0 + viewport_h_);
+                    if (lo < valid_lo_) {
+                        repaint_rows(to_px(lo) - 1, to_px(std::min(valid_lo_, hi)) + 1);
+                    }
+                    if (hi > valid_hi_) {
+                        repaint_rows(to_px(std::max(valid_hi_, lo)) - 1, to_px(hi) + 1);
+                    }
+                    valid_lo_ = std::min(valid_lo_, lo);
+                    valid_hi_ = std::max(valid_hi_, hi);
+                }
+                if (band_redraw) {
+                    // 局部重录：仅重绘脏带（动画后代区域），其余缓冲像素（静态内容）经下方 blit 复用。
+                    // 脏带已按本帧锚点位移 delta 换算并夹到缓冲窗口（见上方计算）。
+                    content_->clear_rect(band);
+                    content_->push_clip(band);
+                    {
+                        // 与条带重绘同一条纪律：partial clip 下抑制 DL 录制/回放（见 repaint_rows 注释）。
+                        const bool prev_skip = content_->skip_dl_record();
+                        content_->set_skip_dl_record(true);
+                        children_[0].widget().paint(*content_,
+                                                    Rect{.origin = Point{.x = 0.0F, .y = -buffer_origin_y_},
+                                                         .size = Size{.width = content_w_, .height = content_h_}},
+                                                    ctx);
+                        content_->set_skip_dl_record(prev_skip);
+                    }
+                    content_->pop_clip();
+                    valid_lo_ = std::min(valid_lo_, band.origin.y);
+                    valid_hi_ = std::max(valid_hi_, band.origin.y + band.size.height);
                 }
                 content_valid_ = true;
             }
@@ -824,6 +919,7 @@ class Scroll : public Container, public ScrollProps {
 
         p.pop_clip();
         scrolling_ = false;  // 消费本帧滚动标记
+        last_painted_offset_y_ = offset_y_;  // 本帧视口位置：下一帧重锚点据此判断可复用行段
     }
 
     auto on_hit_test(const Point &local, const Rect &bounds, const BuildContext & /*ctx*/) -> Widget * override {
@@ -1247,6 +1343,9 @@ class Scroll : public Container, public ScrollProps {
     float viewport_h_ = 0.0F;  ///< 视口高（父约束给出；inf 时退化为内容高）
     float viewport_w_ = 0.0F;  ///< 视口宽（同时用作内容宽与缓冲宽，供 inf 约束兜底）
     float buffer_origin_y_ = 0.0F;  ///< 滑动窗口锚点：缓冲顶对应的内容坐标 Y（重锚点时更新）
+    float last_painted_offset_y_ = 0.0F;  ///< 上次绘制时的滚动偏移（重锚点判断旧视口在缓冲中的行段）
+    float valid_lo_ = 0.0F;  ///< 当前锚点下缓冲中仍可读的有效行段起点（dp，含）
+    float valid_hi_ = 0.0F;  ///< 当前锚点下缓冲中仍可读的有效行段终点（dp，不含）
     std::unique_ptr<Painter> content_;  ///< 滑动窗口离屏缓冲（尺寸 = 视口宽 × 视口高×(1+2×overscan)，与滚动偏移无关）
     bool content_valid_ = false;  ///< 离屏缓冲是否需要整体重建（首建 / 内容尺寸变化 / 重锚点）
     std::uint64_t content_raster_gen_ = 0;  ///< 离屏缓冲栅格化时的光栅状态世代（AA 模式 / 默认字体变更须整块重录）

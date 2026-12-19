@@ -28,7 +28,9 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/app/detail/macos_clipboard.h"  // 剪贴板 changeCount 轮询的节拍挂点
 #include "aurora/core/log.h"
+#include "aurora/core/time.h"
 #include "aurora/event/event.h"
 #include "aurora/event/keycode.h"
 #include "aurora/window/detail/ime_composition.h"
@@ -252,6 +254,26 @@ struct MacOSSurface::Impl {
         }
     }
 
+    /// @brief 询问 AppKit 当前无障碍偏好（高对比 / 减弱动效）并在变化时写进进程级单例。
+    ///
+    /// 为什么写单例而不逐窗上报：三档开关住在 `AccessibilitySettings`（进程级事实），本库的窗口
+    /// 每帧用 `Window::sync_accessibility_fold()` 比对那份单例并自行差量标脏——与 Win32 侧
+    /// `WM_SETTINGCHANGE` 同一口径。触发点两处：`app_ready` 置位时的基线、内容视图收到的
+    /// `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`。
+    /// @note 只写三枚开关位；`screen_reader_active` 由无障碍桥自己维护，这里不碰。
+    auto sync_accessibility() const -> void {
+        if (!app_ready) {
+            return;
+        }
+        const AccessibilitySettings fold = aurora::detail::macos_os_accessibility_settings();
+        const AccessibilitySettings current = aurora::current_accessibility_settings();
+        if (fold.high_contrast == current.high_contrast && fold.reduce_motion == current.reduce_motion &&
+            fold.resolved_font_scale() == current.resolved_font_scale()) {
+            return;  // 同值不写：避免打断同进程里刚注入的自定义档
+        }
+        aurora::set_accessibility_settings(fold);
+    }
+
     /// @brief 安装系统拖放桥（窗口壳建好之后调用：登记与发起都以内容视图为落点）。
     ///
     /// 失败即本窗口不参与系统拖放，如实记日志降级、不谎报已有通路。
@@ -288,6 +310,8 @@ struct MacOSSurface::Impl {
             [app setActivationPolicy:NSApplicationActivationPolicyRegular];
             [app finishLaunching];
             app_ready = true;
+            // 无障碍偏好基线：窗口建立时读一次写进进程级单例（启动即跟随系统的高对比 / 减弱动效）。
+            sync_accessibility();
 
             transparent = style.transparent;
             // 装饰档位映射的真源在 `detail/macos_decoration.h`（纯布尔结论，可在任意 runner 上
@@ -380,6 +404,13 @@ struct MacOSSurface::Impl {
             // Impl::view 是随窗口存活的非拥有观察指针，之后的 makeFirstResponder / 拖放登记
             // 与 destroy_window 内的 setContentView:nil 都以窗口的持有为准。
             [view release];
+            // 无障碍偏好（高对比 / 减弱动效）变化：NSWorkspace 广播，内容视图为观察者。
+            // 选择器式登记（非 block 式）：通知中心不持有观察者，MRC 下无需管理 token 的所有权。
+            [[NSNotificationCenter defaultCenter]
+                addObserver:[window contentView]
+                   selector:@selector(auroraAccessibilityDisplayOptionsDidChange:)
+                       name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                     object:nil];
             [window makeFirstResponder:view];
 
             delegate = [[AuroraMacWindowDelegate alloc] initWithImpl:this];
@@ -445,6 +476,10 @@ struct MacOSSurface::Impl {
         a11y_root = nullptr;
         drag.reset();
         recent_docs.reset();
+        // 先摘除无障碍偏好观察者：视图随窗口销毁，留着登记会在下一次系统广播打到悬垂指针。
+        if (view != nil) {
+            [[NSNotificationCenter defaultCenter] removeObserver:view];
+        }
         if (window != nil) {
             [window setDelegate:nil];
             [window orderOut:nil];
@@ -602,6 +637,14 @@ auto dispatch_mouse(aurora::MacOSSurface::Impl *impl, NSEvent *event, MouseActio
     [super viewDidChangeEffectiveAppearance];
     if (impl != nullptr) {
         impl->sync_color_scheme();
+    }
+}
+
+// 系统无障碍偏好（高对比 / 减弱动效）变化：写进进程级单例，各窗下一帧自行差量标脏。
+- (void)auroraAccessibilityDisplayOptionsDidChange:(NSNotification *)note {
+    (void)note;
+    if (impl != nullptr) {
+        impl->sync_accessibility();
     }
 }
 
@@ -1107,7 +1150,7 @@ MacOSSurface::~MacOSSurface() {
 
 auto MacOSSurface::begin_frame(int w, int h) -> Result<bool> {
     if (!impl_) {
-        return Result<bool>{make_error(ErrorCode::SurfaceLost, "macos begin_frame: surface state missing")};
+        return Result<bool>{make_error_raw(ErrorCode::SurfaceLost, "macos begin_frame: surface state missing")};
     }
     Impl &d = *impl_;
     d.sync_scale();
@@ -1151,14 +1194,14 @@ auto MacOSSurface::painter() -> Painter & { return painter_; }
 
 auto MacOSSurface::present() -> Result<bool> {
     if (!impl_ || impl_->window == nil || impl_->view == nil) {
-        return Result<bool>{make_error(ErrorCode::SurfaceLost, "macos present: native window unavailable")};
+        return Result<bool>{make_error_raw(ErrorCode::SurfaceLost, "macos present: native window unavailable")};
     }
     Impl &d = *impl_;
     const int pw = painter_.width();
     const int ph = painter_.height();
     const std::uint8_t *pixels = painter_.data();
     if (pw <= 0 || ph <= 0 || pixels == nullptr) {
-        return Result<bool>{make_error(ErrorCode::SurfaceLost, "macos present: framebuffer unavailable")};
+        return Result<bool>{make_error_raw(ErrorCode::SurfaceLost, "macos present: framebuffer unavailable")};
     }
     if (d.image != nullptr) {
         CGImageRelease(d.image);
@@ -1171,7 +1214,7 @@ auto MacOSSurface::present() -> Result<bool> {
     CGDataProviderRef provider = CGDataProviderCreateWithData(nullptr, pixels, byte_count, nullptr);
     if (provider == nullptr) {
         return Result<bool>{
-            make_error(ErrorCode::GeneralUnknown, "macos present: CGDataProviderCreateWithData failed")};
+            make_error_raw(ErrorCode::GeneralUnknown, "macos present: CGDataProviderCreateWithData failed")};
     }
     CGColorSpaceRef color_space = CGColorSpaceCreateDeviceRGB();
     // 不透明窗口忽略 alpha（Painter 输出为直通 alpha，半透明边缘的有效色已在底色上合成）；
@@ -1185,7 +1228,7 @@ auto MacOSSurface::present() -> Result<bool> {
     CGColorSpaceRelease(color_space);
     CGDataProviderRelease(provider);
     if (image == nullptr) {
-        return Result<bool>{make_error(ErrorCode::GeneralUnknown, "macos present: CGImageCreate failed")};
+        return Result<bool>{make_error_raw(ErrorCode::GeneralUnknown, "macos present: CGImageCreate failed")};
     }
     d.image = image;
     [d.view setNeedsDisplay:YES];
@@ -1232,6 +1275,7 @@ auto MacOSSurface::poll_platform_events() -> void {
         if (impl_->drag) {
             impl_->drag->tick();
         }
+        aurora::detail::macos_clipboard_poll_tick();  // changeCount 轮询（无订阅者时零开销直返）
         for (;;) {
             NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                                 untilDate:[NSDate distantPast]
@@ -1251,7 +1295,14 @@ auto MacOSSurface::wait_events(double timeout_ms) -> void {
         return;
     }
     // 无限等待按 1000ms 分段兜底：即便跨线程唤醒通道失效，主循环也不会永久睡死。
-    const double capped = timeout_ms < 0.0 ? 1000.0 : std::min(timeout_ms, 1000.0);
+    // 剪贴板轮询武装时把分段收敛到下一拍（与 X11 / Wayland 的 poll deadline 收敛同构），
+    // 空闲期也按节拍醒来感知外部复制；未武装保持既有口径，不为轮询多醒。
+    double capped = timeout_ms < 0.0 ? 1000.0 : std::min(timeout_ms, 1000.0);
+    if (const auto poll_deadline = aurora::detail::macos_clipboard_poll_deadline(); poll_deadline != 0) {
+        const auto now = current_timestamp();
+        const auto until_poll = poll_deadline > now ? static_cast<double>(poll_deadline - now) : 0.0;
+        capped = std::min(capped, until_poll);
+    }
     @autoreleasepool {
         NSDate *until = [NSDate dateWithTimeIntervalSinceNow:capped / 1000.0];
         NSEvent *event =
@@ -1616,45 +1667,49 @@ auto MacOSSurface::framebuffer_size() const -> Size {
 auto MacOSSurface::capture_window(const std::string &path) -> Result<bool> {
 #ifdef AURORA_ENABLE_DEBUG
     if (!impl_ || impl_->window == nil || impl_->view == nil) {
-        return Result<bool>{make_error(ErrorCode::SurfaceLost, "macos capture_window: native window unavailable")};
+        return Result<bool>{make_error_raw(ErrorCode::SurfaceLost, "macos capture_window: native window unavailable")};
     }
     NSString *target = [NSString stringWithUTF8String:path.c_str()];
     if (target == nil || [target length] == 0) {
         return Result<bool>{
-            make_error(ErrorCode::GeneralInvalidArgument, "macos capture_window: path is not valid UTF-8")};
+            make_error_raw(ErrorCode::GeneralInvalidArgument, "macos capture_window: path is not valid UTF-8")};
     }
     @autoreleasepool {
         NSView *view = impl_->view;
         const NSRect bounds = [view bounds];
         if (bounds.size.width <= 0.0 || bounds.size.height <= 0.0) {
             return Result<bool>{
-                make_error(ErrorCode::GeneralNotSupported, "macos capture_window: zero-size content view")};
+                make_error_raw(ErrorCode::GeneralNotSupported, "macos capture_window: zero-size content view")};
         }
         NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:bounds];
         if (rep == nil) {
             return Result<bool>{
-                make_error(ErrorCode::GeneralNotSupported, "macos capture_window: bitmap rep allocation failed")};
+                make_error_raw(ErrorCode::GeneralNotSupported, "macos capture_window: bitmap rep allocation failed")};
         }
         [view cacheDisplayInRect:bounds toBitmapImageRep:rep];
         NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         if (png == nil) {
-            return Result<bool>{make_error(ErrorCode::GeneralUnknown, "macos capture_window: PNG encoding failed")};
+            return Result<bool>{make_error_raw(ErrorCode::GeneralUnknown, "macos capture_window: PNG encoding failed")};
         }
         // 先写临时文件再原子替换：写盘中途失败不会留下半截 PNG 覆盖同名旧图。
         if ([png writeToFile:target atomically:YES] == NO) {
-            return Result<bool>{make_error(ErrorCode::GeneralUnknown, "macos capture_window: write failed")};
+            return Result<bool>{make_error_raw(ErrorCode::GeneralUnknown, "macos capture_window: write failed")};
         }
     }
     return Result<bool>{true};
 #else
     (void)path;
     return Result<bool>{
-        make_error(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
+        make_error_raw(ErrorCode::GeneralNotSupported, "capture_window: disabled (AURORA_ENABLE_DEBUG not enabled)")};
 #endif
 }
 
 auto MacOSSurface::native_handle() const -> void * {
     return (impl_ && impl_->window != nil) ? (void *)impl_->window : nullptr;
+}
+
+auto MacOSSurface::content_view() const -> void * {
+    return (impl_ && impl_->view != nil) ? (void *)impl_->view : nullptr;
 }
 
 auto MacOSSurface::frame_count() const -> int { return impl_ ? impl_->presented : 0; }

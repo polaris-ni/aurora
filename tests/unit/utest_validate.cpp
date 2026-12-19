@@ -41,7 +41,7 @@ AURORA_TEST_CASE(unknown_widget_type_reported) {
     AURORA_TEST_CHECK_EQ(r.error().code_enum, aurora::ErrorCode::ValidationUnknownWidget);
     AURORA_TEST_CHECK_TRUE(r.error().message.find("AuroraTestUnregisteredWidget") != std::string::npos);
     // 建议文案指向注册入口。
-    AURORA_TEST_CHECK_TRUE(r.error().suggestion.find("register_factory") != std::string::npos);
+    AURORA_TEST_CHECK_TRUE(r.error().hint().find("register_factory") != std::string::npos);
 }
 
 AURORA_TEST_CASE(null_child_reported) {
@@ -66,7 +66,7 @@ AURORA_TEST_CASE(depth_limit_reported) {
     AURORA_TEST_REQUIRE_FALSE(too_deep.ok());
     AURORA_TEST_CHECK_EQ(too_deep.error().code_enum, aurora::ErrorCode::ValidationTreeTooDeep);
     AURORA_TEST_CHECK_TRUE(too_deep.error().message.find("depth 1") != std::string::npos);
-    AURORA_TEST_CHECK_TRUE(too_deep.error().suggestion.find("max_depth") != std::string::npos);
+    AURORA_TEST_CHECK_TRUE(too_deep.error().hint().find("max_depth") != std::string::npos);
 
     // 实现语义（validate.h）：depth > max_depth 即报错，根为 depth 0——
     // max_depth 是「允许的最大深度」，depth == max_depth 边界放行。本树最深叶子位于 depth 2。

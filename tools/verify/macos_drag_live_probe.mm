@@ -523,6 +523,9 @@ auto leg_drag_out(BridgeUnderTest &uut, Ledger &ledger) -> void {
             NSView *host = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 480.0, 360.0)];
             [probe_window setContentView:host];
             ok = static_cast<BOOL>([host window] != nil);
+            // ARC 下由强引用负责释放；NSWindow 默认 releasedWhenClosed=YES，直接 close 会把它
+            // 释放一次，离开作用域时 ARC 再释放一次 → 进程退出时在自动释放池 pop 处崩溃。
+            [probe_window setReleasedWhenClosed:NO];
             [probe_window close];
         }
     } @catch (NSException *exception) {

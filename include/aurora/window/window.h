@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -7,12 +8,14 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
 #include "aurora/app/perf_overlay.h"
 #include "aurora/core/accessibility.h"
 #include "aurora/core/aurora_assert.h"
+#include "aurora/core/directionality.h"
 #include "aurora/core/log.h"
 #include "aurora/core/result.h"
 #include "aurora/core/strict_mode.h"
@@ -23,6 +26,7 @@
 #include "aurora/environment/build_context.h"
 #include "aurora/environment/media_query.h"
 #include "aurora/i18n/locale.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/perf/profiler.h"
 #include "aurora/render/detail/paint_timing.h"
 #include "aurora/render/dirty_region.h"
@@ -94,10 +98,10 @@ enum class CloseRequestSource : std::uint8_t {
 // 窗口构建：选项 / 类型安全工厂 / Surface 种类（原 window/backend.h，已并入本模块）
 // -----------------------------------------------------------------------------
 class Window;  // 前向声明：下方 create_window 工厂返回 unique_ptr<Window>，Window 实体定义见下方
-// 每个内置 Surface 后端由一对 CMake 开关 + feature 宏控制，可在构建时整体剔除：
-// 关闭后对应 Surface 子类、工厂重载与重型平台头（<windows.h> / GLFW / OpenGL）被
-// 预处理器剔除，链接产物不再含该后端。宏由 `aurora` 目标以 PUBLIC 编译定义传播。
-//   AURORA_BACKEND_HEADLESS — 无头内存/PNG 后端（默认 ON）
+// 无头内存/PNG 后端随库恒编入（无开关）；其余内置 Surface 后端各由一对 CMake 开关 +
+// feature 宏控制，可在构建时整体剔除：关闭后对应 Surface 子类、工厂重载与重型平台头
+// （<windows.h> / GLFW / OpenGL）被预处理器剔除，链接产物不再含该后端。宏由 `aurora`
+// 目标以 PUBLIC 编译定义传播。
 //   AURORA_BACKEND_WIN32    — Win32/GDI 后端（Windows 默认 ON，否则 OFF）
 //   AURORA_BACKEND_GLFW     — GLFW/OpenGL 后端（由 AURORA_BACKEND_GLFW 开关控制）
 //   AURORA_BACKEND_X11      — X11/Xlib 后端（Linux 桌面，需 libX11；见 AURORA_BACKEND_X11）
@@ -127,6 +131,7 @@ enum class SurfaceKind : std::uint8_t {
     Wayland = 5,  ///< 原生 Wayland 窗口（Linux 桌面，需 wayland-client/xkbcommon；见 AURORA_BACKEND_WAYLAND）
     MacOS = 6,  ///< macOS/Cocoa 原生窗口（Apple 平台，需 Cocoa/AppKit；见 AURORA_BACKEND_MACOS）
     Wasm = 7,  ///< WebAssembly/Canvas 原生窗口（Emscripten 工具链；见 AURORA_BACKEND_WASM）
+    Tui = 8,  ///< 终端语义单元格界面（显式注入；见 AURORA_BACKEND_TUI）
 };
 
 /// @brief 渲染后端偏好：统一的硬件加速可选开关。
@@ -213,14 +218,14 @@ struct D3D11Options : WindowOptions {
 };
 #endif
 
-#if defined(AURORA_BACKEND_GPU_WGPU) && \
-    (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND))
-/// @brief wgpu GPU 栅格后端专属选项（宿主：Win32 / X11 / Wayland）。
+#if defined(AURORA_BACKEND_GPU_WGPU) && (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || \
+                                         defined(AURORA_BACKEND_WAYLAND) || defined(AURORA_BACKEND_MACOS))
+/// @brief wgpu GPU 栅格后端专属选项（宿主：Win32 / X11 / Wayland / macOS）。
 /// 仅当 `AURORA_BACKEND_GPU_WGPU` 且任一宿主宏（`AURORA_BACKEND_WIN32`/`AURORA_BACKEND_X11`/
-/// `AURORA_BACKEND_WAYLAND`）定义时可用。Linux 上 X11/Wayland 宏可并开：本选项的专属工厂
-/// 按 Win32 → X11 → Wayland 编译期择一（X11 与 Wayland 并开时取 X11，经 XWayland 亦可跑）；
-/// 要直达 Wayland 宿主请用 `create_window(WaylandOptions)` + `RendererPreference::GpuWgpu`，
-/// 或 `create_native_window` 的 `GpuWgpu` 运行期会话选择。
+/// `AURORA_BACKEND_WAYLAND`/`AURORA_BACKEND_MACOS`）定义时可用。Linux 上 X11/Wayland 宏可并开：
+/// 本选项的专属工厂按 Win32 → X11 → macOS → Wayland 编译期择一（X11 与 Wayland 并开时取 X11，
+/// 经 XWayland 亦可跑）；要直达 Wayland 宿主请用 `create_window(WaylandOptions)` +
+/// `RendererPreference::GpuWgpu`，或 `create_native_window` 的 `GpuWgpu` 运行期会话选择。
 struct WgpuOptions : WindowOptions {
     /// @brief 垂直同步（wgpu FIFO）：true = present 阻塞到 vblank（后端自带帧节拍）；
     /// false = immediate 提交，交还 CPU 端帧预算节流。
@@ -236,8 +241,7 @@ struct GlfwOptions : WindowOptions {
     int gl_minor = 3;  ///< OpenGL 次版本。
     bool resizable = true;  ///< 窗口是否可缩放。
     /// @brief GPU 栅格模式：帧级 DisplayList 经 OpenGL 3.3 core 批渲染，消除每帧全屏像素上传
-    /// （需 `AURORA_ENABLE_GLFW_GPU_GL` 编译进库；窗口创建或后端初始化失败自动回退软件纹理路径，
-    /// 诊断日志说明原因）。
+    /// （GLFW 构建即含 GPU 通道；窗口创建或后端初始化失败自动回退软件纹理路径，诊断日志说明原因）。
     bool gpu = false;
 };
 #endif
@@ -287,9 +291,9 @@ struct WasmOptions : WindowOptions {
 [[nodiscard]] auto create_window(const D3D11Options &opts) -> Result<std::unique_ptr<Window>>;
 #endif
 
-#if defined(AURORA_BACKEND_GPU_WGPU) && \
-    (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND))
-/// @brief wgpu GPU 栅格专属工厂（接受 `WgpuOptions`；Win32/X11/Wayland 宿主编译期择一，
+#if defined(AURORA_BACKEND_GPU_WGPU) && (defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_X11) || \
+                                         defined(AURORA_BACKEND_WAYLAND) || defined(AURORA_BACKEND_MACOS))
+/// @brief wgpu GPU 栅格专属工厂（接受 `WgpuOptions`；Win32/X11/Wayland/macOS 宿主编译期择一，
 /// 口径见 `WgpuOptions` 注）。仅 `AURORA_BACKEND_GPU_WGPU` + 对应宿主宏开启时可用。
 /// @param opts wgpu 选项（通用字段 + vsync）。
 /// @return 成功返回窗口所有权；GPU 宿主不可用时返回 Error（不降级）。
@@ -653,6 +657,9 @@ class Window {
     /// `LocaleProvider` 仍按「最近祖先优先」覆盖此窗口级默认；从未设定时不注入，控件
     /// 回落缺省档（`Locale{}`）的口径不变。
     /// 换档自带一次整子树缓存失效：文本在布局期按环境解析，后代不失效即停在旧档（低频调用，代价可接受）。
+    /// 同时驱动根级书写方向：`Locale::text_direction()` 推导出的方向自下一帧起注入 `Directionality`，
+    /// 故 RTL 语言（ar/he/fa/ur…）开箱即 RTL；宿主显式 `set_directionality` 仍优先（口径见
+    /// `specification/07-environment-modifier.md` §6）。
     /// @param loc 生效 locale（language / script / region 共同参与词条选择与数字日期格式化）。
     auto set_locale(Locale loc) -> void {
         locale_ = std::move(loc);
@@ -661,6 +668,27 @@ class Window {
     /// @brief 当前显式设定的窗口级 locale（未设定为空）。
     /// @return 最近一次 `set_locale` 的值；从未显式设定时为 `std::nullopt`。
     [[nodiscard]] auto locale() const -> const std::optional<Locale> & { return locale_; }
+
+    /// @brief 显式设定本窗的词表作用域（帧级根注入，与 `set_locale` 同构）。
+    ///
+    /// 子树内所有经 `catalog_of(ctx)` 解析文本的控件改用本目录；未设定的子树仍回落
+    /// `default_catalog()`。`nullptr` 是有效入参：注入空指针后 `catalog_of` 回落缺省目录，
+    /// 据此可撤销此前设定的作用域（环境没有撤销接口，靠每帧覆盖实现）。
+    ///
+    /// 换表自带一次整子树缓存失效：文本在布局期按环境解析，后代不失效即停在旧词表
+    /// （低频调用，代价可接受）。
+    ///
+    /// @param catalog 生效的消息目录；须在窗口生命周期内保持有效（本窗只存指针，不做所有权转移）。
+    auto set_catalog(MessageCatalog *catalog) -> void {
+        if (catalog_.has_value() && *catalog_ == catalog) {
+            return;  // 同档重推：解算结果不变，不置挂起位
+        }
+        catalog_ = catalog;
+        catalog_pending_ = true;
+    }
+    /// @brief 当前显式设定的窗口级词表（未设定为空）。
+    /// @return 最近一次 `set_catalog` 的指针；从未显式设定时为 `nullptr`。
+    [[nodiscard]] auto catalog() const -> MessageCatalog * { return catalog_.value_or(nullptr); }
 
     /// @brief pump 平台事件（→ 经 Surface::set_event_handler 上抛给 Application
     /// 集中派发，specification/06-app-platform.md §3.1）。
@@ -888,14 +916,25 @@ class Window {
     /// @return 追踪器可变引用（观测/手动标脏入口）。
     [[nodiscard]] auto dirty_tracker() -> DirtyRegionTracker & { return dirty_; }
 
-    /// @brief 下一帧是否有待处理的脏（绘制脏/布局脏/首帧未绘），供帧调度决策取值
+    /// @brief 下一帧是否有待处理的脏（绘制脏/布局脏/待重排边界/首帧未绘），供帧调度决策取值
     /// 脏追踪关闭时视为永远有脏（每帧全绘，仅受帧预算节流）
     /// @return 存在待处理脏（或关闭脏追踪）时 true。
     [[nodiscard]] auto has_pending_dirty() const -> bool {
         if (!dirty_tracking_) {
             return true;
         }
-        return first_frame_ || layout_dirty_ || !dirty_.is_empty();
+        return first_frame_ || layout_dirty_ || !dirty_.is_empty() || has_live_dirty_boundary();
+    }
+
+    /// @brief 是否存在尚未重排的边界（`dirty_boundaries_` 里至少一枚控件仍存活）。
+    ///
+    /// 单独于 `dirty_` 记账：边界重排请求走 `register_dirty_boundary`，其脏矩形另经 `dirty_.mark`
+    /// 进入绘制脏。两者可分离——零尺寸 / 已被裁到盒外的控件 `dirty_bounds()` 为空，`mark` 直接忽略，
+    /// 于是「有布局脏、无绘制脏」成为合法状态，帧调度与跳帧判据都必须认这一格（否则这次重排会被
+    /// 当成空闲帧丢弃，列表等内容要等到下一次无关的交互才刷新）。
+    /// @return 至少一枚登记的边界控件仍存活时为 true（全数已析构时 false，避免弱指针残留把帧循环钉忙）。
+    [[nodiscard]] auto has_live_dirty_boundary() const -> bool {
+        return std::ranges::any_of(dirty_boundaries_, [](const std::weak_ptr<Widget> &wp) { return !wp.expired(); });
     }
 
     /// @brief 绑定本窗口的帧统计实例（多窗口：每窗口独立统计，`FrameStats::instance()`
@@ -960,6 +999,14 @@ class Window {
     /// @brief 换档挂起标志：`set_locale` 置位，`prepare_context` 注入该档的那一帧消费并清零
     ///        （消费时顺带做一次整子树缓存失效，见 `Widget::invalidate_subtree_caches`）。
     bool locale_pending_ = false;
+    /// @brief 应用显式设定的窗口级词表；空表示不注入（控件回落进程级 `default_catalog()`）。
+    std::optional<MessageCatalog *> catalog_;
+    /// @brief 词表换档挂起标志：`set_catalog` 置位，注入那一帧消费并清零（同 `locale_pending_` 口径）。
+    bool catalog_pending_ = false;
+    /// @brief 上一帧注入的书写方向（nullopt = 未注入）。用于检出方向换档：
+    ///        与 locale / theme 不同，方向没有 setter 置挂起位（它由 locale 或进程级方向派生），
+    ///        故判据取「与上一帧注入值不同」——同在 `prepare_context` 里做整子树缓存失效。
+    std::optional<TextDirection> injected_direction_;
     ColorScheme os_scheme_ = ColorScheme::Unspecified;  ///< OS 明暗偏好快照（由 Application 推入）。
     /// @brief 主题换档挂起标志：`set_theme` / `set_theme_style` / `set_os_color_scheme` 在**解算输入
     ///        实际变化**时置位，`prepare_context` 注入新档的那一帧消费并清零（同 `locale_pending_` 口径）。
@@ -1117,8 +1164,10 @@ class Window {
             dirty_.mark_all();
             layout_dirty_ = true;
         }
-        // 无绘制脏、无布局脏、尺寸未变、根未变 → 整帧跳过（上帧画面仍有效）
-        if (!first_frame_ && dirty_.is_empty() && !layout_dirty_ && !size_changed) {
+        // 无绘制脏、无布局脏、无待重排边界、尺寸未变、根未变 → 整帧跳过（上帧画面仍有效）
+        // 待重排边界必须计入：边界请求的布局脏其脏矩形可能为空（零尺寸 / 被裁到视口外），
+        // `dirty_.mark` 忽略空盒后只剩 `dirty_boundaries_` 一处记账，漏判即把这次重排静默丢弃。
+        if (!first_frame_ && dirty_.is_empty() && !layout_dirty_ && !size_changed && !has_live_dirty_boundary()) {
             // 软件路径下帧缓冲保留上一帧像素（本帧不重跑 `begin_frame`），故「只刷 HUD」可行：
             // 把到期的叠加层重新合成到既有画面再全量上屏即可，不重排、不重绘整树。
             // GPU 路径的软件缓冲只有底色（控件像素在 GPU 侧），裸 present 会计上屏一屏空白，
@@ -1310,12 +1359,46 @@ class Window {
         if (locale_.has_value()) {
             root_env_.set<Locale>(*locale_);
         }
+        // 注入窗口级词表作用域（`set_catalog` 一旦设定即自下一帧起每帧生效）：子树无
+        // `MessageCatalogProvider` 时控件经 `catalog_of(ctx)` 读到此值；`nullptr` 是有效入参，
+        // 表示回落进程级 `default_catalog()`（环境没有撤销接口，据此覆盖实现「撤销」）。
+        if (catalog_.has_value()) {
+            root_env_.set<MessageCatalog *>(*catalog_);
+        }
+        // 书写方向随 locale 走（`set_locale` 一设定即每帧参与）：RTL 语言（ar/he/fa/ur…）开箱即
+        // RTL，不必宿主再手工接线 `set_directionality`。三处细节：
+        //  - **宿主显式方向优先**：`set_directionality` 置了 `host_set` 就写宿主的档，locale 只
+        //    在「宿主从未表态」时决定方向。两路都每帧写同一槽位，故宿主中途改口也能立刻生效
+        //    （`Environment` 没有撤销接口，靠「每帧覆盖」而不是「注入/撤注」保持一致）。
+        //  - **未设 locale 且宿主未表态时不注入**：`explicit_text_direction` 返回 nullopt，shaping
+        //    保持按内容 guess——这是默认行为逐位不变的前提。
+        //  - **换档要向下失效**：文本的层序与对齐都按方向解算，只改环境不失效会让后代停在旧方向
+        //    （与 locale / theme 换档同口径，判据取「与上一帧注入值不同」而非每帧清）。
+        std::optional<TextDirection> next_direction;
+        if (const Directionality &host_dir = current_directionality(); host_dir.host_set) {
+            next_direction = host_dir.direction;
+        } else if (locale_.has_value()) {
+            next_direction = locale_->text_direction();
+        }
+        if (next_direction != injected_direction_) {
+            injected_direction_ = next_direction;
+            root.widget().invalidate_subtree_caches();
+        }
+        if (next_direction.has_value()) {
+            root_env_.set<Directionality>(
+                Directionality{.direction = *next_direction, .host_set = current_directionality().host_set});
+        }
         // 换档那一帧：整子树布局 / Display List 缓存清零。脏标记只向上溯达祖先，后代若不被失效
         // 就会沿用旧 locale 在布局期解析出的文本（见 `Widget::invalidate_subtree_caches`）。
         // 判据取 setter 置位的挂起标志而非比对新旧值：`Locale` 无等价性要求，且本 setter 由应用
         // 显式调用（低频），多清一次只等于一次重排，不影响稳态帧。
         if (locale_pending_) {
             locale_pending_ = false;
+            root.widget().invalidate_subtree_caches();
+        }
+        // 词表换档同理：后代在布局期按环境目录解析文本，不向下失效就停在旧词表那帧的解析结果。
+        if (catalog_pending_) {
+            catalog_pending_ = false;
             root.widget().invalidate_subtree_caches();
         }
         // 主题换档同理：上面 `root_env_.set<Theme>` 已注入新档，但后代的布局 / Display List 缓存

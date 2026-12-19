@@ -64,14 +64,14 @@ auto to_lower_hex(std::uint64_t value) -> std::string {
 /// @param detail 现场细节（含实际字节文本与所在阶段）。
 /// @return `http-protocol-error` 错误。
 auto protocol_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::HttpProtocolError, std::string{detail});
+    return make_error_raw(ErrorCode::HttpProtocolError, std::string{detail});
 }
 
 /// @brief 构造「请求写法在发出之前即不合文法」错误。
 /// @param detail 现场细节（含越界的字段名 / 值或非法方法文本）。
 /// @return `http-request-invalid` 错误。
 auto request_error(std::string_view detail) -> Error {
-    return make_error(ErrorCode::HttpRequestInvalid, std::string{detail});
+    return make_error_raw(ErrorCode::HttpRequestInvalid, std::string{detail});
 }
 
 /// @brief 判断字符是否 HTTP token 字符（`RFC 7230 §3.2.6` 的 tchar）。
@@ -633,9 +633,9 @@ namespace {
 /// @param actual 越限时的已累计明文字节数。
 /// @return `http-body-too-large` 错误。
 auto body_too_large_error(std::uint64_t limit, std::uint64_t actual) -> Error {
-    return make_error(ErrorCode::HttpBodyTooLarge, "response body of " + std::to_string(actual) +
-                                                       " bytes exceeds the configured limit of " +
-                                                       std::to_string(limit) + " bytes");
+    return make_error_raw(ErrorCode::HttpBodyTooLarge, "response body of " + std::to_string(actual) +
+                                                           " bytes exceeds the configured limit of " +
+                                                           std::to_string(limit) + " bytes");
 }
 
 /// @brief 把已判定合法的 `Content-Length` 十进制文本转成整数（`framing_of` 已保证非负且可解析）。

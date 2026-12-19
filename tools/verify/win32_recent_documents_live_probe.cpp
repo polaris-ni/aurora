@@ -279,7 +279,8 @@ auto expect_ok(const std::string &label, const aurora::Result<void> &result) -> 
     if (result.ok()) {
         return true;
     }
-    check(false, label + ": expected Ok, got " + result.error().code + " (" + result.error().message + ")");
+    check(false,
+          label + ": expected Ok, got " + std::string{result.error().code()} + " (" + result.error().message + ")");
     return false;
 }
 

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "aurora/core/color.h"
@@ -46,6 +47,14 @@ enum class CmdKind : std::uint8_t {
     BeginLayer,  ///< GPU 层缓存开始：后续命令重定向到常驻层纹理（aux_key = 层键，bounds = 层尺寸）
     EndLayer,  ///< GPU 层缓存结束：层纹理定稿，恢复重定向前的目标与状态
     DrawLayer,  ///< 层合成：aux_key = 层键，matrix_idx = 放置矩阵，composite_scale = 层录制缩放
+    BackdropFilter,  ///< 形状背景滤镜：bounds 区域，flt_idx 参数数组（布局见下），blend_mode = 染色模式，color = 染色
+    Refraction,  ///< 背景折射：bounds 区域，flt_idx 参数数组
+    ColorMatrix,  ///< 颜色矩阵：bounds 区域，flt_idx = 20 元素行主序矩阵，f0 = 应用强度
+    Noise,  ///< 噪声颗粒：bounds 区域，flt_idx 参数数组
+    ShadowSDF,  ///< 形状阴影：bounds 形状矩形，color = 阴影色，flt_idx 参数数组
+    BorderGradient,  ///< 渐变描边：bounds 外框矩形，color = 纯色档（col_idx = 渐变档色标），flt_idx 参数数组
+    Ellipse,  ///< 填充椭圆：bounds = 外接矩形
+    EllipseStroke,  ///< 描边椭圆：bounds = 外接矩形，f0 = 环带宽度
 };
 
 /// @brief 单条绘制命令。变长数据（文本 / 渐变色标 / 渐变停靠）经索引引用 DisplayList 的数据池，
@@ -66,8 +75,15 @@ struct DrawCmd {
     render::TextAAMode aa_mode = render::TextAAMode::Supersample;  ///< DrawText 的抗锯齿模式
     double alpha = 1.0;  ///< SetAlpha 目标不透明度
     int str_idx = -1;  ///< 文本字符串在 str_pool_ 的索引
-    int col_idx = -1;  ///< 渐变颜色数组在 color_pool_ 的索引
-    int flt_idx = -1;  ///< 渐变停靠数组在 float_pool_ 的索引
+    int col_idx = -1;  ///< 渐变颜色数组在 color_pool_ 的索引（BorderGradient 渐变档也走此池）
+    /// @brief float_pool_ 数组索引：渐变命令取停靠数组；效果命令（BackdropFilter / Refraction /
+    ///        ColorMatrix / Noise / ShadowSDF / BorderGradient）取标量参数数组，布局按命令固定：
+    ///        BackdropFilter = [模糊半径, 饱和度, 亮度, 对比度, 染色强度, 圆角半径, respect_shape]；
+    ///        Refraction = [圆角半径, 透镜带宽, 最大位移, 色散位移, respect_shape]；
+    ///        ColorMatrix = 20 元素行主序矩阵；Noise = [强度, 胞元尺寸, seed(以 float 承载)]；
+    ///        ShadowSDF = [偏移x, 偏移y, 模糊, spread, 圆角半径, inner]；
+    ///        BorderGradient = [线宽, 圆角半径, 渐变角, 停靠0, 停靠1, ...]（前 3 个为标量，其余为渐变停靠）。
+    int flt_idx = -1;
     float text_ls = 0;  ///< 文本字距（DrawText 排版标量，拆出存储以降低头耦合）
     float text_ws = 0;  ///< 文本词距（DrawText 排版标量，拆出存储以降低头耦合）
     bool text_italic = false;  ///< DrawText 是否以斜体绘制
@@ -167,6 +183,20 @@ class DisplayList {
             (void)img.content_hash();
         }
         image_pool_.push_back(img);
+        return static_cast<int>(image_pool_.size()) - 1;
+    }
+
+    /// @brief 图像入池（移动版）：接管调用方的像素缓冲，避免整图再拷贝一次。
+    ///
+    /// 与 `const Image &` 版语义相同（追加池尾并返回下标），差别有两点：池内元素由移动
+    /// 构造而来；且**不预热内容摘要**。本重载专供「图像是本次调用临时产物、调用后不再
+    /// 使用」的场合（离屏合成 `Painter::composite` 录制态），这类缓冲每帧重建，预计算
+    /// 摘要无法被后续拷贝摊薄，只会在纯软件栅格路径上无条件付一次全量 FNV 扫描；摘要
+    /// 改由消费方（GPU 纹理上传）首次取用时惰性求值，值不变、GPU 每帧总成本不变。
+    /// @param img 待入池的图像（调用后其像素缓冲被移走，内容未定义，仅可析构或重新赋值）。
+    /// @return 该图像在 image_pool_ 中的下标。
+    auto add_image(Image &&img) -> int {
+        image_pool_.push_back(std::move(img));
         return static_cast<int>(image_pool_.size()) - 1;
     }
 

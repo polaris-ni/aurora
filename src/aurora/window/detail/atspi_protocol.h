@@ -131,6 +131,19 @@ enum State : std::uint32_t {
     state_read_only = 43,
 };
 
+// AtspiRelationType 序号（本桥用到的子集）。
+// 同 Role：上游 AtspiRelationType 常量与 D-Bus 线协议值域（签名 `u`）的逐字镜像，底层类型须保持
+// std::uint32_t、刻意 unscoped 以便与上游常量直接互转——官方名镜像豁免（CODING_STANDARDS.md §2）。
+// 两者互为反关系：A 的 LABELLED_BY 目标 B，等价于 B 的 LABEL_FOR 目标 A。本桥两个方向都投影：
+// 前向来自 `set_labelled_by` 的显式声明，反向由 `sync` 建一张目标 → 引用方 的索引表得出（见
+// `AtspiModel::relations`）——反关系无法从单节点字段读出，只能全树反查，故索引在存活表重建时
+// 一并建好，查询仍是 O(1)。
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class,performance-enum-size)
+enum RelationType : std::uint32_t {
+    relation_label_for = 1,
+    relation_labelled_by = 2,
+};
+
 // AtspiCoordType（Component/Text 几何坐标系参数）。
 // 同 Role：上游 AtspiCoordType 常量与 D-Bus 线协议值域（签名 `u`）的逐字镜像，底层类型须保持
 // std::uint32_t、刻意 unscoped 以便与上游常量直接互转——官方名镜像豁免（CODING_STANDARDS.md §2）。
@@ -180,6 +193,12 @@ struct AtspiActionRow {
     std::string localized;  ///< 本地化显示名（当前同名；i18n 接入后替换）
     std::string keybinding;  ///< 键绑定（Aurora 控件语义未导出 ⇒ 恒空）
     AccessibilityAction action = AccessibilityAction::None;
+};
+
+/// @brief Relation 接口的一行（GetRelationSet 的元素 `(ua(so))` 的中立值形态）。
+struct AtspiRelationRow {
+    std::uint32_t type = 0;  ///< AtspiRelationType 序号
+    std::vector<AtspiRef> targets;  ///< 目标对象引用（至少一项；空表的关系没有投影意义）
 };
 
 /// @brief Cache.GetItems 的一行（签名 `((so)(so)(so)iiassusau)` 的中立值形态）。
@@ -297,6 +316,21 @@ class AtspiModel {
     [[nodiscard]] auto actions(std::uint64_t id) const -> std::vector<AtspiActionRow>;
     [[nodiscard]] auto do_action(std::uint64_t id, std::int32_t index) const -> bool;
 
+    // ---- org.a11y.atspi.Accessible（关系集）----
+    /// @brief 该节点的关系集：前向 `LABELLED_BY` 与反向 `LABEL_FOR` 两向，按关系类型升序。
+    ///
+    /// 前向的存在性以语义树解析结果 `labelled_by_id` 为准，而不是控件上声明的键：目标未入树、
+    /// 目标无名、引用成环三种情形在语义树层就已把 `labelled_by_id` 归零（见
+    /// `apply_labelled_by_relations`）。反向由 `sync` 建好的目标 → 引用方 索引给出：本节点是
+    /// 谁的标签，就回一条 `LABEL_FOR` 指回谁。
+    ///
+    /// 两个方向共用同一条裁剪判据：被 AT-SPI 树裁剪的节点（`!is_control && !is_content` 的装饰
+    /// 节点出存活表）没有可解析的对象路径，涉及它的那一侧整条不投影——投影成指向空引用的关系
+    /// 会被客户端当坏链静默丢弃。前向看目标是否存活，反向看引用方是否存活，二者同源对称。
+    /// @param id 节点 id（合成 App/Frame 无关系，返回空表）。
+    /// @return 关系行表；无关系返回空表（桥据此写空数组，而非错误）。
+    [[nodiscard]] auto relations(std::uint64_t id) const -> std::vector<AtspiRelationRow>;
+
     // ---- org.freedesktop.DBus.Properties ----
     [[nodiscard]] auto prop_get(std::uint64_t id, const std::string &iface, const std::string &prop) const
         -> AtspiPropValue;
@@ -335,6 +369,11 @@ class AtspiModel {
     std::unordered_map<std::uint64_t, std::size_t> by_id_;
     std::unordered_map<std::string, std::uint64_t> by_path_;
     std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> kids_;
+    /// @brief 反向标签索引：目标 id → 以它为标签的节点 id 表（先序，确定序）。
+    ///        `labelled_by_id` 只记「谁指向谁」一个方向，反关系 `LABEL_FOR` 靠这张表 O(1) 应答；
+    ///        每帧 `sync` 随存活表一起重建（不跨帧缓存：引用关系随控件树整体变化）。
+    ///        只收存活节点作引用方；目标是否存活在查询时按 `ref_of` 判（同前向的裁剪判据）。
+    std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> labelled_by_rev_;
     /// @brief id → 对象路径的跨帧缓存：`sync` 开头 swap 出来作旧表、结尾按存活集重建，
     ///        保证「同 id ⇒ 同路径」不变式（消失 id 的路径随之丢弃，编号单调不复用）。
     std::unordered_map<std::uint64_t, std::string> by_path_id_cache_;

@@ -13,14 +13,19 @@
 
 #include "aurora/core/result.h"
 #include "aurora/preferences/preferences.h"
+#include "aurora/storage/detail/sealed_backend.h"
 #include "aurora/storage/fs_backend.h"
 #include "aurora/storage/memory_backend.h"
 #include "aurora/storage/sqlite_backend.h"
+#include "aurora/storage/storage_crypto.h"
 
 namespace aurora::storage {
 
 namespace {
 constexpr auto AURORA_RAW_TYPE = "__raw__";
+
+/// 密钥文件名（落在存储目录内，内容为平台密钥库封装后的不可读字节）。
+constexpr auto AURORA_KEY_FILE_NAME = ".aurora_master.key";
 
 auto now_tp() -> std::chrono::system_clock::time_point { return std::chrono::system_clock::now(); }
 
@@ -29,30 +34,59 @@ auto default_slot() -> auto & {
     static std::unique_ptr<Storage> s;
     return s;
 }
+
+/// 把后端包上封存装饰器（`sealer` 为空表示不加密，原样返回）。
+[[nodiscard]] auto wrap_with_sealer(std::unique_ptr<StorageBackend> backend, std::shared_ptr<StorageSealer> sealer)
+    -> std::unique_ptr<StorageBackend> {
+    if (sealer == nullptr) {
+        return backend;
+    }
+    return std::make_unique<detail::SealedBackend>(std::move(backend), std::move(sealer));
+}
 }  // namespace
 
 // ---------- 工厂 ----------
 
 auto Storage::create(FilesystemOptions opts) -> Result<Storage> {
+    const StorageEncryptionOptions enc = opts.encryption;
+    // 密钥文件落在存储目录内，故先取解析后的根（与后端内部用的是同一个函数），再打开目录：
+    // 否则首用会因为「父目录还不存在」被误报成「密钥读不出来」。
+    const auto key_path = FilesystemBackend::resolve_root(opts) / AURORA_KEY_FILE_NAME;
     auto be = std::make_unique<FilesystemBackend>(std::move(opts));
     if (!be->is_open()) {
-        return Result<Storage>{
-            make_error(ErrorCode::StorageBackendUnavailable,
-                       "Default filesystem storage open failed: directory not writable or lock acquisition failed")};
+        return Result<Storage>{make_error_raw(
+            ErrorCode::StorageBackendUnavailable,
+            "Default filesystem storage open failed: directory not writable or lock acquisition failed")};
     }
-    return Result{Storage(std::move(be))};
+    auto sealer = make_storage_sealer(enc, key_path);
+    if (!sealer) {
+        return Result<Storage>{sealer.error()};
+    }
+    return Result{Storage(wrap_with_sealer(std::move(be), std::move(sealer.value())))};
 }
 
 auto Storage::create(std::unique_ptr<StorageBackend> backend) -> Storage { return Storage(std::move(backend)); }
+
+auto Storage::create(std::unique_ptr<StorageBackend> backend, const StorageEncryptionOptions &enc,
+                     const std::filesystem::path &key_file) -> Result<Storage> {
+    auto sealer = make_storage_sealer(enc, key_file);
+    if (!sealer) {
+        return Result<Storage>{sealer.error()};
+    }
+    return Result{Storage(wrap_with_sealer(std::move(backend), std::move(sealer.value())))};
+}
 
 #ifdef AURORA_ENABLE_STORAGE_SQLITE
 auto Storage::create(const SqliteOptions &opts) -> Result<Storage> {
     auto be = std::make_unique<SqliteBackend>(opts);
     if (!be->is_open()) {
-        return Result<Storage>{make_error(ErrorCode::StorageBackendUnavailable,
-                                          "SQLite storage open failed: cannot open database or prepare schema")};
+        return Result<Storage>{make_error_raw(ErrorCode::StorageBackendUnavailable,
+                                              "SQLite storage open failed: cannot open database or prepare schema")};
     }
-    return Result{Storage(std::move(be))};
+    // 密钥文件落库文件旁边：路径解析与后端内部用同一份（resolve_path），空 path 不会派生出
+    // 裸 `.key` 相对当前工作目录、与库文件分家。
+    return create(std::move(be), opts.encryption,
+                  std::filesystem::path(SqliteBackend::resolve_path(opts).string() + ".key"));
 }
 #endif
 
@@ -75,9 +109,17 @@ auto Storage::get(const std::string &id) const -> Result<json::Value> {
     if (!rec) {
         return Result<json::Value>{rec.error()};
     }
+    if (rec.value().encoding == StorageEncoding::Sealed) {
+        // 只能发生在这份存储未装封存器、却读到了别处封存的记录：说清楚，别报成「编码不匹配」。
+        return Result<json::Value>{
+            make_error_raw(ErrorCode::StorageCryptoUnavailable,
+                           "Record is sealed but this store was opened without a sealer (enable encryption or pass the "
+                           "matching custom sealer): " +
+                               id)};
+    }
     if (rec.value().encoding != StorageEncoding::Json) {
-        return Result<json::Value>{make_error(ErrorCode::StorageEncodingMismatch,
-                                              "Record stored in binary, cannot read via JSON channel: " + id)};
+        return Result<json::Value>{make_error_raw(ErrorCode::StorageEncodingMismatch,
+                                                  "Record stored in binary, cannot read via JSON channel: " + id)};
     }
     return Result{std::get<json::Value>(rec.value().payload)};
 }
@@ -122,9 +164,16 @@ auto Storage::get_bytes(const std::string &id) const -> Result<StorageBytes> {
     if (!rec) {
         return Result<StorageBytes>{rec.error()};
     }
+    if (rec.value().encoding == StorageEncoding::Sealed) {
+        return Result<StorageBytes>{
+            make_error_raw(ErrorCode::StorageCryptoUnavailable,
+                           "Record is sealed but this store was opened without a sealer (enable encryption or pass the "
+                           "matching custom sealer): " +
+                               id)};
+    }
     if (rec.value().encoding != StorageEncoding::Binary) {
-        return Result<StorageBytes>{make_error(ErrorCode::StorageEncodingMismatch,
-                                               "Record stored as JSON, cannot read via binary channel: " + id)};
+        return Result<StorageBytes>{make_error_raw(ErrorCode::StorageEncodingMismatch,
+                                                   "Record stored as JSON, cannot read via binary channel: " + id)};
     }
     return Result{std::get<StorageBytes>(rec.value().payload)};
 }
@@ -188,8 +237,8 @@ auto Storage::async_get(const std::string &id) const -> Task<json::Value> {
             return Result<json::Value>{rec.error()};
         }
         if (rec.value().encoding != StorageEncoding::Json) {
-            return Result<json::Value>{make_error(ErrorCode::StorageEncodingMismatch,
-                                                  "Record stored in binary, cannot read via JSON channel: " + idc)};
+            return Result<json::Value>{make_error_raw(ErrorCode::StorageEncodingMismatch,
+                                                      "Record stored in binary, cannot read via JSON channel: " + idc)};
         }
         return Result{std::get<json::Value>(rec.value().payload)};
     });

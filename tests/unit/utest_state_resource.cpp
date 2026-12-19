@@ -220,7 +220,7 @@ AURORA_TEST_CASE(from_error_job_reaches_failed_and_clears_value) {
     PosterQueue pq;
     auto res = Resource<int>::from(
         async([]() -> Result<int> {
-            return Result<int>{make_error(ErrorCode::GeneralInvalidArgument, std::string{"bad input"})};
+            return Result<int>{make_error_raw(ErrorCode::GeneralInvalidArgument, std::string{"bad input"})};
         }),
         short_timeout_options());
 
@@ -465,7 +465,7 @@ AURORA_TEST_CASE(stream_fail_is_terminal_and_keeps_committed_items) {
 
     // 在途未提交批先入账：交付已抵达，入账只差一次合批投递——迟到终态不得把它凭空抹掉。
     stream.push("in-flight", 5);
-    stream.fail(make_error(ErrorCode::GeneralInvalidArgument, std::string{"stream broke"}));
+    stream.fail(make_error_raw(ErrorCode::GeneralInvalidArgument, std::string{"stream broke"}));
     AURORA_TEST_CHECK(stream.phase() == ResourcePhase::Failed);
     const std::optional<Error> err = stream.error();
     AURORA_TEST_REQUIRE(err.has_value());

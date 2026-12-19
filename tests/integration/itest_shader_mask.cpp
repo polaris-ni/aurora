@@ -12,6 +12,10 @@
 #include "aurora/aurora.h"
 #include "framework/aurora_test.h"
 
+namespace aurora::test_cases::itest_shader_mask {
+
+namespace {
+
 using au::BuildContext;
 using au::Color;
 using au::Constraints;
@@ -26,7 +30,7 @@ using au::Size;
 using au::Stack;
 using au::Widget;
 
-namespace aurora::test_cases::itest_shader_mask {
+}  // namespace
 
 namespace {
 

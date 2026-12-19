@@ -45,15 +45,15 @@ namespace {
         case desktop_shell::SchemeCheck::Valid:
             break;
         case desktop_shell::SchemeCheck::Empty:
-            return make_error(ErrorCode::GeneralInvalidArgument, "url-scheme: scheme is empty");
+            return make_error_raw(ErrorCode::GeneralInvalidArgument, "url-scheme: scheme is empty");
         case desktop_shell::SchemeCheck::InvalidSyntax:
-            return make_error(ErrorCode::GeneralInvalidArgument,
-                              "url-scheme: '" + std::string(raw) +
-                                  "' must match RFC 3986 (ALPHA *( ALPHA / DIGIT / '+' / '-' / '.' ))");
+            return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                  "url-scheme: '" + std::string(raw) +
+                                      "' must match RFC 3986 (ALPHA *( ALPHA / DIGIT / '+' / '-' / '.' ))");
         case desktop_shell::SchemeCheck::Reserved:
-            return make_error(ErrorCode::GeneralInvalidArgument,
-                              "url-scheme: '" + std::string(raw) +
-                                  "' is a reserved scheme owned by the existing ecosystem and cannot be claimed");
+            return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                                  "url-scheme: '" + std::string(raw) +
+                                      "' is a reserved scheme owned by the existing ecosystem and cannot be claimed");
     }
     return desktop_shell::normalize_url_scheme(raw);
 }
@@ -67,8 +67,9 @@ auto register_url_scheme(std::string_view scheme, std::string_view display_name,
         return normalized.error();
     }
     if (identity.executable_path.empty()) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "url-scheme: AppIdentity.executable_path is empty, the OS command template cannot be built");
+        return make_error_raw(
+            ErrorCode::GeneralInvalidArgument,
+            "url-scheme: AppIdentity.executable_path is empty, the OS command template cannot be built");
     }
     const auto *backend = url_scheme_backend();
     if (backend == nullptr) {
@@ -83,8 +84,8 @@ auto unregister_url_scheme(std::string_view scheme, const AppIdentity &identity)
         return normalized.error();
     }
     if (identity.executable_path.empty()) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "url-scheme: AppIdentity.executable_path is empty, ownership cannot be verified");
+        return make_error_raw(ErrorCode::GeneralInvalidArgument,
+                              "url-scheme: AppIdentity.executable_path is empty, ownership cannot be verified");
     }
     const auto *backend = url_scheme_backend();
     if (backend == nullptr) {

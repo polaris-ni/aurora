@@ -164,7 +164,7 @@ class ImageCodec {
         -> Result<Image> {
         (void)data;
         (void)opt;
-        return make_error(ErrorCode::GeneralNotSupported, std::string(name()) + ": decode not supported");
+        return make_error_raw(ErrorCode::GeneralNotSupported, std::string(name()) + ": decode not supported");
     }
 
     /// @brief 动图解码（data 为完整文件字节）。默认降级为单帧。
@@ -195,7 +195,7 @@ class ImageCodec {
         -> Result<std::vector<std::uint8_t>> {
         (void)img;
         (void)opt;
-        return make_error(ErrorCode::GeneralNotSupported, std::string(name()) + ": encode not supported");
+        return make_error_raw(ErrorCode::GeneralNotSupported, std::string(name()) + ": encode not supported");
     }
 };
 

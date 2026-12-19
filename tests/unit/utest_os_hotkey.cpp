@@ -4,7 +4,7 @@
 /// 不支持平台上的降级路径（enabled()==false 且 add() 返回 OsHotkeyRegisterFailed）、
 /// 同一组合重复注册被拒、以及无窗口/无后端环境下的构造与析构不崩溃。
 /// 全程**不注册真实系统热键**：受支持的平台上改走进程内 inert 测试后端
-/// （AURORA_ENABLE_DEBUG + AURORA_ENABLE_TEST_HOOKS 双宏齐备时可用），CI 上不干扰系统。
+/// （AURORA_ENABLE_DEBUG 开启时可用），CI 上不干扰系统。
 
 #include <string>
 
@@ -28,7 +28,7 @@ auto require_inert_backend(bool supported) -> void {
     if (!OsHotkeyRegistry::install_test_backend(supported)) {
         AURORA_TEST_SKIP(
             "os hotkey inert test backend unavailable "
-            "(AURORA_ENABLE_DEBUG/AURORA_ENABLE_TEST_HOOKS not both set)");
+            "(AURORA_ENABLE_DEBUG not set)");
     }
 }
 
@@ -37,7 +37,11 @@ auto require_unsupported_platform() -> void {
     if (OsHotkeyRegistry::install_test_backend(false)) {
         return;
     }
-#if defined(AURORA_PLATFORM_WINDOWS) || defined(AURORA_PLATFORM_MACOS)
+    // 装不上 inert 后端（Release 下 DEBUG 关）时，只有「本平台确实没有全局热键后端」才谈得上
+    // 继续断言降级行为；Windows / macOS / Linux+X11 三家都是有后端的平台，没有注入面就无从
+    // 复现「不支持」，故一律跳过而不是让断言去猜。
+#if defined(AURORA_PLATFORM_WINDOWS) || defined(AURORA_PLATFORM_MACOS) || \
+    (defined(AURORA_PLATFORM_LINUX) && !defined(AURORA_PLATFORM_ANDROID) && defined(AURORA_BACKEND_X11))
     AURORA_TEST_SKIP("cannot simulate an unsupported platform without the inert test backend");
 #endif
 }

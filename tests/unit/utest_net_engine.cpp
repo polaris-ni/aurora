@@ -95,7 +95,8 @@ struct LoopbackPair {
 /// 下实测翻盏）。注销后该 token 再无新 pending 可建，最多一轮尾批，连续多次采样相等即静止。
 /// @param hits 回调计数（注销后只减不增的那一个）。
 /// @return 静止后的计数值；预算耗尽未静止也返回最后一次读数（此时整套等待已失去意义）。
-auto quiesce_hits(const std::atomic<int> &hits) -> int {
+/// wasm 口径下浏览器无 fd wait 语义，调用点整体跳过（与同文件 wait_until 的口径一致）。
+[[maybe_unused]] auto quiesce_hits(const std::atomic<int> &hits) -> int {
     int stable = 0;
     int previous = hits.load();
     const auto deadline = std::chrono::steady_clock::now() + AURORA_WAIT_BUDGET;
@@ -164,7 +165,7 @@ AURORA_TEST_CASE(post_starts_thread_and_runs_off_caller_thread) {
 #ifdef AURORA_PLATFORM_WASM
     auto posted = Engine::instance().post([] {});
     AURORA_TEST_CHECK_FALSE(posted.ok());
-    AURORA_TEST_CHECK_EQ(posted.error().code, "net-platform-unavailable");
+    AURORA_TEST_CHECK_EQ(posted.error().code(), "net-platform-unavailable");
 #else
     EngineGuard guard;
     const auto caller = std::this_thread::get_id();
@@ -188,7 +189,7 @@ AURORA_TEST_CASE(empty_task_is_no_op_and_post_restarts_a_stopped_engine) {
     // 无引擎腿不受理任何任务（含空任务）：与兄弟用例同一口径报不可用，不假装受理。
     auto posted = Engine::instance().post({});
     AURORA_TEST_CHECK_FALSE(posted.ok());
-    AURORA_TEST_CHECK_EQ(posted.error().code, "net-platform-unavailable");
+    AURORA_TEST_CHECK_EQ(posted.error().code(), "net-platform-unavailable");
 #else
     EngineGuard guard;
     AURORA_TEST_CHECK_TRUE(Engine::instance().post({}).ok());
@@ -205,7 +206,7 @@ AURORA_TEST_CASE(empty_task_is_no_op_and_post_restarts_a_stopped_engine) {
     if (rejected.ok()) {
         AURORA_TEST_CHECK_TRUE(wait_until([&] { return runs.load() == 2; }, AURORA_WAIT_BUDGET));
     } else {
-        AURORA_TEST_CHECK_EQ(rejected.error().code, "net-platform-unavailable");
+        AURORA_TEST_CHECK_EQ(rejected.error().code(), "net-platform-unavailable");
     }
 #endif
 }
@@ -215,7 +216,7 @@ AURORA_TEST_CASE(post_after_fires_on_monotonic_deadline) {
 #ifdef AURORA_PLATFORM_WASM
     auto scheduled = Engine::instance().post_after(std::chrono::milliseconds{10}, [] {});
     AURORA_TEST_CHECK_FALSE(scheduled.ok());
-    AURORA_TEST_CHECK_EQ(scheduled.error().code, "net-platform-unavailable");
+    AURORA_TEST_CHECK_EQ(scheduled.error().code(), "net-platform-unavailable");
 #else
     EngineGuard guard;
     const auto delay = std::chrono::milliseconds{120};

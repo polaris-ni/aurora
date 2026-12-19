@@ -19,7 +19,9 @@
 #           BASE i18n/messages_en.json
 #           LOCALES i18n/messages_zh-Hans-CN.json i18n/messages_ru.json
 #           OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/i18n
-#           ID_BASE 1024)
+#           ID_BASE 1024
+#           PSEUDO en-XA            # 可选：派生一条加长的伪语言词表，供布局溢出走查
+#           COVERAGE_STRICT)        # 可选：缺译从 warn 升为构建期硬失败
 #   # 源文件里：#include "messages_en.hpp"（OUT_DIR 已进 include 路径）
 #   # 运行期：整读 messages_en.bin 交 default_catalog().load_binary()
 #   #        bin 路径已由 AURORA_I18N_BIN_PATH 宏给出（构建期绝对路径；也随可执行文件落同目录）
@@ -28,33 +30,40 @@
 # 生成器可执行路径：由 AuroraTools.cmake 按工具链落定（原生 exe 或宿主原生子配置 exe）。
 # 未定义时本助手直接报错——静默降级会让词表停在旧版本，比红灯危险。
 function(aurora_i18n_generate)
-    set(_one_value_args TARGET NAMESPACE BASE OUT_DIR ID_BASE)
+    set(_one_value_args TARGET NAMESPACE BASE OUT_DIR ID_BASE PSEUDO)
     set(_multi_value_args LOCALES)
-    cmake_parse_arguments(AURORA_I18N "" "${_one_value_args}" "${_multi_value_args}" ${ARGN})
+    set(_options COVERAGE_STRICT)
+    cmake_parse_arguments(AURORA_I18N "${_options}" "${_one_value_args}" "${_multi_value_args}" ${ARGN})
 
     if (AURORA_I18N_UNPARSED_ARGUMENTS)
-        message(FATAL_ERROR
+        aurora_error(
                 "aurora_i18n_generate: unknown argument(s): ${AURORA_I18N_UNPARSED_ARGUMENTS} "
-                "(known: TARGET NAMESPACE BASE LOCALES OUT_DIR [ID_BASE])")
+                "(known: TARGET NAMESPACE BASE LOCALES OUT_DIR [ID_BASE] [PSEUDO] [COVERAGE_STRICT])")
     endif ()
     foreach(_required IN ITEMS TARGET NAMESPACE BASE OUT_DIR)
         if (NOT AURORA_I18N_${_required})
-            message(FATAL_ERROR "aurora_i18n_generate: ${_required} is required")
+            aurora_error("aurora_i18n_generate: ${_required} is required")
         endif ()
     endforeach ()
     if (NOT AURORA_I18N_ID_BASE)
         set(AURORA_I18N_ID_BASE 1024)  # 内置保留区 [0, 1024) 之外的应用词表缺省基址
     endif ()
     if (NOT TARGET ${AURORA_I18N_TARGET})
-        message(FATAL_ERROR
+        aurora_error(
                 "aurora_i18n_generate: TARGET '${AURORA_I18N_TARGET}' does not exist yet "
                 "(call the helper after add_executable / add_library)")
     endif ()
     if (NOT DEFINED AURORA_GEN_I18N_EXE)
-        message(FATAL_ERROR
-                "aurora_i18n_generate: the gen_i18n tool is not available in this configuration "
-                "(AuroraTools.cmake defines AURORA_GEN_I18N_EXE; downstream find_package users call "
-                "the built gen_i18n executable directly)")
+        if (TARGET gen_i18n)
+            # add_subdirectory 消费：生成器目标全局可见，而 AURORA_GEN_I18N_EXE 是 aurora 自身
+            # 目录作用域的变量（不向父级上浮），故在调用方作用域就地解析目标文件。
+            set(AURORA_GEN_I18N_EXE $<TARGET_FILE:gen_i18n>)
+        else ()
+            aurora_error(
+                    "aurora_i18n_generate: the gen_i18n tool is not available in this configuration "
+                    "(aurora was added without tools; downstream find_package users call the built "
+                    "gen_i18n executable directly)")
+        endif ()
     endif ()
 
     # 入参路径按调用方的源码目录解析，产出统一落 OUT_DIR（相对写法在 add_subdirectory 与
@@ -84,10 +93,19 @@ function(aurora_i18n_generate)
 
     # 生成命令逐字节确定性（同输入同输出）由 gen_i18n 本身保证，故只依赖输入文件与生成器；
     # 译文增删改、基准文件改动、重新构建生成器三者都会自然触发重生成。
+    # 生成期开关：伪本地化派生与缺译严格化都走 gen_i18n 的参数位，默认都不开启。
+    set(_mode_args "")
+    if (AURORA_I18N_PSEUDO)
+        list(APPEND _mode_args --pseudo "${AURORA_I18N_PSEUDO}")
+    endif ()
+    if (AURORA_I18N_COVERAGE_STRICT)
+        list(APPEND _mode_args --check-coverage)
+    endif ()
+
     add_custom_command(
             OUTPUT "${_out_hpp}" "${_out_bin}"
             COMMAND "${AURORA_GEN_I18N_EXE}" "${_out_hpp}" "${_out_bin}" "${AURORA_I18N_NAMESPACE}"
-                    --id-base "${AURORA_I18N_ID_BASE}" "${_base}" ${_locales}
+                    --id-base "${AURORA_I18N_ID_BASE}" ${_mode_args} "${_base}" ${_locales}
             DEPENDS "${AURORA_GEN_I18N_EXE}" "${_base}" ${_locales}
             COMMENT "Generating i18n message header and binary vocabulary from ${_stem}.json"
             VERBATIM)

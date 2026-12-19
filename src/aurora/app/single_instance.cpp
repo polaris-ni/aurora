@@ -70,8 +70,9 @@ auto SingleInstance::acquire(const AppIdentity &identity) -> Result<SingleInstan
         return outcome_;  // 幂等：重复调用返回上次结果
     }
     if (identity.executable_path.empty()) {
-        return make_error(ErrorCode::GeneralInvalidArgument,
-                          "single-instance: AppIdentity.executable_path is empty, the instance key cannot be derived");
+        return make_error_raw(
+            ErrorCode::GeneralInvalidArgument,
+            "single-instance: AppIdentity.executable_path is empty, the instance key cannot be derived");
     }
     const auto key = resolve_instance_key(identity);
     std::vector<std::string> uris;

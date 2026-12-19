@@ -34,8 +34,17 @@ case_re='^(utest_net_http_await|utest_net_http_client|utest_net_http_sse|utest_n
 mkdir -p "${report_dir}" || exit 2
 rm -f "${report_prefix}".* "${ctest_log}"
 
+# `nproc` 在 macOS 上不存在：优先 GNU coreutils，缺省回落 sysctl，再兜底 2 路。
+if command -v nproc >/dev/null 2>&1; then
+  jobs="$(nproc)"
+elif command -v sysctl >/dev/null 2>&1; then
+  jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 2)"
+else
+  jobs=2
+fi
+
 TSAN_OPTIONS="ignore_noninstrumented_modules=1:log_path=${report_prefix}:history_size=7" \
-  ctest --test-dir "${build_dir}" --output-on-failure -C Release -j "$(nproc)" \
+  ctest --test-dir "${build_dir}" --output-on-failure -C Release -j "${jobs}" \
     -R "${case_re}" > "${ctest_log}" 2>&1
 ctest_rc=$?
 

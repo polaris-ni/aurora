@@ -218,7 +218,7 @@ AURORA_TEST_CASE(isolation_repo_root_resolves) {
 AURORA_TEST_CASE(clipboard_test_backend_roundtrip) {
     // 测试侧 memory 后端经内部接缝注册，不触碰系统剪贴板。
     AURORA_TEST_CHECK(aurora::testing::clipboard_memory::install());
-    aurora::Clipboard::set_text("aurora-clipboard-roundtrip");
+    AURORA_TEST_REQUIRE(aurora::Clipboard::set_text("aurora-clipboard-roundtrip").ok());
     AURORA_TEST_CHECK_EQ(aurora::Clipboard::get_text().value(), "aurora-clipboard-roundtrip");
 
     aurora::testing::clipboard_memory::reset();
@@ -228,7 +228,7 @@ AURORA_TEST_CASE(clipboard_test_backend_roundtrip) {
     image.width = 1;
     image.height = 1;
     image.pixels = {10U, 20U, 30U, 255U};
-    aurora::Clipboard::set_image(image);
+    AURORA_TEST_REQUIRE(aurora::Clipboard::set_image(image).ok());
     const auto restored = aurora::Clipboard::get_image();
     AURORA_TEST_REQUIRE(restored.ok());
     AURORA_TEST_CHECK_EQ(restored.value().width, 1);

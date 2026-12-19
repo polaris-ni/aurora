@@ -15,6 +15,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -33,7 +34,9 @@
 #include "aurora/window/detail/csd_decoration.h"
 #include "aurora/window/detail/csd_geometry.h"
 #include "aurora/window/detail/csd_shadow_compose.h"
+#include "aurora/window/detail/frame_clock.h"
 #include "aurora/window/detail/ime_composition.h"
+#include "aurora/window/detail/key_repeat.h"
 #include "aurora/window/detail/title_bar_painter.h"
 #include "aurora/window/detail/wayland_clipboard.h"
 #include "aurora/window/detail/wayland_drag.h"
@@ -110,6 +113,10 @@ struct WaylandSurface::Impl {
     xkb_keymap *keymap = nullptr;
     xkb_state *xkb_st = nullptr;
     ModifierKey mods = ModifierKey::None;
+    // 键盘自动重复（Wayland 无服务端重复，客户端合成；时序策略见 key_repeat.h）：
+    // `repeat_info` 广播 rate/delay → configure；Down/Up → press/release；kb_leave → cancel。
+    // 合成挂在帧循环上：poll_platform_events 每帧 emit_due，wait_events 按最近截止收敛超时。
+    detail::KeyRepeatState kb_repeat;
 
     // wl_shm 双缓冲槽：attach 后 buffer 归合成器（busy），release 事件归还。
     struct Slot {
@@ -234,7 +241,10 @@ struct WaylandSurface::Impl {
     int cursor_hotspot_x = 0;  ///< 热点（表面逻辑坐标）。
     int cursor_hotspot_y = 0;
     std::uint64_t cursor_buffer_id = 0;  ///< 提交的 wl_buffer 身份（指针值；主题持有，勿销毁）。
-    int cursor_image_count = 0;  ///< 动画帧数（>1 = 动画光标，本端只取首帧）。
+    int cursor_image_count = 0;  ///< 动画帧数（>1 = 动画光标，本端逐帧重提交）。
+    /// @brief 动画光标的帧时钟（时序策略见 detail/frame_clock.h）：延迟表随形状/主题更新，
+    /// 帧循环 pump_cursor_animation 每帧 advance_due、wait_events 按最近截止收敛超时。
+    detail::FrameClock cursor_anim;
     int cursor_commits = 0;  ///< cursor 表面 commit 次数（观测面：证明「确有提交」且同形状幂等）。
     bool cursor_theme_warned = false;  ///< 主题/名字彻底缺失只 WARN 一次（不在悬停热路径刷屏）。
 #if defined(AURORA_HAVE_WL_TEXT_INPUT) && AURORA_HAVE_WL_TEXT_INPUT
@@ -355,6 +365,13 @@ struct WaylandSurface::Impl {
     /// @param force 忽略「同形状同缩放」去重（`wl_pointer.enter` 后必须走这条：合成器已回到默认光标）。
     /// @return 是否已提交（false = 资源/serial 未就绪，或主题彻底缺名字）。
     auto apply_cursor(bool force = false) -> bool;
+    /// @brief 提交动画光标的指定帧（attach 主题自有 buffer + commit + set_cursor + 诊断面更新）。
+    /// @param cur 已解析的主题光标（非空、image_count > 0）。
+    /// @param frame 帧序号（< image_count）。
+    /// @return 提交成功为 true；buffer / 表面创建失败为 false。
+    auto submit_cursor_frame(wl_cursor *cur, int frame, const char *fallback_name) -> bool;
+    /// @brief 按帧 delay 驱动动画光标的逐帧重提交（帧循环每帧调用；见 pump_key_repeats 同款挂点）。
+    auto pump_cursor_animation() -> void;
 
     auto ensure_slot(Slot &s, int w, int h) const -> bool;
     auto pick_slot(int w, int h) -> Slot *;
@@ -368,6 +385,8 @@ struct WaylandSurface::Impl {
     auto apply_style_size_limits() const -> void;
     auto on_seat_capabilities(std::uint32_t caps) -> void;
     auto on_key(std::uint32_t key, std::uint32_t state_v) const -> void;
+    /// @brief 合成本轮到期的自动重复（帧循环每帧调用；见 key_repeat.h 的时序策略）。
+    auto pump_key_repeats() -> void;
     auto on_keymap(std::int32_t fd, std::uint32_t sz) -> void;
     auto on_modifiers(std::uint32_t depressed, std::uint32_t latched, std::uint32_t locked, std::uint32_t group)
         -> void;
@@ -740,6 +759,8 @@ void kb_leave(void *data, wl_keyboard * /*k*/, std::uint32_t /*serial*/, wl_surf
     Impl &d = *static_cast<Impl *>(data);
     d.active = false;
     d.update_state();
+    // 键盘焦点易主：按住键可能永远等不到 `Up`，重复状态无条件停表。
+    d.kb_repeat.cancel();
 #if defined(AURORA_HAVE_WL_TEXT_INPUT) && AURORA_HAVE_WL_TEXT_INPUT
     // 键盘输入焦点易主：显式 disable，否则输入法组合仍会打进本表面（v3 焦点由客户端声明）；
     // 此刻上层焦点未变、provider 仍报非零盒，故必须先翻 ti_ime_wanted 再刷新。
@@ -750,9 +771,16 @@ void kb_leave(void *data, wl_keyboard * /*k*/, std::uint32_t /*serial*/, wl_surf
 
 void kb_key(void *data, wl_keyboard * /*k*/, std::uint32_t serial, std::uint32_t /*time*/, std::uint32_t key,
             std::uint32_t state_v) {
+    Impl &d = *static_cast<Impl *>(data);
     // 键盘按键也是 `set_selection` 认可的输入 serial 来源：Ctrl+C 一类快捷复制由它支撑。
-    static_cast<Impl *>(data)->last_input_serial = serial;
-    static_cast<Impl *>(data)->on_key(key, state_v);
+    d.last_input_serial = serial;
+    // 自动重复登记（Wayland 无服务端重复，客户端合成）：按住计时在 Down 起算、Up 停表。
+    if (state_v == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        d.kb_repeat.press(std::chrono::steady_clock::now(), key);
+    } else {
+        d.kb_repeat.release(key);
+    }
+    d.on_key(key, state_v);
 }
 
 void kb_modifiers(void *data, wl_keyboard * /*k*/, std::uint32_t /*serial*/, std::uint32_t depressed,
@@ -760,9 +788,10 @@ void kb_modifiers(void *data, wl_keyboard * /*k*/, std::uint32_t /*serial*/, std
     static_cast<Impl *>(data)->on_modifiers(depressed, latched, locked, group);
 }
 
-void kb_repeat(void * /*data*/, wl_keyboard * /*k*/, std::int32_t /*rate*/, std::int32_t /*delay*/) {
-    // 键盘自动重复由客户端负责（Wayland 无服务端重复）：当前版本不合成重复 KeyEvent，
-    // 文本编辑长按重复输入留待后续（与 X11 DetectableAutoRepeat 行为差异已知）。
+void kb_repeat(void *data, wl_keyboard * /*k*/, std::int32_t rate, std::int32_t delay) {
+    // 键盘自动重复由客户端负责（Wayland 无服务端重复）：登记 rate/delay，重复 Down 由
+    // `pump_key_repeats` 按帧循环合成（时序策略见 key_repeat.h；与 Win32 自动重复位同语义）。
+    static_cast<Impl *>(data)->kb_repeat.configure(rate, delay);
 }
 
 constexpr wl_keyboard_listener AURORA_KEYBOARD_LISTENER = {.keymap = kb_keymap,
@@ -1046,6 +1075,15 @@ auto WaylandSurface::Impl::on_seat_capabilities(std::uint32_t caps) -> void {
     }
 }
 
+auto WaylandSurface::Impl::pump_key_repeats() -> void {
+    const int due = kb_repeat.emit_due(std::chrono::steady_clock::now());
+    // 重复合成走与真实按下同一条路径（on_key 的 PRESSED 分支）：KeyEvent 与 TextInputEvent
+    // 都按当前 xkb 状态 / 修饰位产出，与 X11 DetectableAutoRepeat、Win32 自动重复位语义一致。
+    for (int i = 0; i < due; ++i) {
+        on_key(kb_repeat.keycode(), WL_KEYBOARD_KEY_STATE_PRESSED);
+    }
+}
+
 auto WaylandSurface::Impl::on_keymap(std::int32_t fd, std::uint32_t sz) -> void {
     if (sz == 0) {
         ::close(fd);
@@ -1238,8 +1276,8 @@ auto WaylandSurface::Impl::apply_cursor(bool force) -> bool {
         }
         cur = wl_cursor_theme_get_cursor(cursor_theme, fb);  // 主题缺该形状：回退箭头语义
     }
-    // images 是 C ABI 的 wl_cursor_image **：image_count 已验 > 0，取首帧静态图是本端固定约定
-    // （动画光标的逐帧重提交留待后续）。裸指针下标按 C 结构体布局就地豁免。
+    // images 是 C ABI 的 wl_cursor_image **：image_count 已验 > 0。动画光标（wait/watch 等，
+    // image_count > 1）由 pump_cursor_animation 按 images[i].delay 逐帧重提交。
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     if (cur == nullptr || cur->image_count == 0U || cur->images[0] == nullptr) {
         if (!cursor_theme_warned) {
@@ -1249,9 +1287,34 @@ auto WaylandSurface::Impl::apply_cursor(bool force) -> bool {
         }
         return false;
     }
-    // 同上：wl_cursor_image ** 取首帧（约定见上方豁免理由）。
+    // 形状 / 缩放变化或显式 force（enter 后合成器回默认光标）时回第 0 帧重放整段动画；
+    // 同形状的幂等重提交（缩放没变、只被 enter 重复触发）不重置播放位置。帧延迟表随
+    // 主题 / 形状更新（帧数变了也重载，避免拿旧表驱动新光标）。
+    const int frame_count = static_cast<int>(cur->image_count);
+    const bool shape_or_scale_changed =
+        force || cursor_applied_shape != pending_cursor_shape || cursor_applied_scale != scale;
+    if (shape_or_scale_changed || cursor_anim.frames() != frame_count || !cursor_anim.running()) {
+        std::vector<std::uint32_t> delays(static_cast<std::size_t>(frame_count));
+        // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        for (int i = 0; i < frame_count; ++i) {
+            delays[static_cast<std::size_t>(i)] = cur->images[static_cast<std::size_t>(i)]->delay;
+        }
+        // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        cursor_anim.load(delays);
+        cursor_anim.start(std::chrono::steady_clock::now());
+    }
+    if (!submit_cursor_frame(cur, cursor_anim.frame(), want)) {
+        return false;
+    }
+    if (frame_count <= 1) {
+        cursor_anim.stop();  // 静态光标：不驱动换帧
+    }
+    return true;
+}
+
+auto WaylandSurface::Impl::submit_cursor_frame(wl_cursor *cur, int frame, const char *fallback_name) -> bool {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    wl_cursor_image *img = cur->images[0];  // 动画光标（wait/watch）取首帧静态图，本端不做逐帧重提交
+    wl_cursor_image *img = cur->images[static_cast<std::size_t>(frame)];  // 主题自有位图，本端不二次上传
     wl_buffer *buf = wl_cursor_image_get_buffer(img);
     if (buf == nullptr) {
         return false;
@@ -1289,7 +1352,7 @@ auto WaylandSurface::Impl::apply_cursor(bool force) -> bool {
     cursor_applied = true;
     cursor_applied_shape = pending_cursor_shape;
     cursor_applied_scale = scale;
-    cursor_resolved_name = (cur->name != nullptr) ? cur->name : want;
+    cursor_resolved_name = (cur->name != nullptr) ? cur->name : fallback_name;
     cursor_image_w = w;
     cursor_image_h = h;
     cursor_buffer_scale = bscale;
@@ -1302,6 +1365,24 @@ auto WaylandSurface::Impl::apply_cursor(bool force) -> bool {
     cursor_image_count = static_cast<int>(cur->image_count);
     ++cursor_commits;
     return true;
+}
+
+auto WaylandSurface::Impl::pump_cursor_animation() -> void {
+    if (!cursor_anim.running() || cursor_theme == nullptr || pointer == nullptr || pointer_enter_serial == 0U ||
+        cursor_surface == nullptr) {
+        return;
+    }
+    // 按最近成功解析的名字现取主题光标：主题重载（scale 变）后名字仍然有效，不需要缓存指针。
+    wl_cursor *cur = wl_cursor_theme_get_cursor(cursor_theme, cursor_resolved_name.c_str());
+    if (cur == nullptr || cur->image_count <= 1U) {
+        cursor_anim.stop();  // 名字失效或主题被换成静态光标：停止驱动，等下一次 apply
+        return;
+    }
+    const int next = cursor_anim.advance_due(std::chrono::steady_clock::now());
+    if (next < 0) {
+        return;  // 未到期
+    }
+    (void)submit_cursor_frame(cur, next, cursor_resolved_name.c_str());
 }
 
 #if defined(AURORA_HAVE_WL_TEXT_INPUT) && AURORA_HAVE_WL_TEXT_INPUT
@@ -1838,8 +1919,9 @@ auto WaylandSurface::present() -> Result<bool> {
         const int h = d.painter.height();
         Impl::Slot *slot = d.pick_slot(w, h);
         if (slot == nullptr) {
-            return make_error(ErrorCode::PlatformUnavailable, "WaylandSurface::present: no free wl_shm buffer slot.",
-                              "Compositor may be unresponsive; retry next frame.", "aurora/window/wayland_surface.h");
+            return make_error_raw(ErrorCode::PlatformUnavailable,
+                                  "WaylandSurface::present: no free wl_shm buffer slot.",
+                                  {.hint = "Compositor may be unresponsive; retry next frame."});
         }
         // 本帧几何是否仍与合成器的 configure 态吻合：begin_frame 之后、attach 之前唯一的派发点是
         // pick_slot 的 roundtrip，其间的 xdg_toplevel.configure 会把 size/mode 改成新值，而它请求的
@@ -2255,6 +2337,10 @@ auto WaylandSurface::poll_platform_events() -> void {
     if (d.dpy == nullptr) {
         return;
     }
+    // 自动重复的合成点：每帧必经（wgpu 宿主原样转发本方法），掉帧后由状态机按上限补条。
+    d.pump_key_repeats();
+    // 动画光标的换帧点：同款挂点（wait / watch 等多帧光标按帧 delay 逐帧重提交）。
+    d.pump_cursor_animation();
     // 刷新「当前发起窗口」槽：拖出由控件在事件派发期内发起（`Widget::begin_system_drag`），
     // 而事件派发只发生在**本窗口**的事件泵内，故此刻登记即唯一正确的发起桥（多窗口场景）。
     if (d.drag != nullptr) {
@@ -2313,6 +2399,16 @@ auto WaylandSurface::wait_events(double timeout_ms) -> void {
     wl_display_flush(d.dpy);
     // 无限等待按 1000ms 分段兜底（对齐 Win32/X11）：唤醒渠道丢失也最迟 1s 自然醒。
     const double capped = (timeout_ms < 0.0 || timeout_ms > 1000.0) ? 1000.0 : timeout_ms;
+    // 有按住键在参与自动重复时，poll 超时按最近截止收敛——否则空闲深睡会睡过重复点，
+    // 长按出字变成一秒一蹦。到期后回到帧循环，由 pump_key_repeats 合成。
+    double wait = capped;
+    if (const auto ms = d.kb_repeat.ms_until_due(std::chrono::steady_clock::now()); ms.has_value()) {
+        wait = std::min(wait, std::max(0.0, *ms));
+    }
+    // 动画光标同理：下一帧 delay 到点即醒，由 pump_cursor_animation 换帧重提交。
+    if (const auto ms = d.cursor_anim.ms_until_due(std::chrono::steady_clock::now()); ms.has_value()) {
+        wait = std::min(wait, std::max(0.0, *ms));
+    }
     std::vector<pollfd> fds;
     fds.reserve(2 + (d.atspi != nullptr ? 2 : 0));
     fds.push_back(pollfd{.fd = wl_display_get_fd(d.dpy), .events = POLLIN, .revents = 0});
@@ -2337,7 +2433,7 @@ auto WaylandSurface::wait_events(double timeout_ms) -> void {
             fds.push_back(pollfd{.fd = w.fd, .events = ev, .revents = 0});
         }
     }
-    const int rc = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), static_cast<int>(std::ceil(capped)));
+    const int rc = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), static_cast<int>(std::ceil(wait)));
     if (rc > 0 && (fds[0].revents & POLLIN) != 0) {  // NOLINT(*-signed-bitwise)
         wl_display_read_events(d.dpy);
     } else {

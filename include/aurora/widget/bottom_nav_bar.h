@@ -13,9 +13,12 @@
 #include "aurora/core/types.h"
 #include "aurora/environment/build_context.h"  // 带上下文的读件需完整类型以解主题作用域
 #include "aurora/event/event.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/color_roles.h"  // 活令牌回落点：roles.surface / roles.primary 等
 #include "aurora/widget/props.h"
+#include "aurora/widget/provider.h"  // resolve_display_text / stable_key_of
 #include "aurora/widget/text.h"
 #include "aurora/widget/widget.h"
 
@@ -29,8 +32,30 @@ struct BottomNavItem {
     /// @param selected 该项是否选中（决定配色）。
     /// @return 绘制回调无返回值（目标签名返回 void）。
     std::function<void(Painter &, const Rect &, bool selected)> icon;
-    /// @brief 项文案（图标下方居中的 12pt 文本）。
+    /// @brief 项文案（图标下方居中的 12pt 文本；`label_source` 有效时由绘制期按当前 locale 刷新）。
     std::string label;
+    /// @brief 文案词条源；字面构造时无效，语言热切换据此刷新 `label`。
+    LocalizedString label_source;
+    /// @brief 是否持有文案词条源。
+    bool has_label_source = false;
+    /// @brief 稳定 key（空 = 回落 label）；语言切换后不变，供选中回调回传业务层。
+    std::string key;
+
+    /// @brief 以词条构造单项（持有文案词条源，绘制期解析；key 缺省回落词条 Id，不随语言变化）。
+    /// @param draw_icon 图标绘制器。
+    /// @param text      文案词条。
+    /// @param stable_key 稳定 key；空串取词条 Id 的 `msg:` 形式。
+    /// @return 组装好的导航项。
+    static auto localized(std::function<void(Painter &, const Rect &, bool selected)> draw_icon, LocalizedString text,
+                          const std::string &stable_key = "") -> BottomNavItem {
+        BottomNavItem item;
+        item.icon = std::move(draw_icon);
+        item.label = text.resolve(&default_catalog(), Locale{});  // 未布局时的缺省档回落。
+        item.label_source = std::move(text);
+        item.has_label_source = true;
+        item.key = stable_key.empty() ? stable_key_of(item.label_source) : stable_key;
+        return item;
+    }
 };
 
 /// @brief 底部导航栏属性（权威表）：一行一字段，键名、私有字段、脏档位与回落点只在行里声明一次。
@@ -264,6 +289,7 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
     ///        非属性行——它是回调而非可序列化状态，故留在控件本体。
     /// NOLINTNEXTLINE(*-non-private-member-variables-in-classes)
     std::function<void(int)> on_select;
+    std::function<void(const std::string &, int)> on_select_key;  ///< 带 key 的选中回调
 
     /// @brief 运行时可查询的默认属性值（属性表的单一事实来源，需求 SPEC.API.SENSIBLE-DEFAULTS.001）。
     /// @return 一份缺省构造的 `BottomNavBarProps`：各行未表态，生效值即该行回落点。
@@ -286,6 +312,14 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
         return *this;
     }
 
+    /// @brief 设置携带稳定 key 的选中回调（在 on_select 之后调用）。
+    /// @param cb 回调：(key, index)；key 取该项 `BottomNavItem::key`，空则回落 label。
+    /// @return *this（链式）。
+    auto set_on_select_key(std::function<void(const std::string &, int)> cb) -> BottomNavBar & {
+        on_select_key = std::move(cb);
+        return *this;
+    }
+
     /// @brief 登记需订阅的信号视图：表里没有来源型行，故只转发采集。
     /// @param out 信号采集出口。
     auto collect_signals(StateSink &out) -> void override { collect_prop_sources(out); }
@@ -293,6 +327,10 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
     /// @brief 类型名 "BottomNavBar"。
     /// @return 类型名常量串。
     [[nodiscard]] auto type_name() const -> const char * override { return "BottomNavBar"; }
+
+    /// @brief 底部导航栏语义为列表容器。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 运行时自描述（规格附录 B）：属性项全部由权威表发射，控件只补自己的事实。
     /// @return 名为 "BottomNavBar" 的描述表：`properties` 按 `rows()` 点名顺序，事件含 `on_select`，无子节点。
@@ -334,6 +372,10 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
                 if (on_select) {
                     on_select(idx);
                 }
+                if (on_select_key) {
+                    const auto &item = items[static_cast<std::size_t>(idx)];
+                    on_select_key(item.key.empty() ? item.label : item.key, idx);
+                }
                 e.is_handled = true;
             }
         }
@@ -357,6 +399,12 @@ class BottomNavBar : public Widget, public BottomNavBarProps {
         if (n == 0) {
             p.pop_clip();
             return;
+        }
+        // 持有词条源的项按当前作用域刷新文案（语言热切换跟随）；字面构造不覆盖。
+        for (auto &item : items) {
+            if (item.has_label_source) {
+                item.label = resolve_display_text(item.label_source, ctx);
+            }
         }
         const float cell_w = bounds.size.width / static_cast<float>(n);
 

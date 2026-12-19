@@ -58,6 +58,13 @@ struct WgpuRhiOptions {
     /// 判别；Win32 忽略）。
     void *native_display = nullptr;
 
+    /// @brief Metal 层（macOS `CAMetalLayer *`，以 `void *` 承载；其余平台忽略）。
+    ///
+    /// surface 创建走 `WGPUSurfaceSourceMetalLayer`，层由宿主面（`WgpuMacOSSurface`）装配——
+    /// RHI 层只持指针不解引用，零 ObjC 语法。`nullptr` = 离屏模式（macOS 上同其余平台口径，
+    /// 渲染目标为内部纹理）。
+    void *metal_layer = nullptr;
+
     /// @brief 离屏模式初始尺寸（设备像素；非离屏模式忽略，`begin_frame` 可再重设）。
     int offscreen_width = 0;
     int offscreen_height = 0;  ///< 离屏模式初始高度（设备像素；口径同 `offscreen_width`）。
@@ -81,6 +88,11 @@ struct WgpuRhiOptions {
 /// wgpu-native C API（v29）未暴露外部共享纹理导入入口，兑现路径随上游 C API 扩展
 /// （探测回退契约不变）。
 ///
+/// 材质效果命令（BackdropFilter/Refraction/ColorMatrix/Noise/ShadowSDF/BorderGradient/
+/// Ellipse/EllipseStroke）本轮同样未申报能力位：按能力位降级——跳过该命令、
+/// `FrameStats::skipped_cmds` 自增、每种命令首次跳过记一条 Warn（口径见
+/// `specification/03-layout-render.md` §11.2）。
+///
 /// @note Thread: main-thread only（wgpu device/surface 所属线程）
 class WgpuRhi final : public RhiBackend, public RhiFrameSink {
   public:
@@ -88,7 +100,8 @@ class WgpuRhi final : public RhiBackend, public RhiFrameSink {
     struct FrameStats {
         std::uint32_t draw_calls = 0;  ///< 批提交次数（= 渲染 pass 内 draw 数）
         std::uint32_t vertices = 0;  ///< 本帧提交顶点数
-        std::uint32_t skipped_cmds = 0;  ///< 遇到未实现命令而跳过的条数
+        std::uint32_t skipped_cmds =
+            0;  ///< 本帧因效果能力位未申报而降级跳过的材质效果命令条数（未知命令值不计；逐帧 `begin_frame` 复位）
     };
 
     /// @brief 默认构造：不初始化 wgpu（`valid()` 为 false），供占位与测试桩场景。

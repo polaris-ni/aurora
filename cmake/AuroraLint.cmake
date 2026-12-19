@@ -12,7 +12,7 @@
 # 分片（AURORA_LINT_SHARD）：runner 侧 `--shard=i/n` 把已排序的 TU 清单切成 n 份、本目标只跑
 # 第 i 份。存在的唯一理由是**墙钟**：CI runner 只有 4 vCPU，一遍 498 TU 实测 5172s（86 分钟），
 # 而门禁要跑 DEBUG=OFF / ON 两遍——串跑 3 小时量级，分片把两遍 × n 片摊成矩阵作业，
-# 总核时不变而墙钟近线性下降。当前 CI 主遍用 6 片（见 `.github/workflows/ci.yml` 的 lint 矩阵）。
+# 总核时不变而墙钟近线性下降。当前 CI 主遍用 6 片（见 `.github/workflows/ci-matrix.yml` 的 lint 矩阵）。
 # ⚠️ 分片不减覆盖面，也不改变判据：每片各自 red 即整门 red，
 # 缺片等于缺覆盖面——故格式非法/索引越界在 configure 期 FATAL_ERROR，片内选中 0 个 TU 在
 # runner 期 exit 2，两层都不允许「跑到了但没活儿」被读成「跑过且干净」。
@@ -35,14 +35,39 @@
 #    故放在最后 include 亦可安全 return() 跳过）。
 # ============================================================
 
-option(AURORA_ENABLE_CLANG_TIDY "Provide the 'lint' / 'lint-fix' aggregate targets (clang-tidy)" ON)
+# 默认值按依赖探测取：clang-tidy + python 解释器 + runner 脚本三者齐备才默认开；缺任一项即
+# 默认关并把缺的那一项写进日志（显式 -D 打开时仍按下方既有分支打警告并跳过目标，不硬失败）。
+# 探测只做一次：结果直接落在 `AURORA_CLANG_TIDY_EXE` / `PYTHON3_EXE` 上，默认值与下方目标
+# 共用同一份结论（重复调用会重复 find_program 一遍）。探测每次 configure 重算；已有值若仍是
+# 可执行文件则保留（显式 -D 指向 PATH 之外的特定构建仍然有效），否则改用本轮探测结果。
+set(_aurora_tidy_default OFF)
+set(_aurora_tidy_reason "clang-tidy not found on PATH")
+aurora_probe_program(_aurora_tidy_probe clang-tidy)
+if ((NOT AURORA_CLANG_TIDY_EXE OR NOT EXISTS "${AURORA_CLANG_TIDY_EXE}") AND _aurora_tidy_probe)
+    set(AURORA_CLANG_TIDY_EXE "${_aurora_tidy_probe}")
+endif ()
+if (NOT PYTHON3_EXE)
+    aurora_probe_program(PYTHON3_EXE python3 python)
+endif ()
+if (AURORA_CLANG_TIDY_EXE AND NOT PYTHON3_EXE)
+    set(_aurora_tidy_reason "clang-tidy found but no python interpreter on PATH")
+elseif (AURORA_CLANG_TIDY_EXE AND PYTHON3_EXE)
+    if (EXISTS "${AURORA_SOURCE_DIR}/tools/check/run_clang_tidy.py")
+        set(_aurora_tidy_default ON)
+        set(_aurora_tidy_reason "clang-tidy + python + runner script present")
+    else ()
+        set(_aurora_tidy_reason "runner script tools/check/run_clang_tidy.py missing")
+    endif ()
+endif ()
+aurora_option(AURORA_ENABLE_CLANG_TIDY "Provide the 'lint' / 'lint-fix' aggregate targets (clang-tidy)"
+        ${_aurora_tidy_default} REASON "${_aurora_tidy_reason}")
+unset(_aurora_tidy_default)
+unset(_aurora_tidy_reason)
+unset(_aurora_tidy_probe)
 if (NOT AURORA_ENABLE_CLANG_TIDY)
     aurora_log("Clang-Tidy: disabled (AURORA_ENABLE_CLANG_TIDY=OFF)")
     return ()
 endif ()
-
-find_program(AURORA_CLANG_TIDY_EXE NAMES clang-tidy)
-find_program(PYTHON3_EXE NAMES python3 python)
 
 if (NOT AURORA_CLANG_TIDY_EXE)
     aurora_warn("AURORA_ENABLE_CLANG_TIDY=ON but clang-tidy was not found on PATH; 'lint' target skipped.")
@@ -84,13 +109,13 @@ if (AURORA_LINT_SHARD)
     # 而 `10#` 这种强制进位前缀 math() 根本不认（实测报 "cannot parse the expression"）。
     # 与其到处设数字陷阱，不如只收规范写法。
     if (NOT AURORA_LINT_SHARD MATCHES "^(0|[1-9][0-9]*)/(0|[1-9][0-9]*)$")
-        message(FATAL_ERROR "AURORA_LINT_SHARD must be '<index>/<total>' with plain decimal numbers "
+        aurora_error("AURORA_LINT_SHARD must be '<index>/<total>' with plain decimal numbers "
                             "(e.g. 0/6), got '${AURORA_LINT_SHARD}'")
     endif ()
     set(_shard_i "${CMAKE_MATCH_1}")
     set(_shard_n "${CMAKE_MATCH_2}")
     if (_shard_n LESS 1 OR _shard_i GREATER_EQUAL _shard_n)
-        message(FATAL_ERROR "AURORA_LINT_SHARD='${AURORA_LINT_SHARD}' is out of range: "
+        aurora_error("AURORA_LINT_SHARD='${AURORA_LINT_SHARD}' is out of range: "
                             "total must be >= 1 and index in [0, total)")
     endif ()
     set(_lint_shard_args --shard "${_shard_i}/${_shard_n}")

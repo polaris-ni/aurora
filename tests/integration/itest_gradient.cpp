@@ -10,6 +10,10 @@
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
 
+namespace aurora::test_cases::itest_gradient {
+
+namespace {
+
 using au::Color;
 using au::GradientBackground;
 using au::Json;
@@ -21,7 +25,7 @@ using au::Rect;
 using au::Size;
 using au::Text;
 
-namespace aurora::test_cases::itest_gradient {
+}  // namespace
 using aurora::testing::require_child;
 using aurora::testing::require_field;
 

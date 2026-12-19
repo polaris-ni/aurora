@@ -61,7 +61,7 @@ auto limits(std::size_t max_frame, std::size_t max_buffer) -> FrameOptions {
 /// @return 本次交付报告。
 auto feed_or_die(Framer &framer, std::span<const char> text, const FrameSink &sink) -> aurora::net::FeedReport {
     auto fed = framer.feed(text, sink);
-    AURORA_TEST_REQUIRE_MSG(fed.ok(), fed ? "" : fed.error().code + " " + fed.error().message);
+    AURORA_TEST_REQUIRE_MSG(fed.ok(), fed ? "" : std::string{fed.error().code()} + " " + fed.error().message);
     return fed.value();
 }
 
@@ -81,7 +81,7 @@ auto must_feed(Framer &framer, const char (&literal)[N], const FrameSink &sink) 
 /// @param error 待判错误。
 /// @param slug 期望的 slug。
 /// @return 匹配为 true。
-auto is_code(const aurora::Error &error, std::string_view slug) -> bool { return error.code == slug; }
+auto is_code(const aurora::Error &error, std::string_view slug) -> bool { return error.code() == slug; }
 
 }  // namespace
 
@@ -196,7 +196,7 @@ AURORA_TEST_CASE(oversized_message_is_terminal_until_reset) {
     // 终态：哪怕现在补上了终止符，也不再交付，而是重报同一条错误。
     const auto again = framer.feed(std::span<const char>("\n", 1), rec.sink());
     AURORA_TEST_REQUIRE_FALSE(again.ok());
-    AURORA_TEST_CHECK_EQ(again.error().code, failed.error().code);
+    AURORA_TEST_CHECK_EQ(again.error().code(), failed.error().code());
     const auto ended = framer.finish(rec.sink());
     AURORA_TEST_REQUIRE_FALSE(ended.ok());
     AURORA_TEST_CHECK_TRUE(is_code(ended.error(), "net-framer-overflow"));
@@ -226,7 +226,7 @@ AURORA_TEST_CASE(buffer_cap_rejects_a_slow_consumer) {
 
     const auto third = framer.feed(std::span<const char>("x", 1), refuses.sink());
     AURORA_TEST_REQUIRE_FALSE(third.ok());
-    AURORA_TEST_CHECK_EQ(third.error().code, second.error().code);  // 同一条终态错误，原样回报
+    AURORA_TEST_CHECK_EQ(third.error().code(), second.error().code());  // 同一条终态错误，原样回报
 }
 
 // 长度前缀型：大端 / 小端各按口径解码，长度字段与帧体都能跨 feed 拼装。

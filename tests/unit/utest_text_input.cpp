@@ -5,7 +5,8 @@
 /// 上屏落字 / 限长 / 失焦取消 / 参与测量）、Shift+方向键扩选的字符数与退格删选区、
 /// Home/End 跳端点与扩选（含经派发器送达焦点控件）、序列化往返与默认键省略、
 /// Ctrl+X 在剪贴板写入失败时不删选区且留诊断、`value` 可写来源行的双向绑定（键入写穿当前源 /
-/// 换源 / 反序列化写穿）、八枚色行与线宽的主题令牌回落及撤表态恢复随主题
+/// 换源 / 反序列化写穿）、八枚色行与线宽的主题令牌回落及撤表态恢复随主题、`font_size` 派生档
+/// 随作用域字阶（表态脱离 / 撤表态回随 / 非正读数的兜底）
 
 #include <algorithm>
 #include <memory>
@@ -52,6 +53,16 @@ auto themed_ctx(const Theme &t) -> std::pair<std::shared_ptr<Environment>, Build
     BuildContext ctx;
     ctx.env = env.get();
     return {std::move(env), ctx};
+}
+
+/// @brief 本平台事件侧的主修饰键位：macOS 上是 Command（按物理真值折成 `Meta`），其余是 Ctrl。
+/// @return 该平台的按住位。
+[[nodiscard]] constexpr auto platform_primary_bit() -> ModifierKey {
+#ifdef AURORA_PLATFORM_MACOS
+    return ModifierKey::Meta;
+#else
+    return ModifierKey::Control;
+#endif
 }
 
 }  // namespace
@@ -145,20 +156,25 @@ AURORA_TEST_CASE(read_only_flag_state_and_serialization) {
 }
 
 AURORA_TEST_CASE(layout_uses_finite_width_and_pads_height) {
-    // 有限约束宽度直接采用；高度至少含默认 24px 垂直内边距。
+    // 有限约束宽度直接采用；未表态盒高 = 主题 control_height（进程级 light 档 30dp），文本框内垂直居中。
     TextInput ti;
     LayoutEngine::layout(ti, bounded(300.0F, 200.0F));
     AURORA_TEST_CHECK_NEAR(ti.size().width, 300.0F, 1e-4F);
-    AURORA_TEST_CHECK_TRUE(ti.size().height > 24.0F);
+    AURORA_TEST_CHECK_NEAR(ti.size().height, 30.0F, 1e-4F);
 
-    // 字号更大 → 文本度量更高（相对断言，不依赖具体字形宽度）。
+    // 字号不再驱动盒高（高度跟随令牌）：两档字号同高；显式表态压过令牌。
     TextInput small;
     small.set_font_size(10.0F);
     LayoutEngine::layout(small, bounded(300.0F, 300.0F));
     TextInput big;
     big.set_font_size(30.0F);
     LayoutEngine::layout(big, bounded(300.0F, 300.0F));
-    AURORA_TEST_CHECK_TRUE(big.size().height > small.size().height);
+    AURORA_TEST_CHECK_NEAR(small.size().height, big.size().height, 1e-4F);
+    TextInput tall;
+    tall.set_font_size(30.0F);
+    tall.set_box_height(48.0F);
+    LayoutEngine::layout(tall, bounded(300.0F, 300.0F));
+    AURORA_TEST_CHECK_NEAR(tall.size().height, 48.0F, 1e-4F);
 }
 
 AURORA_TEST_CASE(text_input_entry_fires_on_changed) {
@@ -899,7 +915,7 @@ AURORA_TEST_CASE(cut_keeps_text_when_clipboard_write_fails) {
 
     const auto diags = Diagnostics::take();
     const bool traced = std::ranges::any_of(diags, [](const Diagnostic &d) {
-        return d.code == "clipboard-write-failed" && d.where == "TextInput::on_key_event";
+        return d.code() == "clipboard-write-failed" && d.where() == "TextInput::on_key_event";
     });
     AURORA_TEST_CHECK_MSG(traced, "failed cut surfaced as a machine-readable diagnostic");
 #else
@@ -1222,6 +1238,290 @@ AURORA_TEST_CASE(explicit_declaration_stops_theme_follow_and_clear_restores_it) 
     // 未表态 ⇒ 生效值随作用域换肤：同一控件在两档主题下解出各自的令牌。
     const auto [env_l, light] = themed_ctx(Theme::light());
     AURORA_TEST_CHECK_TRUE(ti.text_color(light) == Theme::light().roles.on_surface);
+}
+
+// `font_size` 是派生档而非常量基线：未表态随作用域主题的字阶正文档，表态后不再跟随，撤表态即回随
+// 主题；主题把正文档写成非正数时不退化成零高度可编辑区。
+AURORA_TEST_CASE(font_size_follows_type_scale_when_unset) {
+    Theme tuned;
+    tuned.type_scale.body_medium.size_pt = 22.5F;
+    const auto [env, ctx] = themed_ctx(tuned);
+    (void)env;
+
+    // ① 表行回落点（公共读件在 Props 上）：无作用域取进程级 light 档，注入后跟字阶。
+    AURORA_TEST_CHECK_NEAR(TextInputProps{}.font_size(BuildContext{}), 14.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(TextInputProps{}.font_size(ctx), 22.5F, 1e-4F);
+
+    // ② 表态即脱离主题；撤表态（`clear` 是公共面上唯一的撤法）回到随主题。
+    TextInputProps stated;
+    stated.set_font_size(11.0F);
+    AURORA_TEST_CHECK_NEAR(stated.font_size(ctx), 11.0F, 1e-4F);
+    stated.clear(TextInputProps::font_size_row());
+    AURORA_TEST_CHECK_NEAR(stated.font_size(ctx), 22.5F, 1e-4F);
+
+    // ③ 回落点确实进了度量路径：字号只驱动**宽度**（无约束宽度取文本度量），盒高改随
+    //    `controls.control_height` 令牌（随动断言见 `box_height_follows_theme_token`）——两实例各排
+    //    一次，同实例连排会命中布局缓存、整段跳过 `on_layout`。
+    TextInput tuned_box;
+    tuned_box.set_value("MMMMMMMM");
+    TextInput bare_box;
+    bare_box.set_value("MMMMMMMM");
+    LayoutEngine::layout(tuned_box, bounded(300.0F, 300.0F), ctx);
+    LayoutEngine::layout(bare_box, bounded(300.0F, 300.0F));
+    AURORA_TEST_CHECK_NEAR(tuned_box.size().height, bare_box.size().height, 1e-4F);
+    Constraints unbounded{.min = Size{.width = 0.0F, .height = 0.0F},
+                          .max = Size{.width = Size::infinity().width, .height = 300.0F}};
+    LayoutEngine::layout(tuned_box, unbounded, ctx);
+    LayoutEngine::layout(bare_box, unbounded);
+    AURORA_TEST_CHECK_GT(tuned_box.size().width, bare_box.size().width);
+
+    // ④ 主题被写成 0pt：兜底取 `TypeScale{}` 的声明值，不退化成零高度文本。
+    Theme degenerate;
+    degenerate.type_scale.body_medium.size_pt = 0.0F;
+    const auto [env_d, ctx_d] = themed_ctx(degenerate);
+    (void)env_d;
+    AURORA_TEST_CHECK_NEAR(TextInputProps{}.font_size(ctx_d), 14.0F, 1e-4F);
+}
+
+// 主修饰键（macOS 的 ⌘ / 其余平台的 Ctrl）驱动同一条编辑判定。本条钉「本平台那枚位」真能全选与
+// 复制，并把「另一枚物理位」的判定档按平台分别证到：macOS 上物理 Ctrl 与 ⌘ 同解，非 macOS 上 Meta
+// 是独立的一位、不认领编辑键。剪贴板走进程内 memory 后端，故全程不碰真实系统剪贴板。
+AURORA_TEST_CASE(primary_modifier_drives_select_all_and_copy) {
+    AURORA_TEST_REQUIRE_TRUE(clipboard_memory::install());
+    auto press = [](KeyCode code, ModifierKey mods) -> KeyEvent {
+        KeyEvent k;
+        k.key = static_cast<int>(code);
+        k.action = KeyAction::Down;
+        k.modifiers = mods;
+        return k;
+    };
+
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent seed;
+    seed.text = "abcd";
+    ti.on_text_input(seed);
+
+    // 全选：主修饰键 + A。
+    KeyEvent all = press(KeyCode::A, platform_primary_bit());
+    ti.on_key_event(all);
+    AURORA_TEST_CHECK_TRUE(all.is_handled);
+    AURORA_TEST_CHECK_TRUE(ti.has_selection());
+    AURORA_TEST_CHECK_EQ(ti.selected_text(), std::string{"abcd"});
+
+    // 复制：同一枚主修饰键 + C 把选区交给剪贴板（读回逐字比对）。
+    KeyEvent copy = press(KeyCode::C, platform_primary_bit());
+    ti.on_key_event(copy);
+    AURORA_TEST_CHECK_TRUE(copy.is_handled);
+    AURORA_TEST_CHECK_EQ(Clipboard::get_text().value(), std::string{"abcd"});
+
+    // 另一枚物理位的判定档（新控件，免得上一条的选区把「没反应」伪装成「有反应」）。
+    TextInput other;
+    other.on_focus_change(true);
+    TextInputEvent other_seed;
+    other_seed.text = "abcd";
+    other.on_text_input(other_seed);
+#ifdef AURORA_PLATFORM_MACOS
+    KeyEvent ctrl_all = press(KeyCode::A, ModifierKey::Control);
+    other.on_key_event(ctrl_all);
+    AURORA_TEST_CHECK_TRUE(ctrl_all.is_handled);
+    AURORA_TEST_CHECK_TRUE(other.has_selection());
+#else
+    KeyEvent meta_all = press(KeyCode::A, ModifierKey::Meta);
+    other.on_key_event(meta_all);
+    AURORA_TEST_CHECK_FALSE(meta_all.is_handled);
+    AURORA_TEST_CHECK_FALSE(other.has_selection());
+#endif
+
+    (void)clipboard_memory::remove();
+}
+
+// ---- 撤销 / 重做 ----
+
+AURORA_TEST_CASE(typing_run_merges_into_one_undo_step) {
+    // 逐字符键入并入同一条撤销：一次 Ctrl+Z 应退掉整串输入，而不是退一个字符。
+    TextInput ti;
+    ti.on_focus_change(true);
+    for (const char *ch : {"a", "b", "c"}) {
+        TextInputEvent e;
+        e.text = ch;
+        ti.on_text_input(e);
+    }
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"abc"});
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{1});
+
+    KeyEvent undo_key;
+    undo_key.key = static_cast<int>(KeyCode::Z);
+    undo_key.modifiers = platform_primary_bit();
+    undo_key.action = KeyAction::Down;
+    ti.on_key_event(undo_key);
+    AURORA_TEST_CHECK_TRUE(undo_key.is_handled);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{});
+    AURORA_TEST_CHECK_FALSE(ti.undo_stack().can_undo());
+
+    KeyEvent redo_key;
+    redo_key.key = static_cast<int>(KeyCode::Y);
+    redo_key.modifiers = platform_primary_bit();
+    redo_key.action = KeyAction::Down;
+    ti.on_key_event(redo_key);
+    AURORA_TEST_CHECK_TRUE(redo_key.is_handled);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"abc"});
+}
+
+AURORA_TEST_CASE(multi_char_insert_is_its_own_undo_step) {
+    // 一次多字符插入（粘贴 / IME 上屏）自成一条，不与后续键入合并。
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent paste;
+    paste.text = "ab";
+    ti.on_text_input(paste);
+    TextInputEvent typed;
+    typed.text = "c";
+    ti.on_text_input(typed);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"abc"});
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{2});
+
+    KeyEvent undo_key;
+    undo_key.key = static_cast<int>(KeyCode::Z);
+    undo_key.modifiers = platform_primary_bit();
+    ti.on_key_event(undo_key);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"ab"});  // 只退掉键入那一条
+}
+
+AURORA_TEST_CASE(caret_move_breaks_the_typing_run) {
+    // 方向键把光标移走后，下一笔输入另起一条（否则一次撤销会连带退掉移动前后两段输入）。
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent ab;
+    ab.text = "ab";  // 一次多字符插入 = 一条
+    ti.on_text_input(ab);
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{1});
+
+    KeyEvent left;
+    left.key = static_cast<int>(KeyCode::ArrowLeft);
+    left.action = KeyAction::Down;
+    ti.on_key_event(left);
+
+    TextInputEvent typed;
+    typed.text = "c";
+    ti.on_text_input(typed);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"acb"});
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{2});
+}
+
+AURORA_TEST_CASE(backspace_has_its_own_undo_step) {
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent ab;
+    ab.text = "ab";
+    ti.on_text_input(ab);
+
+    KeyEvent bs;
+    bs.key = static_cast<int>(KeyCode::Backspace);
+    bs.action = KeyAction::Down;
+    ti.on_key_event(bs);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"a"});
+
+    KeyEvent undo_key;
+    undo_key.key = static_cast<int>(KeyCode::Z);
+    undo_key.modifiers = platform_primary_bit();
+    ti.on_key_event(undo_key);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"ab"});  // 撤销退格
+}
+
+AURORA_TEST_CASE(external_undo_stack_replaces_the_builtin_one) {
+    UndoStack ext;
+    TextInput ti;
+    ti.set_undo_stack(&ext);
+    ti.on_focus_change(true);
+    TextInputEvent e;
+    e.text = "x";
+    ti.on_text_input(e);
+
+    AURORA_TEST_CHECK_EQ(ext.count(), std::size_t{1});  // 用宿主的栈，不再写内置栈
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), std::size_t{1});
+}
+
+AURORA_TEST_CASE(undo_redo_do_not_record_new_undo_steps) {
+    // 撤销/重做自身不得再入栈（否则栈会自我嵌套、历史无限增长）。
+    TextInput ti;
+    ti.on_focus_change(true);
+    TextInputEvent e;
+    e.text = "ab";
+    ti.on_text_input(e);
+    const std::size_t depth = ti.undo_stack().count();
+
+    KeyEvent undo_key;
+    undo_key.key = static_cast<int>(KeyCode::Z);
+    undo_key.modifiers = platform_primary_bit();
+    ti.on_key_event(undo_key);
+    KeyEvent redo_key;
+    redo_key.key = static_cast<int>(KeyCode::Z);
+    redo_key.modifiers = platform_primary_bit() | ModifierKey::Shift;
+    ti.on_key_event(redo_key);
+
+    AURORA_TEST_CHECK_EQ(ti.undo_stack().count(), depth);
+    AURORA_TEST_CHECK_EQ(ti.value(), std::string{"ab"});
+}
+
+AURORA_TEST_CASE(text_input_placeholder_accepts_localized_string) {
+    // 回归 AI-017：占位符行直持词条源——字面档读回原文本；词条档读回 Id（显示文本走解析口径）。
+    TextInputProps props;
+    props.set_placeholder(LocalizedString{"Search files"});
+    AURORA_TEST_CHECK_EQ(props.placeholder().text, std::string{"Search files"});
+    AURORA_TEST_CHECK_FALSE(props.placeholder().localize);
+
+    // 词条档：行内存的是词条 Id 而非解析结果，解析延迟到布局期（refresh_placeholder）。
+    MessageCatalog &catalog = default_catalog();
+    AURORA_TEST_REQUIRE(catalog.register_vocabulary(2403U, std::vector<std::string>{"utest.input.ph"}).ok());
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "en"}, "utest.input.ph", "Type here").ok());
+    const MessageId id = catalog.find_by_name("utest.input.ph");
+    AURORA_TEST_REQUIRE_MSG(id != AURORA_INVALID_MESSAGE_ID, "registered vocabulary name resolves to an Id");
+    props.set_placeholder(LocalizedString::tr(id));
+    AURORA_TEST_CHECK_TRUE(props.placeholder().localize);
+    AURORA_TEST_CHECK_EQ(props.placeholder().id, id);
+    // 序列化：词条档落 $msg 完整形态，字面档落纯串（旧 JSON 宽容回填不变）。序列化面在控件上。
+    TextInput msg_input;
+    msg_input.set_placeholder(LocalizedString::tr(id));
+    Json stated = Json::object();
+    msg_input.serialize_props(stated);
+    AURORA_TEST_CHECK_TRUE(stated.at("placeholder")->find("$msg") != nullptr);
+    TextInput literal;
+    literal.set_placeholder("Search files");
+    Json plain = Json::object();
+    literal.serialize_props(plain);
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(plain, "placeholder"), std::string{"Search files"});
+}
+
+AURORA_TEST_CASE(box_height_follows_theme_token) {
+    Theme tuned;
+    tuned.controls.control_height = 44.0F;
+    const auto [env, ctx] = themed_ctx(tuned);
+    (void)env;
+
+    // ① 改令牌即随动：默认档 30dp（见 layout_uses_finite_width_and_pads_height），44dp 档实测同值。
+    TextInput bare;
+    LayoutEngine::layout(bare, bounded(300.0F, 200.0F));
+    TextInput themed;
+    LayoutEngine::layout(themed, bounded(300.0F, 200.0F), ctx);
+    AURORA_TEST_CHECK_NEAR(themed.size().height, 44.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(bare.size().height, 30.0F, 1e-4F);
+
+    // ② 显式表态压过主题：两档作用域都读显式值。
+    TextInput explicit_box;
+    explicit_box.set_box_height(26.0F);
+    LayoutEngine::layout(explicit_box, bounded(300.0F, 200.0F), ctx);
+    AURORA_TEST_CHECK_NEAR(explicit_box.size().height, 26.0F, 1e-4F);
+
+    // ③ 只写意图：表态过才落键（prop_row 序列化面），未表态行不产生键。
+    Json stated = Json::object();
+    explicit_box.serialize_props(stated);
+    AURORA_TEST_CHECK_NEAR(require_field<float>(stated, "box_height"), 26.0F, 1e-4F);
+    Json bare_props = Json::object();
+    TextInput{}.serialize_props(bare_props);
+    AURORA_TEST_CHECK_FALSE(bare_props.contains("box_height"));
+
+    // 变异自证：布局若仍按「字号度量 + 内边距」定高（漏读 box_height 行），① 的 44dp 断言即转红。
 }
 
 }  // namespace aurora::test_cases::utest_text_input

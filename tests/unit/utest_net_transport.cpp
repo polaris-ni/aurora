@@ -124,7 +124,7 @@ struct HostPair {
         // `std::terminate`；这里只记录失败，前提是否成立由下面的 `pump_until` 断言负责转红。
         AURORA_TEST_CHECK(result.ok());
         if (!result) {
-            ::fprintf(stderr, "[diag][tp] accept failed: %s | %s\n", result.error().code.c_str(),
+            ::fprintf(stderr, "[diag][tp] accept failed: %s | %s\n", std::string{result.error().code()}.c_str(),
                       result.error().message.c_str());
             return;
         }
@@ -140,7 +140,8 @@ struct HostPair {
                                  AURORA_TEST_CHECK(result.ok());
                                  if (!result) {
                                      ::fprintf(stderr, "[diag][tp] connect failed: %s | %s\n",
-                                               result.error().code.c_str(), result.error().message.c_str());
+                                               std::string{result.error().code()}.c_str(),
+                                               result.error().message.c_str());
                                      return;
                                  }
                                  pair.client = std::move(result.value());
@@ -179,7 +180,7 @@ struct WriteLog {
     return [&log](auto result) {
         if (!result) {
             log.failed = true;
-            log.code = std::string{result.error().code};
+            log.code = std::string{result.error().code()};
         } else {
             log.bytes.store(result.value());
         }
@@ -194,7 +195,7 @@ auto write_into(WriteLog &log) -> aurora::net::WriteDone {
     return [&log](auto result) {
         if (!result) {
             log.failed = true;
-            log.code = std::string{result.error().code};
+            log.code = std::string{result.error().code()};
         } else {
             log.bytes.store(result.value());
         }
@@ -288,7 +289,7 @@ struct LocalPair {
     if (bound) {
         return {};
     }
-    return std::string{bound.error().code};
+    return std::string{bound.error().code()};
 }
 
 /// @brief 发起一次连接并等它出结果，回报结果码（成功为空串）。
@@ -302,7 +303,7 @@ struct LocalPair {
     std::string code;
     StreamTransport::connect(endpoint, options, Cancellation{}, [&](auto result) {
         if (!result) {
-            code = std::string{result.error().code};
+            code = std::string{result.error().code()};
         }
         ++calls;
     });
@@ -615,7 +616,7 @@ AURORA_TEST_CASE(cancelling_in_flight_connect_releases_registration) {
     std::string code;
     StreamTransport::connect(Endpoint::loopback(listener.local_port()), host_options(), token, [&](auto result) {
         if (!result) {
-            code = std::string{result.error().code};
+            code = std::string{result.error().code()};
         }
         ++calls;
     });
@@ -632,7 +633,7 @@ AURORA_TEST_CASE(cancelling_in_flight_connect_releases_registration) {
     std::atomic<int> late_calls{0};
     StreamTransport::connect(Endpoint::loopback(listener.local_port()), host_options(), token, [&](auto result) {
         if (!result) {
-            code = std::string{result.error().code};
+            code = std::string{result.error().code()};
         }
         ++late_calls;
     });
@@ -658,7 +659,7 @@ AURORA_TEST_CASE(closing_listener_completes_pending_accept_once) {
     std::string code;
     listener.accept([&](auto result) {
         if (!result) {
-            code = std::string{result.error().code};
+            code = std::string{result.error().code()};
         }
         ++calls;
     });
@@ -728,7 +729,7 @@ AURORA_TEST_CASE(engine_driven_delivery_without_host_pump) {
     std::string blackhole_code;
     StreamTransport::connect(blackhole.value(), impatient, Cancellation{}, [&](auto result) {
         if (!result) {
-            blackhole_code = std::string{result.error().code};
+            blackhole_code = std::string{result.error().code()};
         }
         ++blackhole_calls;
     });
@@ -764,7 +765,7 @@ AURORA_TEST_CASE(local_ipc_stream_round_trip_and_family_specific_answers) {
     AURORA_TEST_CHECK_NE(pair.client.native_handle(), -1);
     const auto peer = pair.client.peer_endpoint();
     AURORA_TEST_REQUIRE_FALSE(peer.ok());
-    AURORA_TEST_CHECK_EQ(peer.error().code, "net-option-conflict");
+    AURORA_TEST_CHECK_EQ(peer.error().code(), "net-option-conflict");
     // 回环判据只回答「IP 地址是否落在回环段」；本机 IPC 的连接本就只可能在同机发生，问身份用
     // `peer_credentials()`。
     AURORA_TEST_CHECK_FALSE(pair.client.is_loopback_peer());
@@ -815,7 +816,7 @@ AURORA_TEST_CASE(local_ipc_peer_credentials_answer_only_where_the_kernel_registe
     auto tcp_pair = make_host_pair(registry);
     const auto mismatched = tcp_pair.client.peer_credentials();
     AURORA_TEST_REQUIRE_FALSE(mismatched.ok());
-    AURORA_TEST_CHECK_EQ(mismatched.error().code, "net-option-conflict");
+    AURORA_TEST_CHECK_EQ(mismatched.error().code(), "net-option-conflict");
 #endif
 }
 
@@ -998,7 +999,7 @@ AURORA_TEST_CASE(local_ipc_leg_capacity_and_stale_name_are_reported_by_bind) {
     keeper.close();
     auto bound = StreamListener::bind(occupied.value(), 4, StreamOptions{});
     AURORA_TEST_REQUIRE_FALSE(bound.ok());
-    AURORA_TEST_CHECK_EQ(bound.error().code, "net-bind-failed");
+    AURORA_TEST_CHECK_EQ(bound.error().code(), "net-bind-failed");
 #endif
 }
 

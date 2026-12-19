@@ -5,6 +5,9 @@
 /// source-over 黄金混合，alpha=0/1 两极端与不透明中间值）。
 /// 判据：端点到端正确（0<->0、255<->1）、clamp 把越界线性值夹到 [0,255]、blend 两端退化为 dst/src。
 
+#include <algorithm>
+#include <cmath>
+
 #include "aurora/render/detail/gamma_lut.h"
 #include "framework/aurora_test.h"
 
@@ -29,6 +32,23 @@ AURORA_TEST_CASE(linear_to_srgb_endpoints_and_clamp) {
     // 越界线性值被 clamp 到 [0,1]：负值落 0、超 1 落 255（与 0/1 端点一致）。
     AURORA_TEST_CHECK_EQ(aurora::detail::linear_to_srgb(-1.0F), static_cast<std::uint8_t>(0));
     AURORA_TEST_CHECK_EQ(aurora::detail::linear_to_srgb(2.0F), static_cast<std::uint8_t>(255));
+}
+
+AURORA_TEST_CASE(linear_to_srgb_matches_lroundf_reference) {
+    aurora::detail::init_gamma_tables();
+    // 钉住取整口径：`+0.5` 截断必须与 std::lroundf 的参考实现逐位一致（含两侧越界 clamp）。
+    // 参考实现即改动前的形式；本用例防止后续把整数取整换成别的口径而悄悄改像素基线。
+    const auto reference = [](float v) -> std::uint8_t {
+        const int idx = std::clamp(
+            static_cast<int>(std::lroundf(v * static_cast<float>(aurora::detail::AURORA_LINEAR_TO_SRGB_SIZE - 1))), 0,
+            aurora::detail::AURORA_LINEAR_TO_SRGB_SIZE - 1);
+        return aurora::detail::linear_to_srgb_lut(idx);
+    };
+    // 采样覆盖 [-0.25, 1.25]：中间为 12 位量化边界附近的高密度网格（每档 4 个点），两端为越界。
+    for (int k = -1000; k <= 5000; ++k) {
+        const float v = static_cast<float>(k) / 4000.0F;
+        AURORA_TEST_CHECK_EQ(aurora::detail::linear_to_srgb(v), reference(v));
+    }
 }
 
 AURORA_TEST_CASE(lut_index_variant_matches_table_lookup) {

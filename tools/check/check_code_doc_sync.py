@@ -464,7 +464,12 @@ def check_parallel_safety(repo, problems):
     model is CTest process isolation + framework case-boundary resource virtualization
     (isolation.h), so serial execution is never the answer for flakiness.
     """
-    cmake_files = ["cmake/AuroraTests.cmake", "tests/CMakeLists.txt"]
+    cmake_files = [
+        "cmake/AuroraTests.cmake",
+        "cmake/AuroraTestGates.cmake",
+        "cmake/AuroraTestRunner.cmake",
+        "tests/CMakeLists.txt",
+    ]
     for rel in cmake_files:
         if rel in TEST_R7_WHITELIST:
             continue

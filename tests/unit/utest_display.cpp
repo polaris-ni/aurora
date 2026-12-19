@@ -72,17 +72,19 @@ AURORA_TEST_CASE(primary_display_appears_in_listing) {
     const Display primary = aurora::app::primary_display();
     const auto displays = aurora::app::list_displays();
 
-    // 缺陷记录（只记录不改库）：Win32 实现的 primary_display()（display_win32.cpp:68）恒返回
-    // 合成默认屏（id=-1、name="default"、1920x1080），从不查询真实主屏；而 list_displays()
-    // （display_win32.cpp:50）经 EnumDisplayMonitors 枚举真实显示器（id=HMONITOR 句柄、
-    // name="\\.\DISPLAYn"）。两侧来源不同，id/name 永不匹配。故仅当 primary_display() 返回
-    // 真实屏（id>=0，见 display.h「<0 表示无主/默认屏」）时做逐字段匹配；合成默认屏场景
-    // 退化为结构不变量：清单中恰有一个 primary 条目。
+    // 两侧同一来源：`primary_display()` 走 `MonitorFromPoint(MONITOR_DEFAULTTOPRIMARY)` +
+    // `GetMonitorInfoW` + `GetDpiForMonitor`，`list_displays()` 走 `EnumDisplayMonitors`，
+    // 同一颗显示器在 id/name/几何/缩放下逐字段一致。id < 0 只在「枚举不到显示器」的
+    // 无头/构造期合成默认屏上出现（display.h：id<0 表示无主/默认屏），此时退化为结构不变量：
+    // 清单中恰有一个 primary 条目。
     if (primary.id >= 0) {
         bool found = false;
         for (const auto &d : displays) {
             if (d.id == primary.id && d.is_primary && d.name == primary.name) {
                 found = true;
+                AURORA_TEST_CHECK_EQ(d.bounds.size.width, primary.bounds.size.width);
+                AURORA_TEST_CHECK_EQ(d.bounds.size.height, primary.bounds.size.height);
+                AURORA_TEST_CHECK_EQ(d.scale_factor, primary.scale_factor);
             }
         }
         AURORA_TEST_CHECK_TRUE(found);

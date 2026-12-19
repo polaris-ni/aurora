@@ -51,10 +51,23 @@ endif ()
 install(TARGETS aurora ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(DIRECTORY include/aurora DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
-# 3) 安装 harfbuzz 静态库与公共头（freetype 自带 install 规则已安装自身；二者均被 aurora PUBLIC 链接）。
+# 3) 安装 harfbuzz 静态库与公共头（harfbuzz 与 aurora 均被 aurora PUBLIC 链接）。
 install(TARGETS harfbuzz ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(DIRECTORY third_party/harfbuzz/src/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/harfbuzz
         FILES_MATCHING PATTERN "hb.h" PATTERN "hb-*.h")
+
+# 3b) FreeType 及其两枚私有依赖归档（PNG / zlib）与 freetype2 头，全部自行安装：
+#     FreeType 自带的 install(TARGETS ... EXPORT freetype-targets) 因 png_static 不在
+#     任何 export set 而 generate 期互锁（见 AuroraThirdParty 的 SKIP_INSTALL_ALL 注释），
+#     故整套自带安装规则被跳过，安装面在此手工补齐——普通 install(TARGETS) 不走
+#     export，无互锁。freetype.a 引用 png / zlib 的符号（FT_CONFIG_OPTION_USE_PNG 解
+#     CBDT 内嵌 PNG、压缩字体表走 zlib），静态链接的消费者必须拿到同一批归档才能完成
+#     最终链接；AuroraConfig 按带前缀产物名（aurora_png / aurora_z）定位。
+install(TARGETS freetype png_static zlibstatic ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+# 源码仓库的头布局是 include/freetype（含 ft2build.h），安装面按 FreeType 发行包惯例
+# 折进 include/freetype2——与 AuroraConfig 给导入目标声明的头目录一致。
+install(DIRECTORY third_party/freetype/include/freetype DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/freetype2)
+install(FILES third_party/freetype/include/ft2build.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/freetype2)
 
 # 4) 生成并安装包配置文件。
 set(_aurora_cfg_out "${CMAKE_CURRENT_BINARY_DIR}/cmake")

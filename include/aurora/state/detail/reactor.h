@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -95,10 +98,10 @@ class SuspendCollection {
 /// 只承担「被标脏」与「按轮交付」两件事；标脏期间不执行任何用户代码。
 class Observer {
   public:
-    /// @brief 构造并分配全局登记序号（决定同轮交付顺序）。
+    /// @brief 构造并分配全局登记序号（决定同轮交付顺序），并向引擎登记存活序号。
     Observer();
-    /// @brief 虚析构（default）：具体节点自行负责从依赖来源退订。
-    virtual ~Observer() = default;
+    /// @brief 虚析构：从引擎存活集合摘除序号；具体节点自行负责从依赖来源退订。
+    virtual ~Observer();
     Observer(const Observer &) = delete;
     auto operator=(const Observer &) -> Observer & = delete;
     Observer(Observer &&) = delete;
@@ -175,6 +178,14 @@ class SourceNode : public std::enable_shared_from_this<SourceNode> {
     /// @param observer 观察者。
     auto remove_observer(Observer &observer) noexcept -> void;
 
+#ifdef AURORA_ENABLE_DEBUG
+    /// @brief 调试观测口：直接观察者表的条目数。
+    ///
+    /// 供测试判定「登记唯一」与「取消后不留残留」；Release 构建下整体裁切，不占公共面。
+    /// @return 当前登记的观察者数量。
+    [[nodiscard]] auto observer_count() const noexcept -> std::size_t { return observers_.size(); }
+#endif
+
   protected:
     /// @brief 构造并分配稳定身份。
     SourceNode();
@@ -187,6 +198,13 @@ class SourceNode : public std::enable_shared_from_this<SourceNode> {
     [[nodiscard]] auto observers() noexcept -> std::vector<Observer *> & { return observers_; }
 
     std::vector<Observer *> observers_;
+    /// @brief 宽扇入源的「观察者身份 → 槽位」索引；为空表示未建表，退订回落到线性摘除。
+    ///
+    /// 只在观察者数越过建表阈值后存在：窄扇入源（绝大多数状态只有个位数观察者）零额外内存，
+    /// 宽扇入源（同一来源被大量 effect / 派生订阅）的退订则从「逐条线性扫描 + 尾部整体前移」
+    /// 降为摊还 O(1) 的查表 + 末位交换。索引只服务登记与退订，标脏热路径仍按数组下标遍历，
+    /// 不把哈希塞进每条边的访问。
+    std::unique_ptr<std::unordered_map<const Observer *, std::size_t>> slot_index_;
     std::uint64_t id_ = 0;
     std::uint64_t version_ = 0;
 
@@ -242,6 +260,14 @@ class Engine {
     /// @param job 执行远端存储变更的闭包。
     auto submit_job(std::function<void()> job) -> void;
 
+    /// @brief 入口外直达执行：调用方已确认 `!in_entry()` 时省掉闭包/队列的一次构造。
+    ///
+    /// 执行纪律与 `submit_job` 的入口外分支完全一致（深度包裹 + 排空后续轮），
+    /// 交付回调内的写入仍排队到后续轮而非重入。若实际已处于入口内（不预期），
+    /// 退化为入队，语义不变。
+    /// @param job 执行体（入口外同步调用一次）。
+    auto run_direct(const std::function<void()> &job) -> void;
+
     /// @brief 值已提交：版本自增并向可达终端交付一个稳定轮次。
     /// @param src 已提交的来源。
     auto write_committed(SourceNode &src) -> void;
@@ -250,8 +276,46 @@ class Engine {
     /// @return 已进入入口（含排空后续轮）时为 true。
     [[nodiscard]] auto in_entry() const noexcept -> bool { return depth_ > 0; }
 
+#ifdef AURORA_ENABLE_DEBUG
+    /// @brief 来源去重戳数组的当前长度（诊断用）。
+    /// @return 数组元素个数。
+    [[nodiscard]] auto seen_source_size() const noexcept -> std::size_t { return seen_source_epoch_.size(); }
+    /// @brief 来源去重戳数组的当前容量（诊断用）。
+    /// @return 数组已分配容量。
+    [[nodiscard]] auto seen_source_capacity() const noexcept -> std::size_t { return seen_source_epoch_.capacity(); }
+    /// @brief 观察者去重戳数组的当前长度（诊断用）。
+    /// @return 数组元素个数。
+    [[nodiscard]] auto seen_observer_size() const noexcept -> std::size_t { return seen_observer_epoch_.size(); }
+    /// @brief 观察者去重戳数组的当前容量（诊断用）。
+    /// @return 数组已分配容量。
+    [[nodiscard]] auto seen_observer_capacity() const noexcept -> std::size_t {
+        return seen_observer_epoch_.capacity();
+    }
+#endif
+
   private:
+    friend class SourceNode;
+    friend class Observer;
+    /// @brief 登记一个存活来源身份（构造期调用）。
+    /// @param id 来源节点身份。
+    auto register_source(std::uint64_t id) -> void;
+    /// @brief 摘除一个存活来源身份并摊还触发收缩（析构期调用）。
+    /// @param id 来源节点身份。
+    auto unregister_source(std::uint64_t id) -> void;
+    /// @brief 登记一个存活观察者序号（构造期调用）。
+    /// @param seq 观察者登记序号。
+    auto register_observer(std::uint64_t seq) -> void;
+    /// @brief 摘除一个存活观察者序号并摊还触发收缩（析构期调用）。
+    /// @param seq 观察者登记序号。
+    auto unregister_observer(std::uint64_t seq) -> void;
+    /// @brief 若容量相对存活量过大则收缩两枚去重戳数组。
+    auto shrink_epoch_arrays() -> void;
     /// @brief 一次待执行写入：闭包与其因果链（由触发它的终端贡献）。
+    ///
+    /// 因果链按值拷贝：排队写入只在「回调内再写」时才发生（少数路径），而交付阶段每个
+    /// 终端都会压栈/出栈一次；把链做成共享结点会把一次分摊零成本的操作换成每终端一次
+    /// 堆分配，得不偿失。同理不把整条链包成共享只读快照：绝大多数排队作业的链是空的，
+    /// 拷贝零分配，而快照每次投递要多一次引用计数往返。
     struct Job {
         std::function<void()> fn;  ///< 写入闭包
         std::vector<std::uint64_t> chain;  ///< 执行前生效的因果链
@@ -259,7 +323,11 @@ class Engine {
 
     Engine() = default;
     /// @brief 从提交来源出发标脏可达节点并收集终端。
-    auto mark(SourceNode &src) -> void;
+    ///
+    /// @param src 提交的来源。
+    /// @param epoch 本轮纪元戳；同一轮内重复访问的节点靠「戳 == 本轮」去重，
+    ///        取代了原先每轮清空并逐边插入的两个哈希集。
+    auto mark(SourceNode &src, std::uint32_t epoch) -> void;
     /// @brief 按登记顺序交付本轮终端。
     auto deliver() -> void;
     /// @brief 在给定因果链下执行一个写入闭包。
@@ -271,9 +339,25 @@ class Engine {
     std::deque<Job> jobs_;
     std::vector<std::shared_ptr<RunRecord>> pending_;
     std::vector<std::uint64_t> active_chain_;
-    std::unordered_set<std::uint64_t> seen_sources_;
-    std::unordered_set<std::uint64_t> seen_observers_;
+    /// @brief 来源去重戳（下标 = 节点身份）；值 == 本轮纪元即已访问。
+    ///
+    /// 为什么不做「存活紧凑下标 + 容量随存活量回落」：标脏是每次提交的核心环，紧凑表必须把
+    /// 「节点身份 → 槽位」的哈希查询塞进每条边的访问（当前是一次数组下标）；而稀疏数组只随
+    /// 出现更大的身份增长，且纪元戳天然复用编号的单调性。容量回落还要维护存活计数、压缩重编号，
+    /// 压缩期间的插入与重入都得额外同步，收益（每个历史身份 4 字节）与风险不成比例。
+    std::vector<std::uint32_t> seen_source_epoch_;
+    /// @brief 观察者去重戳（下标 = 登记序号）；值 == 本轮纪元即已访问。
+    ///
+    /// 取舍同 `seen_source_epoch_`：稀疏下标换热路径零哈希，不随存活量压缩。
+    std::vector<std::uint32_t> seen_observer_epoch_;
+    /// @brief 当前轮纪元（自 1 起；回绕时整体清零）。
+    std::uint32_t epoch_ = 0;
     std::uint32_t depth_ = 0;
+    /// @brief 存活身份集合：构造登记、析构摘除，收缩目标取各自最大存活 id + 1。
+    std::set<std::uint64_t> live_sources_;
+    std::set<std::uint64_t> live_observers_;
+    /// @brief 交付/标脏阶段标志：为 true 时禁止收缩（遍历中数组不得改尺寸）。
+    bool in_delivery_ = false;
 };
 
 /// @brief 值来源：状态句柄共享的存储与提交入口。
@@ -308,14 +392,26 @@ class Source final : public SourceOf<T> {
     /// @brief 提交新值：等价时不替换、不通知；否则排队写入并通知。
     /// @param next 候选值。
     auto assign(T next) -> void {
-        auto self = std::static_pointer_cast<Source>(this->shared_from_this());
-        Engine::instance().submit_job([self, next = std::move(next)]() mutable {
-            if (self->eq_ && self->eq_(next, self->value_)) {
-                return;
-            }
-            self->value_ = std::move(next);
-            Engine::instance().write_committed(*self);
-        });
+        Engine &engine = Engine::instance();
+        if (engine.in_entry()) {
+            // 回调内写入：值可能被后续轮覆盖，等价判定必须留到执行时，故排入队列。
+            auto self = std::static_pointer_cast<Source>(this->shared_from_this());
+            engine.submit_job([self, next = std::move(next)]() mutable {
+                if (self->eq_ && self->eq_(next, self->value_)) {
+                    return;
+                }
+                self->value_ = std::move(next);
+                Engine::instance().write_committed(*self);
+            });
+            return;
+        }
+        // 入口外（交互回调、动画帧的常见路径）：省掉捕获 shared_ptr 与值的闭包
+        // （超出 SBO 时的一次堆分配）与共享引用计数往返，判定后可原地替换再提交。
+        if (eq_ && eq_(next, value_)) {
+            return;
+        }
+        value_ = std::move(next);
+        engine.run_direct([this]() -> void { Engine::instance().write_committed(*this); });
     }
 
     /// @brief 原地修改载荷后强制发布一次，不经过等价比较。
@@ -364,6 +460,13 @@ class RunRecord final : public Observer, public DepsCollector, public std::enabl
     /// @param version 读取时版本。
     auto add(SourceNode &src, std::uint64_t version) -> void override;
 
+    /// @brief 标记「首跑前已手动挂接」的来源。
+    ///
+    /// 固定来源订阅在首跑排队前先挂上观察者，保证这段窗口内的提交不丢通知；首跑读取同一来源时
+    /// 依赖替换据此跳过重复登记。普通 effect 不设标记（恒为 `nullptr`）。
+    /// @param src 已在来源侧挂上本观察者的来源。
+    auto note_preregistered(SourceNode &src) noexcept -> void { preregistered_ = &src; }
+
     /// @brief 终端共享句柄。
     /// @return 指向自身的共享指针。
     [[nodiscard]] auto as_terminal() -> std::shared_ptr<RunRecord> override;
@@ -394,6 +497,12 @@ class RunRecord final : public Observer, public DepsCollector, public std::enabl
     std::function<void()> fn_;
     std::vector<Dep> deps_;
     std::vector<Dep> next_;
+    /// @brief 本轮读集合的来源 → `next_` 下标，供求值期 O(1) 去重。
+    std::unordered_map<const SourceNode *, std::size_t> next_index_;
+    /// @brief 上一轮依赖来源的身份索引，供替换依赖时判「本轮读集合是否仍含旧来源」。
+    std::unordered_set<const SourceNode *> prev_index_;
+    /// @brief 首跑前已手动挂接的来源；`nullptr` 表示无（普通 effect 恒为空）。
+    SourceNode *preregistered_ = nullptr;
     bool pending_ = false;
     bool cancelled_ = false;
     bool running_ = false;

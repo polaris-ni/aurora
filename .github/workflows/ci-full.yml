@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# CI Full — 全量矩阵入口（全量车道）
+#
+# 触发：
+#   - pull_request（不设 branches 过滤）：任意目标分支的 PR 都跑全量矩阵；
+#     并发组按 PR 号隔离，新 push 取消旧 run。
+#   - push master：每个 master 提交留完整判定（cancel-in-progress: false）。
+#   - workflow_dispatch：任意 ref 的手动全量入口。
+#
+# 矩阵定义唯一来源是 ci-matrix.yml（workflow_call, mode=full）；check 名会带
+# 调用方 job 名前缀（full / <job>），该 job 名固定为 full，改名等同破坏分支保护。
+# ---------------------------------------------------------------------------
+
+name: CI Full
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('full-pr-{0}', github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && format('full-manual-{0}', github.ref_name) || 'full-master') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  full:
+    name: full
+    # 被调工作流不能提权：housekeeping 的 actions: write 须在调用方 job 显式授予；
+    # ci-matrix 顶层仍是 contents: read，其余腿沿用只读，仅 housekeeping 额外持写权限。
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/ci-matrix.yml
+    with:
+      mode: full

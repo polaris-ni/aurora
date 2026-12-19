@@ -16,6 +16,7 @@
 #include <aurora/aurora.h>
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,7 +28,6 @@
 // demo 目标链接 aurora_inspector_server，run_demo 可经环境变量选择启动 InspectorServer。
 #include <cstdint>
 #include <cstdlib>
-#include <functional>
 #include <memory>
 
 #include "aurora/inspector/inspector_server.h"
@@ -224,7 +224,8 @@ inline auto start_demo_inspector(std::function<au::Node()> get_root,
 // 创建失败则回退无头 PNG 渲染，保证各 demo 均可编译可验证。
 // 返回 0 表示正常结束。
 // ---------------------------------------------------------------------------
-inline auto run_demo(au::Node root, const std::string &title, float w, float h) -> int {
+inline auto run_demo(au::Node root, const std::string &title, float w, float h,
+                     std::function<void()> on_ready = nullptr) -> int {
     au::enable_dpi_awareness();  // 必须在 AllocConsole/建窗前，否则 DPI 感知失败（scale=1.0，高分屏发虚）
     au::init_console();  // 最早设置 UTF-8 控制台代码页，避免中文乱码
 
@@ -253,6 +254,18 @@ inline auto run_demo(au::Node root, const std::string &title, float w, float h) 
     // `Window` 不再自带帧循环。统一交 `Application` 驱动——它接管事件派发、焦点管理、
     // 帧序（tick/动画/调度/呈现）与跨线程回投排空，静态 demo 空闲时经 wait_events 深睡、CPU 趋近 0。
     au::Application app{au::Scene{root}, std::move(win), wopts};
+    if (on_ready) {
+        // 首帧值班后一次性回调：`async` / `Resource::from()` 的发起要捕获 MainQueue 世代号，
+        // 在 main 里（值班循环起来之前）发起会被发起闸门判为编程错误并硬失败。
+        app.set_on_frame([cb = std::move(on_ready)]() mutable -> void {
+            if (!cb) {
+                return;
+            }
+            auto one_shot = std::move(cb);
+            cb = nullptr;
+            one_shot();
+        });
+    }
 #ifdef AURORA_BUILD_INSPECTOR_SERVER
     // 远程检视 opt-in：设置 AURORA_INSPECTOR_PORT 环境变量即随 demo 启动 InspectorServer，
     // 供 aurora_e2e_client / aurora_mcp 经回环 REST 驱动本窗口；未设置则不启动（demo 默认安静）。

@@ -26,9 +26,13 @@
 /// 加严，命中失败落 `net-tls-pin-mismatch`。二者不可互相替代：把 pin 当校验开关用会让「pin 没命中但
 /// 链可信」的连接静默通过，而链可信恰恰是中间人最擅长伪造的那一半。
 ///
+/// ALPN 的口径：宣告集合就是本库**真能讲**的协议集，多宣告一枚会让协商结果指向本库并不实现的
+/// 协议——握手成功之后第一帧就协议错位，而失败点离根因（宣告错了）隔着一整个连接生命周期。
+/// 本库的 HTTP 层目前只讲 HTTP/1.1，故只应宣告 `http/1.1`；`h2` 留到 HTTP/2 落地后再加。
+///
 /// @code
 /// aurora::net::TlsContext tls;
-/// tls.alpn_protocols = {"h2", "http/1.1"};
+/// tls.alpn_protocols = {"http/1.1"};
 /// aurora::net::TlsTransport::handshake(
 ///     std::move(stream), "example.com", tls, aurora::net::Cancellation{},
 ///     [](auto result) {
@@ -121,14 +125,16 @@ struct TlsContext {
     /// @brief 客户端身份的 PEM 形态（mTLS）：**证书链**文本，叶证书在前、其后依次是中间 CA，一段
     ///        `-----BEGIN CERTIFICATE-----` 到 `-----END CERTIFICATE-----` 里可串多张。与
     ///        `client_private_key_pem` 成对置值，且与上面的 PKCS#12 形态互斥。
-    /// @note 支持腿：OpenSSL 与 mbedTLS。走系统证书库的两腿（Windows Schannel、Apple
-    ///       SecureTransport）没有「从内存里的 PEM 造一枚可导出的身份」这条公开通路，置值即在起手落
+    /// @note 支持腿：OpenSSL、mbedTLS 与 Apple SecureTransport（后者把未加密 PEM 私钥经
+    ///       `SecKeyCreateWithData`/`SecIdentityCreate` 就地装配成内存身份，不落钥匙串）。Windows
+    ///       Schannel 仍无「从内存里的 PEM 造一枚可导出的身份」这条公开通路，置值即落
     ///       `net-platform-unavailable`——那是显式拒绝，不是回落成不带证书的连接。
     std::optional<std::string> client_certificate_pem;
     /// @brief 客户端身份的 PEM 形态（mTLS）：**私钥**文本（PKCS#8 或各后端的传统形态；加密口令本层不解，
     ///        请先行解密后传入）。置了证书就必须同时置它，缺一即 `net-option-conflict`；两者都读得开时
     ///        后端在装进会话**之前**先核对私钥与叶证书配不配对（OpenSSL 的 `X509_check_private_key`、
-    ///        mbedTLS 的 `mbedtls_pk_check_pair`），配错即 `general-invalid-argument` 且不放行。
+    ///        mbedTLS 的 `mbedtls_pk_check_pair`、SecureTransport 的证书公钥与私钥导出公钥逐字节比对），
+    ///        配错即 `general-invalid-argument` 且不放行。
     /// @note 支持腿同 `client_certificate_pem`。
     std::optional<std::string> client_private_key_pem;
     /// @brief 本次握手指定后端（`available_tls_backends()` 里的 id）；未置值即按全局缺省候选链选择。

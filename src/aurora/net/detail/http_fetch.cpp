@@ -247,8 +247,8 @@ auto fetch_exchange(const FetchSpec &spec, const Cancellation &token) -> Callbac
         // NOLINTNEXTLINE(bugprone-exception-escape)
         [&spec, token_handle = token](CallbackAwaiter<FetchOutcome>::Sink on_done) mutable -> void {
             if (token_handle.is_cancelled()) {
-                on_done(
-                    Result<FetchOutcome>{make_error(ErrorCode::NetCancelled, "the exchange was already cancelled")});
+                on_done(Result<FetchOutcome>{
+                    make_error_raw(ErrorCode::NetCancelled, "the exchange was already cancelled")});
                 return;
             }
             const int id = next_exchange_id();
@@ -290,8 +290,8 @@ auto fetch_exchange(const FetchSpec &spec, const Cancellation &token) -> Callbac
                 aurora_fetch_free(method_ptr);
                 aurora_fetch_free(headers_ptr);
                 aurora_fetch_free(body_ptr);
-                failed(Result<FetchOutcome>{
-                    make_error(ErrorCode::NetRuntimeFailed, "fetch bridge: out of memory while staging the request")});
+                failed(Result<FetchOutcome>{make_error_raw(ErrorCode::NetRuntimeFailed,
+                                                           "fetch bridge: out of memory while staging the request")});
                 return;
             }
             aurora_fetch_start(id, url_ptr, static_cast<int>(spec.url.size()), method_ptr,
@@ -321,7 +321,7 @@ auto fetch_exchange(const FetchSpec & /*spec*/, const Cancellation & /*token*/) 
     // 保留一枚可编译的落点，让 fetch 腿的代码在 native 构建里也参与编译（防锈）。
     return CallbackAwaiter<FetchOutcome>([](const CallbackAwaiter<FetchOutcome>::Sink &on_done) -> void {
         on_done(Result<FetchOutcome>{
-            make_error(ErrorCode::NetPlatformUnavailable, "fetch exchange is only available on the wasm leg")});
+            make_error_raw(ErrorCode::NetPlatformUnavailable, "fetch exchange is only available on the wasm leg")});
     });
 }
 

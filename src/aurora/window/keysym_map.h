@@ -169,4 +169,124 @@ inline auto keysym_to_keycode(unsigned long ks) -> KeyCode {
     }
 }
 
+/// @brief KeyCode → keysym（`keysym_to_keycode` 的反向表；`0` 即 X11 的 `NoSymbol`，表示不映射）。
+///
+/// 正向表服务事件翻译（X11 / Wayland → `KeyCode`）；反向表服务「把应用侧组合键交给一条独立
+/// 通道去认键」（OS 级全局热键的 `XKeysymToKeycode` 入参就是 keysym）。两个方向**必须互逆**，
+/// 且两份表一旦漂移只表现为「组合注册成功但永远不触发」，极难归因——故 `utest_keysym_map`
+/// 对全枚举跑往返断言（正向后反、反向后正），漂移即转红。
+///
+/// 返回 `0` 的只有三类，均为**有意**：
+///  - `KeyCode::Unknown`：没有对应物理键位；
+///  - 四个修饰键（`Shift` / `Control` / `Alt` / `Meta`）：它们只作修饰位，不能当被注册的主键，
+///    与 Win32（`to_win32_vk` 回 0）/ macOS（回哨兵值）两条后端的「修饰键不成主键」口径一致；
+///  - 本枚举中不存在码位的键（当前没有：`KP_Equal` 无 `KeyCode`，此处无反向空洞）。
+///
+/// 字母键回**小写** keysym（与正向表的两个区间同解）；X11 的 `XKeysymToKeycode` 对大小写两种
+/// keysym 给同一个 keycode，故无信息损失。
+/// @param key 逻辑键码。
+/// @return 对应的 keysym 数值；不映射时为 `0`。
+[[nodiscard]] inline auto keycode_to_keysym(KeyCode key) -> unsigned long {
+    if (key >= KeyCode::A && key <= KeyCode::Z) {
+        return keysym::AURORA_KEYSYM_a + (static_cast<unsigned long>(key) - static_cast<unsigned long>(KeyCode::A));
+    }
+    if (key >= KeyCode::D0 && key <= KeyCode::D9) {
+        return keysym::AURORA_KEYSYM_0 + (static_cast<unsigned long>(key) - static_cast<unsigned long>(KeyCode::D0));
+    }
+    if (key >= KeyCode::F1 && key <= KeyCode::F12) {
+        return keysym::AURORA_KEYSYM_F1 + (static_cast<unsigned long>(key) - static_cast<unsigned long>(KeyCode::F1));
+    }
+    // KP_0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与正向表的区间判据同形。
+    if (key >= KeyCode::KP_0 && key <= KeyCode::KP_9) {
+        return keysym::AURORA_KEYSYM_KP_0 +
+               (static_cast<unsigned long>(key) - static_cast<unsigned long>(KeyCode::KP_0));
+    }
+    switch (key) {
+        // `Enter` 回主键盘 Return：`KP_Enter` 在正向表里并入本码位，反向取主档（与
+        // keycode.h 的「小键盘回车并入 Enter」同一决定）。
+        case KeyCode::Enter:
+            return keysym::AURORA_KEYSYM_Return;
+        case KeyCode::Escape:
+            return keysym::AURORA_KEYSYM_Escape;
+        case KeyCode::Tab:
+            return keysym::AURORA_KEYSYM_Tab;
+        case KeyCode::Backspace:
+            return keysym::AURORA_KEYSYM_BackSpace;
+        case KeyCode::Delete:
+            return keysym::AURORA_KEYSYM_Delete;
+        case KeyCode::Space:
+            return keysym::AURORA_KEYSYM_space;
+        case KeyCode::ArrowLeft:
+            return keysym::AURORA_KEYSYM_Left;
+        case KeyCode::ArrowRight:
+            return keysym::AURORA_KEYSYM_Right;
+        case KeyCode::ArrowUp:
+            return keysym::AURORA_KEYSYM_Up;
+        case KeyCode::ArrowDown:
+            return keysym::AURORA_KEYSYM_Down;
+        case KeyCode::Home:
+            return keysym::AURORA_KEYSYM_Home;
+        case KeyCode::End:
+            return keysym::AURORA_KEYSYM_End;
+        case KeyCode::PageUp:
+            return keysym::AURORA_KEYSYM_Prior;
+        case KeyCode::PageDown:
+            return keysym::AURORA_KEYSYM_Next;
+        case KeyCode::Insert:
+            return keysym::AURORA_KEYSYM_Insert;
+        case KeyCode::Minus:
+            return keysym::AURORA_KEYSYM_minus;
+        case KeyCode::Equal:
+            return keysym::AURORA_KEYSYM_equal;
+        case KeyCode::LeftBracket:
+            return keysym::AURORA_KEYSYM_bracket_left;
+        case KeyCode::RightBracket:
+            return keysym::AURORA_KEYSYM_bracket_right;
+        case KeyCode::Backslash:
+            return keysym::AURORA_KEYSYM_backslash;
+        case KeyCode::Semicolon:
+            return keysym::AURORA_KEYSYM_semicolon;
+        case KeyCode::Quote:
+            return keysym::AURORA_KEYSYM_apostrophe;
+        case KeyCode::Comma:
+            return keysym::AURORA_KEYSYM_comma;
+        case KeyCode::Period:
+            return keysym::AURORA_KEYSYM_period;
+        case KeyCode::Slash:
+            return keysym::AURORA_KEYSYM_slash;
+        case KeyCode::Backquote:
+            return keysym::AURORA_KEYSYM_grave;
+        // ---- 数字小键盘 ----
+        case KeyCode::KP_Insert:
+            return keysym::AURORA_KEYSYM_KP_Insert;
+        case KeyCode::KP_Delete:
+            return keysym::AURORA_KEYSYM_KP_Delete;
+        case KeyCode::KP_Begin:
+            return keysym::AURORA_KEYSYM_KP_Begin;
+        case KeyCode::KP_Home:
+            return keysym::AURORA_KEYSYM_KP_Home;
+        case KeyCode::KP_End:
+            return keysym::AURORA_KEYSYM_KP_End;
+        case KeyCode::KP_Prior:
+            return keysym::AURORA_KEYSYM_KP_Prior;
+        case KeyCode::KP_Next:
+            return keysym::AURORA_KEYSYM_KP_Next;
+        case KeyCode::KP_Add:
+            return keysym::AURORA_KEYSYM_KP_Add;
+        case KeyCode::KP_Subtract:
+            return keysym::AURORA_KEYSYM_KP_Subtract;
+        case KeyCode::KP_Multiply:
+            return keysym::AURORA_KEYSYM_KP_Multiply;
+        case KeyCode::KP_Divide:
+            return keysym::AURORA_KEYSYM_KP_Divide;
+        case KeyCode::KP_Decimal:
+            return keysym::AURORA_KEYSYM_KP_Decimal;
+        case KeyCode::KP_Separator:
+            return keysym::AURORA_KEYSYM_KP_Separator;
+        default:
+            // 修饰键与 Unknown：不成主键（见上方说明），回 NoSymbol 由调用方判失败。
+            return 0UL;
+    }
+}
+
 }  // namespace aurora::detail

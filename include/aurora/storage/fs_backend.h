@@ -37,6 +37,13 @@ class FilesystemBackend : public StorageBackend {
     /// @return 构造成功且资源可用为 true；否则 false（所有操作返回错误）。
     [[nodiscard]] auto is_open() const -> bool { return open_; }
 
+    /// @brief 按选项解析实际生效的记录目录（`root` 为空时回退默认配置目录）。
+    /// @param opts 构造选项。
+    /// @return 绝对/相对路径原样（回退时取 `Preferences::default_config_dir()/"aurora_storage"`）。
+    /// @note 静态加密的密钥文件默认落在这个目录下，故宿主要自己放置密钥时须用同一份解析结果，
+    ///       不要另写一份「空则取默认」的判断（两条默认值迟早会漂移）。
+    [[nodiscard]] static auto resolve_root(const FilesystemOptions &opts) -> std::filesystem::path;
+
     /// @brief 写入信封：JSON 原子落盘（临时文件 + rename）；Binary 载荷另写 sidecar。
     /// @param id 记录主键（落盘文件名取其 base64url 编码）。
     /// @param rec 完整信封。

@@ -32,15 +32,14 @@
 namespace aurora::net::http {
 namespace {
 
-constexpr std::string_view AURORA_RELEASE_REASON =
-    "network activity is unavailable: AURORA_ENABLE_DEBUG is off (store, bus and emit points are not compiled in)";
+#ifdef AURORA_ENABLE_DEBUG
+// 阈值与占位常量仅 debug 编译进的观测记录面引用（release 桩路径不引用它们），定义在
+// ifdef 内：Release 口径下无读者，clang 的 -Wunused-const-variable 会报（gcc 不报）。
 constexpr std::string_view AURORA_OVERSIZED_URL = "<oversized-url>";
 constexpr std::uint32_t AURORA_MIN_CAPACITY = 1;
 constexpr std::uint32_t AURORA_MAX_CAPACITY = 1024;
 constexpr std::uint32_t AURORA_MIN_VALUE_CHARS = 32;
 constexpr std::uint32_t AURORA_MAX_VALUE_CHARS = 4096;
-
-#ifdef AURORA_ENABLE_DEBUG
 
 /// @brief 存储里的一条原始记录：文本保持未呈现形态，快照按请求面现场折叠。
 struct RawRecord {
@@ -522,6 +521,12 @@ auto timelines_of(std::string_view request_id) -> std::vector<HttpRequestTimelin
 }
 
 #else  // AURORA_ENABLE_DEBUG
+
+// release 桩口径的诊断理由：仅本块 activity_snapshot 引用，定义在块内使「常量与读者同处
+// 一个条件编译面」——debug 开时本块不编译、常量随之不存在，clang 的 -Wunused-const-variable
+// 不报（该告警组 gcc 不报，Release 腿 clang 才可能暴露此形态）。
+constexpr std::string_view AURORA_RELEASE_REASON =
+    "network activity is unavailable: AURORA_ENABLE_DEBUG is off (store, bus and emit points are not compiled in)";
 
 // 公开签名按值收 weak_ptr（与头文件一致）；Release 下总线不存在，实参只为签名对齐。
 // NOLINTNEXTLINE(performance-unnecessary-value-param)

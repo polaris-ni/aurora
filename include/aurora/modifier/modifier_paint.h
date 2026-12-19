@@ -1,7 +1,9 @@
 #pragma once
 
 /// @brief 绘制修饰节点（Paint 切片）：Background / GradientBackground / ShadowNode /
-/// BlendNode / ShaderMaskNode / CacheLayerNode / Border / Clip / ClipRounded / OpacityNode / BlurNode。
+/// BlendNode / ShaderMaskNode / CacheLayerNode / Border / Clip / ClipRounded / OpacityNode /
+/// BlurNode / BackdropFilterNode / RefractionNode / ColorMatrixNode / NoiseNode /
+/// ShadowSpecNode / BorderGradientNode。
 /// 本文件为 modifier.h 的子切片；消费者通常直接 `#include` "aurora/modifier/modifier.h"。
 /// @file modifier_paint.h
 
@@ -10,6 +12,7 @@
 #include "aurora/core/color.h"
 #include "aurora/modifier/modifier_base.h"
 #include "aurora/render/blend.h"
+#include "aurora/render/effects.h"
 
 namespace aurora {
 
@@ -405,6 +408,204 @@ class BlurNode : public ModifierNode {
   private:
     float radius_ = 0.0F;
     bool backdrop_ = false;
+};
+
+/// @brief 形状背景滤镜修饰（Paint 切片）：内容绘制前对背后已绘像素按 spec 做滤镜
+/// （模糊 + 颜色调整 + 染色），支持圆角形状（形状外不写、不多采）。
+/// 与旧 `Modifier::backdrop_filter(float)`（矩形、纯模糊）并存，后者走 `BlurNode`。
+class BackdropFilterNode : public ModifierNode {
+  public:
+    /// @brief 构造形状背景滤镜修饰节点。
+    /// @param spec 滤镜参数（模糊半径 / 颜色调整 / 染色 / 形状圆角）。
+    explicit BackdropFilterNode(BackdropFilterSpec spec) : spec_(spec) {}
+
+    /// @brief 修饰切片种类。
+    /// @return Kind::Paint（背景滤镜只影响绘制，不影响测量与输入）。
+    [[nodiscard]] auto kind() const -> Kind override { return Kind::Paint; }
+    /// @brief Paint 子类型鉴别。
+    /// @return PaintKind::BackdropFilter。
+    [[nodiscard]] auto paint_kind() const -> PaintKind override { return PaintKind::BackdropFilter; }
+
+    /// @brief 布局：背景滤镜不改变尺寸，原约束直接交给子节点测量。
+    /// @param c 外层传入的布局约束。
+    /// @param measure_child 以给定约束测量子节点的回调。
+    /// @return 子节点的测量结果（尺寸与不加滤镜时一致）。
+    auto layout(const Constraints &c, const std::function<Size(const Constraints &)> &measure_child) const
+        -> Size override {
+        return measure_child(c);
+    }
+
+    /// @brief 读取滤镜参数。
+    /// @return 构造时传入的 spec（只读）。
+    [[nodiscard]] auto spec() const -> const BackdropFilterSpec & { return spec_; }
+
+  private:
+    BackdropFilterSpec spec_;
+};
+
+/// @brief 背景折射修饰（Paint 切片）：内容绘制前把背后像素按「朝中心方向 + 边缘带位移」
+/// 重采样，模拟厚玻璃透镜边缘折射。
+class RefractionNode : public ModifierNode {
+  public:
+    /// @brief 构造背景折射修饰节点。
+    /// @param spec 折射参数（透镜带宽度 / 最大位移 / 色散 / 形状圆角）。
+    explicit RefractionNode(RefractionSpec spec) : spec_(spec) {}
+
+    /// @brief 修饰切片种类。
+    /// @return Kind::Paint（折射只影响绘制，不影响测量与输入）。
+    [[nodiscard]] auto kind() const -> Kind override { return Kind::Paint; }
+    /// @brief Paint 子类型鉴别。
+    /// @return PaintKind::Refraction。
+    [[nodiscard]] auto paint_kind() const -> PaintKind override { return PaintKind::Refraction; }
+
+    /// @brief 布局：折射不改变尺寸，原约束直接交给子节点测量。
+    /// @param c 外层传入的布局约束。
+    /// @param measure_child 以给定约束测量子节点的回调。
+    /// @return 子节点的测量结果（尺寸与不加折射时一致）。
+    auto layout(const Constraints &c, const std::function<Size(const Constraints &)> &measure_child) const
+        -> Size override {
+        return measure_child(c);
+    }
+
+    /// @brief 读取折射参数。
+    /// @return 构造时传入的 spec（只读）。
+    [[nodiscard]] auto spec() const -> const RefractionSpec & { return spec_; }
+
+  private:
+    RefractionSpec spec_;
+};
+
+/// @brief 颜色矩阵修饰（Paint 切片）：内容绘制完成后对内容盒像素施加 4x5 颜色矩阵。
+class ColorMatrixNode : public ModifierNode {
+  public:
+    /// @brief 构造颜色矩阵修饰节点。
+    /// @param matrix 4x5 颜色矩阵（sRGB 空间）。
+    /// @param strength 应用强度 [0,1]（0 = 不变，1 = 完全应用；越界钳制）。
+    ColorMatrixNode(ColorMatrix matrix, float strength)
+        : matrix_(matrix), strength_(std::clamp(strength, 0.0F, 1.0F)) {}
+
+    /// @brief 修饰切片种类。
+    /// @return Kind::Paint（颜色矩阵只影响绘制，不影响测量与输入）。
+    [[nodiscard]] auto kind() const -> Kind override { return Kind::Paint; }
+    /// @brief Paint 子类型鉴别。
+    /// @return PaintKind::ColorMatrix。
+    [[nodiscard]] auto paint_kind() const -> PaintKind override { return PaintKind::ColorMatrix; }
+
+    /// @brief 布局：颜色矩阵不改变尺寸，原约束直接交给子节点测量。
+    /// @param c 外层传入的布局约束。
+    /// @param measure_child 以给定约束测量子节点的回调。
+    /// @return 子节点的测量结果（尺寸与不加颜色矩阵时一致）。
+    auto layout(const Constraints &c, const std::function<Size(const Constraints &)> &measure_child) const
+        -> Size override {
+        return measure_child(c);
+    }
+
+    /// @brief 读取颜色矩阵。
+    /// @return 构造时传入的矩阵（只读）。
+    [[nodiscard]] auto matrix() const -> const ColorMatrix & { return matrix_; }
+    /// @brief 读取应用强度。
+    /// @return 强度 [0,1]（构造时已钳制）。
+    [[nodiscard]] auto strength() const -> float { return strength_; }
+
+  private:
+    ColorMatrix matrix_;
+    float strength_ = 0.0F;
+};
+
+/// @brief 噪声颗粒修饰（Paint 切片）：内容绘制完成后按确定性种子叠加噪声颗粒层。
+class NoiseNode : public ModifierNode {
+  public:
+    /// @brief 构造噪声颗粒修饰节点。
+    /// @param spec 噪声参数（强度 / 胞元尺寸 / 种子 / 混合模式）。
+    explicit NoiseNode(NoiseSpec spec) : spec_(spec) {}
+
+    /// @brief 修饰切片种类。
+    /// @return Kind::Paint（噪声只影响绘制，不影响测量与输入）。
+    [[nodiscard]] auto kind() const -> Kind override { return Kind::Paint; }
+    /// @brief Paint 子类型鉴别。
+    /// @return PaintKind::Noise。
+    [[nodiscard]] auto paint_kind() const -> PaintKind override { return PaintKind::Noise; }
+
+    /// @brief 布局：噪声不改变尺寸，原约束直接交给子节点测量。
+    /// @param c 外层传入的布局约束。
+    /// @param measure_child 以给定约束测量子节点的回调。
+    /// @return 子节点的测量结果（尺寸与不加噪声时一致）。
+    auto layout(const Constraints &c, const std::function<Size(const Constraints &)> &measure_child) const
+        -> Size override {
+        return measure_child(c);
+    }
+
+    /// @brief 读取噪声参数。
+    /// @return 构造时传入的 spec（只读）。
+    [[nodiscard]] auto spec() const -> const NoiseSpec & { return spec_; }
+
+  private:
+    NoiseSpec spec_;
+};
+
+/// @brief 形状阴影修饰（Paint 切片）：按 spec 绘制形状阴影（圆角 / spread / 内阴影档）。
+/// `spec.inner = true` 时绘制内阴影（内容后段），否则绘制外阴影（内容前段）。
+/// 与旧 `ShadowNode`（矩形四标量）并存，后者保持 `PaintKind::Shadow` 不变。
+class ShadowSpecNode : public ModifierNode {
+  public:
+    /// @brief 构造形状阴影修饰节点。
+    /// @param spec 阴影参数（偏移 / 模糊 / spread / 圆角 / 内阴影标志 / 颜色）。
+    explicit ShadowSpecNode(ShadowSpec spec) : spec_(spec) {}
+
+    /// @brief 修饰切片种类。
+    /// @return Kind::Paint（阴影只影响绘制，不影响测量与输入）。
+    [[nodiscard]] auto kind() const -> Kind override { return Kind::Paint; }
+    /// @brief Paint 子类型鉴别。
+    /// @return PaintKind::ShadowSDF。
+    [[nodiscard]] auto paint_kind() const -> PaintKind override { return PaintKind::ShadowSDF; }
+
+    /// @brief 布局：阴影不改变尺寸，原约束直接交给子节点测量。
+    /// @param c 外层传入的布局约束。
+    /// @param measure_child 以给定约束测量子节点的回调。
+    /// @return 子节点的测量结果（尺寸与不加阴影时一致）。
+    auto layout(const Constraints &c, const std::function<Size(const Constraints &)> &measure_child) const
+        -> Size override {
+        return measure_child(c);
+    }
+
+    /// @brief 读取阴影参数。
+    /// @return 构造时传入的 spec（只读）。
+    [[nodiscard]] auto spec() const -> const ShadowSpec & { return spec_; }
+
+  private:
+    ShadowSpec spec_;
+};
+
+/// @brief 渐变描边修饰（Paint 切片）：按 spec 在内容之上描边（纯色档 / 沿角度的渐变档）。
+/// 与旧 `Border` 节点（单色四标量）并存，后者保持 `PaintKind::Border` 不变。
+class BorderGradientNode : public ModifierNode {
+  public:
+    /// @brief 构造渐变描边修饰节点。
+    /// @param spec 描边参数（线宽 / 圆角 / 颜色档 / 渐变方向）。
+    explicit BorderGradientNode(BorderSpec spec) : spec_(std::move(spec)) {}
+
+    /// @brief 修饰切片种类。
+    /// @return Kind::Paint（描边只影响绘制，不影响测量与输入）。
+    [[nodiscard]] auto kind() const -> Kind override { return Kind::Paint; }
+    /// @brief Paint 子类型鉴别。
+    /// @return PaintKind::BorderGradient。
+    [[nodiscard]] auto paint_kind() const -> PaintKind override { return PaintKind::BorderGradient; }
+
+    /// @brief 布局：描边不改变尺寸，原约束直接交给子节点测量。
+    /// @param c 外层传入的布局约束。
+    /// @param measure_child 以给定约束测量子节点的回调。
+    /// @return 子节点的测量结果（尺寸与不加描边时一致）。
+    auto layout(const Constraints &c, const std::function<Size(const Constraints &)> &measure_child) const
+        -> Size override {
+        return measure_child(c);
+    }
+
+    /// @brief 读取描边参数。
+    /// @return 构造时传入的 spec（只读）。
+    [[nodiscard]] auto spec() const -> const BorderSpec & { return spec_; }
+
+  private:
+    BorderSpec spec_;
 };
 
 }  // namespace aurora

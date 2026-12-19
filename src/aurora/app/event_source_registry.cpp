@@ -122,12 +122,13 @@ auto EventSourceRegistry::register_source(std::intptr_t handle, WaitInterest int
     -> Result<EventSourceRegistration> {
     // 无 fd 等待语义的腿（wasm）一律拒绝，不默默收下永不被触发的条目（§2「不提供假降级」）。
     if (!event_source_supported_.load()) {
-        return make_error(ErrorCode::NetPlatformUnavailable,
-                          "register_source: this leg has no event-source wait semantics");
+        return make_error_raw(ErrorCode::NetPlatformUnavailable,
+                              "register_source: this leg has no event-source wait semantics");
     }
     // 有效句柄判据：-1 恒无效（延续 口径）。
     if (handle == static_cast<std::intptr_t>(-1)) {
-        return make_error(ErrorCode::NetPlatformUnavailable, "register_source: handle -1 is not a waitable descriptor");
+        return make_error_raw(ErrorCode::NetPlatformUnavailable,
+                              "register_source: handle -1 is not a waitable descriptor");
     }
     auto entry = std::make_shared<detail::SourceEntry>();
     ChangeNotify notify;
@@ -222,7 +223,7 @@ auto EventSourceRegistry::wait_and_dispatch(std::chrono::milliseconds timeout) -
         }
     }
     if (!poller) {
-        return make_error(ErrorCode::NetPlatformUnavailable, "wait_and_dispatch: no poller installed");
+        return make_error_raw(ErrorCode::NetPlatformUnavailable, "wait_and_dispatch: no poller installed");
     }
     if (snapshot.empty()) {
         return Result<void>{};  // 无源可等：直接返回，不忙等

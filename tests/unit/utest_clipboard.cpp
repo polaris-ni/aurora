@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "aurora/app/clipboard.h"
+#include "aurora/app/detail/clipboard_backend.h"
 #include "aurora/app/mime_types.h"
 #include "aurora/core/platform.h"
 #include "aurora/event/event.h"
@@ -152,8 +153,8 @@ AURORA_TEST_CASE(invalid_utf8_payload_surfaces_write_error) {
     const auto result = Clipboard::set_text(std::string{"\xF0\x28\x8C\x28"});  // 非法 UTF-8 序列
     AURORA_TEST_REQUIRE_FALSE(result.ok());
     AURORA_TEST_CHECK_EQ(result.error().code_enum, ErrorCode::ClipboardWriteFailed);
-    AURORA_TEST_CHECK_EQ(result.error().code, std::string{"clipboard-write-failed"});
-    AURORA_TEST_CHECK_FALSE(result.error().retryable);  // 载荷本身坏了，重试无益
+    AURORA_TEST_CHECK_EQ(result.error().code(), std::string{"clipboard-write-failed"});
+    AURORA_TEST_CHECK_FALSE(result.error().retryable());  // 载荷本身坏了，重试无益
     AURORA_TEST_CHECK_FALSE(result.error().message.empty());
 
     if (before.ok()) {
@@ -206,8 +207,8 @@ auto has_format(const std::vector<std::string> &formats, std::string_view mime) 
 /// @brief 无平台后端时富格式在平台路径上的统一失败（memory 后端已卸载时走此路）。
 auto expect_format_unsupported(const Error &err, std::string_view mime) -> void {
     AURORA_TEST_CHECK_EQ(err.code_enum, ErrorCode::ClipboardFormatUnsupported);
-    AURORA_TEST_CHECK_EQ(err.code, std::string{"clipboard-format-unsupported"});
-    AURORA_TEST_CHECK_FALSE(err.retryable);  // 机制缺失是稳态，重试无益
+    AURORA_TEST_CHECK_EQ(err.code(), std::string{"clipboard-format-unsupported"});
+    AURORA_TEST_CHECK_FALSE(err.retryable());  // 机制缺失是稳态，重试无益
     AURORA_TEST_CHECK_FALSE(err.message.empty());
     AURORA_TEST_CHECK_TRUE(err.message.find(std::string{mime}) != std::string::npos);  // 失败点名是哪个 MIME
 }
@@ -418,7 +419,7 @@ struct ProvideProbe {
         return [this](const std::string &mime) -> Result<std::vector<std::uint8_t>> {
             calls.push_back(mime);
             if (fail) {
-                return make_error(ErrorCode::GeneralInvalidArgument, "probe: deliberate provider failure");
+                return make_error_raw(ErrorCode::GeneralInvalidArgument, "probe: deliberate provider failure");
             }
             return to_bytes("rendered:" + mime);
         };
@@ -717,8 +718,8 @@ AURORA_TEST_CASE(content_changed_requires_a_listener_mechanism) {
                                                  [&rejected_calls](ClipboardEventKind) -> void { ++rejected_calls; });
     AURORA_TEST_REQUIRE_FALSE(unsupported.ok());
     AURORA_TEST_CHECK_EQ(unsupported.error().code_enum, ErrorCode::ClipboardListenUnsupported);
-    AURORA_TEST_CHECK_EQ(unsupported.error().code, std::string{"clipboard-listen-unsupported"});
-    AURORA_TEST_CHECK_FALSE(unsupported.error().retryable);  // 机制缺失是稳态
+    AURORA_TEST_CHECK_EQ(unsupported.error().code(), std::string{"clipboard-listen-unsupported"});
+    AURORA_TEST_CHECK_FALSE(unsupported.error().retryable());  // 机制缺失是稳态
     clipboard_memory::emit_change();
     AURORA_TEST_CHECK_EQ(rejected_calls, 0);  // 新回调从未注册进去
     AURORA_TEST_CHECK_EQ(changes, 2);  // 失败注册无副作用：先前那个注册仍然有效
@@ -736,6 +737,27 @@ AURORA_TEST_CASE(content_changed_requires_a_listener_mechanism) {
 
     // 恢复监听机制，避免把「无机制」状态泄漏给同进程后继用例。
     clipboard_memory::set_listen_supported(true);
+}
+
+// macOS 真后端：NSPasteboard 后端自举登记后监听能力申报成立（CHG-105，changeCount 轮询）——
+// 注册成功、订阅计数随之翻转；注销后计数归零。只断言登记面，不做内容断言（系统剪贴板禁断言）。
+AURORA_TEST_CASE(macos_backend_declares_content_changed_capability) {
+#if defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
+    namespace cb_detail = aurora::clipboard::detail;
+    (void)clipboard_memory::remove();  // 卸下测试后端：本例钉的是平台桥自身的能力申报
+
+    static_cast<void>(Clipboard::available_formats());  // 门面首次问后端即自举登记
+    AURORA_TEST_CHECK_FALSE(cb_detail::has_content_changed_listeners());
+    int changes = 0;
+    auto registered =
+        Clipboard::on_event(ClipboardEventKind::ContentChanged, [&changes](ClipboardEventKind) -> void { ++changes; });
+    AURORA_TEST_REQUIRE(registered.ok());  // macOS 不再报 clipboard-listen-unsupported
+    AURORA_TEST_CHECK_TRUE(cb_detail::has_content_changed_listeners());
+    static_cast<void>(registered.value().reset());
+    AURORA_TEST_CHECK_FALSE(cb_detail::has_content_changed_listeners());  // 退位后计数归零
+#else
+    AURORA_TEST_SKIP("the changeCount polling capability declaration is macOS-specific");
+#endif
 }
 
 // owner 守卫：非 shared_ptr 托管的 owner 无法建立弱守卫，注册如实失败（不静默退化为强引用）。
@@ -783,8 +805,8 @@ AURORA_TEST_CASE(provider_failure_surfaces_clipboard_provider_failed) {
     const auto first = Clipboard::get_payload("application/x-aurora-lazy");
     AURORA_TEST_REQUIRE_FALSE(first.ok());
     AURORA_TEST_CHECK_EQ(first.error().code_enum, ErrorCode::ClipboardProviderFailed);
-    AURORA_TEST_CHECK_EQ(first.error().code, std::string{"clipboard-provider-failed"});
-    AURORA_TEST_CHECK_FALSE(first.error().retryable);
+    AURORA_TEST_CHECK_EQ(first.error().code(), std::string{"clipboard-provider-failed"});
+    AURORA_TEST_CHECK_FALSE(first.error().retryable());
 
     // 失败不缓存：每次读取各自重试（回调再次被调用）。
     const auto second = Clipboard::get_payload("application/x-aurora-lazy");

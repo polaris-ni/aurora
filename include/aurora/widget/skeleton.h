@@ -95,6 +95,14 @@ class Skeleton : public LeafWidget {
     /// @return C 字符串 "Skeleton"。
     [[nodiscard]] auto type_name() const -> const char * override { return "Skeleton"; }
 
+    /// @brief 骨架屏是纯装饰占位，不进无障碍树；角色保持通用、语义声明关闭。
+    /// @return `AccessibilityRole::Generic`（默认推断值）。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Generic; }
+
+    /// @brief 纯装饰占位不产生可访问语义，避免读屏把加载动画读成图片。
+    /// @return 恒为 false。
+    [[nodiscard]] auto accessibility_is_semantic() const -> bool override { return false; }
+
     /// @brief 运行时自描述（规格附录 B）。
     /// @return Skeleton 的控件描述符（宽高/双色/周期属性）。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor {
