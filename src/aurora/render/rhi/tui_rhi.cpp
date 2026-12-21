@@ -417,6 +417,9 @@ auto TuiRhi::submit(const DrawCmd &cmd, const CmdData &data) -> void {
         case CmdKind::EllipseStroke:
             warn_unsupported(cmd.kind, "EllipseStroke");
             break;
+        case CmdKind::PolygonFill:
+            warn_unsupported(cmd.kind, "PolygonFill");
+            break;
     }
 }
 

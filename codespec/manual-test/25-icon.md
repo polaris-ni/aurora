@@ -13,10 +13,10 @@
 | 头 / 实现 | 职责 |
 |:---|:---|
 | `include/aurora/icon/icon.h` | `IconData` 两变体值语义、`IconRegistry` 语义名注册表、`paint_icon_data` 绘制入口 |
-| `include/aurora/icon/icon_svg.h` | `SvgIconSource` 与内容摘要 + 尺寸 + 着色三元组 LRU 光栅缓存、SVG 特性白名单 |
+| `include/aurora/icon/icon_svg.h` | `SvgIconCache`：内容摘要键 LRU 解析缓存（值为 `SvgShapeDoc` 形状表，绘制时矢量直绘）、SVG 特性白名单 |
 | `include/aurora/widget/icon_widget.h` | `Icon`（第 75 个 widget）与 `IconButton`（第 76 个 widget），尺寸档位 16 / 20 / 24 / 32 dp |
 
-离线可跑的判据（值语义、注册表命中与未命中、缓存三元组、四态取色与主题取色、换肤重绘与 DisplayList 命令结构复用、明暗 golden 基线）全部在 `tests/unit/utest_icon.cpp` 与 `tests/integration/itest_icon_theme.cpp` 里，**不在本文档重复**。
+离线可跑的判据（值语义、注册表命中与未命中、解析缓存命中与未命中、矢量直绘覆盖与着色、四态取色与主题取色、换肤重绘与 DisplayList 命令结构复用、明暗 golden 基线）全部在 `tests/unit/utest_icon.cpp` 与 `tests/integration/itest_icon_theme.cpp` 里，**不在本文档重复**。
 
 ### 1.2 执行载体
 

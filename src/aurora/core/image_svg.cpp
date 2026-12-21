@@ -13,6 +13,7 @@
 //
 // 设计：点内测试 + 边缘像素超采样（内部/外部像素只付探针成本），零三方依赖，与 stb_image 同风格。
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -28,9 +29,7 @@
 #include "aurora/core/result.h"
 
 namespace aurora::detail {
-
 namespace {
-
 /// @brief 角度 → 弧度换算常数；`std::numbers` 的单一来源。
 constexpr float AURORA_SVG_DEG_TO_RAD = std::numbers::pi_v<float> / 180.0F;
 /// @brief 一整圈弧度（椭圆采样用）。
@@ -42,7 +41,7 @@ constexpr int AURORA_SVG_MAX_SEGMENTS = 128;
 
 struct SvgColor {
     std::uint8_t r = 0, g = 0, b = 0, a = 255;
-    bool none = true;  ///< fill="none" 或缺省
+    bool none = true; ///< fill="none" 或缺省
 };
 
 /// @brief 将十六进制字符转为 0-15 的整数（非法字符返回 0）。
@@ -95,7 +94,7 @@ auto apply_named_color(SvgColor &c, const std::string &s) -> void {
         c.b = 128;
         c.none = false;
     } else {
-        c.none = true;  // 未知色名视为 none（降级）
+        c.none = true; // 未知色名视为 none（降级）
     }
 }
 
@@ -161,21 +160,22 @@ auto apply_named_color(SvgColor &c, const std::string &s) -> void {
 struct Shape {
     /// @brief Polyline 与 Polygon 的差别只在**描边**是否闭合；填充按 SVG 规范一律按闭合区域算。
     enum class Kind : std::uint8_t { Rect, Circle, Ellipse, Line, Polygon, Polyline } kind = Kind::Rect;
-    float x = 0;  // rect
+
+    float x = 0; // rect
     float y = 0;
     float w = 0;
     float h = 0;
-    float rx = 0;  // rect 圆角横半径（解析期已做 rx/ry 互补）
-    float cx = 0;  // circle/ellipse
+    float rx = 0; // rect 圆角横半径（解析期已做 rx/ry 互补）
+    float cx = 0; // circle/ellipse
     float cy = 0;
     float r = 0;
-    float ry = 0;  // ellipse 纵半径 / rect 圆角纵半径
-    float x1 = 0;  // line
+    float ry = 0; // ellipse 纵半径 / rect 圆角纵半径
+    float x1 = 0; // line
     float y1 = 0;
     float x2 = 0;
     float y2 = 0;
     float sw = 1;
-    std::vector<float> pts;  // polygon 顶点（x,y 交替）
+    std::vector<float> pts; // polygon 顶点（x,y 交替）
     SvgColor fill;
     SvgColor stroke;
 };
@@ -276,7 +276,7 @@ struct Shape {
             if (n < 2) {
                 return false;
             }
-            const std::size_t edges = s.kind == Shape::Kind::Polygon ? n : n - 1;  // polyline 不收口
+            const std::size_t edges = s.kind == Shape::Kind::Polygon ? n : n - 1; // polyline 不收口
             for (std::size_t i = 0; i < edges; ++i) {
                 const std::size_t j = (i + 1) % n;
                 if (distance_to_segment(px, py, s.pts.at(i * 2), s.pts.at((i * 2) + 1), s.pts.at(j * 2),
@@ -287,7 +287,7 @@ struct Shape {
             return false;
         }
         case Shape::Kind::Rect: {
-            const float inward = std::min({px - s.x, s.x + s.w - px, py - s.y, s.y + s.h - py});  // 内为正、外为负
+            const float inward = std::min({px - s.x, s.x + s.w - px, py - s.y, s.y + s.h - py}); // 内为正、外为负
             return std::abs(inward) <= half;
         }
         case Shape::Kind::Circle:
@@ -410,9 +410,9 @@ struct Matrix {
 
 /// @brief 分组继承的呈现属性（`<g>` 上的 fill / stroke / stroke-width）。
 struct Style {
-    std::optional<SvgColor> fill;  ///< 已表态的填充色（含显式 none）
-    std::optional<SvgColor> stroke;  ///< 已表态的描边色（含显式 none）
-    std::optional<float> stroke_width;  ///< 已表态的描边宽度
+    std::optional<SvgColor> fill; ///< 已表态的填充色（含显式 none）
+    std::optional<SvgColor> stroke; ///< 已表态的描边色（含显式 none）
+    std::optional<float> stroke_width; ///< 已表态的描边宽度
 };
 
 /// @brief 从标签读取呈现属性并覆盖到继承样式。
@@ -526,7 +526,7 @@ auto skip_separators(const std::string &s, std::size_t &i) -> void {
         i = name_end;
         skip_separators(text, i);
         if (i >= text.size() || text.at(i) != '(') {
-            break;  // 形态不合法：放弃剩余项（降级不失败）
+            break; // 形态不合法：放弃剩余项（降级不失败）
         }
         ++i;
         std::vector<float> args;
@@ -538,7 +538,7 @@ auto skip_separators(const std::string &s, std::size_t &i) -> void {
             }
             float v = 0.0F;
             if (!read_number(text, i, v)) {
-                ++i;  // 跳过无法识别的字符，避免死循环
+                ++i; // 跳过无法识别的字符，避免死循环
                 continue;
             }
             args.push_back(v);
@@ -554,7 +554,8 @@ auto skip_separators(const std::string &s, std::size_t &i) -> void {
             const float cs = std::cos(rad);
             const float sn = std::sin(rad);
             Matrix rot{.a = cs, .b = sn, .c = -sn, .d = cs};
-            if (args.size() >= 3) {  // 绕指定点旋转：T(cx,cy) * R * T(-cx,-cy)
+            if (args.size() >= 3) {
+                // 绕指定点旋转：T(cx,cy) * R * T(-cx,-cy)
                 const Matrix to{.e = args.at(1), .f = args.at(2)};
                 const Matrix back{.e = -args.at(1), .f = -args.at(2)};
                 op = matrix_mul(matrix_mul(to, rot), back);
@@ -576,8 +577,8 @@ auto skip_separators(const std::string &s, std::size_t &i) -> void {
 
 /// @brief 一条子路径：展平后的点列与闭合标记。
 struct SubPath {
-    std::vector<float> pts;  ///< x,y 交替
-    bool closed = false;  ///< Z 收口
+    std::vector<float> pts; ///< x,y 交替
+    bool closed = false; ///< Z 收口
 };
 
 /// @brief 按设备空间展平长度自适应段数：段数 ≈ 3·√extent（弦高随尺寸平方收敛），钳 [8,128]。
@@ -632,13 +633,13 @@ auto flatten_quad(SubPath &sub, float x0, float y0, float x1, float y1, float x2
 /// @param scale 设备像素 / 用户单位（段数自适应用）。
 auto flatten_arc(SubPath &sub, float x0, float y0, float rx, float ry, float rot_deg, bool large, bool sweep, float x1,
                  float y1, float scale) -> void {
-    const auto line_to_end = [&]() {
+    const auto line_to_end = [&]() -> void {
         sub.pts.push_back(x1);
         sub.pts.push_back(y1);
     };
     if ((x0 == x1 && y0 == y1) || rx == 0.0F || ry == 0.0F) {
         if (x0 != x1 || y0 != y1) {
-            line_to_end();  // 半径为 0：按 SVG 规范退化为直线
+            line_to_end(); // 半径为 0：按 SVG 规范退化为直线
         }
         return;
     }
@@ -698,7 +699,7 @@ auto flatten_arc(SubPath &sub, float x0, float y0, float rx, float ry, float rot
         sub.pts.push_back(ccx + (cs * ex) - (sn * ey));
         sub.pts.push_back(ccy + (sn * ex) + (cs * ey));
     }
-    line_to_end();  // 末点精确落终点，避免三角累积误差
+    line_to_end(); // 末点精确落终点，避免三角累积误差
 }
 
 /// @brief 解析 `d` 属性为若干子路径（M/L/H/V/C/S/Q/T/A/Z；A 为真椭圆弧展平，段数随设备尺寸自适应）。
@@ -708,12 +709,12 @@ auto flatten_arc(SubPath &sub, float x0, float y0, float rx, float ry, float rot
 [[nodiscard]] auto flatten_path(const std::string &d, float scale) -> std::vector<SubPath> {
     std::vector<SubPath> subs;
     SubPath cur;
-    std::size_t total_pts = 0;  // 已收口子路径的点数（防御上限对账用）
+    std::size_t total_pts = 0; // 已收口子路径的点数（防御上限对账用）
     float cx = 0.0F;
     float cy = 0.0F;
     float startx = 0.0F;
     float starty = 0.0F;
-    float last_ctrl_x = 0.0F;  // 上一段曲线的末控制点（S/T 反射用）
+    float last_ctrl_x = 0.0F; // 上一段曲线的末控制点（S/T 反射用）
     float last_ctrl_y = 0.0F;
     char prev_cmd = 0;
     char cmd = 0;
@@ -735,7 +736,7 @@ auto flatten_arc(SubPath &sub, float x0, float y0, float rx, float ry, float rot
     };
     while (true) {
         if ((total_pts + (cur.pts.size() / 2)) >= AURORA_MAX_PATH_POINTS) {
-            break;  // 点数防线：截断降级（SVG 属不可信输入）
+            break; // 点数防线：截断降级（SVG 属不可信输入）
         }
         skip_separators(d, i);
         if (i >= d.size()) {
@@ -780,7 +781,7 @@ auto flatten_arc(SubPath &sub, float x0, float y0, float rx, float ry, float rot
                 startx = x;
                 starty = y;
                 push(x, y);
-                cmd = (cmd == 'm') ? 'l' : 'L';  // 后续坐标对按 lineto 解释
+                cmd = (cmd == 'm') ? 'l' : 'L'; // 后续坐标对按 lineto 解释
                 prev_cmd = 'M';
                 continue;
             }
@@ -984,10 +985,10 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
                         pts.push_back(ccy + (ry * std::sin(ang)));
                     }
                 };
-                corner_pts(s.x + s.w - rx, s.y + ry, -AURORA_SVG_TAU * 0.25F);  // 右上
-                corner_pts(s.x + s.w - rx, s.y + s.h - ry, 0.0F);  // 右下
-                corner_pts(s.x + rx, s.y + s.h - ry, AURORA_SVG_TAU * 0.25F);  // 左下
-                corner_pts(s.x + rx, s.y + ry, AURORA_SVG_TAU * 0.5F);  // 左上
+                corner_pts(s.x + s.w - rx, s.y + ry, -AURORA_SVG_TAU * 0.25F); // 右上
+                corner_pts(s.x + s.w - rx, s.y + s.h - ry, 0.0F); // 右下
+                corner_pts(s.x + rx, s.y + s.h - ry, AURORA_SVG_TAU * 0.25F); // 左下
+                corner_pts(s.x + rx, s.y + ry, AURORA_SVG_TAU * 0.5F); // 左上
             } else {
                 pts = {s.x, s.y, s.x + s.w, s.y, s.x + s.w, s.y + s.h, s.x, s.y + s.h};
             }
@@ -1100,7 +1101,7 @@ auto emit_shape(Shape s, const Style &style, const Matrix &m, std::vector<Shape>
             emit_shape(std::move(p), eff, m, out, scale);
         }
     } else {
-        return out;  // 未知/不支持标签（含渐变、defs）：跳过降级
+        return out; // 未知/不支持标签（含渐变、defs）：跳过降级
     }
     return out;
 }
@@ -1197,7 +1198,7 @@ auto blend_pixel(std::vector<std::uint8_t> &px, std::size_t off, const SvgColor 
     Image img;
     img.width = out_w;
     img.height = out_h;
-    img.pixels.assign(static_cast<std::size_t>(out_w) * out_h * 4, 0);  // 透明底
+    img.pixels.assign(static_cast<std::size_t>(out_w) * out_h * 4, 0); // 透明底
     std::vector<Bounds> bounds;
     bounds.reserve(shapes.size());
     for (const Shape &s : shapes) {
@@ -1218,7 +1219,7 @@ auto blend_pixel(std::vector<std::uint8_t> &px, std::size_t off, const SvgColor 
                 const Shape &s = shapes.at(si);
                 const Bounds &b = bounds.at(si);
                 if (ux1 < b.x0 || ux0 > b.x1 || uy1 < b.y0 || uy0 > b.y1) {
-                    continue;  // 包围盒外：零采样成本
+                    continue; // 包围盒外：零采样成本
                 }
                 const bool can_fill = s.kind != Shape::Kind::Line && !s.fill.none;
                 const bool can_stroke = !s.stroke.none;
@@ -1272,32 +1273,30 @@ auto blend_pixel(std::vector<std::uint8_t> &px, std::size_t off, const SvgColor 
     }
     return img;
 }
-
-}  // namespace
+} // namespace
 
 /// @brief 单文档形状数量上限：数万形状 × 8192² 逐像素命中测试构成 CPU/内存 DoS
 /// （SVG 文件属不可信输入），超限直接拒绝解码。
 constexpr std::size_t AURORA_MAX_SVG_SHAPES = 4096;
 
-auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int target_h) -> Result<Image> {
-    const std::string doc(buf.begin(), buf.end());
+/// @brief viewBox 推导：viewBox 优先，否则 width/height 属性，缺省 64（与光栅化口径一致）。
+/// @param doc SVG 文档文本。
+/// @return 固有视口；非 SVG 文档或固有尺寸非法返回结构化错误。
+[[nodiscard]] static auto read_view_box(const std::string &doc) -> Result<std::array<float, 4>> {
     const auto svg_pos = doc.find("<svg");
     if (svg_pos == std::string::npos) {
         return make_error_raw(ErrorCode::IOParseFailed, "load_image_svg: not an SVG document (no <svg> root)");
     }
-    // 根标签属性段
     const auto svg_end = doc.find('>', svg_pos);
     const std::string root =
         doc.substr(svg_pos, svg_end == std::string::npos ? std::string::npos : svg_end - svg_pos + 1);
-
-    // 固有尺寸：viewBox 优先，否则 width/height，缺省 64
     float vb_x = 0.0F;
     float vb_y = 0.0F;
     float vb_w = 0.0F;
     float vb_h = 0.0F;
     const std::string vb = attr_of(root, "viewBox");
     if (!vb.empty()) {
-        const auto nums = parse_points(vb);  // 复用数字扫描
+        const auto nums = parse_points(vb); // 复用数字扫描
         if (nums.size() >= 4) {
             vb_x = nums.at(0);
             vb_y = nums.at(1);
@@ -1314,21 +1313,21 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
     if (vb_w <= 0.0F || vb_h <= 0.0F) {
         return make_error_raw(ErrorCode::LayoutInvalidConstraints, "load_image_svg: invalid intrinsic size");
     }
+    return std::array<float, 4>{vb_x, vb_y, vb_w, vb_h};
+}
 
-    const int out_w = target_w > 0 ? target_w : static_cast<int>(std::lround(vb_w));
-    const int out_h = target_h > 0 ? target_h : static_cast<int>(std::lround(vb_h));
-    if (out_w <= 0 || out_h <= 0 || out_w > 8192 || out_h > 8192) {
-        return make_error_raw(ErrorCode::LayoutSizeOutOfConstraints, "load_image_svg: output size out of range");
-    }
-
-    // 解析全部支持的形状标签（文档序 = 绘制序）；`<g>` 维护样式与变换的继承栈
+/// @brief 解析全部支持的形状标签（文档序 = 绘制序）；`<g>` 维护样式与变换的继承栈。
+/// @param doc SVG 文档文本。
+/// @param dev_scale 设备像素 / 用户单位（曲线/弧/折线的展平段数按此自适应）。
+/// @return 形状表；形状数超上限返回结构化错误。
+[[nodiscard]] static auto parse_shape_list(const std::string &doc, float dev_scale) -> Result<std::vector<Shape>> {
+    const auto svg_pos = doc.find("<svg");
+    const auto svg_end = doc.find('>', svg_pos);
     std::vector<Shape> shapes;
-    Style style;  // 当前分组合并样式
-    Matrix matrix;  // 当前分组复合矩阵
+    Style style; // 当前分组合并样式
+    Matrix matrix; // 当前分组复合矩阵
     std::vector<Style> style_stack;
     std::vector<Matrix> matrix_stack;
-    // 设备像素 / 用户单位：曲线/弧/折线的展平段数按此自适应（大图多段、小图少段）。
-    const float dev_scale = std::max(static_cast<float>(out_w) / vb_w, static_cast<float>(out_h) / vb_h);
     std::size_t cursor = svg_end == std::string::npos ? svg_pos : svg_end;
     while (true) {
         const auto lt = doc.find('<', cursor);
@@ -1357,7 +1356,8 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
                               (tag.at(2) == ' ' || tag.at(2) == '>' || tag.at(2) == '/');
         if (is_group) {
             const bool self_closing = tag.size() >= 2 && tag.at(tag.size() - 2) == '/';
-            if (!self_closing) {  // 自闭合 <g/> 不影响兄弟项
+            if (!self_closing) {
+                // 自闭合 <g/> 不影响兄弟项
                 style_stack.push_back(style);
                 matrix_stack.push_back(matrix);
                 style = style_of(tag, style);
@@ -1377,8 +1377,112 @@ auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int targ
             }
         }
     }
-
-    return rasterize(shapes, out_w, out_h, vb_x, vb_y, vb_w, vb_h);
+    return shapes;
 }
 
-}  // namespace aurora::detail
+/// @brief 内部形状 → 公开描述符（`SvgColor::none` 折叠为 `Color{0,0,0,0}`）。
+/// @param s 内部形状。
+/// @return 公开形状描述符。
+[[nodiscard]] static auto to_public_shape(const Shape &s) -> SvgShape {
+    const auto pub_color = [](const SvgColor &c) -> Color {
+        return c.none ? Color{0, 0, 0, 0} : Color{c.r, c.g, c.b, 255};
+    };
+    SvgShape out;
+    out.stroke_width = s.sw;
+    out.fill = pub_color(s.fill);
+    out.stroke = pub_color(s.stroke);
+    switch (s.kind) {
+        case Shape::Kind::Rect:
+            out.kind = SvgShape::Kind::Rect;
+            out.x = s.x;
+            out.y = s.y;
+            out.w = s.w;
+            out.h = s.h;
+            out.rx = s.rx;
+            out.ry = s.ry;
+            break;
+        case Shape::Kind::Circle:
+            out.kind = SvgShape::Kind::Ellipse;
+            out.cx = s.cx;
+            out.cy = s.cy;
+            out.r = s.r;
+            out.ry = s.r;
+            break;
+        case Shape::Kind::Ellipse:
+            out.kind = SvgShape::Kind::Ellipse;
+            out.cx = s.cx;
+            out.cy = s.cy;
+            out.r = s.r;
+            out.ry = s.ry;
+            break;
+        case Shape::Kind::Line:
+            out.kind = SvgShape::Kind::Line;
+            out.x1 = s.x1;
+            out.y1 = s.y1;
+            out.x2 = s.x2;
+            out.y2 = s.y2;
+            break;
+        case Shape::Kind::Polygon:
+            out.kind = SvgShape::Kind::Polygon;
+            out.closed = true;
+            out.pts = s.pts;
+            break;
+        case Shape::Kind::Polyline:
+            out.kind = SvgShape::Kind::Polygon;
+            out.closed = false;
+            out.pts = s.pts;
+            break;
+    }
+    return out;
+}
+
+auto parse_svg_shapes(const std::vector<std::uint8_t> &buf) -> Result<SvgShapeDoc> {
+    const std::string doc(buf.begin(), buf.end());
+    auto vb = read_view_box(doc);
+    if (!vb.ok()) {
+        return vb.error();
+    }
+    // 展平段数按固有尺寸自适应（dev_scale = 1）：绘制尺寸更小时段数只多不少。
+    auto shapes = parse_shape_list(doc, 1.0F);
+    if (!shapes.ok()) {
+        return shapes.error();
+    }
+    SvgShapeDoc out_doc;
+    out_doc.vb_x = vb.value().at(0);
+    out_doc.vb_y = vb.value().at(1);
+    out_doc.vb_w = vb.value().at(2);
+    out_doc.vb_h = vb.value().at(3);
+    out_doc.shapes.reserve(shapes.value().size());
+    for (const Shape &s : shapes.value()) {
+        out_doc.shapes.push_back(to_public_shape(s));
+    }
+    return out_doc;
+}
+
+auto load_image_svg(const std::vector<std::uint8_t> &buf, int target_w, int target_h) -> Result<Image> {
+    const std::string doc(buf.begin(), buf.end());
+    auto vb = read_view_box(doc);
+    if (!vb.ok()) {
+        return vb.error();
+    }
+    const float vb_x = vb.value().at(0);
+    const float vb_y = vb.value().at(1);
+    const float vb_w = vb.value().at(2);
+    const float vb_h = vb.value().at(3);
+
+    const int out_w = target_w > 0 ? target_w : static_cast<int>(std::lround(vb_w));
+    const int out_h = target_h > 0 ? target_h : static_cast<int>(std::lround(vb_h));
+    if (out_w <= 0 || out_h <= 0 || out_w > 8192 || out_h > 8192) {
+        return make_error_raw(ErrorCode::LayoutSizeOutOfConstraints, "load_image_svg: output size out of range");
+    }
+
+    // 设备像素 / 用户单位：曲线/弧/折线的展平段数按此自适应（大图多段、小图少段）。
+    const float dev_scale = std::max(static_cast<float>(out_w) / vb_w, static_cast<float>(out_h) / vb_h);
+    auto shapes = parse_shape_list(doc, dev_scale);
+    if (!shapes.ok()) {
+        return shapes.error();
+    }
+
+    return rasterize(shapes.value(), out_w, out_h, vb_x, vb_y, vb_w, vb_h);
+}
+} // namespace aurora::detail

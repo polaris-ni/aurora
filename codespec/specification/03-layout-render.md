@@ -602,6 +602,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 | `stroke_polyline(const vector<Point>&, float width, Color)` | 抗锯齿多段线（真距离场 SDF：圆角连接 + 圆帽，1px 羽化）。覆盖度按**几何一次算成**，故半透明下顶点不会二次合成串珠 |
 | `fill_sector(Point center, float outer_r, float inner_r, float a0, float a1, Color)` | 抗锯齿扇形 / 环扇（y 轴向下，弧度制；`a1 - a0 >= 2π` 视为整圆 / 整环；`inner_r <= 0` 即实心扇形） |
 | `stroke_arc(Point center, float radius, float thickness, float a0, float a1, Color)` | 弧线描边（`fill_sector` 的环带语义糖） |
+| `fill_polygon(const vector<Point>&, Color)` | 抗锯齿简单多边形填充（偶奇规则，凸 / 凹皆可；扫描线 + 逐行 8 子扫描线、行内解析覆盖）。点数 < 3 或全透明色为无操作；DisplayList 录制为 `PolygonFill`（点集经 point pool 引用） |
 | `draw_text(Rect, string, Font, Color[, TextLayoutOpts][, TextAAMode])` | 绘制文本，三个重载 |
 | `draw_text_runs(span<const render::TextRun>)` | 批量绘制同属性文本片段（详见 §8.2 的「批量入口」）；空数组即无操作 |
 | `draw_text_runs(span<const render::TextRun>, const TextLayoutOpts &)` | 同上，**整批共用一份排版 opts**（字距/词距/斜体/方向/回退链/固定格档位）；抗锯齿取进程级 `text_aa_mode()` |
@@ -782,7 +783,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 > **Headless 行为**：字体加载**不按后端分支**——`render/font_discovery` 无条件注册内置 Noto Sans（见上文「默认字体」），`HeadlessSurface` 下走同一 FreeType 栅格化路径，`draw_text` 实际写入内存帧缓冲。这正是上文「含 Headless 逐位确定」与 §10.1 像素级 golden 回归成立的前提，涉及真实字形绘制的问题在无头下同样可复现。
 
-**图标绘制通道（`icon::paint_icon_data`）**：`Icon` / `IconButton` 与需要图标前导内容的控件（`Chip` 头像槽）共用同一绘制入口（`icon/icon.h`）。字形变体按 `{族名, 码位}` 构造 `Font`、UTF-8 编码码位后走 `draw_text`，盒内垂直居中（行盒顶对齐 + 光学中心垂直补偿参数化）；SVG 变体走 `icon::SvgIconCache` 的内存字节光栅（`detail::load_image_svg`，wasm 无文件系统故**禁走**路径入口），按（FNV-1a 内容摘要、目标尺寸、着色）三元组 LRU 缓存，字节上限 4 MB 独立于 `ImageCache` 的 64 MB 预算——后者以路径字符串为键、经 `Image::load` 解码（固有尺寸），承载不了尺寸与着色维度，故独立建缓存而不合并。着色白色视为直通原色，非白则按 RGBA8 直 alpha 逐像素相乘并 `invalidate_content_hash`。白名单拒绝内嵌位图 / 外部对象 / 滤镜 / 脚本 / 样式表等内置光栅器不实现的特性（`icon-svg-unsupported`）；光栅失败不绘制、不崩溃、不产缓存条目。
+**图标绘制通道（`icon::paint_icon_data`）**：`Icon` / `IconButton` 与需要图标前导内容的控件（`Chip` 头像槽）共用同一绘制入口（`icon/icon.h`）。字形变体按 `{族名, 码位}` 构造 `Font`、UTF-8 编码码位后走 `draw_text`，盒内垂直居中（行盒顶对齐 + 光学中心垂直补偿参数化）；SVG 变体**矢量直绘**：`icon::SvgIconCache` 按 FNV-1a 内容摘要为键 LRU 缓存 `detail::parse_svg_shapes` 的解析产物 `SvgShapeDoc`（viewBox + 用户坐标形状表，字节上限 4 MB 独立于 `ImageCache` 的 64 MB 预算——后者以路径字符串为键、经 `Image::load` 解码，承载不了内容寻址维度，故独立建缓存而不合并），绘制时把 viewBox 映射到目标盒后逐形状调 `Painter` 图元（rect → `fill_rounded_rect` / `fill_rect`，ellipse → `fill_ellipse`，polygon / 展平 path → `fill_polygon`，描边走 `stroke_polyline` / `stroke_ellipse` / `draw_rounded_border`，描边宽度随映射同比缩放）。几何在设备空间解析，**不经位图重采样**——DPR 缩放与小数落点由图元抗锯齿表达，着色（白色直通原色，非白按通道乘法）作用于形状颜色而非像素，尺寸 / 着色 / DPR 与解析缓存彻底解耦。白名单拒绝内嵌位图 / 外部对象 / 滤镜 / 脚本 / 样式表等内置解析器不实现的特性（`icon-svg-unsupported`）；解析失败不绘制、不崩溃、不产缓存条目。`Image::load` / `Image::load_svg` 的 SVG **光栅化**路径（图像资产解码语义）保持独立，不经本通道。
 
 ### 8.3 Surface
 
@@ -994,7 +995,7 @@ class RhiBackend {
 
 **回放合并相邻文本命令**：兼容壳 `replay(Painter&)` 在遍历命令时把**属性完全相同**（字体、颜色、抗锯齿、字距 / 词距 / 斜体 / 方向 / 固定格档位、回退链）的连续 `DrawText` 收进定长 16 条的栈上批次，满批或遇到任何其它命令 / 层捕获区间即以一次 `Painter::draw_text_runs` 提交（仅一条文本时仍逐条交 `SoftwareRhi`）。合并只改「一次还是多次调用」，落笔原点、逐条 `box` 与发射上下文重建条件不变，故像素逐位不变；`replay(rhi::RhiBackend&)` 仍是逐条 `submit` 的通用路径，GPU 后端的命令流不受影响。
 
-**首个后端 `SoftwareRhi`**（`render/rhi/software_rhi.h`）把 23 类 `CmdKind`（含图表原语 `Polyline` / `Sector` 与 GPU 层命令三件套，见 §8.1）逐条转发回 `Painter` 的对应原语，参数逐字段与抽取前的 `replay` 一致，故 **DC 像素输出逐位不变**（重构红线，由 `utest_rhi` 的 `SoftwareRhi` 与直接绘制逐字节比对锁定）。未绑定 `Painter` 时 `submit` 为 no-op（便于测试构造空后端）；GPU 后端 `GpuGlRhi`（§8.7）实现同一接口，成为**平级第二消费者**——新增后端不改动录制侧与 `DisplayList`。
+**首个后端 `SoftwareRhi`**（`render/rhi/software_rhi.h`）把 32 类 `CmdKind`（含图表原语 `Polyline` / `Sector` / `PolygonFill`、效果命令八枚与 GPU 层命令三件套，见 §8.1 / §11.3）逐条转发回 `Painter` 的对应原语，参数逐字段与抽取前的 `replay` 一致，故 **DC 像素输出逐位不变**（重构红线，由 `utest_rhi` 的 `SoftwareRhi` 与直接绘制逐字节比对锁定）。未绑定 `Painter` 时 `submit` 为 no-op（便于测试构造空后端）；GPU 后端 `GpuGlRhi`（§8.7）实现同一接口，成为**平级第二消费者**——新增后端不改动录制侧与 `DisplayList`。
 
 **设计取舍**：接口收成**单一 `submit`**，而非把 18 个绘制原语各设一个虚函数。命令的几何 / 标量已全在 `DrawCmd` 里，单入口既让回放循环保持一行，也把「如何解释命令、如何合并成批次」留给后端——GPU 后端正靠这一点做管线切换与批处理，而 18 个平铺虚函数会强迫它在原语之间重新推断管线状态。`Painter` 侧无需任何改动。
 

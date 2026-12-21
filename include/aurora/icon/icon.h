@@ -39,13 +39,15 @@ struct GlyphIcon {
     [[nodiscard]] auto operator!=(const GlyphIcon &o) const -> bool { return !(*this == o); }
 };
 
-/// @brief SVG 矢量资产变体：由源字节定位，按目标尺寸重光栅化。
+/// @brief SVG 矢量资产变体：由源字节定位，绘制时矢量直绘（不经位图重采样）。
 ///
-/// 只走 `load_image_svg` 的内存字节入口（wasm 目标无文件系统、编解码注册表只支持固有尺寸）。
+/// 解析走 `parse_svg_shapes` 的内存字节入口并按内容摘要缓存（wasm 目标无文件系统、
+/// 编解码注册表只支持固有尺寸）；几何映射到绘制框后经 `Painter` 图元直绘，DPR 缩放
+/// 与小数落点由图元抗锯齿解析。
 /// @note Thread: thread-safe
 /// @note Side-effects: none
 struct SvgIcon {
-    std::vector<std::uint8_t> source;  ///< SVG 源字节；经内置 SVG 子集光栅器按目标尺寸光栅化。
+    std::vector<std::uint8_t> source;  ///< SVG 源字节；经内置 SVG 子集解析器按形状表直绘。
     std::string source_id;  ///< 源标识（诊断与缓存键的可读部分）；可空。
 
     /// @brief 相等比较：源标识与源字节全等。

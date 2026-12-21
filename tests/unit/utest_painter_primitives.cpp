@@ -1,7 +1,8 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/render/painter.h
-/// 测试说明: 覆盖图表控件族的三个新增矢量原语——stroke_polyline（真 SDF，圆角连接 + 圆帽，
-/// 半透明下顶点不得二次合成）、fill_sector（扇形 / 环扇，内外半径与角向四条边 AA）、stroke_arc
+/// 测试说明: 覆盖图表控件族的矢量原语——stroke_polyline（真 SDF，圆角连接 + 圆帽，
+/// 半透明下顶点不得二次合成）、fill_polygon（偶奇规则多边形填充，凹形覆盖 + 斜边 AA）、
+/// fill_sector（扇形 / 环扇，内外半径与角向四条边 AA）、stroke_arc
 /// （环带语义糖）；并验证录制 / 回放（DisplayList）一致性、裁剪与 global_alpha 生效、退化入参
 /// 无操作，以及两张原语级像素 golden 基线（painter_polyline.png / painter_sector.png，
 /// 受 AURORA_GOLDEN_DIR / MAX_DIFF / MAX_PIXELS / UPDATE_GOLDEN 控制）
@@ -136,7 +137,105 @@ AURORA_TEST_CASE(polyline_records_and_replays_identically) {
     int diff = 0;
     for (int y = 0; y < AURORA_CANVAS; ++y) {
         for (int x = 0; x < AURORA_CANVAS; ++x) {
-            if (!(direct.get_pixel(x, y) == replayed.get_pixel(x, y))) {
+            if (direct.get_pixel(x, y) != replayed.get_pixel(x, y)) {
+                ++diff;
+            }
+        }
+    }
+    AURORA_TEST_CHECK_EQ(diff, 0);
+}
+
+AURORA_TEST_CASE(polygon_fills_convex_and_concave) {
+    Painter p;
+    p.begin(AURORA_CANVAS, AURORA_CANVAS);
+    // 凹多边形（底边中央向上的楔形缺口）：(5,5)→(35,5)→(35,35)→(20,20)→(5,35)。
+    const std::vector<Point> arrow{{Point{.x = 5.0F, .y = 5.0F}, Point{.x = 35.0F, .y = 5.0F},
+                                    Point{.x = 35.0F, .y = 35.0F}, Point{.x = 20.0F, .y = 20.0F},
+                                    Point{.x = 5.0F, .y = 35.0F}}};
+    p.fill_polygon(arrow, Color::red());
+
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 20, 10), 255);  // 上部整覆盖
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 7, 30), 255);  // 左下腿内部
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 30, 30), 255);  // 右下腿内部
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 20, 28), 0);  // 楔形缺口内：不覆盖
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 38, 20), 0);  // 多边形外
+}
+
+AURORA_TEST_CASE(polygon_edge_is_antialiased) {
+    Painter p;
+    p.begin(AURORA_CANVAS, AURORA_CANVAS);
+    // 斜边三角形：斜边穿越的像素应有部分覆盖（0 < a < 255）。
+    const std::vector<Point> tri{
+        {Point{.x = 4.0F, .y = 4.0F}, Point{.x = 36.0F, .y = 4.0F}, Point{.x = 4.0F, .y = 36.0F}}};
+    p.fill_polygon(tri, Color::red());
+
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 10, 10), 255);  // 内部整覆盖
+    // 帧缓冲按不透明合成（set_pixel 恒写 alpha=255），半覆盖体现在 RGB：0 < r < 255。
+    // 斜边 x+y=40 的半覆盖带在反对角侧（如 (20,19)），对角线 (y,y) 恰好整像素跨过，
+    // 故全画布扫描而非沿对角线采样。
+    bool partial = false;
+    for (int y = 0; y < AURORA_CANVAS && !partial; ++y) {
+        for (int x = 0; x < AURORA_CANVAS && !partial; ++x) {
+            const int r = red_at(p, x, y);
+            partial = r > 0 && r < 255;
+        }
+    }
+    AURORA_TEST_CHECK_MSG(partial, "hypotenuse pixels are partially covered (anti-aliased)");
+}
+
+AURORA_TEST_CASE(polygon_respects_clip_and_alpha) {
+    Painter p;
+    p.begin(AURORA_CANVAS, AURORA_CANVAS);
+    p.push_clip(rect_at(0.0F, 0.0F, 10.0F, 40.0F));
+    p.set_alpha(0.5);
+    const std::vector<Point> square{{Point{.x = 5.0F, .y = 5.0F}, Point{.x = 35.0F, .y = 5.0F},
+                                     Point{.x = 35.0F, .y = 35.0F}, Point{.x = 5.0F, .y = 35.0F}}};
+    p.fill_polygon(square, Color::red());
+
+    const int r = red_at(p, 7, 20);  // 裁剪内：global_alpha 生效（不透明合成看 RGB）
+    AURORA_TEST_CHECK_GT(r, 0);
+    AURORA_TEST_CHECK_LT(r, 255);
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 30, 20), 0);  // 裁剪外
+}
+
+AURORA_TEST_CASE(polygon_ignores_degenerate_inputs) {
+    Painter p;
+    p.begin(AURORA_CANVAS, AURORA_CANVAS);
+    p.fill_polygon({}, Color::red());  // 空点集
+    p.fill_polygon({Point{.x = 1.0F, .y = 1.0F}, Point{.x = 2.0F, .y = 2.0F}}, Color::red());  // < 3 点
+    // 全共线（零面积）。
+    p.fill_polygon({Point{.x = 1.0F, .y = 1.0F}, Point{.x = 10.0F, .y = 10.0F}, Point{.x = 20.0F, .y = 20.0F}},
+                   Color::red());
+    p.fill_polygon({Point{.x = 5.0F, .y = 5.0F}, Point{.x = 6.0F, .y = 6.0F}, Point{.x = 7.0F, .y = 7.0F}},
+                   Color{0, 0, 0, 0});  // 全透明色
+    AURORA_TEST_CHECK_EQ(count_drawn(p), 0);
+}
+
+AURORA_TEST_CASE(polygon_records_and_replays_identically) {
+    const std::vector<Point> arrow{{Point{.x = 5.0F, .y = 5.0F}, Point{.x = 35.0F, .y = 5.0F},
+                                    Point{.x = 35.0F, .y = 35.0F}, Point{.x = 20.0F, .y = 20.0F},
+                                    Point{.x = 5.0F, .y = 35.0F}}};
+
+    Painter direct;
+    direct.begin(AURORA_CANVAS, AURORA_CANVAS);
+    direct.fill_polygon(arrow, Color::red());
+
+    DisplayList dl;
+    Painter recorded;
+    recorded.begin(AURORA_CANVAS, AURORA_CANVAS);
+    recorded.record(dl);
+    recorded.fill_polygon(arrow, Color::red());
+    recorded.stop();
+    AURORA_TEST_CHECK_GT(static_cast<int>(dl.cmd_count()), 0);
+
+    Painter replayed;
+    replayed.begin(AURORA_CANVAS, AURORA_CANVAS);
+    dl.replay(replayed);
+
+    int diff = 0;
+    for (int y = 0; y < AURORA_CANVAS; ++y) {
+        for (int x = 0; x < AURORA_CANVAS; ++x) {
+            if (direct.get_pixel(x, y) != replayed.get_pixel(x, y)) {
                 ++diff;
             }
         }

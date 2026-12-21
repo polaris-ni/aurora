@@ -386,6 +386,17 @@ class Painter {
     /// @param color 描边色。
     auto stroke_ellipse(const Rect &bounds, float thickness, Color color) -> void;
 
+    /// @brief 填充抗锯齿简单多边形（偶奇规则，凸 / 凹 / 含共线边均可）。
+    ///
+    /// 覆盖度按扫描线解析：每像素行求边与行中心的交点，交点区间内整像素、区间端点
+    /// 按分数覆盖羽化（与 `fill_ellipse` 的 SDF 覆盖同口径：`saturate` 后乘 alpha）。
+    /// 自交多边形按偶奇口径填充，不承诺非零绕组。点数 < 3、面积退化（全部共线）或
+    /// 全透明色不写像素。坐标为逻辑 dp，内部乘 `scale_` 到物理像素；尊重裁剪栈与
+    /// `global_alpha`。
+    /// @param pts 多边形顶点（逻辑 dp，按序连线；首尾自动闭合，无需重复首点）。
+    /// @param color 填充色。
+    auto fill_polygon(const std::vector<Point> &pts, Color color) -> void;
+
     /// @brief 把已渲染的离屏子树（源缓冲）按仿射矩阵合成回本缓冲。
     ///
     /// 用于修饰节点的旋转 / 缩放 / 任意仿射变换：子树先渲染到离屏 Painter，

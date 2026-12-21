@@ -179,7 +179,7 @@ struct PropCodec<IconSlot> {
     /// @param j 对象或字符串。
     /// @return 解析出的图标槽（`data` 恒空）。
     [[nodiscard]] static auto from_json(const Json &j) -> IconSlot {
-        IconSlot slot;
+        IconSlot slot{};
         if (j.is_string()) {
             slot.name = j.as_or<std::string>("");
             return slot;

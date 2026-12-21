@@ -1,8 +1,11 @@
-// ImageView 控件 demo：位图走 Image::load（内置 BMP 解码，失败降级占位）；SVG 矢量图走
-// Image::load_svg 按目标边长重光栅化（同一资产放大不失真）。
+// ImageView 控件 demo：位图走 Image::load（内置 BMP 解码，失败降级占位）；SVG 矢量图两路
+// 展示——Image::load_svg 按目标边长重光栅化（图像资产解码语义），以及 Icon 注册表 +
+// 矢量直绘通道（形状表解析缓存，不经位图重采样，DPR / 缩放天然锐利）。
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "demo_common.h"
 
@@ -44,6 +47,24 @@ auto svg_tile(const std::filesystem::path &path, int edge) -> au::Node {
     return au::Node{au::ImageView{std::move(img.value())}};
 }
 
+/// @brief 产出同一份 SVG 的矢量直绘 Icon 节点（48/96/192 三档）。
+///
+/// 与上方 `svg_tile` 的重光栅化路径对照：Icon 走 `paint_icon_data` 矢量直绘——解析产物按
+/// 内容摘要缓存一次，绘制尺寸只是 viewBox→目标盒的映射，放大 / 高 DPI 不经位图重采样。
+/// 显式白色着色为乘法直通，保留 SVG 自带的多彩色。
+/// @param doc SVG 文档字节。
+/// @return 三档 Icon 的 Row 节点。
+auto vector_paint_row(std::string_view doc) -> au::Node {
+    const std::vector<std::uint8_t> bytes{doc.begin(), doc.end()};
+    const auto make = [&] {
+        return au::Icon{au::icon::IconData::svg(bytes, "demo-photo")}.set_color(au::Color{255, 255, 255, 255});
+    };
+    au::Row row{au::Node{make().set_size(48.0F)}, au::Node{make().set_size(96.0F)}, au::Node{make().set_size(192.0F)}};
+    row.set_gap(16);
+    row.set_cross_axis_alignment(au::CrossAxisAlignment::Center);
+    return au::Node{std::move(row)};
+}
+
 }  // namespace
 
 // 入口函数允许库异常逃逸到 main（terminate 即失败路径），示例/CLI 不做
@@ -75,6 +96,9 @@ auto main() -> int {
         gap(8),
         au::Text{au::LocalizedString{"Vector: same SVG rasterized at 48 / 96 / 192 px"}},
         std::move(svg_row),
+        gap(8),
+        au::Text{au::LocalizedString{"Vector direct-paint: same SVG via Icon at 48 / 96 / 192 dp (no resampling)"}},
+        vector_paint_row(AURORA_DEMO_PHOTO_SVG),
     };
     return run_demo(Card{std::move(root)}, "ImageView · Aurora Demo", 560.0F, 600.0F);
 }

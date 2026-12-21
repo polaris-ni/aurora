@@ -55,6 +55,7 @@ enum class CmdKind : std::uint8_t {
     BorderGradient,  ///< 渐变描边：bounds 外框矩形，color = 纯色档（col_idx = 渐变档色标），flt_idx 参数数组
     Ellipse,  ///< 填充椭圆：bounds = 外接矩形
     EllipseStroke,  ///< 描边椭圆：bounds = 外接矩形，f0 = 环带宽度
+    PolygonFill,  ///< 抗锯齿多边形填充：点集经 `pt_idx` 引用 point_pool_（逻辑 dp，首尾自动闭合）
 };
 
 /// @brief 单条绘制命令。变长数据（文本 / 渐变色标 / 渐变停靠）经索引引用 DisplayList 的数据池，

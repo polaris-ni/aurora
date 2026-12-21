@@ -69,7 +69,13 @@ if (AURORA_ENABLE_IMAGE_JPEG)
     # 优化器落实该假设后，异常会绕过 decode()/encode() 的 catch 直接终止进程（Debug 的
     # /Od 侥幸可用，/O2 实锤 abort）。该 TU 单独改 /EHa（异步模型，允许异常穿越
     # extern "C" 帧，最小复现实验确认 /O2 下 catch 恢复正常）；GCC/Clang 无此假设，不动。
-    if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    # clang-cl（Clang + MSVC 前端）同样吃 /EHsc：其对 /EHc 的落实比 MSVC 激进——MSVC 下
+    # 该假设仅作用于优化器，clang-cl（实测 23.1.6）把 extern "C" 帧按 noexcept 区域处理，
+    # 异常穿越时跳过本该匹配的 catch 直接外逸（实测 5 个图像测试报 unexpected non-standard
+    # exception；最小复现：两 TU + extern "C" 中间帧，/EHsc 终止、/EHa 恢复），Debug /Od
+    # 亦不复存在侥幸。故门控取「MSVC 前端」而非仅 MSVC 编译器。
+    if (MSVC OR (CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+                 AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"))
         # 该 TU 用 /EHa 而目标 PCH 按 /EHsc 预编，二者并存会报 C4652（选项与预编译头不一致），
         # /WX 下即成 C2220；跳过本 TU 的 PCH 即可结构性消除（少一次伞头预编，单 TU 代价可忽略）。
         # 命令行提示 D9025（/EHs 被 /EHa 重写）仍会出现：/wd 只接受 C 告警号（9025 被判无效、

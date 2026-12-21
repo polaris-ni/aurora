@@ -22,6 +22,15 @@ freeze: minor-versions-are-additive
 
 ## [Unreleased]
 
+### Added
+
+- **`Painter::fill_polygon(const std::vector<Point>&, Color)`**：抗锯齿简单多边形填充公共图元（偶奇规则，凸 / 凹皆可；扫描线 + 逐行 8 子扫描线、行内解析覆盖，写口走 `set_pixel` 故吃裁剪栈与 `global_alpha`）。点数 < 3 或全透明色为无操作；DisplayList 录制为 `CmdKind::PolygonFill`（点集经 point pool 引用），`SoftwareRhi` 逐条转发，GL / wgpu 后端按耳切三角化首版降级（结构正确优先，与 `Polyline` 的 GPU 降级先例同口径）。
+- **`SvgShape` / `SvgShapeDoc` 与 `detail::parse_svg_shapes`**（`aurora/core/image.h`）：内置 SVG 子集解析产物公共描述符（viewBox + 用户坐标形状表：rect / ellipse / line / polygon 四形态，各带 fill / stroke / stroke_width）与解析入口（白名单校验 + path 展平，形状数 ≤ 4096）；`load_image_svg` 改为复用同一解析段，光栅化逐字节行为不变。
+
+### Changed
+
+- **SVG 图标改矢量直绘，消除「光栅化 → 位图重采样」链路**：`paint_icon_data` 的 SVG 分支不再按逻辑尺寸光栅成位图后交 `draw_image` 双线性放大（高 DPI 下模糊的根因），改为把 viewBox 映射到目标盒后逐形状调 `Painter` 图元直绘——几何在设备空间解析，DPR 缩放与小数落点由图元抗锯齿表达，着色（白色直通，非白按通道乘法）作用于形状颜色而非像素。`SvgIconCache` 由「内容摘要 + 尺寸 + 着色三元组 LRU 光栅缓存（`get_or_rasterize` 返回 `Result<Image>`）」改为「内容摘要键 LRU 解析缓存（`get_or_parse` 返回 `Result<SvgShapeDoc>`）」——尺寸 / 着色 / DPR 与缓存彻底解耦，单源只解析一次；删除 `SvgIconSource` 类型。白名单拒绝与「解析失败不绘制、不崩溃、不产缓存条目」口径不变；`Image::load` / `Image::load_svg` 的 SVG 光栅化路径（图像资产解码语义）不受影响。**迁移**：直接消费 `SvgIconCache::get_or_rasterize` 的外部代码改调 `get_or_parse` 并自行映射 viewBox 直绘（库内 `Icon` / `IconButton` / `Chip` 头像槽已全部走新通道）；持有 `SvgIconSource` 的代码改持原始字节 `std::vector<std::uint8_t>`。
+
 ## [1.0.0-alpha.12] - 2026-12-19
 
 > 类型：pre-release

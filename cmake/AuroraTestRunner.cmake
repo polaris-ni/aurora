@@ -99,7 +99,13 @@
         endif ()
         # SIMD 恒开：-ffp-contract=off 无条件注入，保证测试侧与库侧逐位一致的前提不随开关消失。
         if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
-            target_compile_options(${tgt} PRIVATE -ffp-contract=off)
+            if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+                # clang-cl 前端不认裸 `-ffp-contract=off`（-Werror 下直接报错），须经 `-clang:` 透传，
+                # 口径与库侧 AuroraSimd.cmake 一致。
+                target_compile_options(${tgt} PRIVATE -clang:-ffp-contract=off)
+            else ()
+                target_compile_options(${tgt} PRIVATE -ffp-contract=off)
+            endif ()
         elseif (CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
             target_compile_options(${tgt} PRIVATE /fp:precise)
         endif ()

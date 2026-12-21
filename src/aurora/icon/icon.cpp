@@ -1,6 +1,7 @@
 #include "aurora/icon/icon.h"
 
 #include <algorithm>
+#include <ranges>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -13,7 +14,6 @@
 
 namespace aurora::icon {
 namespace {
-
 /// 未命中诊断里最多回带的候选名条数：够 AI 纠偏，又不让 message 无限膨胀。
 constexpr std::size_t AURORA_ICON_MAX_CANDIDATES = 12U;
 
@@ -34,14 +34,14 @@ auto candidate_detail(std::string_view exclude) -> std::string {
     }
     std::vector<std::string> all;
     all.reserve(table.size());
-    for (const auto &entry : table) {
-        all.push_back(entry.first);
+    for (const auto &key : table | std::views::keys) {
+        all.push_back(key);
     }
-    std::sort(all.begin(), all.end());
+    std::ranges::sort(all);
     std::string out = "registered names:";
     const std::size_t n = std::min(all.size(), AURORA_ICON_MAX_CANDIDATES);
     for (std::size_t i = 0; i < n; ++i) {
-        out += " ";
+        out += ' ';
         out += all[i];
     }
     if (all.size() > n) {
@@ -50,7 +50,117 @@ auto candidate_detail(std::string_view exclude) -> std::string {
     return out;
 }
 
-}  // namespace
+/// @brief 着色乘法：对形状原生色逐通道乘 tint（白色 tint = 原色）。
+///
+/// 与旧位图路径 `apply_tint` 的像素乘法语义等价——矢量直绘只是把乘法从像素级
+/// 上移到形状颜色级。
+/// @param base 形状原生色（`a == 0` 表该层缺席，原样返回）。
+/// @param tint 生效着色。
+/// @return 乘法后的颜色。
+[[nodiscard]] auto tint_color(Color base, Color tint) -> Color {
+    if (tint == Color{255, 255, 255, 255} || base.a == 0) {
+        return base;
+    }
+    const auto mul = [](std::uint8_t b, std::uint8_t t) -> std::uint8_t {
+        return static_cast<std::uint8_t>((static_cast<int>(b) * static_cast<int>(t)) / 255);
+    };
+    return Color{mul(base.r, tint.r), mul(base.g, tint.g), mul(base.b, tint.b), mul(base.a, tint.a)};
+}
+
+/// @brief SVG 形状文档矢量直绘：viewBox → 绘制框映射后逐形状调 Painter 图元。
+///
+/// 几何在设备像素空间解析（DPR 缩放由 Painter 统一处理），小数落点由图元抗锯齿
+/// 平滑表达——不存在「光栅位图再重采样」环节。描边宽度随 x 向缩放同比（与光栅化
+/// 路径的几何同比口径一致）。
+/// @param p 绘制上下文。
+/// @param box 绘制框（viewBox 映射目标）。
+/// @param doc 解析产物（用户坐标形状表，文档序 = 绘制序）。
+/// @param tint 生效着色（白色 = 原色）。
+auto paint_svg_doc(Painter &p, const Rect &box, const SvgShapeDoc &doc, Color tint) -> void {
+    const float sx = box.size.width / doc.vb_w;
+    const float sy = box.size.height / doc.vb_h;
+    const auto mx = [&](float x) -> float { return box.origin.x + ((x - doc.vb_x) * sx); };
+    const auto my = [&](float y) -> float { return box.origin.y + ((y - doc.vb_y) * sy); };
+    for (const SvgShape &s : doc.shapes) {
+        const Color fill = tint_color(s.fill, tint);
+        const Color stroke = tint_color(s.stroke, tint);
+        const float sw = s.stroke_width * sx;
+        switch (s.kind) {
+            case SvgShape::Kind::Rect: {
+                const Rect r{.origin = Point{.x = mx(s.x), .y = my(s.y)},
+                             .size = Size{.width = s.w * sx, .height = s.h * sy}};
+                if (r.size.width <= 0.0F || r.size.height <= 0.0F) {
+                    break;
+                }
+                const bool rounded = s.rx > 0.0F && s.ry > 0.0F;
+                // 圆角半径取 x 向缩放值并钳到半宽/半高（rx≠ry 的各向异性圆角退化为单半径）。
+                const float radius = rounded ? std::min({s.rx * sx, r.size.width * 0.5F, r.size.height * 0.5F}) : 0.0F;
+                if (fill.a != 0) {
+                    if (rounded) {
+                        p.fill_rounded_rect(r, radius, fill);
+                    } else {
+                        p.fill_rect(r, fill);
+                    }
+                }
+                if (stroke.a != 0 && sw > 0.0F) {
+                    if (rounded) {
+                        p.draw_rounded_border(r, radius, sw, stroke);
+                    } else {
+                        p.stroke_polyline({Point{.x = r.origin.x, .y = r.origin.y},
+                                           Point{.x = r.origin.x + r.size.width, .y = r.origin.y},
+                                           Point{.x = r.origin.x + r.size.width, .y = r.origin.y + r.size.height},
+                                           Point{.x = r.origin.x, .y = r.origin.y + r.size.height},
+                                           Point{.x = r.origin.x, .y = r.origin.y}},
+                                          sw, stroke);
+                    }
+                }
+                break;
+            }
+            case SvgShape::Kind::Ellipse: {
+                const Rect b{.origin = Point{.x = mx(s.cx - s.r), .y = my(s.cy - s.ry)},
+                             .size = Size{.width = (s.r * 2.0F) * sx, .height = (s.ry * 2.0F) * sy}};
+                if (b.size.width <= 0.0F || b.size.height <= 0.0F) {
+                    break;
+                }
+                if (fill.a != 0) {
+                    p.fill_ellipse(b, fill);
+                }
+                if (stroke.a != 0 && sw > 0.0F) {
+                    p.stroke_ellipse(b, sw, stroke);
+                }
+                break;
+            }
+            case SvgShape::Kind::Line: {
+                if (stroke.a != 0 && sw > 0.0F) {
+                    p.stroke_polyline({Point{.x = mx(s.x1), .y = my(s.y1)}, Point{.x = mx(s.x2), .y = my(s.y2)}}, sw,
+                                      stroke);
+                }
+                break;
+            }
+            case SvgShape::Kind::Polygon: {
+                if (s.pts.size() < 6) {
+                    break; // 少于 3 顶点：无面积可填、无跨度可描
+                }
+                std::vector<Point> poly;
+                poly.reserve((s.pts.size() / 2U) + 1U);
+                for (std::size_t k = 0; k + 1 < s.pts.size(); k += 2U) {
+                    poly.push_back(Point{.x = mx(s.pts.at(k)), .y = my(s.pts.at(k + 1U))});
+                }
+                if (fill.a != 0) {
+                    p.fill_polygon(poly, fill);
+                }
+                if (stroke.a != 0 && sw > 0.0F) {
+                    if (s.closed) {
+                        poly.push_back(poly.front()); // 闭合：首点回填收口
+                    }
+                    p.stroke_polyline(poly, sw, stroke);
+                }
+                break;
+            }
+        }
+    }
+}
+} // namespace
 
 auto IconData::glyph(std::string font_family, char32_t codepoint) -> IconData {
     IconData d;
@@ -97,10 +207,10 @@ auto IconRegistry::lookup(std::string_view name) -> Result<IconData> {
 auto IconRegistry::names() -> std::vector<std::string> {
     std::vector<std::string> out;
     out.reserve(registry_table().size());
-    for (const auto &entry : registry_table()) {
-        out.push_back(entry.first);
+    for (const auto &key : registry_table() | std::views::keys) {
+        out.push_back(key);
     }
-    std::sort(out.begin(), out.end());
+    std::ranges::sort(out);
     return out;
 }
 
@@ -120,14 +230,11 @@ auto paint_icon_data(Painter &p, const Rect &box, const IconData &data, const Co
         return;
     }
     if (const auto *svg = data.as_svg()) {
-        const int dim = static_cast<int>(box.size.width);
-        const auto img = SvgIconCache::instance().get_or_rasterize(
-            SvgIconSource{.source = svg->source, .target_w = dim, .target_h = dim, .tint = color});
-        if (img.ok()) {
-            p.draw_image(img.value(), box);
+        const auto doc = SvgIconCache::get_or_parse(svg->source);
+        if (doc.ok()) {
+            paint_svg_doc(p, box, doc.value(), color);
         }
-        // 光栅失败（白名单 / 光栅器）：不绘制、不崩溃；诊断由缓存与 `validate_ui` 承担。
+        // 解析失败（白名单 / 解析器）：不绘制、不崩溃；诊断由缓存与 `validate_ui` 承担。
     }
 }
-
-}  // namespace aurora::icon
+} // namespace aurora::icon

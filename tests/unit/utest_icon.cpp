@@ -1,8 +1,9 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/icon/icon.h、include/aurora/icon/icon_svg.h、include/aurora/widget/icon_widget.h
 /// 测试说明: 覆盖 IconData 值语义（变体互斥与相等）、IconRegistry 注册/查/未命中结构化错误
-/// （含候选名回带）、SvgIconCache（光栅化、缓存命中、白名单拒绝）、Icon / IconButton 的
-/// 布局尺寸、序列化往返、语义标注接线与点击目标语义（wants_click / activate）
+/// （含候选名回带）、SvgIconCache（解析、缓存命中、白名单拒绝）、SVG 图标矢量直绘（覆盖、
+/// 着色、抗锯齿、失败不崩）、Icon / IconButton 的布局尺寸、序列化往返、语义标注接线与
+/// 点击目标语义（wants_click / activate）
 
 #include <memory>
 #include <optional>
@@ -115,28 +116,28 @@ AURORA_TEST_CASE(icon_registry_roundtrip_and_miss) {
 
 // ---- SvgIconCache ----
 
-AURORA_TEST_CASE(svg_cache_rasterize_and_hit) {
+AURORA_TEST_CASE(svg_cache_parse_and_hit) {
     auto &cache = icon::SvgIconCache::instance();
     cache.clear();
 
-    const icon::SvgIconSource req{.source = simple_svg(16), .target_w = 16, .target_h = 16};
-    const auto first = cache.get_or_rasterize(req);
+    const auto first = cache.get_or_parse(simple_svg(16));
     AURORA_TEST_CHECK_TRUE(first.ok());
-    AURORA_TEST_CHECK_EQ(first.value().width, 16);
-    AURORA_TEST_CHECK_EQ(first.value().height, 16);
-    AURORA_TEST_CHECK_EQ(first.value().pixels.size(), static_cast<std::size_t>(16) * 16U * 4U);
+    AURORA_TEST_CHECK_NEAR(first.value().vb_w, 16.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(first.value().vb_h, 16.0F, 1e-4F);
+    AURORA_TEST_CHECK_EQ(first.value().shapes.size(), static_cast<std::size_t>(1));
+    AURORA_TEST_CHECK_TRUE(first.value().shapes[0].kind == SvgShape::Kind::Rect);
+    AURORA_TEST_CHECK_EQ(first.value().shapes[0].fill, Color{255, 0, 0, 255});
     AURORA_TEST_CHECK_EQ(cache.size(), static_cast<std::size_t>(1));
 
-    // 同请求命中缓存：不再新增条目。
-    const auto second = cache.get_or_rasterize(req);
+    // 同源命中缓存：不再新增条目（矢量直绘与尺寸 / 着色解耦，键只有内容摘要）。
+    const auto second = cache.get_or_parse(simple_svg(16));
     AURORA_TEST_CHECK_TRUE(second.ok());
     AURORA_TEST_CHECK_EQ(cache.size(), static_cast<std::size_t>(1));
 
-    // 不同尺寸 = 不同缓存键。
-    const auto third =
-        cache.get_or_rasterize(icon::SvgIconSource{.source = simple_svg(16), .target_w = 32, .target_h = 32});
+    // 不同源 = 不同缓存键。
+    const auto third = cache.get_or_parse(simple_svg(32));
     AURORA_TEST_CHECK_TRUE(third.ok());
-    AURORA_TEST_CHECK_EQ(third.value().width, 32);
+    AURORA_TEST_CHECK_NEAR(third.value().vb_w, 32.0F, 1e-4F);
     AURORA_TEST_CHECK_EQ(cache.size(), static_cast<std::size_t>(2));
     cache.clear();
 }
@@ -147,13 +148,13 @@ AURORA_TEST_CASE(svg_whitelist_rejects_unsupported_features) {
 
     // 内嵌位图特性被白名单拒绝，返回 icon-svg-unsupported。
     const std::string with_image = R"(<svg xmlns="http://www.w3.org/2000/svg"><image href="x.png"/></svg>)";
-    const auto rejected = cache.get_or_rasterize(
-        icon::SvgIconSource{.source = {with_image.begin(), with_image.end()}, .target_w = 16, .target_h = 16});
+    const std::vector<std::uint8_t> with_image_bytes{with_image.begin(), with_image.end()};
+    const auto rejected = cache.get_or_parse(with_image_bytes);
     AURORA_TEST_CHECK_TRUE(!rejected.ok());
     AURORA_TEST_CHECK_TRUE(rejected.error().code_enum == ErrorCode::IconSvgUnsupported);
 
     // 空源与非法包装同样拒绝。
-    const auto empty_src = cache.get_or_rasterize(icon::SvgIconSource{.target_w = 16, .target_h = 16});
+    const auto empty_src = cache.get_or_parse({});
     AURORA_TEST_CHECK_TRUE(!empty_src.ok());
     AURORA_TEST_CHECK_TRUE(empty_src.error().code_enum == ErrorCode::IconSvgUnsupported);
 
@@ -163,6 +164,61 @@ AURORA_TEST_CASE(svg_whitelist_rejects_unsupported_features) {
     // 独立校验入口同一口径。
     const auto v = icon::validate_svg_whitelist(with_image);
     AURORA_TEST_CHECK_TRUE(!v.ok());
+}
+
+// ---- SVG 矢量直绘（不经位图重采样） ----
+
+AURORA_TEST_CASE(svg_icon_vector_paint_covers_and_tints) {
+    icon::IconRegistry::clear();
+    // 白底铺满 + path 形状（凹多边形）：两类几何都应直绘覆盖，tint 为乘法着色。
+    icon::IconRegistry::register_icon("square", icon::IconData::svg(full_white_svg(32), "square"));
+    const std::string path_svg =
+        R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#FFFFFF" d="M5 5 H27 V27 H5 Z"/></svg>)";
+    icon::IconRegistry::register_icon("via_path", icon::IconData::svg({path_svg.begin(), path_svg.end()}, "via_path"));
+
+    // rect 形状：白色底 × tint = tint 原色（中心像素）。
+    {
+        Icon ic{"square"};
+        ic.set_size(IconSize::S24).set_color(Color{10, 200, 90, 255});
+        Node root{std::make_shared<ThemeScope>(Theme::light(), std::move(ic))};
+        const Image img = render_to_image(root, 24, 24);
+        const Color px = pixel_at(img, 12, 12);
+        AURORA_TEST_CHECK_EQ(px.r, 10);
+        AURORA_TEST_CHECK_EQ(px.g, 200);
+        AURORA_TEST_CHECK_EQ(px.b, 90);
+        AURORA_TEST_CHECK_EQ(px.a, 255);
+    }
+
+    // path 展平为多边形后经 fill_polygon 直绘：中心覆盖、边缘抗锯齿（半覆盖像素存在）。
+    {
+        Icon ic{"via_path"};
+        ic.set_size(IconSize::S24).set_color(Color{255, 255, 255, 255});
+        Node root{std::make_shared<ThemeScope>(Theme::light(), std::move(ic))};
+        const Image img = render_to_image(root, 24, 24);
+        const Color center = pixel_at(img, 12, 12);
+        AURORA_TEST_CHECK_EQ(center.a, 255);  // 中心整覆盖
+        // 边界像素应有部分覆盖：5/32*24=3.75，左边缘落在像素 3 内（0.25 覆盖），
+        // 不透明合成下看 RGB（0 < r < 255）。整数对齐的几何不产生半覆盖，故取 5..27。
+        bool partial = false;
+        for (int y = 0; y < 24 && !partial; ++y) {
+            const Color e = pixel_at(img, 3, y);
+            partial = e.a != 0 && e.r > 0 && e.r < 255;
+        }
+        AURORA_TEST_CHECK_MSG(partial, "fill_polygon edge pixels are anti-aliased (partial coverage)");
+    }
+
+    // 解析失败（白名单拒绝）不绘制、不崩溃：画布保持透明。
+    {
+        const std::string bad = R"(<svg xmlns="http://www.w3.org/2000/svg"><filter id="f"/></svg>)";
+        icon::IconRegistry::register_icon("bad", icon::IconData::svg({bad.begin(), bad.end()}, "bad"));
+        Icon ic{"bad"};
+        ic.set_size(IconSize::S24);
+        Node root{std::make_shared<ThemeScope>(Theme::light(), std::move(ic))};
+        const Image img = render_to_image(root, 24, 24);
+        AURORA_TEST_CHECK_EQ(pixel_at(img, 12, 12).a, 0);
+    }
+
+    icon::IconRegistry::clear();
 }
 
 // ---- Icon 控件 ----
