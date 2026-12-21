@@ -980,6 +980,14 @@ auto X11Surface::data() const -> const std::uint8_t * {
     return nullptr;
 }
 
+auto X11Surface::framebuffer_size() const -> Size {
+    const Impl &d = *impl_;
+    if (d.painter.width() > 0 && d.painter.height() > 0) {
+        return Size{.width = static_cast<float>(d.painter.width()), .height = static_cast<float>(d.painter.height())};
+    }
+    return Size{.width = d.size.width * d.scale, .height = d.size.height * d.scale};
+}
+
 auto X11Surface::capture_window(const std::string &path) -> Result<bool> {
 #ifdef AURORA_ENABLE_DEBUG
     Impl &d = *impl_;

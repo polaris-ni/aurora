@@ -246,9 +246,12 @@ AURORA_TEST_P(RealWindowBackends, reads_back_scene_pixels) {
                          "): frame==logical*scale holds trivially and is NOT verified here; re-run on a "
                          "scaled display to validate the Win32 DPI single-source fix (08-tooling.md 8.2)");
     }
-    // ≠100% DPI：真断言。期望物理尺寸 = 逻辑 × scale（按 ±0.5px 容差吸收取整）。
-    const auto expected_w = static_cast<int>(std::lround(static_cast<double>(spec.width) * scale));
-    const auto expected_h = static_cast<int>(std::lround(static_cast<double>(spec.height) * scale));
+    // ≠100% DPI：真断言。期望物理尺寸 = 表面实际逻辑尺寸 × scale（按 ±0.5px 容差吸收取整）。
+    // 取 `surface.size()` 而非建窗请求的 spec：Wayland 整幅表面含 CSD 阴影边距（内容 + 2×margin），
+    // 与内容请求尺寸不同；契约是 framebuffer == surface.size() × scale，不是 == spec × scale。
+    const au::Size logical = session.surface().size();
+    const auto expected_w = static_cast<int>(std::lround(static_cast<double>(logical.width) * scale));
+    const auto expected_h = static_cast<int>(std::lround(static_cast<double>(logical.height) * scale));
     AURORA_TEST_CHECK_LE(std::abs(frame.width - expected_w), 1);
     AURORA_TEST_CHECK_LE(std::abs(frame.height - expected_h), 1);
     AURORA_TEST_REQUIRE_EQ(frame.pixels.size(),

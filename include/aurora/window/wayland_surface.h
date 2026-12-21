@@ -94,6 +94,11 @@ class WaylandSurface final : public Surface {
     /// Release（未开 `AURORA_ENABLE_DEBUG`）回落基类默认值 nullptr，使 `save_snapshot` 返回 disabled。
     /// @return 帧像素只读指针；无缓冲或未开 DEBUG 时 nullptr。
     [[nodiscard]] auto data() const -> const std::uint8_t * override;
+    /// @brief 帧缓冲物理像素尺寸：Wayland painter 按 DPI 物理分辨率分配（整幅表面 = 内容 + 阴影边距），
+    /// 故返回 painter 缓冲像素尺寸而非逻辑 `size()`——缩放比≠1 时二者不同，漏覆写会让
+    /// `save_snapshot` 写出的 PNG 宽高与像素数据错位、像素读回只取到缓冲左上角一块。
+    /// @return Painter 帧缓冲的物理像素尺寸；缓冲未分配时回退整幅逻辑尺寸 × scale。
+    [[nodiscard]] auto framebuffer_size() const -> Size override;
     /// @brief 整幅表面逻辑尺寸（dp）：内容（window geometry）尺寸 + 2×阴影边距；
     /// 最大化/全屏/平铺/非 CSD 态边距塌缩为 0，与内容尺寸相等。
     /// @return wl_surface buffer 对应的逻辑 Size（configure 内容尺寸经边距放大）。

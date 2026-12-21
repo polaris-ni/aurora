@@ -1823,6 +1823,16 @@ auto WaylandSurface::data() const -> const std::uint8_t * {
     return nullptr;
 }
 
+auto WaylandSurface::framebuffer_size() const -> Size {
+    const Impl &d = *impl_;
+    if (d.painter.width() > 0 && d.painter.height() > 0) {
+        return Size{.width = static_cast<float>(d.painter.width()), .height = static_cast<float>(d.painter.height())};
+    }
+    const Size logical = d.full_size();
+    const auto s = static_cast<float>(d.scale);
+    return Size{.width = logical.width * s, .height = logical.height * s};
+}
+
 auto WaylandSurface::Impl::decoration_state() const -> csd::TitleBarPaintState {
     // 装配本帧状态迁到 detail::csd_decoration.h（跨后端共用同一装配口径）；本函数只负责收集宿主侧的值。
     const int m = shadow_margin();

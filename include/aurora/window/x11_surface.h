@@ -81,6 +81,11 @@ class X11Surface final : public Surface {
     /// Release（未开 `AURORA_ENABLE_DEBUG`）回落基类默认值 nullptr，使 `save_snapshot` 返回 disabled。
     /// @return 当前帧 RGBA 像素首指针；Release 构建返回 nullptr。
     [[nodiscard]] auto data() const -> const std::uint8_t * override;
+    /// @brief 帧缓冲物理像素尺寸：X11 painter 按 DPI 物理分辨率分配（`begin` 的逻辑 dp × scale），
+    /// 故返回 painter 缓冲像素尺寸而非逻辑 `size()`——缩放比≠1 时二者不同，漏覆写会让
+    /// `save_snapshot` 写出的 PNG 宽高与像素数据错位、像素读回只取到缓冲左上角一块。
+    /// @return Painter 帧缓冲的物理像素尺寸；缓冲未分配时回退逻辑尺寸 × scale。
+    [[nodiscard]] auto framebuffer_size() const -> Size override;
     /// @brief 真实窗口截图：`XGetImage` 抓窗口 → 按 Visual 掩码提取 RGBA → `write_png`。
     /// 覆写基类默认（unsupported）；Release（未开 `AURORA_ENABLE_DEBUG`）回落 unsupported 错误。
     /// @param path 输出 PNG 文件路径。
