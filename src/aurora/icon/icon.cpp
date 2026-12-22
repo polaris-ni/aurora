@@ -139,7 +139,7 @@ auto paint_svg_doc(Painter &p, const Rect &box, const SvgShapeDoc &doc, Color ti
             }
             case SvgShape::Kind::Polygon: {
                 if (s.pts.size() < 6) {
-                    break; // 少于 3 顶点：无面积可填、无跨度可描
+                    break;  // 少于 3 顶点：无面积可填、无跨度可描
                 }
                 std::vector<Point> poly;
                 poly.reserve((s.pts.size() / 2U) + 1U);
@@ -151,7 +151,7 @@ auto paint_svg_doc(Painter &p, const Rect &box, const SvgShapeDoc &doc, Color ti
                 }
                 if (stroke.a != 0 && sw > 0.0F) {
                     if (s.closed) {
-                        poly.push_back(poly.front()); // 闭合：首点回填收口
+                        poly.push_back(poly.front());  // 闭合：首点回填收口
                     }
                     p.stroke_polyline(poly, sw, stroke);
                 }
@@ -160,7 +160,7 @@ auto paint_svg_doc(Painter &p, const Rect &box, const SvgShapeDoc &doc, Color ti
         }
     }
 }
-} // namespace
+}  // namespace
 
 auto IconData::glyph(std::string font_family, char32_t codepoint) -> IconData {
     IconData d;
@@ -237,4 +237,4 @@ auto paint_icon_data(Painter &p, const Rect &box, const IconData &data, const Co
         // 解析失败（白名单 / 解析器）：不绘制、不崩溃；诊断由缓存与 `validate_ui` 承担。
     }
 }
-} // namespace aurora::icon
+}  // namespace aurora::icon

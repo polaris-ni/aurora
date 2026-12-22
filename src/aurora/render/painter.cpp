@@ -51,7 +51,7 @@ auto floor_to_int(float x) -> int {
     const int t = static_cast<int>(x);
     return (static_cast<float>(t) > x) ? t - 1 : t;
 }
-} // namespace
+}  // namespace
 
 // SIMD 双实现：标量参考与 SIMD 路径逐位一致。
 // gamma LUT / 标量 golden 混合实现见 aurora/render/detail/gamma_lut.{h,cpp} 与 painter_simd.inl。
@@ -71,9 +71,9 @@ namespace {
 // [性能排查] 各光栅热点耗时累加器（结构/计时器/访问器见 detail/paint_timing.h）。
 // 性能排查累加器为跨函数共享的可变模块状态，设计为有意的命名空间级全局；见 paint_timing()/paint_timing_last()。
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-detail::PaintTiming g_pt; // 当前帧累加器（aurora::g_pt）
+detail::PaintTiming g_pt;  // 当前帧累加器（aurora::g_pt）
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-detail::PaintTiming g_pt_last; // 上一完成绘制帧快照
+detail::PaintTiming g_pt_last;  // 上一完成绘制帧快照
 
 // 覆盖率恒为 1 的行区间整段写入：与 set_pixel 在「无圆角裁剪、coverage == 1」下逐位一致
 // （不透明直写；半透明走与 set_pixel 同一批量混合）。row 指向该行区间首像素。
@@ -186,7 +186,7 @@ auto capsule_row_span(float ay, float dx, float dy, float len_sq, float r, float
             band_lo = std::max(band_lo, std::min(v0, v1));
             band_hi = std::min(band_hi, std::max(v0, v1));
         } else if (std::fabs(dx * wy) > lim) {
-            band_lo = k_inf; // 整行均不满足垂直距约束
+            band_lo = k_inf;  // 整行均不满足垂直距约束
             band_hi = -k_inf;
         }
         if (dx != 0.0F) {
@@ -195,7 +195,7 @@ auto capsule_row_span(float ay, float dx, float dy, float len_sq, float r, float
             band_lo = std::max(band_lo, std::min(v0, v1));
             band_hi = std::min(band_hi, std::max(v0, v1));
         } else if ((wy * dy) < 0.0F || (wy * dy) > len_sq) {
-            band_lo = k_inf; // 整行均不满足投影约束
+            band_lo = k_inf;  // 整行均不满足投影约束
             band_hi = -k_inf;
         }
         if (band_lo <= band_hi) {
@@ -208,7 +208,7 @@ auto capsule_row_span(float ay, float dx, float dy, float len_sq, float r, float
     }
     return CapsuleRowSpan{.lo = lo, .hi = hi, .valid = true};
 }
-} // namespace
+}  // namespace
 
 auto detail::paint_timing() -> detail::PaintTiming & { return g_pt; }
 auto detail::paint_timing_last() -> const detail::PaintTiming & { return g_pt_last; }
@@ -223,7 +223,7 @@ auto detail::commit_paint_frame(bool drew) -> void {
     const std::uint64_t r1 = g_pt.scroll_r_band;
     const std::uint64_t r2 = g_pt.scroll_r_reanchor;
     const std::uint64_t r3 = g_pt.scroll_r_blit;
-    g_pt = detail::PaintTiming{}; // 当前帧清零，下帧从零计
+    g_pt = detail::PaintTiming{};  // 当前帧清零，下帧从零计
     g_pt.scroll_r_whole = r0;
     g_pt.scroll_r_band = r1;
     g_pt.scroll_r_reanchor = r2;
@@ -273,7 +273,7 @@ static auto paint_timing_to_json(const detail::PaintTiming &t, double divisor) -
 // 仅供 DEBUG 排查，不用于生产。
 auto paint_primitive_timing_json(double per_frame_divisor) -> std::string {
     const std::string s = paint_timing_to_json(g_pt, per_frame_divisor);
-    g_pt = detail::PaintTiming{}; // 读取后清零
+    g_pt = detail::PaintTiming{};  // 读取后清零
     return s;
 }
 
@@ -298,7 +298,7 @@ auto Painter::rounded_full_x_range(const ClipRegion &cr, int y, float t) -> std:
     const float hw = (right - left) * 0.5F;
     const float hh = (bottom - top) * 0.5F;
     const float py = std::fabs(static_cast<float>(y) - cy) - hh + rad;
-    const float rr = rad + t; // 有效半径：AA 阈值把全覆写边界外扩 |t|
+    const float rr = rad + t;  // 有效半径：AA 阈值把全覆写边界外扩 |t|
     if (py > rr) {
         return {0, 0};
     }
@@ -378,7 +378,7 @@ auto Painter::begin_with_base(int width, int height, bool skip_clear) -> void {
     // push_clip_rounded 双压泄漏造成整窗白屏），不得跨帧扩散。
     clip_stack_.clear();
     has_rounded_clip_ = false;
-    rebuild_clip_bounds(); // 裁剪交集缓存回到画布范围
+    rebuild_clip_bounds();  // 裁剪交集缓存回到画布范围
     // gamma 表在帧起点统一就绪：逐像素原语（set_pixel / blend_subpixel）不再各自
     // 查 ready 标志，省掉每像素一次 acquire 语义的原子读 + 分支。
     init_gamma_tables();
@@ -388,7 +388,7 @@ namespace detail {
 auto FrameBaseAccess::begin(Painter &painter, int width, int height, bool skip_clear) -> void {
     painter.begin_with_base(width, height, skip_clear);
 }
-} // namespace detail
+}  // namespace detail
 
 auto Painter::width() const -> int { return width_; }
 
@@ -538,7 +538,7 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
     // 单行单阈值的 x 区间：算式与 Painter::rounded_full_x_range 逐位同式同序，几何取自预计算值。
     const auto row_range = [](const RoundedGeom &g, int y, float t) -> std::pair<int, int> {
         const float py = std::fabs(static_cast<float>(y) - g.cy) - g.hh + g.rad;
-        const float rr = g.rad + t; // 有效半径：AA 阈值把全覆写边界外扩 |t|
+        const float rr = g.rad + t;  // 有效半径：AA 阈值把全覆写边界外扩 |t|
         if (py > rr) {
             return {0, 0};
         }
@@ -564,7 +564,7 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
     std::array<RoundedInfo, static_cast<std::size_t>(rounded_stack_cap)> rounded_buf{};
     std::vector<RoundedInfo> rounded_heap;
     int rounded_n = 0;
-    const ClipRegion *rounded_clip = nullptr; // 唯一带半径的圆角裁剪（rounded_count == 1 时有效）
+    const ClipRegion *rounded_clip = nullptr;  // 唯一带半径的圆角裁剪（rounded_count == 1 时有效）
     for (const ClipRegion &cr : clip_stack_) {
         if (cr.rounded && cr.radius > 0.0F) {
             if (rounded_clip == nullptr) {
@@ -868,14 +868,14 @@ auto Painter::draw_line(Point a, Point b, float width, Color c) -> void {
             const float ex = px - (t * dx);
             const float ey = py - (t * dy);
             const float dist = std::sqrt((ex * ex) + (ey * ey));
-            const float cov = aurora::saturate(hw + 0.5F - dist); // 1px 羽化
+            const float cov = aurora::saturate(hw + 0.5F - dist);  // 1px 羽化
             if (cov <= 0.0F) {
                 return;
             }
             Color pc = c;
             // `c.a * cov ∈ [0, 255]`，`+ 0.5` 在该量级精确可表示，截断即 lround（非负域同值）。
             pc.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(c.a) * cov));
-            set_pixel(x, y, pc); // set_pixel 另行应用裁剪 coverage 与全局透明度
+            set_pixel(x, y, pc);  // set_pixel 另行应用裁剪 coverage 与全局透明度
         };
         if (core_span_ok) {
             // run_lo == run_hi == xe 表示本行无内区（或内区不足 1 列）：两侧带合并为整行。
@@ -1014,17 +1014,17 @@ auto Painter::stroke_polyline(const std::vector<Point> &pts, float width, Color 
         for (int x = x0; x < x1; ++x) {
             const float px = static_cast<float>(x) + 0.5F;
             // 到折线的最小距离：join / cap 由 min 天然融合为圆角 / 圆帽（半透明下也不会二次合成）。
-            float min_dist_sq = pad * pad; // 初值即羽化带外边界：更近者才可能产生覆盖
+            float min_dist_sq = pad * pad;  // 初值即羽化带外边界：更近者才可能产生覆盖
             for (const Segment &s : segs) {
                 if ((py < s.min_y - pad) || (py > s.max_y + pad)) {
-                    continue; // 扫描线早退：y 区间外线段不可能贡献覆盖
+                    continue;  // 扫描线早退：y 区间外线段不可能贡献覆盖
                 }
                 const float wx = px - s.ax;
                 const float wy = py - s.ay;
                 const float t = s.len_sq > 0.0F ? aurora::saturate(((wx * s.dx) + (wy * s.dy)) / s.len_sq) : 0.0F;
                 const float ex = wx - (t * s.dx);
                 const float ey = wy - (t * s.dy);
-                min_dist_sq = std::min(min_dist_sq, (ex * ex) + (ey * ey)); // 与手写分支同码（minss）
+                min_dist_sq = std::min(min_dist_sq, (ex * ex) + (ey * ey));  // 与手写分支同码（minss）
             }
             if (batch_ok && min_dist_sq <= r_core_sq) {
                 if (run_start < 0) {
@@ -1041,14 +1041,14 @@ auto Painter::stroke_polyline(const std::vector<Point> &pts, float width, Color 
             if (min_dist_sq > feather_outer_sq) {
                 continue;
             }
-            const float cov = aurora::saturate(hw + 0.5F - std::sqrt(min_dist_sq)); // 1px 羽化
+            const float cov = aurora::saturate(hw + 0.5F - std::sqrt(min_dist_sq));  // 1px 羽化
             if (cov <= 0.0F) {
                 continue;
             }
             Color pc = c;
             // `c.a * cov ∈ [0, 255]`，`+ 0.5` 在该量级精确可表示，截断即 lround（非负域同值）。
             pc.a = static_cast<std::uint8_t>(detail::round_half_up(static_cast<float>(c.a) * cov));
-            set_pixel(x, y, pc); // set_pixel 另行应用裁剪 coverage 与全局透明度
+            set_pixel(x, y, pc);  // set_pixel 另行应用裁剪 coverage 与全局透明度
         }
         if (run_start >= 0) {
             fill_opaque_row(pixels_.data(), width_, y, run_start, x1, c);
@@ -1085,7 +1085,7 @@ auto Painter::fill_sector(Point center, float outer_r, float inner_r, float a0, 
     const float cy = center.y * scale_;
     const float outer = outer_r * scale_;
     const float inner_px = inner * scale_;
-    const bool full = sweep >= two_pi - 1.0e-4F; // 角差 ≥ 2π 视为整圆 / 整环
+    const bool full = sweep >= two_pi - 1.0e-4F;  // 角差 ≥ 2π 视为整圆 / 整环
     int x0 = std::max(0, static_cast<int>(std::floor(cx - outer - 1.0F)));
     int y0 = std::max(0, static_cast<int>(std::floor(cy - outer - 1.0F)));
     int x1 = std::min(width_, static_cast<int>(std::ceil(cx + outer + 1.0F)) + 1);
@@ -1176,7 +1176,7 @@ auto Painter::fill_sector(Point center, float outer_r, float inner_r, float a0, 
             bool core = false;
             for (int si = 0; si < span_n; ++si) {
                 if (x < spans[si][0]) {
-                    break; // 两段按 x 递增排列，后续段不会命中
+                    break;  // 两段按 x 递增排列，后续段不会命中
                 }
                 if (x < spans[si][1]) {
                     core = true;
@@ -1207,7 +1207,7 @@ auto Painter::fill_sector(Point center, float outer_r, float inner_r, float a0, 
                 continue;
             }
             // 角向带符号距离（正 = 区间内）：弧长 = 半径 × 角差，与径向同为 px 单位。
-            float angular = radial; // 整圆 / 整环：无角向约束
+            float angular = radial;  // 整圆 / 整环：无角向约束
             if (!full) {
                 float t = std::atan2(py, px) - a0;
                 t = std::fmod(t, two_pi);
@@ -1286,7 +1286,7 @@ auto Painter::draw_rounded_border(const Rect &r, float radius, float thickness, 
     const float band_core = (t * 0.5F) - 0.5F;
     const bool batch_ok = !has_rounded_clip_ && global_alpha_ == 1.0 && band_core >= 0.0F;
     for (int y = y0; y < y1; ++y) {
-        const float qy = std::fabs(static_cast<float>(y) + 0.5F - cy) - (hh - rad); // 行内不变量
+        const float qy = std::fabs(static_cast<float>(y) + 0.5F - cy) - (hh - rad);  // 行内不变量
         int run_start = -1;
         for (int x = x0; x < x1; ++x) {
             if (y >= sy0 && y <= sy1 && x >= sx0 && x <= sx1) {
@@ -1294,7 +1294,7 @@ auto Painter::draw_rounded_border(const Rect &r, float radius, float thickness, 
                     fill_opaque_row(pixels_.data(), width_, y, run_start, x, c);
                     run_start = -1;
                 }
-                x = sx1; // 内部安全区：跳到右缘（循环自增后继续扫右侧边框）
+                x = sx1;  // 内部安全区：跳到右缘（循环自增后继续扫右侧边框）
                 continue;
             }
             // 圆角矩形 SDF（像素中心采样）。
@@ -1428,9 +1428,9 @@ auto ScrollShiftAccess::shift_rows(Painter &paint, float dy, int dst_y0, int dst
     int lo = std::max(dst_y0, 0);
     int hi = std::min(dst_y1, height);
     if (shift > 0) {
-        lo = std::max(lo, shift); // 源行 = 目标行 - shift，须 >= 0
+        lo = std::max(lo, shift);  // 源行 = 目标行 - shift，须 >= 0
     } else {
-        hi = std::min(hi, height - abs_shift); // 源行 = 目标行 + |shift|，须 <= height - 1
+        hi = std::min(hi, height - abs_shift);  // 源行 = 目标行 + |shift|，须 <= height - 1
     }
     if (hi <= lo) {
         return {lo, lo};
@@ -1449,7 +1449,7 @@ auto ScrollShiftAccess::shift_rows(Painter &paint, float dy, int dst_y0, int dst
     }
     return {lo, hi};
 }
-} // namespace detail
+}  // namespace detail
 
 auto Painter::draw_text(const Rect &r, const std::string &s, const Font &f, Color c) -> void {
     if (is_recording()) {
@@ -1570,11 +1570,11 @@ auto Painter::draw_image(const Image &img, const Rect &dest) -> void {
     int dx1 = static_cast<int>(std::ceil(std::min(static_cast<float>(width_), pd.origin.x + pd.size.width)));
     int dy1 = static_cast<int>(std::ceil(std::min(static_cast<float>(height_), pd.origin.y + pd.size.height)));
     if (!shrink_to_clips(dx0, dy0, dx1, dy1)) {
-        return; // 裁剪外纯白扫（set_pixel 恒丢弃），直接早退
+        return;  // 裁剪外纯白扫（set_pixel 恒丢弃），直接早退
     }
     AURORA_PROFILE_COUNT(draw_calls, 1);
     AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(std::max(0, dx1 - dx0)) *
-                         static_cast<std::uint64_t>(std::max(0, dy1 - dy0)));
+                                            static_cast<std::uint64_t>(std::max(0, dy1 - dy0)));
     const float sx = pd.size.width > 0.0F ? img.width / pd.size.width : 1.0F;
     const float sy = pd.size.height > 0.0F ? img.height / pd.size.height : 1.0F;
     const auto img_w = static_cast<std::size_t>(img.width);
@@ -1818,7 +1818,7 @@ auto sd_round_rect(float x, float y, const Rect &r, float rad) -> float {
         std::sqrt((std::max(qx, 0.0F) * std::max(qx, 0.0F)) + (std::max(qy, 0.0F) * std::max(qy, 0.0F)));
     return std::min(std::max(qx, qy), 0.0F) + outside - rad;
 }
-} // namespace
+}  // namespace
 
 auto Painter::ClipRegion::coverage(float x, float y) const -> float {
     if (!rect.contains(Point{.x = x, .y = y})) {
@@ -1829,14 +1829,14 @@ auto Painter::ClipRegion::coverage(float x, float y) const -> float {
     }
     const float d = sd_round_rect(x, y, rect, radius);
     if (!anti_alias) {
-        return d <= 0.0F ? 1.0F : 0.0F; // 硬遮罩（无羽化）
+        return d <= 0.0F ? 1.0F : 0.0F;  // 硬遮罩（无羽化）
     }
-    return std::max(0.0F, std::min(1.0F, 0.5F - d)); // 1px 抗锯齿羽化
+    return std::max(0.0F, std::min(1.0F, 0.5F - d));  // 1px 抗锯齿羽化
 }
 
 auto Painter::get_pixel(int x, int y) const -> Color {
     if (x < 0 || y < 0 || x >= width_ || y >= height_) {
-        return Color{0, 0, 0, 0}; // 越界返回透明色（而非默认 a=255 的不透明黑）
+        return Color{0, 0, 0, 0};  // 越界返回透明色（而非默认 a=255 的不透明黑）
     }
     const std::size_t i =
         ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x)) * 4U;
@@ -1885,7 +1885,7 @@ auto Painter::set_pixel(int x, int y, Color c) -> void {
         cov *= cr.coverage(static_cast<float>(x), static_cast<float>(y));
     }
     if (cov <= 0.0F) {
-        return; // 被裁剪区域外（含圆角硬边）
+        return;  // 被裁剪区域外（含圆角硬边）
     }
     c.a = static_cast<std::uint8_t>(std::max(0.0, std::min(255.0, static_cast<double>(c.a) * cov)));
     const float a = c.a / 255.0F;
@@ -1930,7 +1930,7 @@ auto Painter::blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *
     if (w <= 0 || h <= 0) {
         return;
     }
-    init_gamma_tables(); // 整块入口一次（逐像素回退亦复用同一份表）
+    init_gamma_tables();  // 整块入口一次（逐像素回退亦复用同一份表）
     const auto blend_pixel_at = [&](int row, int x) {
         const int py = y0 + row;
         const std::uint8_t *prow = src + (static_cast<std::size_t>(row) * static_cast<std::size_t>(pitch));
@@ -2008,7 +2008,7 @@ auto Painter::blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *
                 std::uint8_t *p = &pixels_[(row_base + static_cast<std::size_t>(x)) * 4U];
                 if (cr == 0 && cg == 0 && cb == 0) {
                     if (!skip_zero) {
-                        p[3] = 255; // 与逐像素路径同口径：零覆盖只可能改写 A
+                        p[3] = 255;  // 与逐像素路径同口径：零覆盖只可能改写 A
                     }
                     continue;
                 }
@@ -2038,7 +2038,7 @@ auto Painter::blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *
             const float fg = (cg / 255.0F) * cov;
             const float fb = (cb / 255.0F) * cov;
             if (skip_zero && fr <= 0.0F && fg <= 0.0F && fb <= 0.0F) {
-                continue; // 零覆盖像素跳过（等同原 blend_subpixel 的 continue）
+                continue;  // 零覆盖像素跳过（等同原 blend_subpixel 的 continue）
             }
             const std::size_t i = (row_base + static_cast<std::size_t>(x)) * 4U;
             std::uint8_t *p = &pixels_[i];
@@ -2106,7 +2106,7 @@ auto Painter::blend_color_block(int x0, int y0, const std::uint8_t *src, int w, 
     if (w <= 0 || h <= 0 || src == nullptr) {
         return;
     }
-    init_gamma_tables(); // 与覆盖度路径共用同一份表：混合统一在 sRGB 解码后的线性空间进行
+    init_gamma_tables();  // 与覆盖度路径共用同一份表：混合统一在 sRGB 解码后的线性空间进行
     for (int row = 0; row < h; ++row) {
         const int y = y0 + row;
         if (y < clip_y0_ || y > clip_y1_) {
@@ -2121,7 +2121,7 @@ auto Painter::blend_color_block(int x0, int y0, const std::uint8_t *src, int w, 
             const std::uint8_t *px = prow + (static_cast<std::size_t>(col) * 4U);
             const std::uint8_t sa = px[3];
             if (sa == 0) {
-                continue; // 预乘源：alpha 为 0 即完全透明（加速度上「整像素全零」占多数）
+                continue;  // 预乘源：alpha 为 0 即完全透明（加速度上「整像素全零」占多数）
             }
             float cov = 1.0F;
             if (has_rounded_clip_) {
@@ -2163,7 +2163,7 @@ auto GlyphBlitAccess::blend_color_block(Painter &painter, int x0, int y0, const 
                                         int pitch) -> void {
     painter.blend_color_block(x0, y0, src, w, h, pitch);
 }
-} // namespace detail
+}  // namespace detail
 
 auto Painter::set_alpha(double a) -> void {
     if (is_recording()) {
@@ -2280,7 +2280,7 @@ auto Painter::to_image() const -> Image {
     Image img;
     img.width = width_;
     img.height = height_;
-    img.pixels = pixels_; // 拷贝设备像素缓冲
+    img.pixels = pixels_;  // 拷贝设备像素缓冲
     return img;
 }
 
@@ -2291,7 +2291,7 @@ namespace {
 auto composite_one_pixel(std::uint8_t *dp, const std::uint8_t *sp) -> void {
     const std::uint8_t sa = sp[3];
     if (sa == 0) {
-        return; // 与慢路径的 c.a > 0 判据一致（全透明源不写目标）
+        return;  // 与慢路径的 c.a > 0 判据一致（全透明源不写目标）
     }
     if (sa == 255) {
         // 与 set_pixel 的不透明快路径一致：sRGB↔线性往返恒等，直接覆写。
@@ -2346,7 +2346,7 @@ auto composite_row_run(std::uint8_t *drow, const std::uint8_t *srow, int n) -> v
         composite_one_pixel(drow + (static_cast<std::size_t>(i) * 4U), srow + (static_cast<std::size_t>(i) * 4U));
     }
 }
-} // namespace
+}  // namespace
 
 auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float sscale, const Matrix2D &matrix) -> void {
     detail::PaintTimer guard{&g_pt.composite};
@@ -2474,7 +2474,7 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
         prod_x[i] = inv.m11 * xc;
         prod_y[i] = inv.m21 * xc;
     }
-    const bool inline_write = !has_rounded_clip_; // 有圆角裁剪时仍由 set_pixel 施加 SDF 覆盖度
+    const bool inline_write = !has_rounded_clip_;  // 有圆角裁剪时仍由 set_pixel 施加 SDF 覆盖度
     // `global_alpha == 1` 时 `quantize_global_alpha` 是恒等（lround(a) 夹取后仍是 a），
     // 直接取源 alpha，省掉逐像素的 float→double 提升与 lround。谓词不变量，分支可预测。
     const bool ga_one = inline_write && global_alpha_ == 1.0;
@@ -2616,7 +2616,7 @@ struct GradientSpan {
         };
     }
 };
-} // namespace
+}  // namespace
 
 auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, const std::vector<Color> &colors,
                                    const std::vector<float> &stops) -> void {
@@ -2642,11 +2642,11 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
     int x1 = static_cast<int>(std::ceil(std::min(static_cast<float>(width_), pr.origin.x + pr.size.width)));
     int y1 = static_cast<int>(std::ceil(std::min(static_cast<float>(height_), pr.origin.y + pr.size.height)));
     if (!shrink_to_clips(x0, y0, x1, y1)) {
-        return; // 裁剪外纯白扫
+        return;  // 裁剪外纯白扫
     }
     AURORA_PROFILE_COUNT(draw_calls, 1);
     AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(std::max(0, x1 - x0)) *
-                         static_cast<std::uint64_t>(std::max(0, y1 - y0)));
+                                            static_cast<std::uint64_t>(std::max(0, y1 - y0)));
 
     // 渐变方向向量（物理像素空间）
     const float sx = start.x * scale_;
@@ -2766,19 +2766,17 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
             }
         }
     }
-    const auto ga = static_cast<float>(global_alpha_); // 与 set_pixel 一致的全局透明度
+    const auto ga = static_cast<float>(global_alpha_);  // 与 set_pixel 一致的全局透明度
     // 全局透明度恰为 1 时 quantize_global_alpha(a, 1.0) 恒等于 a（lround 对整数恒等且不越界），
     // 可省掉每像素一次 std::lround；其余取值仍走唯一口径函数，逐位不变。
     const bool ga_is_one = (global_alpha_ == 1.0);
     const auto quantize_or_identity = [ga_is_one, ga](std::uint8_t a) -> int {
-        return ga_is_one
-                   ? static_cast<int>(a)
-                   : static_cast<int>(detail::quantize_global_alpha(a, static_cast<double>(ga)));
+        return ga_is_one ? static_cast<int>(a)
+                         : static_cast<int>(detail::quantize_global_alpha(a, static_cast<double>(ga)));
     };
     // 分段批量写入的字节口径与「源不透明 + 全局透明度 1」完全一致（写 RGB + A=255），
     // 只有这时才能把本段内的连续像素交给 SIMD 批量落笔；否则保持逐像素混合。
-    const bool opaque_store =
-        ga_is_one && std::ranges::all_of(gcolors, [](const Color &c) { return c.a == 255; });
+    const bool opaque_store = ga_is_one && std::ranges::all_of(gcolors, [](const Color &c) { return c.a == 255; });
     // 分段批量宽度（运行时分发级别在进程内恒定，循环外取一次；×4 让一次调用处理四组向量，
     // 摊薄分发与首尾边界校验开销）。标量构建（宽度 1）不启用批量。
     const int grad_lane_w = detail::gradient_linear_lanes_width();
@@ -2797,7 +2795,7 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
             safe_x1 = std::min(safe_x1, fx1);
         }
         if (safe_x0 >= safe_x1) {
-            safe_x0 = safe_x1 = x0; // 退化：整行走逐像素 set_pixel
+            safe_x0 = safe_x1 = x0;  // 退化：整行走逐像素 set_pixel
         }
         // AA 支持区间（同 fill_rect_slow_path）：过渡带只扫 coverage > 0 的列，
         // 区外 set_pixel 的 coverage 乘积必为 0 且不写任何字节。
@@ -2817,7 +2815,7 @@ auto Painter::draw_linear_gradient(const Rect &area, Point start, Point end, con
         // 行内全覆写区：coverage 恒为 1，直接 source-over（与 set_pixel 位级一致）
         if (safe_x0 < safe_x1) {
             float t = (((static_cast<float>(safe_x0) - sx) * dx) + ((static_cast<float>(y) - sy) * dy)) * inv_len_sq;
-            const float t_step = dx * inv_len_sq; // 沿 +x 每像素 t 增量（t 沿 x 线性）
+            const float t_step = dx * inv_len_sq;  // 沿 +x 每像素 t 增量（t 沿 x 线性）
             // 恒等色整段批量写入：alpha 判定与下方逐像素分支逐字一致。
             const auto fill_constant = [&](int xa, int xb, const Color &col) {
                 if (xb <= xa) {
@@ -2999,11 +2997,11 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
     int x1 = static_cast<int>(std::ceil(std::min(static_cast<float>(width_), pr.origin.x + pr.size.width)));
     int y1 = static_cast<int>(std::ceil(std::min(static_cast<float>(height_), pr.origin.y + pr.size.height)));
     if (!shrink_to_clips(x0, y0, x1, y1)) {
-        return; // 裁剪外纯白扫
+        return;  // 裁剪外纯白扫
     }
     AURORA_PROFILE_COUNT(draw_calls, 1);
     AURORA_PROFILE_COUNT(pixels_filled, static_cast<std::uint64_t>(std::max(0, x1 - x0)) *
-                         static_cast<std::uint64_t>(std::max(0, y1 - y0)));
+                                            static_cast<std::uint64_t>(std::max(0, y1 - y0)));
 
     const float cx = center.x * scale_;
     const float cy = center.y * scale_;
@@ -3022,7 +3020,7 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
             const int w = x1 - x0;
             const std::uint8_t g0[4] = {colors[0].r, colors[0].g, colors[0].b, 255};
             const std::uint8_t g1[4] = {colors[1].r, colors[1].g, colors[1].b, 255};
-            const float py = (static_cast<float>(y) - cy) * (static_cast<float>(y) - cy); // (y - cy)^2
+            const float py = (static_cast<float>(y) - cy) * (static_cast<float>(y) - cy);  // (y - cy)^2
             gradient_radial_fill(row, x0, w, cx, py, inv_r, g0, g1, stops[0], stops[1] - stops[0]);
         }
         return;
@@ -3082,7 +3080,7 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
         px[2] = blend_srgb_over(px[2], col.b, a);
         px[3] = 255;
     };
-    const auto ga = static_cast<float>(global_alpha_); // 与 set_pixel 一致的全局透明度
+    const auto ga = static_cast<float>(global_alpha_);  // 与 set_pixel 一致的全局透明度
 
     // 多色标分段：仅当色标已规范化（等长、非降、首标 ≤0、末标 <1 时补尾平台）时，
     // 行内全覆写区按 t 的单调段推进色标索引，省去逐像素 sample_gradient 的线性搜索。
@@ -3090,8 +3088,7 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
     // 其余形态（乱序、长度不符等）保持原逐像素采样，不改像素。
     std::vector<Color> normalized_colors;
     std::vector<float> normalized_stops;
-    if (colors.size() == stops.size() && stops.size() >= 2 && stops.front() <= 0.0F &&
-        std::ranges::is_sorted(stops)) {
+    if (colors.size() == stops.size() && stops.size() >= 2 && stops.front() <= 0.0F && std::ranges::is_sorted(stops)) {
         normalized_colors = colors;
         normalized_stops = stops;
         if (normalized_stops.back() < 1.0F) {
@@ -3106,18 +3103,16 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
     // 全覆写区按定义是「各圆角裁剪全覆写范围的交集」，其上 coverage 恒为 1，故圆角裁剪
     // 不改变这段的写出口径——守卫只由写出口径（源不透明 + 全局透明度 1）决定，不以
     // 「无圆角裁剪」代替「coverage 恒为 1」。
-    const bool span_batch =
-        radial_segmented && global_alpha_ == 1.0 &&
-        std::ranges::all_of(normalized_colors, [](const Color &c) { return c.a == 255; });
+    const bool span_batch = radial_segmented && global_alpha_ == 1.0 &&
+                            std::ranges::all_of(normalized_colors, [](const Color &c) { return c.a == 255; });
 
     // 行内全覆写区的像素写入：分段与回退两路共用，量化与混合口径逐字一致。
     // 全局透明度恰为 1 时 quantize_global_alpha(a, 1.0) 恒等于 a，跳过每像素一次 std::lround。
     const bool ga_is_one = (global_alpha_ == 1.0);
     const auto write_opaque_pixel = [&](std::uint8_t *row_ptr, int x_base, int x, const Color &c) -> void {
         std::uint8_t *p = row_ptr + (static_cast<std::size_t>(x - x_base) * 4U);
-        const int ca_c = ga_is_one
-                             ? static_cast<int>(c.a)
-                             : static_cast<int>(detail::quantize_global_alpha(c.a, static_cast<double>(ga)));
+        const int ca_c = ga_is_one ? static_cast<int>(c.a)
+                                   : static_cast<int>(detail::quantize_global_alpha(c.a, static_cast<double>(ga)));
         if (ca_c >= 255) {
             p[0] = c.r;
             p[1] = c.g;
@@ -3255,9 +3250,8 @@ auto Painter::draw_radial_gradient(const Rect &area, Point center, float radius,
                         // 从估计处按同一谓词走 1–2 步即得确切终点（每行每半边的求值从约十次 sqrt
                         // 降到两三次）；偏离超过 16 步（浮点极端，如边界几乎与扫描线相切）则回退
                         // 原二分。谓词与判据逐字相同，故终点与纯二分逐位一致。
-                        const float stop_target = increasing
-                                                      ? std::min(normalized_stops[seg + 1U], 1.0F)
-                                                      : std::max(normalized_stops[seg], 0.0F);
+                        const float stop_target = increasing ? std::min(normalized_stops[seg + 1U], 1.0F)
+                                                             : std::max(normalized_stops[seg], 0.0F);
                         const float tgt = stop_target / inv_r;
                         const float radicand = (tgt * tgt) - py2;
                         int guess = xb;
@@ -3364,7 +3358,7 @@ auto Painter::draw_shadow(const Rect &shape, float offset_x, float offset_y, flo
     int x1 = static_cast<int>(std::ceil(std::min(static_cast<float>(width_), pr.origin.x + pr.size.width)));
     int y1 = static_cast<int>(std::ceil(std::min(static_cast<float>(height_), pr.origin.y + pr.size.height)));
     if (!shrink_to_clips(x0, y0, x1, y1)) {
-        return; // 裁剪外纯白扫（blend_pixel 经 set_pixel 恒丢弃）
+        return;  // 裁剪外纯白扫（blend_pixel 经 set_pixel 恒丢弃）
     }
     init_gamma_tables();
     AURORA_PROFILE_COUNT(draw_calls, 1);
@@ -3397,8 +3391,8 @@ auto Painter::draw_shadow(const Rect &shape, float offset_x, float offset_y, flo
     const float spr_t = spr.origin.y;
     const float spr_b = spr.origin.y + spr.size.height;
     const float blur2 = blur_px * blur_px;
-    const int l_end = static_cast<int>(std::floor(spr_l)) + 1; // 左带右界（不含）
-    const int r_begin = static_cast<int>(std::floor(spr_r)) + 1; // 右带左界（含）
+    const int l_end = static_cast<int>(std::floor(spr_l)) + 1;  // 左带右界（不含）
+    const int r_begin = static_cast<int>(std::floor(spr_r)) + 1;  // 右带左界（含）
 
     const auto paint_column = [&](int x, int y, float dx, float dy) -> void {
         const float dist = std::sqrt((dx * dx) + (dy * dy));
@@ -3474,7 +3468,7 @@ auto Painter::draw_shadow(const Rect &shape, float offset_x, float offset_y, flo
         if (rem <= 0.0F) {
             continue;
         }
-        const float half = std::sqrt(rem) + 1.0F; // +1 像素余量，边界像素不被误跳
+        const float half = std::sqrt(rem) + 1.0F;  // +1 像素余量，边界像素不被误跳
         if (y_in) {
             // 内部段已由 fill_rect 覆盖，只扫左右两带（两带天然不重叠：l_end ≤ r_begin）。
             paint_span(std::max(x0, static_cast<int>(std::ceil(spr_l - half))), std::min(x1, l_end), y, dy);
@@ -3684,7 +3678,7 @@ auto Painter::mask_region(const Rect &region, ShaderMaskKind kind, float strengt
     for (int y = y0; y < y1; ++y) {
         const float fy = static_cast<float>(y - y0);
         const float dy = fy - cy;
-        const float dy2 = dy * dy; // 行内不变量
+        const float dy2 = dy * dy;  // 行内不变量
         std::uint8_t *row =
             pixels_.data() +
             (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x0)) * 4U);
@@ -3808,7 +3802,7 @@ auto sample_bilinear(const std::uint8_t *buf, int w, int h, float sx, float sy, 
         out[k] = aurora::saturate_u8(static_cast<int>((top + (ty * (bottom - top))) + 0.5F));
     }
 }
-} // namespace
+}  // namespace
 
 auto Painter::color_matrix_region(const Rect &region, const ColorMatrix &matrix, float strength) -> void {
     if (is_recording()) {
@@ -3960,7 +3954,7 @@ auto Painter::backdrop_filter_region(const Rect &region, const BackdropFilterSpe
         aurora::detail::blur_region(pixels_.data(), width_, x0, y0, rw, rh, r, blur_scratch_.data());
     }
     if (!snapshot && !adjust_on && !tint_on) {
-        return; // 矩形模糊（或空参数）：模糊内核已就地完成，无需第二遍
+        return;  // 矩形模糊（或空参数）：模糊内核已就地完成，无需第二遍
     }
     const std::size_t snap_stride = static_cast<std::size_t>(x1 - x0) * 4U;
     const bool rounded_clip = has_rounded_clip_;
@@ -4085,7 +4079,7 @@ auto Painter::refract_region(const Rect &region, const RefractionSpec &spec) -> 
             if (spec.respect_shape) {
                 cov = shape_coverage(fx, fy, pr, rad);
                 if (cov <= 0.0F) {
-                    continue; // 形状外像素不位移、不重采
+                    continue;  // 形状外像素不位移、不重采
                 }
             }
             if (rounded_clip) {
@@ -4100,7 +4094,7 @@ auto Painter::refract_region(const Rect &region, const RefractionSpec &spec) -> 
             const float dy = cy - fy;
             const float len = std::sqrt((dx * dx) + (dy * dy));
             if (len <= 0.0F) {
-                continue; // 盒心：方向无定义，位移为 0
+                continue;  // 盒心：方向无定义，位移为 0
             }
             const float ux = dx / len;
             const float uy = dy / len;
@@ -4165,7 +4159,7 @@ auto Painter::draw_shadow(const Rect &shape, const ShadowSpec &spec) -> void {
     const float rad = spec.corner_radius * scale_;
     const float blur_px = spec.blur * scale_;
     if (blur_px <= 0.0F) {
-        fill_rounded_rect(grown, spec.corner_radius, spec.color); // 硬边：无羽化带，投影即形状
+        fill_rounded_rect(grown, spec.corner_radius, spec.color);  // 硬边：无羽化带，投影即形状
         return;
     }
     init_gamma_tables();
@@ -4192,12 +4186,12 @@ auto Painter::draw_shadow(const Rect &shape, const ShadowSpec &spec) -> void {
             float factor = 0.0F;
             if (spec.inner) {
                 if (d >= 0.0F) {
-                    continue; // 内阴影只画形状边界内侧
+                    continue;  // 内阴影只画形状边界内侧
                 }
-                factor = saturate(1.0F + (d * inv_blur)); // d 为负：越深入越淡
+                factor = saturate(1.0F + (d * inv_blur));  // d 为负：越深入越淡
             } else {
                 if (d <= 0.0F) {
-                    continue; // 已由整块填充覆盖，避免二次混合
+                    continue;  // 已由整块填充覆盖，避免二次混合
                 }
                 factor = saturate(1.0F - (d * inv_blur));
             }
@@ -4316,7 +4310,7 @@ auto Painter::noise_region(const Rect &region, const NoiseSpec &spec) -> void {
     }
     const float intensity = aurora::saturate(spec.intensity);
     if (intensity <= 0.0F) {
-        return; // 强度 0：逐位不变（确定性契约的另一半是同 seed 同输出）
+        return;  // 强度 0：逐位不变（确定性契约的另一半是同 seed 同输出）
     }
     int x0 = 0;
     int y0 = 0;
@@ -4450,7 +4444,7 @@ auto Painter::stroke_ellipse(const Rect &bounds, float thickness, Color color) -
     const float cx = pr.origin.x + rx;
     const float cy = pr.origin.y + ry;
     const float t = thickness * scale_;
-    const float reach = std::max(rx, ry) + (t * 0.5F) + 1.0F; // 环带外缘（含羽化）
+    const float reach = std::max(rx, ry) + (t * 0.5F) + 1.0F;  // 环带外缘（含羽化）
     int x0 = std::max(0, static_cast<int>(std::floor(cx - reach)));
     int y0 = std::max(0, static_cast<int>(std::floor(cy - reach)));
     int x1 = std::min(width_, static_cast<int>(std::ceil(cx + reach)));
@@ -4464,7 +4458,7 @@ auto Painter::stroke_ellipse(const Rect &bounds, float thickness, Color color) -
         const float py = static_cast<float>(y) + 0.5F;
         const float ny = (py - cy) / ry;
         if (std::fabs(ny) >= 1.0F) {
-            continue; // 与圆方程无交（含 1px 羽化）的行整行跳过
+            continue;  // 与圆方程无交（含 1px 羽化）的行整行跳过
         }
         const float half = (rx * std::sqrt(1.0F - (ny * ny))) + (t * 0.5F) + 1.0F;
         const int xa = std::max(x0, static_cast<int>(std::floor(cx - half)));
@@ -4551,7 +4545,7 @@ auto Painter::fill_polygon(const std::vector<Point> &pts, Color color) -> void {
                 xs.push_back(ax + (((sy - ay) / (by - ay)) * (bx - ax)));
             }
             if (xs.size() < 2 || xs.size() % 2 != 0) {
-                continue; // 退化子扫描线（数值噪声致奇数交点）：跳过该线不贡献覆盖
+                continue;  // 退化子扫描线（数值噪声致奇数交点）：跳过该线不贡献覆盖
             }
             std::ranges::sort(xs);
             for (std::size_t xi = 0; xi + 1 < xs.size(); xi += 2) {
@@ -4588,5 +4582,5 @@ auto Painter::fill_polygon(const std::vector<Point> &pts, Color color) -> void {
         }
     }
 }
-} // namespace aurora
+}  // namespace aurora
 // NOLINTEND(*-pro-bounds-*, *-narrowing-*, *-use-auto)

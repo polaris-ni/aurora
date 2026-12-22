@@ -30,7 +30,5 @@ namespace aurora::detail {
 auto load_image_svg(const std::vector<std::uint8_t> & /*buf*/, int /*target_w*/, int /*target_h*/) -> Result<Image> {
     return stub_error();
 }
-auto parse_svg_shapes(const std::vector<std::uint8_t> & /*buf*/) -> Result<SvgShapeDoc> {
-    return stub_error();
-}
+auto parse_svg_shapes(const std::vector<std::uint8_t> & /*buf*/) -> Result<SvgShapeDoc> { return stub_error(); }
 }  // namespace aurora::detail

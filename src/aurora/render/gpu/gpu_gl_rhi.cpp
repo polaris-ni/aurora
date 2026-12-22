@@ -968,7 +968,7 @@ constexpr std::size_t AURORA_IMAGE_CACHE_CAP = 64;
 constexpr int AURORA_GLYPH_PAGE = 1024;
 constexpr int AURORA_GLYPH_PAGE_MAX = 2048;
 constexpr std::size_t AURORA_GLYPH_PAGE_CAP = 8;
-} // namespace
+}  // namespace
 
 // ---- GLFn：装载与完整性 ----
 
@@ -1141,7 +1141,7 @@ auto note_effect_cmd_skipped(CmdKind kind, const RhiCapabilities &caps, GpuGlRhi
     AURORA_LOG_WARN("gpu-gl", "effect command ", effect_cmd_name(kind),
                     " skipped: capability bit not advertised by this backend, frame output lacks it");
 }
-} // namespace
+}  // namespace
 
 // ---- Impl ----
 
@@ -1173,9 +1173,9 @@ struct GpuGlRhi::Impl {
         Pipeline pipeline = Pipeline::Solid;
         ClipState clip{};
         bool blend_off = false;
-        float border_radius = 0.0F; // Border 管线专用（其余管线恒 0）
+        float border_radius = 0.0F;  // Border 管线专用（其余管线恒 0）
         float border_width = 0.0F;
-        float shape_cx = 0.0F; // Border 管线：圆角矩形中心/半宽半高（SDF uniform 对）
+        float shape_cx = 0.0F;  // Border 管线：圆角矩形中心/半宽半高（SDF uniform 对）
         float shape_cy = 0.0F;
         float shape_hw = 0.0F;
         float shape_hh = 0.0F;
@@ -1189,7 +1189,7 @@ struct GpuGlRhi::Impl {
         GLuint_ grad_lut = 0;
         // Image 管线专用：PMA 纹理与混合模式（PMA 走 ONE/ONE_MINUS_SRC_ALPHA，变化断批）
         bool blend_pma = false;
-        bool pma_in_shader = false; // 1 = 直色纹理片元内 PMA（常驻流式通道；静态图恒 false）
+        bool pma_in_shader = false;  // 1 = 直色纹理片元内 PMA（常驻流式通道；静态图恒 false）
         GLuint_ image_tex = 0;
         // Text 管线专用：槽位所在字形图集页纹理（多页图集；跨页文本自然断批）
         GLuint_ glyph_atlas_tex = 0;
@@ -1411,7 +1411,7 @@ struct GpuGlRhi::Impl {
     GLuint_ vao = 0;
     GLuint_ vbo = 0;
     GLuint_ ibo = 0;
-    std::uint32_t ibo_quads = 0; // 索引缓冲当前覆盖的 quad 数
+    std::uint32_t ibo_quads = 0;  // 索引缓冲当前覆盖的 quad 数
     GLuint_ msaa_fbo = 0;
     GLuint_ msaa_rb = 0;
     GLuint_ resolve_fbo = 0;
@@ -1419,7 +1419,7 @@ struct GpuGlRhi::Impl {
     // 效果管线（Blur/Blend/Mask）用普通纹理 FBO：内容采样回写的 ping-pong 中转。
     GLuint_ temp_fbo = 0;
     GLuint_ temp_tex = 0;
-    bool msaa_dirty = true; // MSAA 自上次 resolve 后有新绘制（效果采样前置与 end_frame 复用）
+    bool msaa_dirty = true;  // MSAA 自上次 resolve 后有新绘制（效果采样前置与 end_frame 复用）
     std::vector<LutEntry> lut_cache;
     std::vector<ImageTexEntry> image_cache;
 
@@ -1428,15 +1428,15 @@ struct GpuGlRhi::Impl {
     // 淘汰悬垂）。glyph_page_size_ 可注入（默认 AURORA_GLYPH_PAGE；测试缩小以覆盖翻页/
     // LRU 淘汰路径）。批 key 携带槽位页纹理名——跨页文本自然断批，同页连续字形合批。
     std::unordered_map<std::uint64_t, GlyphSlotRect> glyph_slots;
-    std::vector<GlyphPage> glyph_pages; // 惰性创建；放置只走 active_glyph_page_
-    int active_glyph_page = -1; // 当前放置页下标（-1 = 无）
+    std::vector<GlyphPage> glyph_pages;  // 惰性创建；放置只走 active_glyph_page_
+    int active_glyph_page = -1;  // 当前放置页下标（-1 = 无）
     std::uint64_t glyph_lru_clock = 0;
     int glyph_page_size = AURORA_GLYPH_PAGE;
 
     // 画布
     int device_w = 0;
     int device_h = 0;
-    float scale = 1.0F; // 设备像素 / 逻辑 dp
+    float scale = 1.0F;  // 设备像素 / 逻辑 dp
 
     // 批与状态
     std::vector<Vertex> verts;
@@ -1469,7 +1469,7 @@ struct GpuGlRhi::Impl {
         // 版本门槛：核心版本 ≥ 3.3。数字解析 major.minor（兼容 "4.5.0 - build 27" /
         // "10.1 ..." 等驱动形态；非数字开头解析失败即拒绝）。
         const auto *ver =
-            reinterpret_cast<const char *>(gl.get_string(VERSION)); // NOLINT(*-pro-type-reinterpret-cast)
+            reinterpret_cast<const char *>(gl.get_string(VERSION));  // NOLINT(*-pro-type-reinterpret-cast)
         int major = 0;
         int minor = 0;
         bool parsed = false;
@@ -1508,20 +1508,20 @@ struct GpuGlRhi::Impl {
             failed = true;
             return;
         }
-        const char *frag_srcs[17] = {AURORA_GLSL_SOLID, AURORA_GLSL_BORDER, AURORA_GLSL_GRAD,
-                                     AURORA_GLSL_IMAGE, AURORA_GLSL_TEXT, AURORA_GLSL_SHADOW,
-                                     AURORA_GLSL_BLUR, AURORA_GLSL_BLEND, AURORA_GLSL_MASK,
-                                     AURORA_GLSL_COLOR_MATRIX, AURORA_GLSL_NOISE, AURORA_GLSL_BACKDROP_H,
-                                     AURORA_GLSL_BACKDROP, AURORA_GLSL_REFRACT, AURORA_GLSL_SHADOW_SDF,
-                                     AURORA_GLSL_BORDER_GRAD, AURORA_GLSL_ELLIPSE};
-        GLuint_ *progs[17] = {&program_solid, &program_border, &program_grad, &program_image,
-                              &program_text, &program_shadow, &program_blur, &program_blend,
-                              &program_mask, &program_color_matrix, &program_noise, &program_backdrop_h,
-                              &program_backdrop, &program_refract, &program_shadow_sdf, &program_border_grad,
+        const char *frag_srcs[17] = {AURORA_GLSL_SOLID,        AURORA_GLSL_BORDER,  AURORA_GLSL_GRAD,
+                                     AURORA_GLSL_IMAGE,        AURORA_GLSL_TEXT,    AURORA_GLSL_SHADOW,
+                                     AURORA_GLSL_BLUR,         AURORA_GLSL_BLEND,   AURORA_GLSL_MASK,
+                                     AURORA_GLSL_COLOR_MATRIX, AURORA_GLSL_NOISE,   AURORA_GLSL_BACKDROP_H,
+                                     AURORA_GLSL_BACKDROP,     AURORA_GLSL_REFRACT, AURORA_GLSL_SHADOW_SDF,
+                                     AURORA_GLSL_BORDER_GRAD,  AURORA_GLSL_ELLIPSE};
+        GLuint_ *progs[17] = {&program_solid,    &program_border,       &program_grad,       &program_image,
+                              &program_text,     &program_shadow,       &program_blur,       &program_blend,
+                              &program_mask,     &program_color_matrix, &program_noise,      &program_backdrop_h,
+                              &program_backdrop, &program_refract,      &program_shadow_sdf, &program_border_grad,
                               &program_ellipse};
-        const char *names[17] = {"solid", "border", "gradient", "image", "text", "shadow",
-                                 "blur", "blend", "mask", "color-matrix", "noise", "backdrop-h",
-                                 "backdrop", "refraction", "shadow-sdf", "border-grad", "ellipse"};
+        const char *names[17] = {"solid",    "border",     "gradient",   "image",        "text",   "shadow",
+                                 "blur",     "blend",      "mask",       "color-matrix", "noise",  "backdrop-h",
+                                 "backdrop", "refraction", "shadow-sdf", "border-grad",  "ellipse"};
         for (int i = 0; i < 17; ++i) {
             // 固定 17 元着色器源/句柄表，下标由 for 的常量上界约束；逐 texel 热路径不宜引入 .at() 异常路径
             // NOLINTNEXTLINE(*-bounds-constant-array-index)
@@ -1703,11 +1703,11 @@ struct GpuGlRhi::Impl {
         gl.bind_vertex_array(vao);
         gl.bind_buffer(ARRAY_BUFFER, vbo);
         gl.enable_vertex_attrib_array(0);
-        gl.vertex_attrib_pointer(0, 2, FLOAT, FALSE_, 20, reinterpret_cast<const void *>(0)); // NOLINT
+        gl.vertex_attrib_pointer(0, 2, FLOAT, FALSE_, 20, reinterpret_cast<const void *>(0));  // NOLINT
         gl.enable_vertex_attrib_array(1);
-        gl.vertex_attrib_pointer(1, 2, FLOAT, FALSE_, 20, reinterpret_cast<const void *>(8)); // NOLINT
+        gl.vertex_attrib_pointer(1, 2, FLOAT, FALSE_, 20, reinterpret_cast<const void *>(8));  // NOLINT
         gl.enable_vertex_attrib_array(2);
-        gl.vertex_attrib_pointer(2, 4, UNSIGNED_BYTE, TRUE_, 20, reinterpret_cast<const void *>(16)); // NOLINT
+        gl.vertex_attrib_pointer(2, 4, UNSIGNED_BYTE, TRUE_, 20, reinterpret_cast<const void *>(16));  // NOLINT
         gl.bind_buffer(ELEMENT_ARRAY_BUFFER, ibo);
         gl.bind_vertex_array(0);
         check_error("init-vao");
@@ -2049,9 +2049,9 @@ struct GpuGlRhi::Impl {
             } else {
                 active_glyph_page = evict_glyph_page();
             }
-            pg = &glyph_pages[static_cast<std::size_t>(active_glyph_page)]; // 重取（push 可能重分配）
+            pg = &glyph_pages[static_cast<std::size_t>(active_glyph_page)];  // 重取（push 可能重分配）
             if (w > pg->w || h > pg->h || pg->pack_x + w > pg->w) {
-                return GlyphSlotRect{}; // 换页后仍放不下（异常大字形），放弃
+                return GlyphSlotRect{};  // 换页后仍放不下（异常大字形），放弃
             }
         }
         const GlyphSlotRect slot{.tex = pg->tex,
@@ -2145,7 +2145,7 @@ struct GpuGlRhi::Impl {
         gl.viewport(0, 0, w, h);
         device_w = w;
         device_h = h;
-        msaa_dirty = true; // 尺寸变化后 resolve 内容作废
+        msaa_dirty = true;  // 尺寸变化后 resolve 内容作废
         // 逻辑画布尺寸（NDC 映射与裁剪基准）：随 scale 换算
         check_error("ensure_framebuffer");
         return !failed;
@@ -2176,7 +2176,7 @@ struct GpuGlRhi::Impl {
     struct StreamSlot {
         int width = 0;
         int height = 0;
-        std::uint64_t version = 0; // 已上传内容对应的流式版本
+        std::uint64_t version = 0;  // 已上传内容对应的流式版本
         GLuint_ tex = 0;
     };
 
@@ -2207,7 +2207,7 @@ struct GpuGlRhi::Impl {
             }
             it =
                 stream_slots.emplace(stream_key, StreamSlot{.width = width, .height = height, .version = 0, .tex = tex})
-                            .first;
+                    .first;
         } else if (it->second.width != width || it->second.height != height) {
             // 尺寸变化：先落地可能引用旧存储的待提交批，再就地重定义。
             flush_batch();
@@ -2229,9 +2229,9 @@ struct GpuGlRhi::Impl {
     struct LayerEntry {
         GLuint_ fbo = 0;
         GLuint_ tex = 0;
-        GLuint_ aux_fbo = 0; // 层内效果（Blur/Blend/Mask）的采样拷贝（惰性分配）
+        GLuint_ aux_fbo = 0;  // 层内效果（Blur/Blend/Mask）的采样拷贝（惰性分配）
         GLuint_ aux_tex = 0;
-        int width = 0; // 设备像素
+        int width = 0;  // 设备像素
         int height = 0;
     };
 
@@ -2247,9 +2247,9 @@ struct GpuGlRhi::Impl {
 
     std::unordered_map<std::uint64_t, LayerEntry> layer_cache;
     std::vector<LayerFrame> layer_stack;
-    bool layer_miss_warned = false; // DrawLayer 未命中告警只发一次
-    bool native_surface_ext = false; // 原生表面扩展探测结果（仅诊断；能力位恒 false）
-    bool native_import_warned = false; // import_native_surface 回退告警只发一次
+    bool layer_miss_warned = false;  // DrawLayer 未命中告警只发一次
+    bool native_surface_ext = false;  // 原生表面扩展探测结果（仅诊断；能力位恒 false）
+    bool native_import_warned = false;  // import_native_surface 回退告警只发一次
 
     /// @brief 建 / 调整层附件（纹理 + FBO）。NEAREST：层合成与软件位图 floor 采样同语义。
     auto create_layer_attachment(GLuint_ *fbo, GLuint_ *tex, int width, int height, const char *where) -> bool {
@@ -2283,8 +2283,8 @@ struct GpuGlRhi::Impl {
 
     /// @brief 把层当前内容拷贝到层 aux 采样纹理（层内效果读侧，避免反馈环）。
     auto copy_layer_to_aux(LayerEntry &entry) -> bool {
-        if ((entry.aux_fbo == 0) && (!create_layer_attachment(&entry.aux_fbo, &entry.aux_tex, entry.width, entry.height,
-                                                              "layer-aux"))) {
+        if ((entry.aux_fbo == 0) &&
+            (!create_layer_attachment(&entry.aux_fbo, &entry.aux_tex, entry.width, entry.height, "layer-aux"))) {
             return false;
         }
 
@@ -2353,7 +2353,7 @@ struct GpuGlRhi::Impl {
     }
 
     auto begin_batch(const BatchKey &k) -> void {
-        if (key_active && !(key == k)) { // NOLINT
+        if (key_active && !(key == k)) {  // NOLINT
             flush_batch();
         }
         key = k;
@@ -2502,7 +2502,7 @@ struct GpuGlRhi::Impl {
         stats.vertices += static_cast<std::uint32_t>(verts.size());
         verts.clear();
         if (layer_stack.empty()) {
-            msaa_dirty = true; // 主目标内容已变：效果采样前置与后续 resolve 需刷新（层重定向不触及 MSAA）
+            msaa_dirty = true;  // 主目标内容已变：效果采样前置与后续 resolve 需刷新（层重定向不触及 MSAA）
         }
         check_error("flush");
     }
@@ -2593,7 +2593,7 @@ struct GpuGlRhi::Impl {
                 // 语义：区域归零（RGBA 全零，不走混合、不受裁剪/alpha 影响）——镜像 Painter::clear_rect。
                 BatchKey k{};
                 k.pipeline = Pipeline::Solid;
-                k.clip = ClipState{}; // 明确关闭裁剪
+                k.clip = ClipState{};  // 明确关闭裁剪
                 k.blend_off = true;
                 begin_batch(k);
                 push_quad(cmd.bounds.origin.x, cmd.bounds.origin.y, cmd.bounds.origin.x + cmd.bounds.size.width,
@@ -2714,10 +2714,10 @@ struct GpuGlRhi::Impl {
                     const Point &a = pts[i];
                     const Point &b = pts[(i + 1U) % n];
                     area2 += (static_cast<double>(a.x) * static_cast<double>(b.y)) -
-                        (static_cast<double>(b.x) * static_cast<double>(a.y));
+                             (static_cast<double>(b.x) * static_cast<double>(a.y));
                 }
                 if (std::fabs(area2) < 1e-12) {
-                    break; // 面积退化（共线）：无可见像素
+                    break;  // 面积退化（共线）：无可见像素
                 }
                 const double orient = area2 > 0.0 ? 1.0 : -1.0;
                 std::vector<std::size_t> ring(n);
@@ -2742,10 +2742,10 @@ struct GpuGlRhi::Impl {
                     const double d3 = cross(ci, ai, pi);
                     const bool has_neg = (d1 < 0.0) || (d2 < 0.0) || (d3 < 0.0);
                     const bool has_pos = (d1 > 0.0) || (d2 > 0.0) || (d3 > 0.0);
-                    return !(has_neg && has_pos); // 含边界：保守剔除，宁可少一个耳也不翻转覆盖
+                    return !(has_neg && has_pos);  // 含边界：保守剔除，宁可少一个耳也不翻转覆盖
                 };
                 std::size_t guard = 0;
-                const std::size_t guard_max = (n * n) + n; // 防死循环上限：逐耳最多失败 n 轮
+                const std::size_t guard_max = (n * n) + n;  // 防死循环上限：逐耳最多失败 n 轮
                 while (ring.size() > 3 && guard++ < guard_max) {
                     bool clipped = false;
                     const std::size_t m = ring.size();
@@ -2754,7 +2754,7 @@ struct GpuGlRhi::Impl {
                         const std::size_t bi = ring[(e + 1U) % m];
                         const std::size_t ci = ring[(e + 2U) % m];
                         if ((cross(ai, bi, ci) * orient) <= 0.0) {
-                            continue; // 凹角或共线：不是耳
+                            continue;  // 凹角或共线：不是耳
                         }
                         bool contains = false;
                         for (std::size_t q = 0; q < m; ++q) {
@@ -2776,7 +2776,7 @@ struct GpuGlRhi::Impl {
                         break;
                     }
                     if (!clipped) {
-                        break; // 剩余环切不动（数值退化）：丢弃残余，避免错覆盖
+                        break;  // 剩余环切不动（数值退化）：丢弃残余，避免错覆盖
                     }
                 }
                 if (ring.size() == 3) {
@@ -2803,7 +2803,7 @@ struct GpuGlRhi::Impl {
                 const Color c = bake_alpha(cmd.color, alpha);
                 // 首版降级：把（环）扇按角度细分为梯形 quad，以弦逼近弧（无 SDF 羽化）。
                 // 与软件 SDF 不逐位一致，同 Polyline 归后续容差 golden 阶梯。
-                constexpr float step = 0.12F; // 每段弧度（≈6.9°），弦误差 < 外径的 0.1%
+                constexpr float step = 0.12F;  // 每段弧度（≈6.9°），弦误差 < 外径的 0.1%
                 const int slices = std::clamp(static_cast<int>(std::ceil(sweep / step)), 8, 256);
                 for (int i = 0; i < slices; ++i) {
                     const float t0 = cmd.f2 + ((sweep * static_cast<float>(i)) / static_cast<float>(slices));
@@ -2949,13 +2949,13 @@ struct GpuGlRhi::Impl {
                 gl.viewport(0, 0, lw, lh);
                 gl.clear_color(0.0F, 0.0F, 0.0F, 0.0F);
                 gl.clear(COLOR_BUFFER_BIT);
-                clip_stack.clear(); // 层局部坐标：外部裁剪不带入（合成时经 DrawLayer 批裁剪）
+                clip_stack.clear();  // 层局部坐标：外部裁剪不带入（合成时经 DrawLayer 批裁剪）
                 break;
             }
             case CmdKind::EndLayer: {
                 // 层内容落盘，恢复重定向前的目标与状态（裁剪栈 / alpha）。
                 if (layer_stack.empty()) {
-                    break; // 防御：不配对的 EndLayer
+                    break;  // 防御：不配对的 EndLayer
                 }
                 flush_batch();
                 const LayerFrame frame = std::move(layer_stack.back());
@@ -2989,8 +2989,8 @@ struct GpuGlRhi::Impl {
                 BatchKey k{};
                 k.pipeline = Pipeline::Image;
                 k.clip = effective_clip();
-                k.nearest_filter = true; // 与软件位图 floor 采样同语义
-                k.image_tex = entry.tex; // 层纹理为画布同构直色内容：非 PMA 混合
+                k.nearest_filter = true;  // 与软件位图 floor 采样同语义
+                k.image_tex = entry.tex;  // 层纹理为画布同构直色内容：非 PMA 混合
                 begin_batch(k);
                 // 仿射矩阵直烘进四角顶点（与 Composite 同构）；uv = 层逻辑角点归一化。
                 const Point c0 = mat.apply_to_point(Point{.x = 0.0F, .y = 0.0F});
@@ -3047,7 +3047,7 @@ struct GpuGlRhi::Impl {
                             alpha_entry.buf.resize(static_cast<std::size_t>(entry.width) *
                                                    static_cast<std::size_t>(entry.rows));
                             for (std::size_t i = 0; i < alpha_entry.buf.size(); ++i) {
-                                alpha_entry.buf[i] = entry.buf[(i * 4U) + 3U]; // B,G,R,A → alpha
+                                alpha_entry.buf[i] = entry.buf[(i * 4U) + 3U];  // B,G,R,A → alpha
                             }
                             slot_entry = &alpha_entry;
                         }
@@ -3059,7 +3059,7 @@ struct GpuGlRhi::Impl {
                         BatchKey k{};
                         k.pipeline = Pipeline::Text;
                         k.clip = clip;
-                        k.glyph_atlas_tex = slot.tex; // 槽位所在页纹理（跨页文本自然断批）
+                        k.glyph_atlas_tex = slot.tex;  // 槽位所在页纹理（跨页文本自然断批）
                         begin_batch(k);
                         // 顶点坐标：物理像素 → 逻辑 dp（NDC 映射基准）；uv = 槽位预归一化矩形。
                         const float inv_s = 1.0F / scale;
@@ -3069,7 +3069,7 @@ struct GpuGlRhi::Impl {
                                      y0 + (static_cast<float>(slot.h) * inv_s), slot.u0, slot.v0, slot.u1, slot.v1,
                                      bake_alpha(cmd.color, alpha));
                     });
-                (void)ok; // 无字体面（引擎恒有内置字体，理论不触发）：GPU 路径无位图兜底，跳过
+                (void)ok;  // 无字体面（引擎恒有内置字体，理论不触发）：GPU 路径无位图兜底，跳过
                 break;
             }
             case CmdKind::DrawImage: {
@@ -3093,7 +3093,7 @@ struct GpuGlRhi::Impl {
                         break;
                     }
                     if (slot->version != img.stream_version) {
-                        flush_batch(); // 版本重定义前落地可能引用旧内容的待提交批
+                        flush_batch();  // 版本重定义前落地可能引用旧内容的待提交批
                         gl.bind_texture(TEXTURE_2D, slot->tex);
                         gl.pixel_store_i(UNPACK_ALIGNMENT, 1);
                         gl.tex_sub_image_2d(TEXTURE_2D, 0, 0, 0, img.width, img.height, RGBA, UNSIGNED_BYTE,
@@ -3107,8 +3107,8 @@ struct GpuGlRhi::Impl {
                     BatchKey k{};
                     k.pipeline = Pipeline::Image;
                     k.clip = effective_clip();
-                    k.blend_pma = true; // 片元一乘 PMA → 输出 PMA 语义，混合同静态图
-                    k.pma_in_shader = true; // 直色纹理：PMA 下沉到片元（上传期无 CPU 预乘）
+                    k.blend_pma = true;  // 片元一乘 PMA → 输出 PMA 语义，混合同静态图
+                    k.pma_in_shader = true;  // 直色纹理：PMA 下沉到片元（上传期无 CPU 预乘）
                     k.image_tex = slot->tex;
                     begin_batch(k);
                     push_quad(cmd.bounds.origin.x, cmd.bounds.origin.y, cmd.bounds.origin.x + cmd.bounds.size.width,
@@ -4008,7 +4008,7 @@ auto GpuGlRhi::begin_frame(int device_width, int device_height, float scale) -> 
     impl_->gl.bind_framebuffer(FRAMEBUFFER, impl_->msaa_fbo);
     impl_->gl.clear_color(0.0F, 0.0F, 0.0F, 0.0F);
     impl_->gl.clear(COLOR_BUFFER_BIT);
-    impl_->msaa_dirty = true; // 清屏使上一帧 resolve 内容作废：效果采样必须重新 resolve
+    impl_->msaa_dirty = true;  // 清屏使上一帧 resolve 内容作废：效果采样必须重新 resolve
     impl_->stats = FrameStats{};
     impl_->clip_stack.clear();
     impl_->alpha = 1.0;
@@ -4079,13 +4079,12 @@ auto GpuGlRhi::capabilities() const -> RhiCapabilities {
     // GL 3.3 core：GPU 实路径；原生表面导入不实现（扩展探测仅启动期诊断，见 init）；
     // 无 compute（GL 3.3 无 compute shader）。颜色矩阵、噪声、背景滤镜与折射均由专用
     // 片元 pass 兑现（见 translate）。
-    return impl_ != nullptr && !impl_->failed
-               ? RhiCapabilities{.gpu = true,
-                                 .backdrop_filter = true,
-                                 .refraction = true,
-                                 .color_matrix = true,
-                                 .noise = true}
-               : RhiCapabilities{};
+    return impl_ != nullptr && !impl_->failed ? RhiCapabilities{.gpu = true,
+                                                                .backdrop_filter = true,
+                                                                .refraction = true,
+                                                                .color_matrix = true,
+                                                                .noise = true}
+                                              : RhiCapabilities{};
 }
 
 auto GpuGlRhi::acquire_stream_image(std::uint64_t key, int width, int height) -> StreamImageId {
@@ -4108,9 +4107,9 @@ auto GpuGlRhi::update_stream_image(StreamImageId id, const std::uint8_t *pixels,
         }
         const auto &slot = val;
         if (x < 0 || y < 0 || x + w > slot.width || y + h > slot.height) {
-            return; // 脏矩形越界：按契约忽略（界内性由调用方保证）
+            return;  // 脏矩形越界：按契约忽略（界内性由调用方保证）
         }
-        impl_->flush_batch(); // 上传改绑纹理状态：先落地可能引用该槽的待提交批
+        impl_->flush_batch();  // 上传改绑纹理状态：先落地可能引用该槽的待提交批
         impl_->gl.bind_texture(TEXTURE_2D, slot.tex);
         impl_->gl.pixel_store_i(UNPACK_ALIGNMENT, 1);
         // 行跨距经 UNPACK_ROW_LENGTH 表达（单位 = 像素数）；0 = 紧凑行无需设置。
@@ -4135,7 +4134,7 @@ auto GpuGlRhi::release_stream_image(StreamImageId id) -> void {
         if (it->second.tex != id) {
             continue;
         }
-        impl_->flush_batch(); // 待提交批可能引用该纹理：先落地再删除
+        impl_->flush_batch();  // 待提交批可能引用该纹理：先落地再删除
         const GLuint_ tex = it->second.tex;
         impl_->gl.delete_textures(1, &tex);
         impl_->stream_slots.erase(it);
@@ -4152,4 +4151,4 @@ auto GpuGlRhi::import_native_surface(const NativeSurfaceFrame &frame) -> StreamI
     }
     return 0;
 }
-} // namespace aurora::rhi
+}  // namespace aurora::rhi

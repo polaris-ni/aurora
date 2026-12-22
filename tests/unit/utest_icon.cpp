@@ -120,7 +120,7 @@ AURORA_TEST_CASE(svg_cache_parse_and_hit) {
     auto &cache = icon::SvgIconCache::instance();
     cache.clear();
 
-    const auto first = cache.get_or_parse(simple_svg(16));
+    const auto first = icon::SvgIconCache::get_or_parse(simple_svg(16));
     AURORA_TEST_CHECK_TRUE(first.ok());
     AURORA_TEST_CHECK_NEAR(first.value().vb_w, 16.0F, 1e-4F);
     AURORA_TEST_CHECK_NEAR(first.value().vb_h, 16.0F, 1e-4F);
@@ -130,12 +130,12 @@ AURORA_TEST_CASE(svg_cache_parse_and_hit) {
     AURORA_TEST_CHECK_EQ(cache.size(), static_cast<std::size_t>(1));
 
     // 同源命中缓存：不再新增条目（矢量直绘与尺寸 / 着色解耦，键只有内容摘要）。
-    const auto second = cache.get_or_parse(simple_svg(16));
+    const auto second = icon::SvgIconCache::get_or_parse(simple_svg(16));
     AURORA_TEST_CHECK_TRUE(second.ok());
     AURORA_TEST_CHECK_EQ(cache.size(), static_cast<std::size_t>(1));
 
     // 不同源 = 不同缓存键。
-    const auto third = cache.get_or_parse(simple_svg(32));
+    const auto third = icon::SvgIconCache::get_or_parse(simple_svg(32));
     AURORA_TEST_CHECK_TRUE(third.ok());
     AURORA_TEST_CHECK_NEAR(third.value().vb_w, 32.0F, 1e-4F);
     AURORA_TEST_CHECK_EQ(cache.size(), static_cast<std::size_t>(2));
@@ -149,12 +149,12 @@ AURORA_TEST_CASE(svg_whitelist_rejects_unsupported_features) {
     // 内嵌位图特性被白名单拒绝，返回 icon-svg-unsupported。
     const std::string with_image = R"(<svg xmlns="http://www.w3.org/2000/svg"><image href="x.png"/></svg>)";
     const std::vector<std::uint8_t> with_image_bytes{with_image.begin(), with_image.end()};
-    const auto rejected = cache.get_or_parse(with_image_bytes);
+    const auto rejected = icon::SvgIconCache::get_or_parse(with_image_bytes);
     AURORA_TEST_CHECK_TRUE(!rejected.ok());
     AURORA_TEST_CHECK_TRUE(rejected.error().code_enum == ErrorCode::IconSvgUnsupported);
 
     // 空源与非法包装同样拒绝。
-    const auto empty_src = cache.get_or_parse({});
+    const auto empty_src = icon::SvgIconCache::get_or_parse({});
     AURORA_TEST_CHECK_TRUE(!empty_src.ok());
     AURORA_TEST_CHECK_TRUE(empty_src.error().code_enum == ErrorCode::IconSvgUnsupported);
 

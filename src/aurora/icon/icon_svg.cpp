@@ -29,13 +29,13 @@ auto source_hash(const std::vector<std::uint8_t> &src) -> std::uint64_t {
 /// @param doc 解析产物。
 /// @return 近似占用字节。
 auto doc_bytes(const SvgShapeDoc &doc) -> std::size_t {
-    std::size_t bytes = 64U; // viewBox 与向量簿记
+    std::size_t bytes = 64U;  // viewBox 与向量簿记
     for (const SvgShape &s : doc.shapes) {
         bytes += 96U + (s.pts.size() * sizeof(float));
     }
     return bytes;
 }
-} // namespace
+}  // namespace
 
 auto validate_svg_whitelist(std::string_view src) -> Result<void> {
     const bool empty = src.empty();
@@ -71,7 +71,7 @@ auto SvgIconCache::get_or_parse(const std::vector<std::uint8_t> &source) -> Resu
     }
     // 未命中：先白名单校验，再解析。
     const std::string_view src_view{
-        reinterpret_cast<const char *>(source.data()), // NOLINT(*-pro-type-reinterpret-cast)
+        reinterpret_cast<const char *>(source.data()),  // NOLINT(*-pro-type-reinterpret-cast)
         source.size()};
     if (const auto v = validate_svg_whitelist(src_view); !v.ok()) {
         return v.error();
@@ -114,4 +114,4 @@ auto SvgIconCache::clear() -> void {
 auto SvgIconCache::size_bytes() const -> std::size_t { return bytes_; }
 
 auto SvgIconCache::size() const -> std::size_t { return map_.size(); }
-} // namespace aurora::icon
+}  // namespace aurora::icon
