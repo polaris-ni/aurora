@@ -127,12 +127,6 @@ function(aurora_apply_unity _tgt)
 #if defined(small)
 #undef small
 #endif
-#if defined(far)
-#undef far
-#endif
-#if defined(near)
-#undef near
-#endif
 ]])
         set_target_properties(${_tgt} PROPERTIES
                 UNITY_BUILD_CODE_BEFORE_INCLUDE "${_aurora_unity_macro_guard}")
