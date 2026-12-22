@@ -10,9 +10,11 @@
 // （进程内串行执行，无并发）。可注入失败点：链接失败 / 版本不足。
 // ============================================================
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "aurora/render/rhi/gpu_gl_rhi.h"
@@ -33,6 +35,9 @@ constexpr std::uint32_t AURORA_GL_TEXTURE_MIN_FILTER = 0x2801;
 constexpr std::uint32_t AURORA_GL_FILTER_NEAREST = 0x2600;
 constexpr std::uint32_t AURORA_GL_FILTER_LINEAR = 0x2601;
 constexpr std::uint32_t AURORA_GL_FORMAT_RGBA = 0x1908;
+constexpr std::uint32_t AURORA_GL_INTERNAL_RGBA8 = 0x8058;
+constexpr std::uint32_t AURORA_GL_BLEND_ONE = 1;
+constexpr std::uint32_t AURORA_GL_BLEND_ONE_MINUS_SRC_ALPHA = 0x0303;
 
 /// @brief fake GL 驱动桩：全量填充 GLFn 函数表，行为模拟「3.3 core 完整实现」并记录关键
 /// 调用（draw/clear/blit）供断言。可注入失败点：链接失败 / 版本不足。
@@ -86,6 +91,26 @@ class FakeGl {
     /// @brief RGBA 直色子上传记录（常驻流式纹理通道验证用；4 字节/像素）。
     std::vector<SubUpload> rgba_sub_uploads;
 
+    /// @brief tex_image_2d 全量分配记录（含空数据页分配；校验内部格式/尺寸）。
+    struct TexAlloc {
+        rhi::GLint_ internal_format = 0;
+        rhi::GLenum_ format = 0;
+        rhi::GLsizei_ width = 0;
+        rhi::GLsizei_ height = 0;
+    };
+    std::vector<TexAlloc> tex_allocs;
+
+    /// @brief 着色器/程序条目与每次 draw 绑定记录（管线语义断言用）。
+    rhi::GLuint_ cur_program = 0;
+    std::vector<rhi::GLuint_> draw_programs;
+    std::vector<bool> draw_blend_pma;
+    std::vector<std::array<float, 3>> uniform3f_calls;
+    std::unordered_map<rhi::GLuint_, std::string> shader_sources;
+    std::unordered_map<rhi::GLuint_, std::vector<rhi::GLuint_>> program_shaders;
+    std::unordered_map<rhi::GLuint_, std::string> program_sources;
+    rhi::GLenum_ cur_blend_src = 0;
+    rhi::GLenum_ cur_blend_dst = 0;
+
   private:
     bool fail_link_;
     std::string version_;
@@ -106,14 +131,32 @@ class FakeGl {
 
     // ---- 着色器与程序 ----
     static auto create_shader(rhi::GLenum_) -> rhi::GLuint_ { return current->next_id_++; }
-    static void shader_source(rhi::GLuint_, rhi::GLsizei_, const rhi::GLchar_ *const *, const rhi::GLint_ *) {}
+    static void shader_source(rhi::GLuint_ shader, rhi::GLsizei_ count, const rhi::GLchar_ *const *str,
+                              const rhi::GLint_ *len) {
+        std::string src;
+        for (rhi::GLsizei_ i = 0; i < count; ++i) {
+            const rhi::GLint_ n = len != nullptr ? len[i] : -1;
+            src += n >= 0 ? std::string(str[i], static_cast<std::size_t>(n)) : std::string(str[i]);
+        }
+        current->shader_sources[shader] = std::move(src);
+    }
     static void compile_shader(rhi::GLuint_) {}
     static void get_shader_iv(rhi::GLuint_, rhi::GLenum_, rhi::GLint_ *params) { *params = 1; }
     static void get_shader_info_log(rhi::GLuint_, rhi::GLsizei_, rhi::GLsizei_ *length, rhi::GLchar_ *) { *length = 0; }
     static void delete_shader(rhi::GLuint_) {}
     static auto create_program() -> rhi::GLuint_ { return current->next_id_++; }
-    static void attach_shader(rhi::GLuint_, rhi::GLuint_) {}
-    static void link_program(rhi::GLuint_) {}
+    static void attach_shader(rhi::GLuint_ program, rhi::GLuint_ shader) {
+        current->program_shaders[program].push_back(shader);
+    }
+    static void link_program(rhi::GLuint_ program) {
+        std::string merged;
+        for (const rhi::GLuint_ sh : current->program_shaders[program]) {
+            const auto &src = current->shader_sources[sh];
+            merged += src;
+            merged += '\n';
+        }
+        current->program_sources[program] = std::move(merged);
+    }
     static void get_program_iv(rhi::GLuint_, rhi::GLenum_, rhi::GLint_ *params) {
         *params = current->fail_link_ ? 0 : 1;
     }
@@ -121,14 +164,16 @@ class FakeGl {
         *length = 0;
     }
     static void delete_program(rhi::GLuint_) {}
-    static void use_program(rhi::GLuint_) {}
+    static void use_program(rhi::GLuint_ program) { current->cur_program = program; }
     static auto get_uniform_location(rhi::GLuint_, const rhi::GLchar_ *) -> rhi::GLint_ {
         return static_cast<rhi::GLint_>(current->next_id_++);
     }
     static void uniform1i(rhi::GLint_, rhi::GLint_) {}
     static void uniform1f(rhi::GLint_, rhi::GLfloat_) {}
     static void uniform2f(rhi::GLint_, rhi::GLfloat_, rhi::GLfloat_) {}
-    static void uniform3f(rhi::GLint_, rhi::GLfloat_, rhi::GLfloat_, rhi::GLfloat_) {}
+    static void uniform3f(rhi::GLint_, rhi::GLfloat_ x, rhi::GLfloat_ y, rhi::GLfloat_ z) {
+        current->uniform3f_calls.push_back({x, y, z});
+    }
     static void uniform4f(rhi::GLint_, rhi::GLfloat_, rhi::GLfloat_, rhi::GLfloat_, rhi::GLfloat_) {}
 
     // ---- 顶点数组与缓冲 ----
@@ -147,8 +192,9 @@ class FakeGl {
     // ---- 纹理 ----
     static void bind_texture(rhi::GLenum_, rhi::GLuint_) {}
     static void active_texture(rhi::GLenum_) {}
-    static void tex_image_2d(rhi::GLenum_, rhi::GLint_, rhi::GLint_, rhi::GLsizei_ width, rhi::GLsizei_ height,
-                             rhi::GLint_, rhi::GLenum_, rhi::GLenum_, const void *pixels) {
+    static void tex_image_2d(rhi::GLenum_, rhi::GLint_, rhi::GLint_ internal_format, rhi::GLsizei_ width,
+                             rhi::GLsizei_ height, rhi::GLint_, rhi::GLenum_ format, rhi::GLenum_, const void *pixels) {
+        current->tex_allocs.push_back(TexAlloc{internal_format, format, width, height});
         if (pixels != nullptr) {
             Upload up;
             up.width = width;
@@ -192,10 +238,16 @@ class FakeGl {
     static void enable(rhi::GLenum_) {}
     static void disable(rhi::GLenum_) {}
     static void scissor(rhi::GLint_, rhi::GLint_, rhi::GLsizei_, rhi::GLsizei_) {}
-    static void blend_func_separate(rhi::GLenum_, rhi::GLenum_, rhi::GLenum_, rhi::GLenum_) {}
+    static void blend_func_separate(rhi::GLenum_ src, rhi::GLenum_ dst, rhi::GLenum_, rhi::GLenum_) {
+        current->cur_blend_src = src;
+        current->cur_blend_dst = dst;
+    }
     static void draw_elements(rhi::GLenum_, rhi::GLsizei_, rhi::GLenum_, const void *) {
         current->draw_calls++;
         current->draw_fbo_targets.push_back(current->cur_draw_fbo);
+        current->draw_programs.push_back(current->cur_program);
+        current->draw_blend_pma.push_back(current->cur_blend_src == AURORA_GL_BLEND_ONE &&
+                                          current->cur_blend_dst == AURORA_GL_BLEND_ONE_MINUS_SRC_ALPHA);
     }
     static void draw_arrays(rhi::GLenum_, rhi::GLint_, rhi::GLsizei_) {}
     static void flush() {}

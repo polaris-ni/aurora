@@ -764,7 +764,7 @@ cmake -S . -B build -DAURORA_UNITY_BUILD=ON -DAURORA_TEST_OPT_LEVEL=2     # 叠�
 
 FreeType 与 HarfBuzz 均从仓库内置源码（`third_party/freetype`、`third_party/harfbuzz`）经 `add_subdirectory` 编入 `aurora` 静态库（断网可构建、版本确定）。构建顺序 `zlib` → `libpng` → `freetype` → `harfbuzz`：libpng 以 `find_package(ZLIB REQUIRED)` 取内置 zlib（`cmake/AuroraThirdParty.cmake` 预置 cache + 同名 ALIAS 接入，见其注释），freetype 以 `find_package(PNG)` 取内置 libpng；harfbuzz 在 `if (TARGET freetype)` 时自动开启 `HB_HAVE_FREETYPE`（提供 `hb-ft.h` 并链接 freetype）。aurora 直接 `target_link_libraries(aurora PUBLIC freetype harfbuzz)`，文本 shaping 由 HarfBuzz（`hb_shape` + `hb_ft_font`）完成，故 FreeType 自身保持 `FT_DISABLE_HARFBUZZ=ON`（standalone，避免别名耦合）。
 
-**PNG 链（zlib + libpng）是 CBDT/CBLC 彩色位图字形的硬前提**：这类字体的彩色位图是内嵌 PNG（如 Noto Color Emoji），FreeType 需 `FT_CONFIG_OPTION_USE_PNG` 才能解码；禁用它则 `FT_LOAD_COLOR` 拿不到位图，静默回退到兼容外轮廓——彩色 emoji 渲染成单色文字色（CI 的 Linux 腿实锤过）。COLR 矢量彩色字形（如 Segoe UI Emoji）不依赖此链。
+**PNG 链（zlib + libpng）是 CBDT/CBLC 彩色位图字形的硬前提**：这类字体的彩色位图是内嵌 PNG（如 Noto Color Emoji），FreeType 需 `FT_CONFIG_OPTION_USE_PNG` 才能解码；禁用它则 `FT_LOAD_COLOR` 拿不到位图，静默回退到兼容外轮廓——彩色 emoji 渲染成单色文字色（CI 的 Linux 腿实锤过）。COLR 矢量彩色字形（如 Segoe UI Emoji）不依赖此链。GPU 彩色字形页统一为 RGBA8、上传字节零重排（原始 BGRA）并由片元 `.bgra` swizzle 还原——与 `FT_DISABLE_PNG` 的边界是职责分工：PNG 链负责解出 BGRA 位图，页格式与管线负责承载与混合；关闭 PNG 链则彩色位图解码不出，GPU 页无彩色输入可载。
 
 以下变量由 Aurora 以 `CACHE BOOL "" FORCE` 强制设置，**普通消费者无需手动配置**：
 

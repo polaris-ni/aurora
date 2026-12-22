@@ -13,7 +13,9 @@
 // wgpu 离屏读回自顶向下）由调用方以 `bottom_up` 如实申报。
 // ============================================================
 
+#include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -36,6 +38,79 @@ constexpr std::uint8_t AURORA_DIM_ALPHA = 89;
 }
 
 // ---- 场景绘制体（几何组：64×64 画布）----
+
+// ---- 彩色字形夹具场景（同进程对照，不引固定 PNG 基线）----
+// 锁定仓内 Noto Color Emoji 子集字体与码点 U+2049（CBDT 位图带真实 BGRA 色相），
+// 不依赖宿主是否安装系统 emoji 字体，使「存在真实色相 / 换文字色像素不变」判据可复现。
+constexpr auto AURORA_COLOR_EMOJI_FONT_REL =
+    "third_party/harfbuzz/test/api/fonts/NotoColorEmoji.subset.multiple_size_tables.ttf";
+constexpr auto AURORA_COLOR_EMOJI_FAMILY = "__aurora_gpu_color_fixture";
+constexpr auto AURORA_COLOR_EMOJI_TEXT = "\xE2\x81\x89";
+
+/// @brief 注册彩色字形夹具字体（family 为测试专用私有槽）；字体缺失时返回 false 供调用方 SKIP。
+[[nodiscard]] inline auto register_color_emoji_fixture() -> bool {
+    const auto &root = au::testing::isolation::repo_root();
+    if (root.empty()) {
+        return false;
+    }
+    const std::filesystem::path path = std::filesystem::path{root} / AURORA_COLOR_EMOJI_FONT_REL;
+    if (!std::filesystem::exists(path)) {
+        return false;
+    }
+    au::render::FontEngine::register_font(AURORA_COLOR_EMOJI_FAMILY, path.string());
+    return true;
+}
+
+/// @brief 彩色字形场景：白底 + 圆角裁剪（可选）+ 全局 alpha（可选）+ 单个彩色 emoji 文本。
+inline auto draw_color_emoji(au::Painter &p, au::Color text_color, double alpha = 1.0, bool clip = false) -> void {
+    constexpr int w = 192;
+    constexpr int h = 128;
+    p.fill_rect(rect_f(0.0F, 0.0F, static_cast<float>(w), static_cast<float>(h)), au::Color::white());
+    if (clip) {
+        p.push_clip_rounded(rect_f(0.0F, 0.0F, 32.0F, static_cast<float>(h)), 4.0F, true);
+    }
+    if (alpha < 1.0) {
+        p.set_alpha(alpha);
+    }
+    au::Font f;
+    f.family = AURORA_COLOR_EMOJI_FAMILY;
+    f.size_pt = 32.0F;
+    p.draw_text(rect_f(12.0F, 16.0F, 168.0F, 96.0F), AURORA_COLOR_EMOJI_TEXT, f, text_color,
+                au::render::TextAAMode::Supersample, au::render::TextLayoutOpts{});
+    if (clip) {
+        p.pop_clip();
+    }
+}
+
+/// @brief 读回图是否含真实色相（存在某像素 max(R,G,B) - min(R,G,B) ≥ 40；单色剪影恒 0）。
+[[nodiscard]] inline auto has_real_hue(const au::Image &img) -> bool {
+    for (std::size_t i = 0; i + 3 < img.pixels.size(); i += 4U) {
+        const int r = img.pixels[i];
+        const int g = img.pixels[i + 1];
+        const int b = img.pixels[i + 2];
+        const int hi = std::max({r, g, b});
+        const int lo = std::min({r, g, b});
+        if (hi - lo >= 40) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief 统计 x ≥ x0 区域非白底像素数（裁剪覆盖度断言：裁剪框外应全白）。
+[[nodiscard]] inline auto count_non_white_from_x(const au::Image &img, int x0) -> std::size_t {
+    std::size_t n = 0;
+    for (int y = 0; y < img.height; ++y) {
+        for (int x = x0; x < img.width; ++x) {
+            const std::size_t idx =
+                (static_cast<std::size_t>(y) * static_cast<std::size_t>(img.width) + static_cast<std::size_t>(x)) * 4U;
+            if (img.pixels[idx] != 255 || img.pixels[idx + 1] != 255 || img.pixels[idx + 2] != 255) {
+                ++n;
+            }
+        }
+    }
+    return n;
+}
 
 /// @brief 折线场景：直角折线（join）+ 三点细折线 + 半透明折线（顶点不得串珠）。
 inline auto draw_polyline(au::Painter &p) -> void {

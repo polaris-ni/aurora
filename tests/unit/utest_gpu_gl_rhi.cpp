@@ -12,12 +12,15 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
+#include "aurora/core/font.h"
 #include "aurora/core/native_surface.h"
 #include "aurora/render/detail/gpu_layer.h"
 #include "aurora/render/display_list.h"
+#include "aurora/render/font_engine.h"
 #include "aurora/render/rhi/gpu_gl_rhi.h"
 #include "aurora/render/rhi/rhi_frame_sink.h"
 #include "framework/aurora_test.h"
@@ -72,6 +75,31 @@ auto make_text_cmd(Rect bounds, const std::string &s, const Font &f, DisplayList
     cmd.color = Color{20, 20, 20, 255};
     cmd.str_idx = dl.add_string(s);
     cmd.font_idx = dl.add_font(f);
+    return cmd;
+}
+
+// 彩色字形夹具：仓内 Noto Color Emoji 子集字体（CBDT，两档 strike；U+2049 有真实 BGRA 色相）。
+// 固定字体 + 固定码点使彩色路径断言不依赖系统是否安装 emoji 字体。
+constexpr const char *AURORA_GL_COLOR_FIXTURE_REL =
+    "third_party/harfbuzz/test/api/fonts/NotoColorEmoji.subset.multiple_size_tables.ttf";
+
+auto register_color_fixture(const std::string &family) -> bool {
+    const auto &root = aurora::testing::isolation::repo_root();
+    if (root.empty()) {
+        return false;
+    }
+    const std::filesystem::path path = std::filesystem::path{root} / AURORA_GL_COLOR_FIXTURE_REL;
+    if (!std::filesystem::exists(path)) {
+        return false;
+    }
+    aurora::render::FontEngine::register_font(family, path.string());
+    return true;
+}
+
+// 带初色覆写的文本命令（彩色字形验证换文字色不重传）。
+auto make_colored_text_cmd(Rect bounds, const std::string &s, const Font &f, Color color, DisplayList &dl) -> DrawCmd {
+    DrawCmd cmd = make_text_cmd(bounds, s, f, dl);
+    cmd.color = color;
     return cmd;
 }
 
@@ -1062,6 +1090,174 @@ AURORA_TEST_CASE(gpu_gl_geometry_effect_renders_into_layer) {
     AURORA_TEST_REQUIRE(fake.draw_fbo_targets.size() == 2U);
     AURORA_TEST_CHECK_EQ(fake.draw_fbo_targets[0], layer_fbo);  // 椭圆批落在层 FBO
     AURORA_TEST_CHECK_EQ(fake.draw_fbo_targets[1], fake.gen_fbo_ids[0]);  // 合成回 MSAA
+}
+AURORA_TEST_CASE(gpu_gl_color_glyph_rgba_page_and_text_color_pipeline) {
+    const std::string family = "__aurora_gl_color_fixture";
+    if (!register_color_fixture(family)) {
+        AURORA_TEST_SKIP("color emoji fixture font missing in the repo");
+    }
+    FakeGl fake;
+    rhi::GpuGlRhi rhi_obj(fake.fn);
+    AURORA_TEST_CHECK_TRUE(rhi_obj.valid());
+    rhi::RhiFrameSink &sink = rhi_obj;
+    constexpr Rect area{.origin = Point{.x = 8.0F, .y = 8.0F}, .size = Size{.width = 128.0F, .height = 64.0F}};
+    Font font;
+    font.family = family;
+    font.size_pt = 32.0F;
+    const std::string emoji = "\xE2\x81\x89";  // U+2049（夹具字体里唯一带 BGRA 色的字形）
+
+    // 首帧：彩色字形上传落在 RGBA8 页（不是 R8），走 TextColor 管线（片元 .bgra + v_color.a，PMA 混合）。
+    AURORA_TEST_CHECK_TRUE(rhi_obj.begin_frame(192, 128, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_text_cmd(area, emoji, font, dl));
+    dl.replay(sink.backend());
+    rhi_obj.end_frame();
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 1U);
+    AURORA_TEST_CHECK_EQ(fake.draw_calls, 1);
+    AURORA_TEST_CHECK_EQ(fake.rgba_sub_uploads.size(), 1U);  // RGBA 子上传
+    AURORA_TEST_CHECK_EQ(fake.sub_uploads.size(), 0U);       // 没走 R8 灰度路径
+    const auto &up = fake.rgba_sub_uploads.front();
+    AURORA_TEST_CHECK_TRUE(up.width > 0 && up.height > 0);
+    AURORA_TEST_CHECK_EQ(up.data.size(), static_cast<std::size_t>(up.width) * static_cast<std::size_t>(up.height) * 4U);
+
+    // 页分配为 1024² RGBA8 着色器可采样纹理。
+    bool rgba_page_alloc = false;
+    for (const auto &alloc : fake.tex_allocs) {
+        if (alloc.width == 1024 && alloc.height == 1024 &&
+            alloc.internal_format == static_cast<rhi::GLint_>(aurora::testing::AURORA_GL_INTERNAL_RGBA8) &&
+            alloc.format == static_cast<rhi::GLenum_>(aurora::testing::AURORA_GL_FORMAT_RGBA)) {
+            rgba_page_alloc = true;
+        }
+    }
+    AURORA_TEST_CHECK_TRUE(rgba_page_alloc);
+
+    AURORA_TEST_REQUIRE(fake.draw_programs.size() == 1U);
+    const auto &color_src = fake.program_sources[fake.draw_programs.back()];
+    AURORA_TEST_CHECK_TRUE(color_src.find(".bgra") != std::string::npos);
+    AURORA_TEST_CHECK_TRUE(color_src.find("v_color.a") != std::string::npos);
+    AURORA_TEST_CHECK_TRUE(fake.draw_blend_pma.back());  // ONE / ONE_MINUS_SRC_ALPHA
+
+    // 第二帧：同一 emoji 换红 / 蓝文字色 → 槽位命中零新上传、同管同页合批。
+    AURORA_TEST_CHECK_TRUE(rhi_obj.begin_frame(192, 128, 1.0F));
+    DisplayList dl2;
+    dl2.push_cmd(make_colored_text_cmd(area, emoji, font, Color{255, 0, 0, 255}, dl2));
+    dl2.push_cmd(make_colored_text_cmd(area, emoji, font, Color{0, 0, 255, 255}, dl2));
+    dl2.replay(sink.backend());
+    rhi_obj.end_frame();
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 1U);
+    AURORA_TEST_CHECK_EQ(fake.rgba_sub_uploads.size(), 1U);  // 无重传
+    AURORA_TEST_CHECK_EQ(fake.sub_uploads.size(), 0U);
+    AURORA_TEST_REQUIRE(fake.last_vbo_data.size() == 8U * 20U);  // 两个 quad 同批
+    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[16], 255U);          // 第一个 quad r
+    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[18], 0U);            // 第一个 quad b
+    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[80U + 16U], 0U);     // 第二个 quad r（每 quad 4 顶点 = 80 字节）
+    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[80U + 18U], 255U);   // 第二个 quad b
+    AURORA_TEST_CHECK_TRUE(fake.draw_blend_pma.back());
+
+    // 第三帧：彩色与灰度（普通字形）同帧 → 管线不同必然断批；灰度仍走 R8 页与旧 Text 片元。
+    const Font gray_font;
+    AURORA_TEST_CHECK_TRUE(rhi_obj.begin_frame(192, 128, 1.0F));
+    DisplayList dl3;
+    dl3.push_cmd(make_text_cmd(area, emoji, font, dl3));
+    dl3.push_cmd(make_text_cmd(area, "A", gray_font, dl3));
+    dl3.replay(sink.backend());
+    rhi_obj.end_frame();
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 2U);
+    AURORA_TEST_CHECK_EQ(fake.rgba_sub_uploads.size(), 1U);
+    AURORA_TEST_REQUIRE(fake.sub_uploads.size() >= 1U);
+    AURORA_TEST_REQUIRE(fake.draw_programs.size() >= 3U);
+    AURORA_TEST_CHECK_TRUE(fake.draw_programs[fake.draw_programs.size() - 2U] !=
+                           fake.draw_programs[fake.draw_programs.size() - 1U]);
+    const auto &gray_src = fake.program_sources[fake.draw_programs.back()];
+    AURORA_TEST_CHECK_TRUE(gray_src.find(".bgra") == std::string::npos);
+    AURORA_TEST_CHECK_TRUE(fake.draw_blend_pma[fake.draw_blend_pma.size() - 2U]);
+    AURORA_TEST_CHECK_TRUE(!fake.draw_blend_pma.back());
+    bool r8_page_alloc = false;
+    for (const auto &alloc : fake.tex_allocs) {
+        if (alloc.width == 1024 && alloc.height == 1024 &&
+            alloc.internal_format != static_cast<rhi::GLint_>(aurora::testing::AURORA_GL_INTERNAL_RGBA8)) {
+            r8_page_alloc = true;
+        }
+    }
+    AURORA_TEST_CHECK_TRUE(r8_page_alloc);
+
+    // 第四帧：SetAlpha 半透明 → 顶点色 alpha 携带 global alpha（v_color.a 缩放片元）。
+    AURORA_TEST_CHECK_TRUE(rhi_obj.begin_frame(192, 128, 1.0F));
+    DisplayList dl4;
+    DrawCmd alpha;
+    alpha.kind = CmdKind::SetAlpha;
+    alpha.alpha = 0.5;
+    dl4.push_cmd(alpha);
+    dl4.push_cmd(make_text_cmd(area, emoji, font, dl4));
+    dl4.replay(sink.backend());
+    rhi_obj.end_frame();
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 1U);
+    AURORA_TEST_REQUIRE(fake.last_vbo_data.size() == 4U * 20U);
+    const auto a = fake.last_vbo_data[19];
+    AURORA_TEST_CHECK_TRUE(a == 127 || a == 128);
+
+    // 第五帧：圆角裁剪态进入 u_clip_ctl（radius, on=1, aa=1），彩色批照常绘制。
+    AURORA_TEST_CHECK_TRUE(rhi_obj.begin_frame(192, 128, 1.0F));
+    DisplayList dl5;
+    DrawCmd clip;
+    clip.kind = CmdKind::PushClipRounded;
+    clip.bounds = Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 120.0F, .height = 60.0F}};
+    clip.f0 = 12.0F;
+    clip.rounded_aa = true;
+    dl5.push_cmd(clip);
+    dl5.push_cmd(make_text_cmd(area, emoji, font, dl5));
+    DrawCmd pop;
+    pop.kind = CmdKind::PopClip;
+    dl5.push_cmd(pop);
+    dl5.replay(sink.backend());
+    rhi_obj.end_frame();
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 1U);
+    AURORA_TEST_REQUIRE(!fake.uniform3f_calls.empty());
+    const auto &ctl = fake.uniform3f_calls.back();
+    AURORA_TEST_CHECK_TRUE(std::fabs(ctl[0] - 12.0F) < 1e-5F);
+    AURORA_TEST_CHECK_TRUE(ctl[1] > 0.5F);  // clip on
+    AURORA_TEST_CHECK_TRUE(ctl[2] > 0.5F);  // aa
+}
+
+AURORA_TEST_CASE(gpu_gl_color_page_byte_budget_lru_eviction) {
+    const std::string family_a = "__aurora_gl_color_big_a";
+    const std::string family_b = "__aurora_gl_color_big_b";
+    if (!register_color_fixture(family_a) || !register_color_fixture(family_b)) {
+        AURORA_TEST_SKIP("color emoji fixture font missing in the repo");
+    }
+    FakeGl fake;
+    rhi::GpuGlRhi rhi_obj(fake.fn);
+    AURORA_TEST_CHECK_TRUE(rhi_obj.valid());
+    rhi::RhiFrameSink &sink = rhi_obj;
+    const std::string emoji = "\xE2\x81\x89";
+    constexpr Rect huge{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 2400.0F, .height = 2400.0F}};
+    Font fa;
+    fa.family = family_a;
+    fa.size_pt = 1600.0F;
+    Font fb;
+    fb.family = family_b;
+    fb.size_pt = 1600.0F;
+
+    // 两枚不同 face 的 1600pt 彩色字形各自需要 2048² RGBA8 专用页（16 MB/页 = 预算整额）：
+    // 第二页放入时总字节 32 MB 超 16 MB 预算 → 必须先淘汰第一页（删纹理、清槽位、先 flush）。
+    AURORA_TEST_CHECK_TRUE(rhi_obj.begin_frame(2560, 2560, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_text_cmd(huge, emoji, fa, dl));
+    dl.push_cmd(make_text_cmd(huge, emoji, fb, dl));
+    dl.replay(sink.backend());
+    rhi_obj.end_frame();
+    AURORA_TEST_CHECK_TRUE(rhi_obj.valid());
+    AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 2U);  // 淘汰前 flush 了第一枚字形批
+    AURORA_TEST_CHECK_EQ(fake.rgba_sub_uploads.size(), 2U);
+    AURORA_TEST_CHECK_TRUE(fake.texture_deletes >= 1);  // 第一张 2048² 彩色页被预算淘汰
+    int big_allocs = 0;
+    for (const auto &alloc : fake.tex_allocs) {
+        if (alloc.width == 2048 && alloc.height == 2048 &&
+            alloc.internal_format == static_cast<rhi::GLint_>(aurora::testing::AURORA_GL_INTERNAL_RGBA8)) {
+            ++big_allocs;
+        }
+    }
+    AURORA_TEST_CHECK_TRUE(big_allocs >= 2);
 }
 
 }  // namespace aurora::test_cases::utest_gpu_gl_rhi

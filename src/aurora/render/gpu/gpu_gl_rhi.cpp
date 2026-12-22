@@ -211,6 +211,33 @@ void main() {
 }
 )";
 
+// 彩色字形（TextColor）：RGBA8 字形图集，上传字节为原始 BGRA 顺序（零重排），片元
+// `.bgra` swizzle 还原为 RGBA；预乘源色不乘文字色，仅按 v_color.a（全局/图层 alpha）与
+// 裁剪 coverage 同比例缩放 rgb/a，混合走 PMA（ONE / ONE_MINUS_SRC_ALPHA）。
+constexpr auto AURORA_GLSL_TEXT_COLOR = R"(#version 330 core
+in vec2 v_pos;
+in vec2 v_uv;
+in vec4 v_color;
+uniform sampler2D u_atlas;
+uniform vec4 u_clip;
+uniform vec3 u_clip_ctl;
+out vec4 o;
+float sd_rbox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;
+}
+void main() {
+    vec4 tex = texture(u_atlas, v_uv).bgra;
+    float f = v_color.a;
+    if (u_clip_ctl.y > 0.5) {
+        vec2 ctr = u_clip.xy + u_clip.zw * 0.5;
+        float d = sd_rbox(v_pos - ctr, u_clip.zw * 0.5, u_clip_ctl.x);
+        f *= (u_clip_ctl.z > 0.5) ? (1.0 - smoothstep(-0.5, 0.5, d)) : step(d, 0.0);
+    }
+    o = vec4(tex.rgb * f, tex.a * f);
+}
+)";
+
 // 阴影（Shadow）：矩形外部的欧氏距离线性衰减。软件 draw_shadow 的衰减因子为
 // alpha = max(0, 1 - dist / blur_px)，其中 dist = 到阴影矩形（偏移后）的欧氏距离
 // （外部；内部恒 1 由 fill_rect 快路径承担）。片元内 length(max(q, 0)) 与软件逐像素
@@ -967,7 +994,9 @@ constexpr std::size_t AURORA_IMAGE_CACHE_CAP = 64;
 // 开 AURORA_GLYPH_PAGE_MAX 以内的专用页；仍放不下则放弃该字形（同旧契约）。
 constexpr int AURORA_GLYPH_PAGE = 1024;
 constexpr int AURORA_GLYPH_PAGE_MAX = 2048;
-constexpr std::size_t AURORA_GLYPH_PAGE_CAP = 8;
+constexpr std::size_t AURORA_GLYPH_PAGE_CAP = 8;  // 灰度页池上限（8 × 1 MB）
+// 彩色图集总内存预算（RGBA8 页 4 MB/常规页、16 MB/2048 超大页；超预算即 LRU 淘汰）。
+constexpr std::size_t AURORA_GLYPH_COLOR_BUDGET = 16U * 1024U * 1024U;
 }  // namespace
 
 // ---- GLFn：装载与完整性 ----
@@ -1153,6 +1182,7 @@ struct GpuGlRhi::Impl {
         Grad = 3,
         Image = 4,
         Text = 5,
+        TextColor = 10,  ///< 彩色字形（RGBA8 图集、片元 .bgra swizzle、PMA 混合）
         Shadow = 6,
         ShadowSdf = 7,
         BorderGrad = 8,
@@ -1244,11 +1274,12 @@ struct GpuGlRhi::Impl {
         float v1 = 0.0F;
     };
 
-    // 字形图集页：独立 R8 纹理 + 架式打包游标 + LRU 计数（命中/放置时刷新）。
+    // 字形图集页：独立纹理（灰度 R8 / 彩色 RGBA8）+ 架式打包游标 + LRU 计数（命中/放置时刷新）。
     struct GlyphPage {
         GLuint_ tex = 0;
         int w = 0;
         int h = 0;
+        bool color = false;  // true = RGBA8 彩色页；false = R8 灰度页
         int pack_x = 0;
         int pack_y = 0;
         int pack_row_h = 0;
@@ -1264,6 +1295,7 @@ struct GpuGlRhi::Impl {
     GLuint_ program_grad = 0;
     GLuint_ program_image = 0;
     GLuint_ program_text = 0;
+    GLuint_ program_text_color = 0;
     GLuint_ program_shadow = 0;
     GLuint_ program_blur = 0;
     GLuint_ program_blend = 0;
@@ -1301,6 +1333,10 @@ struct GpuGlRhi::Impl {
     GLint_ text_u_clip = -1;
     GLint_ text_u_clip_ctl = -1;
     GLint_ text_u_atlas = -1;
+    GLint_ tc_u_logical = -1;
+    GLint_ tc_u_clip = -1;
+    GLint_ tc_u_clip_ctl = -1;
+    GLint_ tc_u_atlas = -1;
     GLint_ shadow_u_logical = -1;
     GLint_ shadow_u_clip = -1;
     GLint_ shadow_u_clip_ctl = -1;
@@ -1428,8 +1464,9 @@ struct GpuGlRhi::Impl {
     // 淘汰悬垂）。glyph_page_size_ 可注入（默认 AURORA_GLYPH_PAGE；测试缩小以覆盖翻页/
     // LRU 淘汰路径）。批 key 携带槽位页纹理名——跨页文本自然断批，同页连续字形合批。
     std::unordered_map<std::uint64_t, GlyphSlotRect> glyph_slots;
-    std::vector<GlyphPage> glyph_pages;  // 惰性创建；放置只走 active_glyph_page_
-    int active_glyph_page = -1;  // 当前放置页下标（-1 = 无）
+    std::vector<GlyphPage> glyph_pages;  // 惰性创建；灰/彩各自独立活跃页
+    int active_glyph_page = -1;        // 当前灰度放置页下标（-1 = 无）
+    int active_color_page = -1;        // 当前彩色放置页下标（-1 = 无）
     std::uint64_t glyph_lru_clock = 0;
     int glyph_page_size = AURORA_GLYPH_PAGE;
 
@@ -1500,7 +1537,7 @@ struct GpuGlRhi::Impl {
             return;
         }
 
-        // 十七条管线共享同一顶点着色器：编译一次，逐条链接后释放。
+        // 十八条管线共享同一顶点着色器：编译一次，逐条链接后释放。
         std::string err;
         const GLuint_ shared_vs = compile_shader(gl, VERTEX_SHADER, AURORA_GLSL_VERT, err);
         if (shared_vs == 0) {
@@ -1508,28 +1545,28 @@ struct GpuGlRhi::Impl {
             failed = true;
             return;
         }
-        const char *frag_srcs[17] = {AURORA_GLSL_SOLID,        AURORA_GLSL_BORDER,  AURORA_GLSL_GRAD,
+        const char *frag_srcs[18] = {AURORA_GLSL_SOLID,        AURORA_GLSL_BORDER,  AURORA_GLSL_GRAD,
                                      AURORA_GLSL_IMAGE,        AURORA_GLSL_TEXT,    AURORA_GLSL_SHADOW,
                                      AURORA_GLSL_BLUR,         AURORA_GLSL_BLEND,   AURORA_GLSL_MASK,
                                      AURORA_GLSL_COLOR_MATRIX, AURORA_GLSL_NOISE,   AURORA_GLSL_BACKDROP_H,
                                      AURORA_GLSL_BACKDROP,     AURORA_GLSL_REFRACT, AURORA_GLSL_SHADOW_SDF,
-                                     AURORA_GLSL_BORDER_GRAD,  AURORA_GLSL_ELLIPSE};
-        GLuint_ *progs[17] = {&program_solid,    &program_border,       &program_grad,       &program_image,
+                                     AURORA_GLSL_BORDER_GRAD,  AURORA_GLSL_ELLIPSE, AURORA_GLSL_TEXT_COLOR};
+        GLuint_ *progs[18] = {&program_solid,    &program_border,       &program_grad,       &program_image,
                               &program_text,     &program_shadow,       &program_blur,       &program_blend,
                               &program_mask,     &program_color_matrix, &program_noise,      &program_backdrop_h,
                               &program_backdrop, &program_refract,      &program_shadow_sdf, &program_border_grad,
-                              &program_ellipse};
-        const char *names[17] = {"solid",    "border",     "gradient",   "image",        "text",   "shadow",
+                              &program_ellipse,  &program_text_color};
+        const char *names[18] = {"solid",    "border",     "gradient",   "image",       "text",   "shadow",
                                  "blur",     "blend",      "mask",       "color-matrix", "noise",  "backdrop-h",
-                                 "backdrop", "refraction", "shadow-sdf", "border-grad",  "ellipse"};
-        for (int i = 0; i < 17; ++i) {
-            // 固定 17 元着色器源/句柄表，下标由 for 的常量上界约束；逐 texel 热路径不宜引入 .at() 异常路径
+                                 "backdrop", "refraction", "shadow-sdf", "border-grad",  "ellipse", "text-color"};
+        for (int i = 0; i < 18; ++i) {
+            // 固定 18 元着色器源/句柄表，下标由 for 的常量上界约束；逐 texel 热路径不宜引入 .at() 异常路径
             // NOLINTNEXTLINE(*-bounds-constant-array-index)
             *progs[i] = link_program_with(gl, shared_vs, frag_srcs[i], err);
-            // 固定 17 元着色器源/句柄表，下标由 for 的常量上界约束；逐 texel 热路径不宜引入 .at() 异常路径
+            // 固定 18 元着色器源/句柄表，下标由 for 的常量上界约束；逐 texel 热路径不宜引入 .at() 异常路径
             // NOLINTNEXTLINE(*-bounds-constant-array-index)
             if (*progs[i] == 0) {
-                // 固定 17 元着色器源/句柄表，下标由 for 的常量上界约束；逐 texel 热路径不宜引入 .at() 异常路径
+                // 固定 18 元着色器源/句柄表，下标由 for 的常量上界约束；逐 texel 热路径不宜引入 .at() 异常路径
                 // NOLINTNEXTLINE(*-bounds-constant-array-index)
                 AURORA_LOG_ERROR("gpu-gl", names[i], " program link failed: ", err);
                 gl.delete_shader(shared_vs);
@@ -1584,6 +1621,10 @@ struct GpuGlRhi::Impl {
         text_u_clip = gl.get_uniform_location(program_text, "u_clip");
         text_u_clip_ctl = gl.get_uniform_location(program_text, "u_clip_ctl");
         text_u_atlas = gl.get_uniform_location(program_text, "u_atlas");
+        tc_u_logical = gl.get_uniform_location(program_text_color, "u_logical");
+        tc_u_clip = gl.get_uniform_location(program_text_color, "u_clip");
+        tc_u_clip_ctl = gl.get_uniform_location(program_text_color, "u_clip_ctl");
+        tc_u_atlas = gl.get_uniform_location(program_text_color, "u_atlas");
         shadow_u_logical = gl.get_uniform_location(program_shadow, "u_logical");
         shadow_u_clip = gl.get_uniform_location(program_shadow, "u_clip");
         shadow_u_clip_ctl = gl.get_uniform_location(program_shadow, "u_clip_ctl");
@@ -1789,6 +1830,9 @@ struct GpuGlRhi::Impl {
         if (program_text != 0) {
             gl.delete_program(program_text);
         }
+        if (program_text_color != 0) {
+            gl.delete_program(program_text_color);
+        }
         if (program_shadow != 0) {
             gl.delete_program(program_shadow);
         }
@@ -1928,20 +1972,22 @@ struct GpuGlRhi::Impl {
     // 页数达 AURORA_GLYPH_PAGE_CAP 后改为淘汰最久未用页（清其槽位、复位游标，纹理对象
     // 复用——槽位重排覆盖旧内容，无需清除）。淘汰/换页前先 flush：待提交批可能仍引用
     // 该页上的字形（与纹理缓存淘汰同因）。超大字形开 AURORA_GLYPH_PAGE_MAX 以内专用页。
-    auto new_glyph_page(int w, int h) -> int {
+    auto new_glyph_page(int w, int h, bool color) -> int {
         GlyphPage page;
         GLuint_ tex = 0;
         gl.gen_textures(1, &tex);
         page.tex = tex;
         page.w = w;
         page.h = h;
+        page.color = color;
         gl.bind_texture(TEXTURE_2D, tex);
         gl.tex_parameter_i(TEXTURE_2D, TEXTURE_MIN_FILTER, static_cast<GLint_>(NEAREST));
         gl.tex_parameter_i(TEXTURE_2D, TEXTURE_MAG_FILTER, static_cast<GLint_>(NEAREST));
         gl.tex_parameter_i(TEXTURE_2D, TEXTURE_WRAP_S, static_cast<GLint_>(CLAMP_TO_EDGE));
         gl.tex_parameter_i(TEXTURE_2D, TEXTURE_WRAP_T, static_cast<GLint_>(CLAMP_TO_EDGE));
         gl.pixel_store_i(UNPACK_ALIGNMENT, 1);
-        gl.tex_image_2d(TEXTURE_2D, 0, static_cast<GLint_>(R8), w, h, 0, RED, UNSIGNED_BYTE, nullptr);
+        gl.tex_image_2d(TEXTURE_2D, 0, static_cast<GLint_>(color ? RGBA8 : R8), w, h, 0, color ? RGBA : RED,
+                        UNSIGNED_BYTE, nullptr);
         check_error("new_glyph_page");
         if (failed) {
             return -1;
@@ -1950,28 +1996,96 @@ struct GpuGlRhi::Impl {
         return static_cast<int>(glyph_pages.size()) - 1;
     }
 
-    // 淘汰最久未用页并作为新活跃页（复用纹理对象）。调用前须保证 glyphs 待放置。
-    auto evict_glyph_page() -> int {
-        // 先 flush：待提交批可能引用将被回收槽位上的字形（纹理复用不改名，但旧槽位
-        // 会被新字形覆盖——先画完旧批再重排，保证本帧已发射字形采样到原位图）。
-        flush_batch();
-        std::size_t victim = 0;
-        for (std::size_t i = 1; i < glyph_pages.size(); ++i) {
-            if (glyph_pages[i].lru < glyph_pages[victim].lru) {
+    [[nodiscard]] auto glyph_page_bytes(const GlyphPage &pg) const -> std::size_t {
+        const std::size_t px = static_cast<std::size_t>(pg.w) * static_cast<std::size_t>(pg.h);
+        return pg.color ? px * 4U : px;
+    }
+
+    [[nodiscard]] auto color_glyph_bytes() const -> std::size_t {
+        std::size_t total = 0;
+        for (const GlyphPage &pg : glyph_pages) {
+            if (pg.color) {
+                total += glyph_page_bytes(pg);
+            }
+        }
+        return total;
+    }
+
+    [[nodiscard]] auto gray_glyph_page_count() const -> std::size_t {
+        std::size_t n = 0;
+        for (const GlyphPage &pg : glyph_pages) {
+            if (!pg.color) {
+                ++n;
+            }
+        }
+        return n;
+    }
+
+    // 淘汰指定池（灰 / 彩）最久未用页：先 flush，清其槽位、删纹理并从页表移除。
+    auto evict_glyph_page(bool color) -> bool {
+        std::size_t victim = glyph_pages.size();
+        for (std::size_t i = 0; i < glyph_pages.size(); ++i) {
+            if (glyph_pages[i].color != color) {
+                continue;
+            }
+            if (victim == glyph_pages.size() || glyph_pages[i].lru < glyph_pages[victim].lru) {
                 victim = i;
             }
         }
+        if (victim == glyph_pages.size()) {
+            return false;
+        }
+        // 先 flush：待提交批可能引用该页上的字形，保证已发射字形采样到原位图。
+        flush_batch();
         const GLuint_ victim_tex = glyph_pages[victim].tex;
         std::erase_if(glyph_slots, [victim_tex](const auto &kv) { return kv.second.tex == victim_tex; });
-        GlyphPage &pg = glyph_pages[victim];
-        pg.pack_x = 0;
-        pg.pack_y = 0;
-        pg.pack_row_h = 0;
-        return static_cast<int>(victim);
+        if (victim_tex != 0) {
+            gl.delete_textures(1, &victim_tex);
+        }
+        const auto vi = static_cast<int>(victim);
+        glyph_pages.erase(glyph_pages.begin() + static_cast<std::ptrdiff_t>(victim));
+        const auto fix = [vi](int &a) {
+            if (a == vi) {
+                a = -1;
+            } else if (a > vi) {
+                --a;
+            }
+        };
+        fix(active_glyph_page);
+        fix(active_color_page);
+        return true;
+    }
+
+    // 按池策略开新页：灰度池页数上限 CAP；彩色池总字节预算 BUDGET（超预算先 LRU 淘汰）。
+    auto spawn_glyph_page(int w, int h, bool color) -> int {
+        if (color) {
+            const std::size_t need = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U;
+            if (need > AURORA_GLYPH_COLOR_BUDGET) {
+                return -1;
+            }
+            while (color_glyph_bytes() + need > AURORA_GLYPH_COLOR_BUDGET) {
+                if (!evict_glyph_page(true)) {
+                    return -1;
+                }
+            }
+            const int idx = new_glyph_page(w, h, true);
+            if (idx >= 0) {
+                active_color_page = idx;
+            }
+            return idx;
+        }
+        if (gray_glyph_page_count() >= AURORA_GLYPH_PAGE_CAP && !evict_glyph_page(false)) {
+            return -1;
+        }
+        const int idx = new_glyph_page(w, h, false);
+        if (idx >= 0) {
+            active_glyph_page = idx;
+        }
+        return idx;
     }
 
     // 取字形槽位；未命中即放置上传。返回空矩形（w/h ≤ 0）= 无需绘制
-    // （空位图字形或超出 AURORA_GLYPH_PAGE_MAX 的异常大字形）。
+    // （空位图字形、pitch 不满足紧凑契约或超出 AURORA_GLYPH_PAGE_MAX 的异常大字形）。
     auto acquire_glyph_slot(std::uint64_t glyph_key, const render::GlyphAtlas::Entry &e) -> GlyphSlotRect {
         const auto it = glyph_slots.find(glyph_key);
         if (it != glyph_slots.end()) {
@@ -1989,10 +2103,17 @@ struct GpuGlRhi::Impl {
         if (e.width <= 0 || e.rows <= 0 || e.buf.empty()) {
             return GlyphSlotRect{};
         }
+        const bool color = e.mode == render::GlyphAtlas::Mode::Color;
         const int w = e.width;
         const int h = e.rows;
+        // 彩色条目要求紧凑行距 width×4（BGRA 4 字节/像素）；FreeType 契约只保证 pitch ≥，
+        // 不满足则按超大字形失败口径放弃该字形、pen 照常推进（不越界读）。
+        if (color && e.pitch != w * 4) {
+            return GlyphSlotRect{};
+        }
         const int side = glyph_page_size;
-        // 超大字形：开专用页（pow2 上限 AURORA_GLYPH_PAGE_MAX）；仍放不下则放弃（旧契约）。
+        int &active = color ? active_color_page : active_glyph_page;
+        // 超大字形：开专用页（pow2 上限 AURORA_GLYPH_PAGE_MAX）；仍放不下则放弃。
         if (w > side || h > side) {
             int big = side;
             while (big < w || big < h) {
@@ -2001,55 +2122,30 @@ struct GpuGlRhi::Impl {
             if (big > AURORA_GLYPH_PAGE_MAX) {
                 return GlyphSlotRect{};
             }
-            if (glyph_pages.size() >= AURORA_GLYPH_PAGE_CAP) {
-                // 页数封顶：淘汰 victim 后把其纹理重定义存储为专用大页（淘汰内已 flush，
-                // 纹理名不变，与旧「满页重定义存储」路径同构）。
-                active_glyph_page = evict_glyph_page();
-                GlyphPage &vp = glyph_pages[static_cast<std::size_t>(active_glyph_page)];
-                vp.w = big;
-                vp.h = big;
-                gl.bind_texture(TEXTURE_2D, vp.tex);
-                gl.pixel_store_i(UNPACK_ALIGNMENT, 1);
-                gl.tex_image_2d(TEXTURE_2D, 0, static_cast<GLint_>(R8), big, big, 0, RED, UNSIGNED_BYTE, nullptr);
-                check_error("acquire_glyph_slot-big");
-                if (failed) {
-                    return GlyphSlotRect{};
-                }
-            } else {
-                active_glyph_page = new_glyph_page(big, big);
-                if (active_glyph_page < 0) {
-                    return GlyphSlotRect{};
-                }
+            active = spawn_glyph_page(big, big, color);
+            if (active < 0) {
+                return GlyphSlotRect{};
             }
-        } else if (active_glyph_page < 0) {
-            // 首页。
-            if (glyph_pages.size() >= AURORA_GLYPH_PAGE_CAP) {
-                active_glyph_page = evict_glyph_page();
-            } else {
-                active_glyph_page = new_glyph_page(side, side);
-                if (active_glyph_page < 0) {
-                    return GlyphSlotRect{};
-                }
+        } else if (active < 0) {
+            active = spawn_glyph_page(side, side, color);
+            if (active < 0) {
+                return GlyphSlotRect{};
             }
         }
         // 用指针而非引用：页满分支可能 push 新页使 vector 重分配，须重取。
-        GlyphPage *pg = &glyph_pages[static_cast<std::size_t>(active_glyph_page)];
-        // 架式放置：行满换行，页满换页/淘汰。
+        GlyphPage *pg = &glyph_pages[static_cast<std::size_t>(active)];
+        // 架式放置：行满换行，页满换页。
         if (pg->pack_x + w > pg->w) {
             pg->pack_x = 0;
             pg->pack_y += pg->pack_row_h;
             pg->pack_row_h = 0;
         }
         if (pg->pack_y + h > pg->h) {
-            if (glyph_pages.size() < AURORA_GLYPH_PAGE_CAP) {
-                active_glyph_page = new_glyph_page(side, side);
-                if (active_glyph_page < 0) {
-                    return GlyphSlotRect{};
-                }
-            } else {
-                active_glyph_page = evict_glyph_page();
+            active = spawn_glyph_page(side, side, color);
+            if (active < 0) {
+                return GlyphSlotRect{};
             }
-            pg = &glyph_pages[static_cast<std::size_t>(active_glyph_page)];  // 重取（push 可能重分配）
+            pg = &glyph_pages[static_cast<std::size_t>(active)];  // 重取（push 可能重分配）
             if (w > pg->w || h > pg->h || pg->pack_x + w > pg->w) {
                 return GlyphSlotRect{};  // 换页后仍放不下（异常大字形），放弃
             }
@@ -2065,7 +2161,8 @@ struct GpuGlRhi::Impl {
                                  .v1 = static_cast<float>(pg->pack_y + h) / static_cast<float>(pg->h)};
         gl.bind_texture(TEXTURE_2D, pg->tex);
         gl.pixel_store_i(UNPACK_ALIGNMENT, 1);
-        gl.tex_sub_image_2d(TEXTURE_2D, 0, slot.x, slot.y, w, h, RED, UNSIGNED_BYTE, e.buf.data());
+        // 字节原样直传（彩色 BGRA 行宽 width×4 原序），由片元 .bgra swizzle 还原。
+        gl.tex_sub_image_2d(TEXTURE_2D, 0, slot.x, slot.y, w, h, color ? RGBA : RED, UNSIGNED_BYTE, e.buf.data());
         check_error("acquire_glyph_slot");
         if (failed) {
             return GlyphSlotRect{};
@@ -2367,7 +2464,7 @@ struct GpuGlRhi::Impl {
         const bool is_border = key.pipeline == Pipeline::Border;
         const bool is_grad = key.pipeline == Pipeline::Grad;
         const bool is_image = key.pipeline == Pipeline::Image;
-        const bool is_text = key.pipeline == Pipeline::Text;
+        const bool is_text = key.pipeline == Pipeline::Text || key.pipeline == Pipeline::TextColor;
         GLuint_ program = program_solid;
         GLint_ u_logical = solid_u_logical;
         GLint_ u_clip = solid_u_clip;
@@ -2396,6 +2493,12 @@ struct GpuGlRhi::Impl {
                 u_logical = text_u_logical;
                 u_clip = text_u_clip;
                 u_ctl = text_u_clip_ctl;
+                break;
+            case Pipeline::TextColor:
+                program = program_text_color;
+                u_logical = tc_u_logical;
+                u_clip = tc_u_clip;
+                u_ctl = tc_u_clip_ctl;
                 break;
             case Pipeline::Shadow:
                 program = program_shadow;
@@ -2459,7 +2562,7 @@ struct GpuGlRhi::Impl {
         if (is_text) {
             gl.active_texture(TEXTURE0);
             gl.bind_texture(TEXTURE_2D, key.glyph_atlas_tex);
-            gl.uniform1i(text_u_atlas, 0);
+            gl.uniform1i(key.pipeline == Pipeline::TextColor ? tc_u_atlas : text_u_atlas, 0);
         }
         const float s = scale > 0.0F ? scale : 1.0F;
         if (key.pipeline == Pipeline::ShadowSdf) {
@@ -3027,39 +3130,23 @@ struct GpuGlRhi::Impl {
                     *data.text, *data.font, opts, scale, render::TextAAMode::Supersample, cmd.color, origin_x, origin_y,
                     [this, &clip, &cmd](const render::GlyphAtlas::Entry &entry, render::GlyphAtlas::Mode mode, int dx0,
                                         int dy0, std::uint64_t glyph_key) {
-                        // GPU 后端（本轮口径）只承载 A8 覆盖度：LCD 子像素不进来（aa 恒 Supersample，
-                        // 理论上不会出现），彩色字形**明确降级**为「取 alpha 当覆盖度、用文字色填充」的
-                        // 单色剪影——形状与位置正确、颜色丢失。真正的彩色需要 RGBA8 图集页与一条不乘
-                        // 顶点色的彩色 pipeline，见 codespec/specification/03-layout-render.md §8.2。
+                        // 仅承载 A8 覆盖度与 RGBA8 彩色字形；LCD 子像素不进来（aa 恒 Supersample，
+                        // 理论上不会出现）。彩色字形走 TextColor 管线：用字形自身颜色，不乘文字色，
+                        // 仅按 v_color.a 缩放（见 codespec/specification/03-layout-render.md §8.2）。
                         if (mode == render::GlyphAtlas::Mode::Lcd) {
                             return;
                         }
-                        render::GlyphAtlas::Entry alpha_entry;
-                        const render::GlyphAtlas::Entry *slot_entry = &entry;
-                        if (mode == render::GlyphAtlas::Mode::Color) {
-                            alpha_entry.mode = render::GlyphAtlas::Mode::Gray;
-                            alpha_entry.left = entry.left;
-                            alpha_entry.top = entry.top;
-                            alpha_entry.width = entry.width;
-                            alpha_entry.rows = entry.rows;
-                            alpha_entry.pitch = entry.width;
-                            alpha_entry.advance = entry.advance;
-                            alpha_entry.buf.resize(static_cast<std::size_t>(entry.width) *
-                                                   static_cast<std::size_t>(entry.rows));
-                            for (std::size_t i = 0; i < alpha_entry.buf.size(); ++i) {
-                                alpha_entry.buf[i] = entry.buf[(i * 4U) + 3U];  // B,G,R,A → alpha
-                            }
-                            slot_entry = &alpha_entry;
-                        }
+                        const bool is_color = mode == render::GlyphAtlas::Mode::Color;
                         // 取槽位可能触发满页 flush/淘汰，须在 begin_batch 之前完成。
-                        const GlyphSlotRect slot = acquire_glyph_slot(glyph_key, *slot_entry);
+                        const GlyphSlotRect slot = acquire_glyph_slot(glyph_key, entry);
                         if (slot.w <= 0 || slot.h <= 0 || failed) {
                             return;
                         }
                         BatchKey k{};
-                        k.pipeline = Pipeline::Text;
+                        k.pipeline = is_color ? Pipeline::TextColor : Pipeline::Text;
                         k.clip = clip;
                         k.glyph_atlas_tex = slot.tex;  // 槽位所在页纹理（跨页文本自然断批）
+                        k.blend_pma = is_color;        // 彩色预乘源 → PMA 混合（ONE / ONE_MINUS_SRC_ALPHA）
                         begin_batch(k);
                         // 顶点坐标：物理像素 → 逻辑 dp（NDC 映射基准）；uv = 槽位预归一化矩形。
                         const float inv_s = 1.0F / scale;

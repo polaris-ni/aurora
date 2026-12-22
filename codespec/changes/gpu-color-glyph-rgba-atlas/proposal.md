@@ -4,9 +4,9 @@
 |:---|:---|
 | 变更编号 | CHG-181 |
 | 提出日期 | 2026-12-22 |
-| 当前状态 | 已提议 |
+| 当前状态 | 实施中 |
 | 关联需求 | 无 |
-| 影响面 | `src/aurora/render/gpu/gpu_gl_rhi.cpp`（双格式字形页、彩色页独立页池、TextColor program/管线、发射回调彩色分支）、`src/aurora/render/gpu/wgpu_rhi.cpp`（同口径 WGSL / `PipeId::TextColor` / `RGBA8Unorm` 页与独立页池）、`tests/unit/utest_gpu_gl_rhi.cpp` + `tests/unit/utest_wgpu_rhi.cpp`（fake 驱动桩断言）、`tests/support/gpu_golden_scenes.h` + `tests/integration/itest_gl_golden.cpp` + `tests/integration/itest_wgpu_golden.cpp`（彩色字形容差场景）；**不改** `include/aurora/` 下任何公共头、`RhiCapabilities` 能力位、`GlyphAtlas` 接口、`FontEngine` 彩色判定与缓存分键、软件混合路径、`aurora_api.json` |
+| 影响面 | `src/aurora/render/gpu/gpu_gl_rhi.cpp`（双格式字形页、彩色页字节预算池、TextColor program/管线、片元 `.bgra` swizzle、发射回调彩色分支）、`src/aurora/render/gpu/wgpu_rhi.cpp`（同口径 WGSL / `PipeId::TextColor` / `RGBA8Unorm` 页与字节预算池）、`tests/unit/utest_gpu_gl_rhi.cpp` + `tests/unit/utest_wgpu_rhi.cpp`（fake 驱动桩断言）、`tests/support/gpu_golden_scenes.h` + `tests/integration/itest_gl_golden.cpp` + `tests/integration/itest_wgpu_golden.cpp`（彩色字形容差场景）；**不改** `include/aurora/` 下任何公共头、`RhiCapabilities` 能力位、`GlyphAtlas` 接口、`FontEngine` 彩色判定与缓存分键、软件混合路径、`aurora_api.json` |
 
 ## 动机
 
@@ -19,17 +19,18 @@
 
 ### GL 后端：双格式页 + TextColor 管线
 
-1. `Pipeline` 枚举尾部追加 `TextColor`（不改既有值）；新增独立 program 与 GLSL 片元，沿用 `u_atlas` / `u_clip` / `u_clip_ctl` uniform 集及既有圆角裁剪 SDF 与物理像素 1:1 采样（NEAREST、texel 中心）；`flush_batch` 增 `TextColor` 分支负责绑定 program 与 uniform。片元语义明确定为**忽略 `v_color.rgb`、仅取 `v_color.a`**：`vec4 tex = texture(u_atlas, v_uv); float f = v_color.a * cov; out = vec4(tex.rgb * f, tex.a * f);`。依据：全局 `global_alpha_` 与图层 alpha 已由 `bake_alpha(cmd.color, alpha)` 写入 `v_color.a`，若整条忽略 `v_color`，`set_alpha()` 与 `Layer` 透明度会静默失效。
-2. 混合走既有 PMA 语义（`ONE` / `ONE_MINUS_SRC_ALPHA`）而非直色 `SRC_ALPHA`：`BatchKey` 增可区分 `TextColor` 的管线标识与 PMA 标志，避免与 Solid/Text 误合批；字体颜色在彩色路径不参与任何通道运算。
-3. `GlyphPage` 扩格式字段；`acquire_glyph_slot` 按 `Mode::Color` 选 RGBA8 页、按 `Mode::Gray` 选 R8 页。上传前做一次 CPU 侧 BGRA→RGBA 通道交换（WebGL2 无 `GL_BGRA` 外部格式，统一交换避免桌面 GLES 分叉），**仅在槽位未命中上传时交换一次，命中时零拷贝**；Color 条目必须满足 `pitch == width * 4`，以防御性断言 + fake 单测锁定，防止 pitch 错位读越界。
-4. 页容量（1024 / 上限 2048）、LRU、超大字形专用页与「放不下即放弃、pen 照常推进」的失败口径与 R8 页一致；淘汰页时清掉该页全部槽位，重建时按新格式重定义纹理存储。**内存上界与分池**：RGBA8 页单页 1024² 为 4 MB（R8 的 4 倍）；彩色页使用**独立页池、上限 4 页（最坏 16 MB）**，不占用灰度页的 8 页配额，避免 160pt emoji 挤掉灰度字形页；灰度池上限与淘汰行为不变。
+1. `Pipeline` 枚举尾部追加 `TextColor`（不改既有值）；新增独立 program 与 GLSL 片元，沿用 `u_atlas` / `u_clip` / `u_clip_ctl` uniform 集及既有圆角裁剪 SDF 与物理像素 1:1 采样（NEAREST、texel 中心）；`flush_batch` 增 `TextColor` 分支负责绑定 program 与 uniform。片元语义明确定为**忽略 `v_color.rgb`、仅取 `v_color.a`**：`vec4 tex = texture(u_atlas, v_uv).bgra; float f = v_color.a * cov; out = vec4(tex.rgb * f, tex.a * f);`。依据：全局 `global_alpha_` 与图层 alpha 已由 `bake_alpha(cmd.color, alpha)` 写入 `v_color.a`，若整条忽略 `v_color`，`set_alpha()` 与 `Layer` 透明度会静默失效。
+2. 混合走既有 PMA 语义（`ONE` / `ONE_MINUS_SRC_ALPHA`）而非直色 `SRC_ALPHA`：`BatchKey` 只增可区分 `TextColor` 的管线标识并复用既有 `blend_pma = true`（Image 管线断批先例），不新增 PMA 字段，避免两份 PMA 语义漂移；字体颜色在彩色路径不参与任何通道运算。
+3. `GlyphPage` 扩格式字段；`acquire_glyph_slot` 按 `Mode::Color` 选 RGBA8 页、按 `Mode::Gray` 选 R8 页。上传**字节原样直传、零重排**：页建 RGBA8 纹理，BGRA 字节按原序写入，由片元 `.bgra` swizzle 还原（GLSL ES 3.0 / WGSL 均支持，现代 GPU 免费）；不需要 `GL_BGRA` 外部格式，命中路径零拷贝、未命中路径是纯 `memcpy`，无任何 CPU 交换循环或暂存状态。
+4. 页面几何与失败口径：页容量（1024 / 上限 2048）、LRU、超大字形专用页与「放不下即放弃、pen 照常推进」与 R8 页一致；淘汰页时清掉该页全部槽位，重建时按新格式重定义纹理存储。**彩色页池以字节预算封顶**：「彩色图集总内存 ≤ 16 MB」，任何页型（1024 常规页 4 MB / 2048 超大专用页 16 MB）放置后若超预算即按 LRU 淘汰最旧页直到回到预算内（不淘汰本次刚放入的页；单页 2048² × 4 B 恰为 16 MB ⇒ 超大页独占预算，其余页被淘汰）。灰度池维持既有 8 页上限（8 MB）不动，两池独立互不挤占。
 5. 发射回调：`Mode::Color` 不再抽 alpha 构造伪灰度条目，直接以原 `Entry` 取彩色槽位并切 `TextColor`；`Mode::Gray` 走原路径逐位不变；`Mode::Lcd` 仍跳过（GPU 恒 Supersample 发射）。
+6. `pitch` 契约：`FontEngine` 彩色条目 `pitch` 取自 FreeType `bitmap.pitch`（仅 CBDT 重采样路径显式设 `dst_w * 4`），FreeType 契约只保证 `pitch >= width * 4`（实践恒等）。**生产路径**遇到不满足者放弃该字形、pen 照常推进（与超大字形失败口径对齐），不崩溃也不越界读；`pitch == width * 4` 断言只存在于测试 / fake 桩中。
 
 ### wgpu 后端：同口径镜像
 
-1. `PipeId` 在 `Count` 之前末尾追加 `TextColor`（不改既有枚举值）；`AURORA_PIPE_SPECS` 追加对应项（`fs = "fs_text_color"`、`blend = 2` 即 PMA）；`BasePipe` 与 `BatchKey` / 管线表接线同步补齐；WGSL `fs_text_color` 绑定 `rgba8unorm` 纹理与采样器，语义同 GL：忽略顶点色 rgb、`f = v_color.a * clip_cov`、输出预乘色。
-2. `GlyphPage` 扩格式，`make_tex` 按彩色选 `RGBA8Unorm`；上传前同样 CPU BGRA→RGBA 交换（仅未命中时一次）、`pitch == width * 4` 防御，并沿用既有 `write_texture` 助手的 256 字节行对齐口径；`BatchKey` 的 pipeline 与页 view 参与断批。
-3. 彩色页独立页池（与 GL 同上限 4 页），发射回调、空字形、超大字形、页淘汰与跨页断批口径与 GL 侧逐条对齐，避免两后端语义漂移。
+1. `PipeId` 在 `Count` 之前末尾追加 `TextColor`（不改既有枚举值）；`AURORA_PIPE_SPECS` 追加对应项（`fs = "fs_text_color"`、`blend = 2` 即 PMA）；`BasePipe` 与 `BatchKey` / 管线表接线同步补齐；WGSL `fs_text_color` 绑定 `rgba8unorm` 纹理与采样器，语义同 GL：`textureSample(...).bgra`、忽略顶点色 rgb、`f = v_color.a * clip_cov`、输出预乘色。
+2. `GlyphPage` 扩格式，`make_tex` 按彩色选 `RGBA8Unorm`；上传字节原样直传（仅未命中时一次，命中零拷贝），沿用既有 `write_texture` 助手的 256 字节行对齐口径；`pitch` 契约与 GL 同（生产路径放弃该字形、pen 照常推进）；`BatchKey` 的 pipeline 与页 view 参与断批。
+3. 彩色页字节预算（≤ 16 MB、按 LRU 淘汰到预算内、2048 超大页独占预算），发射回调、空字形、超大字形、页淘汰与跨页断批口径与 GL 侧逐条对齐，避免两后端语义漂移。
 
 ### 共同纪律
 
@@ -45,19 +46,20 @@
 - 不新增或暴露 `RhiCapabilities` 能力位（不做彩色字形的运行期可查询性；未来有查询需求再单开提案）。
 - 不做 SVG / COLR 表级解析或直接栅格化：继续依赖 FreeType 归一后的 BGRA 输出，不引入字体表级分叉。
 - 不改 `FontEngine` 的彩色判定、分键与缓存口径。
+- **已知边界（不视为缺陷）**：超大彩色字形（> 2048）在 GPU 侧放弃不画（页内承载不了，与灰度超大字形同契约），而软件 `Painter` 直绘无页限制、任意大都能画——该三后端不一致属既有设计边界，写入规格与测试注释，验收不按缺陷处理。
 
 ## 验收判据
 
-- `utest_gpu_gl_rhi` / `utest_wgpu_rhi` 补：彩色字形落在 RGBA8 页且走 `TextColor` 管线；同字形同字号下 Color 与 Gray 不共用槽位且灰度页不被彩色淘汰挤出；`TextColor` 与 Solid/Text 断批；页淘汰、翻页、超大字形失败路径全绿；fake GL / wgpu 桩覆盖新纹理格式、上传调用与「未命中交换一次、命中零拷贝」；`pitch == width * 4` 防御断言命中。
+- `utest_gpu_gl_rhi` / `utest_wgpu_rhi` 补：彩色字形落在 RGBA8 页且走 `TextColor` 管线；同字形同字号下 Color 与 Gray 不共用槽位且彩色页不占灰度 8 页配额、不淘汰灰度页；`TextColor` 与 Solid/Text 断批；页淘汰、翻页、超大字形失败路径全绿；fake GL / wgpu 桩断言新纹理格式、上传字节为原始 BGRA 原序（零重排）且未命中上传一次、命中零拷贝；`pitch == width * 4` 测试断言命中；字节预算用例（放入 2048 超大页后其余彩色页被 LRU 淘汰至 ≤ 16 MB）通过。
 - `utest_gpu_gl_rhi` / `utest_wgpu_rhi` 补 alpha 与裁剪断言：彩色字形在 `set_alpha` 半透明下按比例变淡、圆角裁剪 coverage 生效、`Layer` 透明度一致（覆盖 `v_color.a * cov` 语义）。
-- `itest_gl_golden` / `itest_wgpu_golden` 补一条彩色 emoji 场景，**同进程对照、不引固定 PNG 基线**：读回像素存在真实色相（最大通道差 ≥ 40），且分别在红、蓝文字色下绘制时读回像素相同；仅当运行环境检测到与软件参考相同的 emoji 字体族时才追加软件对照（按该后端实测申报的宽容差，不承诺逐位一致），否则只跑上述不变量。未装 emoji 字体或无显示环境按既有 SKIP 口径跳过；装了字体却仍是单色则必须转红。
+- `itest_gl_golden` / `itest_wgpu_golden` 补一条彩色 emoji 场景，**同进程对照、不引固定 PNG 基线**：场景锁定仓库夹具字体 `third_party/harfbuzz/test/api/fonts/NotoColorEmoji.subset.multiple_size_tables.ttf`（注册到测试专用族名）并锁定其中唯一带非零 BGRA 内容的码点 **U+2049**（码点 0x38 / 0x39 / 0xAE / 0x2049 在 cmap 内，实测仅 U+2049 产出彩色位图，子集不含 U+1F600；夹具缺失时按既有 SKIP 口径跳过）；读回像素存在真实色相（最大通道差 ≥ 40），且分别在红、蓝文字色下绘制时读回像素相同；`gpu_gl_rhi` 单测同口径覆盖 RGBA8 页 / 文字色不改变像素 / `set_alpha` / 圆角裁剪 / 换色合批；不追加软件逐位对照（色彩空间残差已登记）。无头环境按后端 SKIP；装了字体却仍是单色则必须转红。
 - `utest_color_glyph` 三用例、`utest_font_engine`、`utest_glyph_atlas`、既有 GPU 单测与 `itest_*golden` 场景全绿；软件路径像素基线零变化。
 - 全量 `ctest` 与全部 `check_*` 门禁通过、`format-check` 与改动文件 lint 无新增 finding；无公共 API 变化 ⇒ `aurora_api.json` 零差异。
 - 无头 Linux 下 GPU 集成用例按环境 SKIP 不计为通过证据；GL 与 wgpu 的运行期兑现由 CI 的 GLFW / wgpu 后端分片提供，节点内注释与规格描述同步更新，不再保留「GL/wgpu 明确降级」的旧句。
 
 ## 回写落点
 
-- `codespec/specification/03-layout-render.md`：§8.2 彩色字形段落将 GPU 降级改为已兑现口径，补记 RGBA8 图集页、按模式分池与彩色页独立页池上界、PMA 混合与 `v_color.a` 缩放、CPU 通道交换与 WebGL2 外部格式限制、sRGB/帧缓冲色彩空间残差。
-- `codespec/ARCHITECTURE.md`：渲染后端章节补记 GL/wgpu 彩色字形的数据流（BGRA 位图 → RGBA8 页 → TextColor 管线）与页式 LRU 分池口径。
-- `codespec/BUILD_OPTIONS.md`：在 PNG 链段落补一句「GPU 彩色页统一 RGBA8、CPU 交换」，说明与 `FT_DISABLE_PNG` 的关系边界（PNG 链负责解码，页格式负责承载）。
+- `codespec/specification/03-layout-render.md`：§8.2 彩色字形段落将 GPU 降级改为已兑现口径，补记 RGBA8 图集页、按模式分池、彩色页字节预算（16 MB，LRU 淘汰到预算内）与超大页独占预算、PMA 混合与 `v_color.a` 缩放、字节原样直传 + 片元 `.bgra` swizzle、sRGB/帧缓冲色彩空间残差、超大彩色字形 GPU 放弃 vs 软件直绘的已知边界。
+- `codespec/ARCHITECTURE.md`：渲染后端章节补记 GL/wgpu 彩色字形的数据流（BGRA 字节直传 → RGBA8 页 → `.bgra` swizzle → TextColor 管线）与字节预算式 LRU 分池口径。
+- `codespec/BUILD_OPTIONS.md`：在 PNG 链段落补一句「GPU 彩色页统一 RGBA8、片元 `.bgra` swizzle」，说明与 `FT_DISABLE_PNG` 的关系边界（PNG 链负责解码，页格式负责承载）。
 - 非 codespec 落点（随代码同批提交）：仓库根 CHANGELOG.md 的 Unreleased / Changed 记 GPU 彩色字形兑现；两个后端 TU 内的降级注释同步改写。

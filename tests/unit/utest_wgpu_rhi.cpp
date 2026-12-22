@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -27,7 +28,9 @@
 
 #ifdef AURORA_BACKEND_GPU_WGPU
 
+#include "aurora/core/font.h"
 #include "aurora/render/display_list.h"
+#include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/render/rhi/wgpu_rhi.h"
 #include "aurora/window/detail/title_bar_painter.h"
@@ -122,6 +125,97 @@ auto pixel_at(const std::vector<std::uint8_t> &px, int w, int x, int y) -> std::
         return {0, 0, 0, 0};
     }
     return {px[idx], px[idx + 1], px[idx + 2], px[idx + 3]};
+}
+
+// 彩色字形夹具：仓内 Noto Color Emoji 子集字体（CBDT，U+2049 带真实 BGRA 色相）。
+constexpr const char *AURORA_WGPU_COLOR_FIXTURE_REL =
+    "third_party/harfbuzz/test/api/fonts/NotoColorEmoji.subset.multiple_size_tables.ttf";
+
+auto register_color_fixture(const std::string &family) -> bool {
+    const auto &root = aurora::testing::isolation::repo_root();
+    if (root.empty()) {
+        return false;
+    }
+    const std::filesystem::path path = std::filesystem::path{root} / AURORA_WGPU_COLOR_FIXTURE_REL;
+    if (!std::filesystem::exists(path)) {
+        return false;
+    }
+    aurora::render::FontEngine::register_font(family, path.string());
+    return true;
+}
+
+auto make_text_cmd(Rect bounds, const std::string &s, const aurora::Font &f, aurora::Color color, DisplayList &dl)
+    -> DrawCmd {
+    DrawCmd cmd;
+    cmd.kind = CmdKind::DrawText;
+    cmd.bounds = bounds;
+    cmd.color = color;
+    cmd.str_idx = dl.add_string(s);
+    cmd.font_idx = dl.add_font(f);
+    return cmd;
+}
+
+auto render_emoji_frame(rhi::WgpuRhi &rhi_obj, const std::string &family, aurora::Color color, double alpha, bool clip)
+    -> std::vector<std::uint8_t> {
+    constexpr int w = 192;
+    constexpr int h = 128;
+    AURORA_TEST_REQUIRE(rhi_obj.begin_frame(w, h, 1.0F));
+    DisplayList dl;
+    dl.push_cmd(make_fill(rect_at(0.0F, 0.0F, 192.0F, 128.0F), aurora::Color{255, 255, 255, 255}));
+    if (clip) {
+        DrawCmd c;
+        c.kind = CmdKind::PushClipRounded;
+        c.bounds = rect_at(0.0F, 0.0F, 32.0F, 128.0F);
+        c.f0 = 4.0F;
+        c.rounded_aa = true;
+        dl.push_cmd(c);
+    }
+    if (alpha < 1.0) {
+        DrawCmd a;
+        a.kind = CmdKind::SetAlpha;
+        a.alpha = alpha;
+        dl.push_cmd(a);
+    }
+    aurora::Font f;
+    f.family = family;
+    f.size_pt = 32.0F;
+    dl.push_cmd(make_text_cmd(rect_at(12.0F, 16.0F, 168.0F, 96.0F), "\xE2\x81\x89", f, color, dl));
+    if (clip) {
+        DrawCmd pop;
+        pop.kind = CmdKind::PopClip;
+        dl.push_cmd(pop);
+    }
+    dl.replay(rhi_obj.backend());
+    rhi_obj.end_frame();
+    std::vector<std::uint8_t> px;
+    AURORA_TEST_REQUIRE(rhi_obj.read_pixels(px));
+    AURORA_TEST_REQUIRE(px.size() == static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U);
+    return px;
+}
+
+auto has_real_hue(const std::vector<std::uint8_t> &px) -> bool {
+    for (std::size_t i = 0; i + 3 < px.size(); i += 4U) {
+        const int r = px[i];
+        const int g = px[i + 1];
+        const int b = px[i + 2];
+        if (std::max({r, g, b}) - std::min({r, g, b}) >= 40) {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto count_non_white_from_x(const std::vector<std::uint8_t> &px, int x0) -> std::size_t {
+    std::size_t n = 0;
+    for (int y = 0; y < 128; ++y) {
+        for (int x = x0; x < 192; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * 192U + static_cast<std::size_t>(x)) * 4U;
+            if (px[idx] != 255 || px[idx + 1] != 255 || px[idx + 2] != 255) {
+                ++n;
+            }
+        }
+    }
+    return n;
 }
 
 }  // namespace
@@ -776,6 +870,34 @@ AURORA_TEST_CASE(wgpu_geometry_effects_are_consumed_not_skipped) {
     AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 63, 63), (std::array<int, 4>{200, 40, 40, 255}));
 }
 
+
+AURORA_TEST_CASE(wgpu_color_glyph_uses_own_colors_and_alpha_clip) {
+    const std::string family = "__aurora_wgpu_color_fixture";
+    if (!register_color_fixture(family)) {
+        AURORA_TEST_SKIP("color emoji fixture font missing in the repo");
+    }
+    rhi::WgpuRhi rhi_obj(offscreen(192, 128));
+    if (!rhi_obj.valid()) {
+        AURORA_TEST_SKIP("no wgpu adapter/device available; real GPU color glyph assertions skipped");
+    }
+
+    // 1. 彩色字形必须带真实色相（单色剪影通道差恒 0），且换文字色红/蓝读回像素逐位相同。
+    const auto red = render_emoji_frame(rhi_obj, family, aurora::Color{255, 0, 0, 255}, 1.0, false);
+    const auto blue = render_emoji_frame(rhi_obj, family, aurora::Color{0, 0, 255, 255}, 1.0, false);
+    AURORA_TEST_CHECK_TRUE(has_real_hue(red));
+    AURORA_TEST_CHECK_TRUE(red == blue);
+
+    // 2. 半透明（SetAlpha 0.5）按比例变淡：与不透明图存在显著差异且不是全白。
+    const auto dim = render_emoji_frame(rhi_obj, family, aurora::Color{255, 0, 0, 255}, 0.5, false);
+    AURORA_TEST_CHECK_TRUE(dim != red);
+    AURORA_TEST_CHECK_TRUE(has_real_hue(dim));
+
+    // 3. 圆角裁剪覆盖度生效：裁剪框（x<32）外的字形像素保持白底，框内仍有墨迹。
+    const auto clipped = render_emoji_frame(rhi_obj, family, aurora::Color{255, 0, 0, 255}, 1.0, true);
+    AURORA_TEST_CHECK_EQ(count_non_white_from_x(clipped, 32), 0U);
+    AURORA_TEST_CHECK_TRUE(count_non_white_from_x(red, 32) > 0U);
+}
+
 }  // namespace aurora::test_cases::utest_wgpu_rhi
 
 #else  // !AURORA_BACKEND_GPU_WGPU
@@ -807,6 +929,9 @@ AURORA_TEST_CASE(wgpu_backdrop_filter_effect_is_consumed_not_skipped) {
 AURORA_TEST_CASE(wgpu_noise_effect_is_consumed_not_skipped) { AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off"); }
 AURORA_TEST_CASE(wgpu_refraction_effect_is_consumed_not_skipped) { AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off"); }
 AURORA_TEST_CASE(wgpu_geometry_effects_are_consumed_not_skipped) { AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off"); }
+AURORA_TEST_CASE(wgpu_color_glyph_uses_own_colors_and_alpha_clip) {
+    AURORA_TEST_SKIP("AURORA_BACKEND_GPU_WGPU is off");
+}
 
 }  // namespace aurora::test_cases::utest_wgpu_rhi
 
