@@ -39,6 +39,16 @@
 #include <X11/extensions/Xfixes.h>
 // clang-format on
 
+// Xlib 的 <X11/X.h> 无条件把 `None` / `CursorShape` 定义成对象宏（同 x11_surface.cpp 的
+// 既有纪律）。本文件自包含不引 aurora 公共头时无碍，但并进 unity 批次后同一 TU 的
+// 后续文件（x11_drag.cpp / glfw_surface.cpp）再包含 aurora 头就会被宏替换（`ModifierKey::None`
+// 展开成数值、`CursorShape` 变成 0）。故在此取值后立即解除，把污染面关在本文件内。
+namespace {
+constexpr unsigned long AURORA_X11_CLIPBOARD_NONE = 0UL;
+}  // namespace
+#undef None
+#undef CursorShape
+
 #include <poll.h>
 
 #include <algorithm>
@@ -66,7 +76,7 @@ constexpr std::size_t AURORA_X11_MAX_DIRECT = std::size_t{256} * 1024U;
 constexpr std::chrono::milliseconds AURORA_X11_READ_TIMEOUT{5000};
 
 /// @brief 进程级存活桥清单（`void *` 形态：命名空间作用域不提私有嵌套类型名）。
-auto live_backends() -> std::vector<void *> & {
+auto x11_clipboard_live_backends() -> std::vector<void *> & {
     static std::vector<void *> live;
     return live;
 }
@@ -74,8 +84,8 @@ auto live_backends() -> std::vector<void *> & {
 /// @brief 读入等待谓词的键（selection + 本桥私有属性 + 本窗口）。
 ///
 /// 独立于 `Impl` 定义：谓词是 `XCheckIfEvent` 的自由函数，不能依赖 `Impl` 的私有嵌套类型名。
-struct ReadKey {
-    Window win = 0;
+struct X11ReadKey {
+    ::Window win = 0;
     Atom selection = 0;
     Atom property = 0;
 };
@@ -83,12 +93,12 @@ struct ReadKey {
 /// @brief 从 Xlib 回调参数还原只读键（`XPointer` 是 `char *`，经 `void *` 静态还原避免类型双关）。
 /// @param arg Xlib 传入的只读上下文指针。
 /// @return 指向等待谓词键的只读指针。
-[[nodiscard]] auto read_key(const void *arg) -> const ReadKey * { return static_cast<const ReadKey *>(arg); }
+[[nodiscard]] auto x11_read_key(const void *arg) -> const X11ReadKey * { return static_cast<const X11ReadKey *>(arg); }
 
 /// @brief 读入等待谓词：只匹配「本窗口的 CLIPBOARD SelectionNotify」或「本私有属性的
 /// PropertyNotify」，不吞掉其它事件（`XCheckIfEvent` 语义，见 `wait_for_read`）。
-int read_pred(Display * /*dpy*/, XEvent *ev, XPointer arg) {
-    const auto *key = read_key(arg);
+int x11_read_pred(::Display * /*dpy*/, XEvent *ev, XPointer arg) {
+    const auto *key = x11_read_key(arg);
     if (ev->type == SelectionNotify && ev->xselection.selection == key->selection &&
         ev->xselection.requestor == key->win) {
         return True;
@@ -103,8 +113,8 @@ int read_pred(Display * /*dpy*/, XEvent *ev, XPointer arg) {
 
 // ---- 协议状态机 ----
 struct X11ClipboardBridge::Impl {
-    Display *dpy = nullptr;
-    Window win = 0;
+    ::Display *dpy = nullptr;
+    ::Window win = 0;
     Hooks hooks{};
     bool installed = false;
     bool owns = false;  ///< 本进程当前是否持有 CLIPBOARD 选择权
@@ -132,7 +142,7 @@ struct X11ClipboardBridge::Impl {
 
     // 在途 INCR 写出发送（请求方窗口 → 分片态）；同一时刻通常仅一个，但键化以容多请求
     struct IncrSend {
-        Window requestor = 0;
+        ::Window requestor = 0;
         Atom property = 0;
         Atom type = 0;  ///< 分片属性的类型（数据目标是目标 atom；TARGETS 是 XA_ATOM）
         std::vector<std::uint8_t> bytes;
@@ -154,14 +164,14 @@ struct X11ClipboardBridge::Impl {
     auto release() -> void;
 
     // ---- 写出（请求方索取时）----
-    auto on_selection_request(Window requestor, Atom selection, Atom target, Atom property, Time time) -> void;
-    auto serve_target(Window requestor, Atom target, Atom property, Time time) -> void;
-    auto send_notify(Window requestor, Atom target, Atom property, Time time) const -> void;
-    auto send_bytes(Window requestor, Atom property, Atom target, const std::vector<std::uint8_t> &bytes,
-                    Atom prop_type = None) -> void;
-    auto begin_incr(Window requestor, Atom property, Atom target, Atom prop_type, std::vector<std::uint8_t> bytes)
+    auto on_selection_request(::Window requestor, Atom selection, Atom target, Atom property, Time time) -> void;
+    auto serve_target(::Window requestor, Atom target, Atom property, Time time) -> void;
+    auto send_notify(::Window requestor, Atom target, Atom property, Time time) const -> void;
+    auto send_bytes(::Window requestor, Atom property, Atom target, const std::vector<std::uint8_t> &bytes,
+                    Atom prop_type = AURORA_X11_CLIPBOARD_NONE) -> void;
+    auto begin_incr(::Window requestor, Atom property, Atom target, Atom prop_type, std::vector<std::uint8_t> bytes)
         -> void;
-    auto pump_incr(Window requestor, Atom property) -> void;
+    auto pump_incr(::Window requestor, Atom property) -> void;
 
     // ---- 读入（本进程向 owner 请求）----
     [[nodiscard]] auto wait_for_read(Atom selection, Atom property, XEvent &out,
@@ -172,13 +182,13 @@ struct X11ClipboardBridge::Impl {
     [[nodiscard]] auto read_targets() -> Result<std::vector<std::string>>;
 
     // ---- 写出辅助 ----
-    auto refuse(Window requestor, Atom target, Atom property, Time time) const -> void;
+    auto refuse(::Window requestor, Atom target, Atom property, Time time) const -> void;
 
     // ---- 事件 ----
     auto on_selection_clear(Atom selection, Time time) -> void;
     auto on_selection_notify(Atom selection, Atom target, Atom property) -> void;
-    auto on_property_notify(Window window, Atom atom, int state) -> void;
-    auto on_fixes_selection_notify(int subtype, Atom selection, Window owner) const -> void;
+    auto on_property_notify(::Window window, Atom atom, int state) -> void;
+    auto on_fixes_selection_notify(int subtype, Atom selection, ::Window owner) const -> void;
     [[nodiscard]] auto on_x_event(const XEvent &event) const -> bool;
 
     // ---- 后端九入口 ----
@@ -253,7 +263,7 @@ auto X11ClipboardBridge::Impl::mime_for_target(Atom target) const -> std::option
         return std::nullopt;  // 元目标不是数据格式
     }
     // 其余按 atom 名反查（含 text/uri-list / image/png / text/html / 自定 MIME）
-    if (target == 0 || target == None) {
+    if (target == 0 || target == AURORA_X11_CLIPBOARD_NONE) {
         return std::nullopt;
     }
     char *name = XGetAtomName(dpy, target);
@@ -275,7 +285,7 @@ auto X11ClipboardBridge::Impl::claim() -> void {
 auto X11ClipboardBridge::Impl::release() -> void {
     if (owns) {
         // 放弃所有权：把选择权交还（请求方变成「无主」，别的进程可接管）。
-        XSetSelectionOwner(dpy, a_clipboard, None, CurrentTime);
+        XSetSelectionOwner(dpy, a_clipboard, AURORA_X11_CLIPBOARD_NONE, CurrentTime);
         owns = false;
     }
     data.clear();
@@ -285,18 +295,18 @@ auto X11ClipboardBridge::Impl::release() -> void {
 
 // ---- 写出（请求方索取时）----
 
-auto X11ClipboardBridge::Impl::on_selection_request(Window requestor, Atom selection, Atom target, Atom property,
+auto X11ClipboardBridge::Impl::on_selection_request(::Window requestor, Atom selection, Atom target, Atom property,
                                                     Time time) -> void {
     if (selection != a_clipboard || !owns) {
         return;  // 不是本桥的 CLIPBOARD 选择，或已不持有 → 交 DefWindowProc 式处理（不响应）
     }
-    if (property == 0 || property == None) {
+    if (property == 0 || property == AURORA_X11_CLIPBOARD_NONE) {
         property = a_property;  // 请求方给的 property 为 0 时回退到规约属性
     }
     serve_target(requestor, target, property, time);
 }
 
-auto X11ClipboardBridge::Impl::serve_target(Window requestor, Atom target, Atom property, Time time) -> void {
+auto X11ClipboardBridge::Impl::serve_target(::Window requestor, Atom target, Atom property, Time time) -> void {
     // TARGETS：列出本桥能提供的全部目标 atom
     if (target == a_targets) {
         std::vector<Atom> targets;
@@ -401,7 +411,7 @@ auto X11ClipboardBridge::Impl::serve_target(Window requestor, Atom target, Atom 
     send_bytes(requestor, property, target, *bytes);
 }
 
-auto X11ClipboardBridge::Impl::send_notify(Window requestor, Atom target, Atom property, Time time) const -> void {
+auto X11ClipboardBridge::Impl::send_notify(::Window requestor, Atom target, Atom property, Time time) const -> void {
     XSelectionEvent sev{};
     sev.type = SelectionNotify;
     sev.display = dpy;
@@ -414,14 +424,14 @@ auto X11ClipboardBridge::Impl::send_notify(Window requestor, Atom target, Atom p
     XFlush(dpy);
 }
 
-auto X11ClipboardBridge::Impl::refuse(Window requestor, Atom target, Atom property, Time time) const -> void {
+auto X11ClipboardBridge::Impl::refuse(::Window requestor, Atom target, Atom property, Time time) const -> void {
     (void)property;  // 拒绝时结果属性恒为 None（ICCCM），请求方指定的名字不再使用
-    send_notify(requestor, target, None, time);
+    send_notify(requestor, target, AURORA_X11_CLIPBOARD_NONE, time);
 }
 
-auto X11ClipboardBridge::Impl::send_bytes(Window requestor, Atom property, Atom target,
+auto X11ClipboardBridge::Impl::send_bytes(::Window requestor, Atom property, Atom target,
                                           const std::vector<std::uint8_t> &bytes, Atom prop_type) -> void {
-    if (prop_type == None) {
+    if (prop_type == AURORA_X11_CLIPBOARD_NONE) {
         prop_type = target;  // 数据目标以目标 atom 作属性类型（UTF8_STRING / text/uri-list 等）
     }
     if (bytes.size() <= AURORA_X11_MAX_DIRECT) {
@@ -433,7 +443,7 @@ auto X11ClipboardBridge::Impl::send_bytes(Window requestor, Atom property, Atom 
     }
 }
 
-auto X11ClipboardBridge::Impl::begin_incr(Window requestor, Atom property, Atom target, Atom prop_type,
+auto X11ClipboardBridge::Impl::begin_incr(::Window requestor, Atom property, Atom target, Atom prop_type,
                                           std::vector<std::uint8_t> bytes) -> void {
     // 首片：INCR 类型 + 32 位总长提示（按规范，长度可填 0 表示未知）。
     const auto total = static_cast<std::uint32_t>(bytes.size());
@@ -453,7 +463,7 @@ auto X11ClipboardBridge::Impl::begin_incr(Window requestor, Atom property, Atom 
     // 请求方删属性后即触发下一分片（见 on_property_notify）
 }
 
-auto X11ClipboardBridge::Impl::pump_incr(Window requestor, Atom property) -> void {
+auto X11ClipboardBridge::Impl::pump_incr(::Window requestor, Atom property) -> void {
     auto it = incr_sends.find(requestor);
     if (it == incr_sends.end() || it->second.property != property) {
         return;
@@ -479,11 +489,11 @@ auto X11ClipboardBridge::Impl::pump_incr(Window requestor, Atom property) -> voi
 
 auto X11ClipboardBridge::Impl::wait_for_read(Atom selection, Atom property, XEvent &out,
                                              std::chrono::steady_clock::time_point deadline) -> bool {
-    ReadKey key{.win = win, .selection = selection, .property = property};
+    X11ReadKey key{.win = win, .selection = selection, .property = property};
     for (;;) {
         // XCheckIfEvent 只取匹配项：未命中的事件留在队列里交回主泵。XIfEvent 会顺带丢弃它们，
         // 对「在控件回调里同步读剪贴板」而言等于吞掉当事窗口的输入事件。
-        if (XCheckIfEvent(dpy, &out, read_pred, reinterpret_cast<XPointer>(&key)) != 0) {  // NOLINT
+        if (XCheckIfEvent(dpy, &out, x11_read_pred, reinterpret_cast<XPointer>(&key)) != 0) {  // NOLINT
             return true;
         }
         const auto remain =
@@ -511,8 +521,8 @@ auto X11ClipboardBridge::Impl::read_payload(const std::string &mime) -> Result<s
         if (target == 0) {
             return make_error(ErrorCode::ClipboardFormatUnsupported, ErrorParams{{"mime", mime}});
         }
-        const Window owner = XGetSelectionOwner(dpy, a_clipboard);
-        if (owner == 0 || owner == None) {
+        const ::Window owner = XGetSelectionOwner(dpy, a_clipboard);
+        if (owner == 0 || owner == AURORA_X11_CLIPBOARD_NONE) {
             return std::vector<std::uint8_t>{};  // 当前无 owner = 空内容
         }
         const auto deadline = std::chrono::steady_clock::now() + AURORA_X11_READ_TIMEOUT;
@@ -530,7 +540,7 @@ auto X11ClipboardBridge::Impl::read_payload(const std::string &mime) -> Result<s
                 break;
             }
         }
-        if (ev.xselection.property == 0 || ev.xselection.property == None) {
+        if (ev.xselection.property == 0 || ev.xselection.property == AURORA_X11_CLIPBOARD_NONE) {
             return std::vector<std::uint8_t>{};  // 拒绝 = 空字节
         }
         return read_property(ev.xselection.property, deadline);
@@ -671,8 +681,8 @@ auto X11ClipboardBridge::Impl::read_property(Atom property, std::chrono::steady_
 }
 
 auto X11ClipboardBridge::Impl::read_targets() -> Result<std::vector<std::string>> {
-    const Window owner = XGetSelectionOwner(dpy, a_clipboard);
-    if (owner == 0 || owner == None) {
+    const ::Window owner = XGetSelectionOwner(dpy, a_clipboard);
+    if (owner == 0 || owner == AURORA_X11_CLIPBOARD_NONE) {
         return std::vector<std::string>{};
     }
     const auto deadline = std::chrono::steady_clock::now() + AURORA_X11_READ_TIMEOUT;
@@ -687,7 +697,7 @@ auto X11ClipboardBridge::Impl::read_targets() -> Result<std::vector<std::string>
             break;
         }
     }
-    if (ev.xselection.property == 0 || ev.xselection.property == None) {
+    if (ev.xselection.property == 0 || ev.xselection.property == AURORA_X11_CLIPBOARD_NONE) {
         return std::vector<std::string>{};
     }
     const auto raw = read_property(ev.xselection.property, deadline);
@@ -729,7 +739,7 @@ auto X11ClipboardBridge::Impl::on_selection_notify(Atom selection, Atom /*target
     (void)selection;
 }
 
-auto X11ClipboardBridge::Impl::on_property_notify(Window window, Atom atom, int state) -> void {
+auto X11ClipboardBridge::Impl::on_property_notify(::Window window, Atom atom, int state) -> void {
     if (state != PropertyDelete) {
         return;  // INCR 只在请求方「删属性 = 已消费上一分片」时推进
     }
@@ -743,7 +753,8 @@ auto X11ClipboardBridge::Impl::on_property_notify(Window window, Atom atom, int 
     }
 }
 
-auto X11ClipboardBridge::Impl::on_fixes_selection_notify(int subtype, Atom selection, Window /*owner*/) const -> void {
+auto X11ClipboardBridge::Impl::on_fixes_selection_notify(int subtype, Atom selection, ::Window /*owner*/) const
+    -> void {
     if (!xfixes || selection != a_clipboard) {
         return;
     }
@@ -873,8 +884,8 @@ auto X11ClipboardBridge::Impl::backend_set_change_listener(std::function<void()>
 
 X11ClipboardBridge::X11ClipboardBridge(void *display, unsigned long window, Hooks hooks)
     : impl_(std::make_unique<Impl>()) {
-    impl_->dpy = static_cast<Display *>(display);
-    impl_->win = static_cast<Window>(window);
+    impl_->dpy = static_cast<::Display *>(display);
+    impl_->win = static_cast<::Window>(window);
     impl_->hooks = std::move(hooks);
 }
 
@@ -886,8 +897,8 @@ auto X11ClipboardBridge::uninstall() -> void { impl_->uninstall(); }
 
 auto X11ClipboardBridge::on_selection_request(unsigned long requestor, unsigned long selection, unsigned long target,
                                               unsigned long property, unsigned long time) -> void {
-    impl_->on_selection_request(static_cast<Window>(requestor), static_cast<Atom>(selection), static_cast<Atom>(target),
-                                static_cast<Atom>(property), static_cast<Time>(time));
+    impl_->on_selection_request(static_cast<::Window>(requestor), static_cast<Atom>(selection),
+                                static_cast<Atom>(target), static_cast<Atom>(property), static_cast<Time>(time));
 }
 
 auto X11ClipboardBridge::on_selection_clear(unsigned long selection, unsigned long time) -> void {
@@ -900,7 +911,7 @@ auto X11ClipboardBridge::on_selection_notify(unsigned long selection, unsigned l
 }
 
 auto X11ClipboardBridge::on_property_notify(unsigned long window, unsigned long atom, int state) -> void {
-    impl_->on_property_notify(static_cast<Window>(window), static_cast<Atom>(atom), state);
+    impl_->on_property_notify(static_cast<::Window>(window), static_cast<Atom>(atom), state);
 }
 
 auto X11ClipboardBridge::owns() const -> bool { return impl_->owns; }
@@ -915,11 +926,11 @@ auto X11ClipboardBridge::on_x_event(const void *xevent) -> bool {
 auto X11ClipboardBridge::owner_bridge(Impl *self) -> Impl * {
     // 选择权的 owner 以服务器为准（本桥自己的 `owns` 只反映本连接已派发到的状态）：
     // XID 与 atom 都是服务器级标识，跨连接比较在同一 server 上成立。
-    const Window sel_owner = XGetSelectionOwner(self->dpy, self->a_clipboard);
-    if (sel_owner == 0 || sel_owner == None) {
+    const ::Window sel_owner = XGetSelectionOwner(self->dpy, self->a_clipboard);
+    if (sel_owner == 0 || sel_owner == AURORA_X11_CLIPBOARD_NONE) {
         return nullptr;
     }
-    for (void *slot : live_backends()) {
+    for (void *slot : x11_clipboard_live_backends()) {
         auto *impl = static_cast<Impl *>(slot);
         if (impl->owns && impl->win == sel_owner) {
             return impl;
@@ -946,7 +957,7 @@ auto X11ClipboardBridge::install_backend_for(Impl *self) -> void {
 }
 
 auto X11ClipboardBridge::register_backend(Impl *self) -> void {
-    auto &live = live_backends();
+    auto &live = x11_clipboard_live_backends();
     auto *slot = static_cast<void *>(self);
     if (std::find(live.begin(), live.end(), slot) == live.end()) {
         live.push_back(slot);
@@ -955,7 +966,7 @@ auto X11ClipboardBridge::register_backend(Impl *self) -> void {
 }
 
 auto X11ClipboardBridge::unregister_backend(Impl *self) -> void {
-    auto &live = live_backends();
+    auto &live = x11_clipboard_live_backends();
     auto *slot = static_cast<void *>(self);
     live.erase(std::remove(live.begin(), live.end(), slot), live.end());
     if (live.empty()) {

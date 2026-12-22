@@ -132,8 +132,6 @@ class X11DragBridge final {
   private:
     struct Impl;  ///< 协议状态机（定义在 `x11_drag.cpp`：含全部 atom 与会话态）
     std::unique_ptr<Impl> impl_;  ///< 状态机（唯一所有权）
-    void *display_ = nullptr;  ///< `Display *`（void 形态：本头不引 Xlib）
-    unsigned long window_ = 0;  ///< 客户窗口 XID
     Hooks hooks_;  ///< 上层通道
 
     /// @brief 发起一次拖出会话（进程级后端槽的唯一落点；由 `system_drag::begin` 经后端进入）。

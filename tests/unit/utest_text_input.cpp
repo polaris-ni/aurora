@@ -165,13 +165,13 @@ AURORA_TEST_CASE(layout_uses_finite_width_and_pads_height) {
     AURORA_TEST_CHECK_NEAR(ti.size().height, 30.0F, 1e-4F);
 
     // 字号不再驱动盒高（高度跟随令牌）：两档字号同高；显式表态压过令牌。
-    TextInput small;
-    small.set_font_size(10.0F);
-    LayoutEngine::layout(small, bounded(300.0F, 300.0F));
+    TextInput small_input;
+    small_input.set_font_size(10.0F);
+    LayoutEngine::layout(small_input, bounded(300.0F, 300.0F));
     TextInput big;
     big.set_font_size(30.0F);
     LayoutEngine::layout(big, bounded(300.0F, 300.0F));
-    AURORA_TEST_CHECK_NEAR(small.size().height, big.size().height, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(small_input.size().height, big.size().height, 1e-4F);
     TextInput tall;
     tall.set_font_size(30.0F);
     tall.set_box_height(48.0F);

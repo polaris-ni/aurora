@@ -99,7 +99,6 @@ constexpr int AURORA_GDK_WA_Y = 1 << 3;
 constexpr int AURORA_GTK_WINDOW_TOPLEVEL = 0;
 // webkit2/WebKitWebView.h：WebKitLoadEvent（STARTED=0 REDIRECTED=1 COMMITTED=2 FINISHED=3）。
 constexpr int AURORA_WEBKIT_LOAD_STARTED = 0;
-constexpr int AURORA_WEBKIT_LOAD_COMMITTED = 2;
 constexpr int AURORA_WEBKIT_LOAD_FINISHED = 3;
 // webkit2/WebKitWebView.h：WebKitSnapshotRegion（VISIBLE=0 FULL_DOCUMENT=1）。
 constexpr int AURORA_WEBKIT_SNAPSHOT_REGION_VISIBLE = 0;

@@ -111,11 +111,11 @@ constexpr char AURORA_B64_URL[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrs
     return out;
 }
 
-[[nodiscard]] auto mtime_to_ms(const std::chrono::system_clock::time_point &tp) -> std::int64_t {
+[[nodiscard]] auto fs_mtime_to_ms(const std::chrono::system_clock::time_point &tp) -> std::int64_t {
     return std::chrono::duration_cast<std::chrono::milliseconds>(tp.time_since_epoch()).count();
 }
 
-[[nodiscard]] auto ms_to_mtime(std::int64_t ms) -> std::chrono::system_clock::time_point {
+[[nodiscard]] auto fs_ms_to_mtime(std::int64_t ms) -> std::chrono::system_clock::time_point {
     if (ms <= 0) {
         return {};  // 缺失/未知 → epoch
     }
@@ -305,7 +305,7 @@ auto FilesystemBackend::put_record(const std::string &id, const StorageRecord &r
     env.set("encoding", (rec.encoding == StorageEncoding::Binary)   ? "binary"
                         : (rec.encoding == StorageEncoding::Sealed) ? "sealed"
                                                                     : "json");
-    env.set("mtime", mtime_to_ms(rec.mtime));
+    env.set("mtime", fs_mtime_to_ms(rec.mtime));
 
     // Sealed 与 Binary 同为字节载荷：都走 sidecar，信封只记 blob_ref。
     if (rec.encoding != StorageEncoding::Json) {
@@ -376,7 +376,7 @@ auto FilesystemBackend::get_record(const std::string &id) -> Result<StorageRecor
     rec.encoding = enc_str == "binary"   ? StorageEncoding::Binary
                    : enc_str == "sealed" ? StorageEncoding::Sealed
                                          : StorageEncoding::Json;
-    rec.mtime = ms_to_mtime(env.as_or<std::int64_t>("mtime", 0));
+    rec.mtime = fs_ms_to_mtime(env.as_or<std::int64_t>("mtime", 0));
 
     if (rec.encoding != StorageEncoding::Json) {
         const auto bin_path = root_ / (enc + ".bin");

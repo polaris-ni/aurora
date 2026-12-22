@@ -39,7 +39,7 @@
 | `cmake/AuroraImageCodecs.cmake` | `AURORA_ENABLE_IMAGE_JPEG` / `AURORA_ENABLE_IMAGE_WEBP` / `AURORA_ENABLE_IMAGE_PNG`（编译期能力开关） |
 | `cmake/AuroraSimd.cmake` | 光栅内核 SIMD 双实现（恒开，无开关；`-ffp-contract=off` 无条件注入） |
 | `cmake/AuroraCcache.cmake` | `AURORA_ENABLE_CCACHE`（ccache 编译缓存启动器） |
-| `cmake/AuroraUnity.cmake` | `AURORA_UNITY_BUILD`（Unity/jumbo 构建：`aurora_apply_unity` / `aurora_unity_exclude`，缺省 OFF，见 §4.8） |
+| `cmake/AuroraUnity.cmake` | `AURORA_UNITY_BUILD`（Unity/jumbo 构建：`aurora_apply_unity` / `aurora_unity_exclude`，缺省 ON、批次缺省 8；按目标启用 `AURORA_UNITY_TARGETS`，见 §4.8） |
 | `cmake/AuroraTools.cmake` | 工具目标统一样板 `aurora_add_tool()` 与 `aurora_json` 静态库；目标定义拆在 `AuroraToolGenerators.cmake`（构建期生成器）、`AuroraToolClients.cmake`（MCP / CLI / LSP / E2E）、`AuroraToolBenches.cmake`（性能基准）、`AuroraToolInspector.cmake`（`AURORA_BUILD_INSPECTOR_SERVER`）、`AuroraToolDocs.cmake`（`AURORA_BUILD_DOCS`，Doxygen `docs` 聚合目标，见 §2） |
 | `cmake/AuroraVerify.cmake` | `AURORA_BUILD_VERIFY_TOOLS` 与探针样板 / 聚合目标；探针拆在 `AuroraVerifyDesktop.cmake` / `AuroraVerifyWin32.cmake` / `AuroraVerifyMacos.cmake` / `AuroraVerifyGraphics.cmake` / `AuroraVerifyMedia.cmake` / `AuroraVerifyWasm.cmake`（`tools/verify/` 下按「当前平台 + 已开启后端」条件定义，全部 `EXCLUDE_FROM_ALL`，**不进 CTest**） |
 | `cmake/AuroraDemos.cmake` | 示例 demo 定义块（须在 `AuroraTools` 与 `AuroraTests` 之后 include，因其依赖 `aurora_inspector_server` 目标） |
@@ -97,7 +97,7 @@
 | **特性** | 零构建依赖、缺席即降级的能力，默认开 | `AURORA_ENABLE_AUDIO`、`AURORA_ENABLE_WEBVIEW` |
 | **依赖探测** | 依赖在场即默认开，缺席即默认关并把缺失项写进日志 | `AURORA_BACKEND_X11`（libX11 + XFIXES）、`AURORA_BACKEND_WAYLAND`（pkg-config 三件套 + `wayland-scanner` + xdg-shell XML）、`AURORA_BACKEND_GLFW`（内置源码 + OpenGL）、`AURORA_BACKEND_D3D11`（Windows + 三枚系统库链接探针）、`AURORA_ENABLE_IMAGE_JPEG` / `_WEBP` / `_PNG`、`AURORA_ENABLE_STORAGE_SQLITE`、`AURORA_ENABLE_NET_TLS_MBEDTLS`、`AURORA_ENABLE_CCACHE`、`AURORA_ENABLE_LLD`、`AURORA_ENABLE_CLANG_TIDY`、`AURORA_ENABLE_CLANG_FORMAT`。**平台例外**：Emscripten 目标下三个桌面窗口后端（GLFW / X11 / Wayland）探测恒 `OFF`——目标平台不适用，emcc 的 GL 头与宿主桌面开发包会让探测产生假阳性 |
 
-**不属于以上三类的开关保持显式 `OFF`**，由人决定：插桩与构建策略（`AURORA_ENABLE_COVERAGE` / `_ASAN` / `_TRACING` / `AURORA_UNITY_BUILD` / `AURORA_ENABLE_WASM_PTHREADS`，改产物语义与性能口径或对宿主有硬要求）、`AURORA_BACKEND_GPU_WGPU`（cargo 源码构建代价高），以及**全部产物类开关**（`AURORA_BUILD_TESTS`（三档枚举，见 §2） / `_DEMOS` / `_DOCS` / `_VERIFY_TOOLS` / `_INSPECTOR_SERVER` / `_FUZZ`）——它们对「把 Aurora 当框架用」的下游没有意义，默认关才能让 `add_subdirectory` 消费零配置；本仓自身开发与 CI 经 `CMakePresets.json` 与流水线显式打开。
+**不属于以上三类的开关保持显式 `OFF`**，由人决定：插桩与构建策略（`AURORA_ENABLE_COVERAGE` / `_ASAN` / `_TRACING` / `AURORA_ENABLE_WASM_PTHREADS`，改产物语义与性能口径或对宿主有硬要求）、`AURORA_BACKEND_GPU_WGPU`（cargo 源码构建代价高），以及**全部产物类开关**（`AURORA_BUILD_TESTS`（三档枚举，见 §2） / `_DEMOS` / `_DOCS` / `_VERIFY_TOOLS` / `_INSPECTOR_SERVER` / `_FUZZ`）——它们对「把 Aurora 当框架用」的下游没有意义，默认关才能让 `add_subdirectory` 消费零配置；本仓自身开发与 CI 经 `CMakePresets.json` 与流水线显式打开。**例外**：构建策略旋钮 `AURORA_UNITY_BUILD` 自本版起缺省 `ON`（全量 / 冷构建收益主导，批大小缺省 8 把单文件迭代劣化压低约一半；本轮实测端到端约 2.6 倍，若 2 倍为目标硬门槛需显式 `-DAURORA_UNITY_BUILD=OFF`，或只给个别目标开启 `AURORA_UNITY_TARGETS`，见 §4.8）；它在插桩 / 显式 clang-tidy 门下仍自动退化，不改变「产物语义」的显式 `OFF` 清单。
 
 三条语义：
 
@@ -477,7 +477,7 @@ SIMD 是**纯内部优化**：消费者代码与 ABI 均不感知，不引入新
 - **配置注入机制**：CMake 的 `set(ENV{...})` 只在 configure 期生效、不随构建期子进程传递，因此全部 ccache 配置经编译器启动器注入——`CMAKE_{C,CXX}_COMPILER_LAUNCHER = cmake -E env <CCACHE_*>… ccache [<用户选项>]`，在每个编译边构建期展开，精确作用于本项目、不污染全局环境，对 Ninja / Make / Visual Studio 生成器与 GCC/Clang/MSVC 一律适用。
 - **SLOPPINESS 各项**：`pch_defines` + `time_macros` 为 PCH 场景必需（缺省时命令行带 `-include cmake_pch.hxx` 的消费者 TU 直接被判 Uncacheable）；`include_file_mtime` / `include_file_ctime` 让头文件时间戳变化而内容不变时仍命中（preprocessor 模式按内容摘要，安全）。
 - **容量上限 `AURORA_CCACHE_MAX_SIZE`**：字符串，默认 `10G`，经启动器环境注入为 `CCACHE_MAXSIZE`。容量必须单列变量而不是走 `AURORA_CCACHE_ARGS`：`--max-size` 是 ccache 的「特殊选项」，作为编译器之前的第一个参数出现时只改容量、不执行编译，嵌进启动器会让每条编译边都不产出目标文件（CI 实测：Build 步立即失败）。
-- **其余选项 `AURORA_CCACHE_ARGS`**：字符串，configure 期追加 ccache 命令行选项，**嵌在框架默认 `CCACHE_*` 环境之后**，例如 `-DAURORA_CCACHE_ARGS="--max-files=1000000 --cache-dir=/path/to/ccache"`。ccache CLI 选项优先级高于同名 `CCACHE_*` 环境变量（CLI > env > config > builtin），故用户覆盖直观可控；框架默认（PCH 必需的 `SLOPPINESS` 等）在用户未覆盖时仍逐字生效，开箱即 PCH 可缓存。此变量只接受能与编译器命令共存的选项。
+- **其余选项 `AURORA_CCACHE_ARGS`**：字符串，configure 期追加 ccache 命令行选项，**嵌在框架默认 `CCACHE_*` 环境之后**，例如 `-DAURORA_CCACHE_ARGS="--max-files=1000000"`。ccache CLI 选项优先级高于同名 `CCACHE_*` 环境变量（CLI > env > config > builtin），故用户覆盖直观可控；框架默认（PCH 必需的 `SLOPPINESS` 等）在用户未覆盖时仍逐字生效，开箱即 PCH 可缓存。此变量只接受能与编译器命令共存的选项。**缓存目录不是 CLI 选项**：ccache 4.x 已无 `--cache-dir`（旧文档示例作废），改用环境变量 `CCACHE_DIR=/path/to/ccache`（构建时导出即可；启动器用 `cmake -E env` 只覆写列出的 `CCACHE_*`，其余环境变量原样继承），或经 `--set-config=cache_dir=/path/to/ccache` 写入配置（同样持久化，注意与 `ccache.conf` 的交互）。
   注：CLI 选项会写入用户缓存的 `ccache.conf` 并**持久生效**；若覆盖了 `SLOPPINESS` 等导致 PCH 失配，移除 `AURORA_CCACHE_ARGS` 重 configure 后框架默认会重新注入，但 `ccache.conf` 里的残留需手动清（或清缓存目录）。
 - **完全接管**：若需绕过框架默认，用 `-DAURORA_ENABLE_CCACHE=OFF` 关闭后自行在构建环境配置 ccache（也可在 `AURORA_CCACHE_ARGS` 中覆盖全部相关项）。
 - **MSVC 豁免**：当检测到的编译器为 MSVC（`cl`）时，即便 `AURORA_ENABLE_CCACHE=ON`，ccache 也会整体被禁用（见 `cmake/AuroraCcache.cmake`）：ccache 对 MSVC 的 `/Yu + /FI + /Fp` PCH 旗标组合支持不完整，改写强制包含会丢失 PCH 边界匹配导致 C1010；且 VS 多配置生成器本就不实现 `<LANG>_COMPILER_LAUNCHER`。MSVC 的缓存路径是 sccache（同样不缓存 PCH 边，故两条 MSVC 腿在 CI 上关 PCH），由工作流直接注入启动器，不经过本开关。AUNCHER`（Ninja + cl 同样命中）。MSVC 下靠 PCH 提速（MSVC 上 PCH 为正收益），不接入 ccache。
@@ -488,7 +488,8 @@ SIMD 是**纯内部优化**：消费者代码与 ABI 均不感知，不引入新
 ```powershell
 cmake -S . -B build -DAURORA_ENABLE_CCACHE=OFF                                  # 禁用
 cmake -S . -B build -DAURORA_CCACHE_MAX_SIZE=20G                                # 改容量（保留默认 SLOPPINESS 等）
-cmake -S . -B build -DAURORA_CCACHE_MAX_SIZE=20G -DAURORA_CCACHE_ARGS="--max-files=1000000 --cache-dir=/path/to/ccache"  # 容量 + 叠加多项选项
+cmake -S . -B build -DAURORA_CCACHE_MAX_SIZE=20G -DAURORA_CCACHE_ARGS="--max-files=1000000"  # 容量 + 叠加多项选项
+CCACHE_DIR=/path/to/ccache cmake --build build                                     # 换缓存目录：ccache 4.x 用环境变量 CCACHE_DIR（无 --cache-dir CLI）
 cmake -S . -B build -DAURORA_CCACHE_ARGS="--compression-level=9"               # 改压缩级别（覆盖默认 6）
 ```
 
@@ -707,37 +708,43 @@ EM_JS(int, wa_available, (), { return typeof AudioContext === 'undefined' ? 0 : 
 
 | 项 | 值 |
 |:---|:---|
-| 默认值 | `OFF` |
+| 默认值 | `ON` |
 | feature 宏 | 不注入，纯构建编排 |
-| 批次大小 | `AURORA_UNITY_BATCH_SIZE`（缺省 `16`，正整数缓存变量） |
+| 批次大小 | `AURORA_UNITY_BATCH_SIZE`（缺省 `8`，正整数缓存变量） |
+| 按目标启用 | `AURORA_UNITY_TARGETS`（分号分隔的目标名，缺省空；全局 `AURORA_UNITY_BUILD=OFF` 时仍为列出的目标开启，例如 `-DAURORA_UNITY_TARGETS=aurora_test_runner`；分片 runner 目标名 `aurora_test_runner_s0` / `_s1` … 需逐个列出；全局 ON 时列出的目标视为对其显式表态，不参与 clang-tidy 自动退化） |
 | 生效目标 | `aurora` 库、`aurora_test_runner`（含分片）、`aurora_add_tool` 族、`aurora_json`；单文件目标（各 demo / `gen_*` 生成器）合并没有收益，自动为空操作 |
-| 强制关闭 | 覆盖率 / ASan 插桩构建；clang-tidy 门禁构建（`AURORA_ENABLE_CLANG_TIDY=ON` 且未显式开 unity，见下「极性判定」） |
-| 模块 | `cmake/AuroraUnity.cmake`（`aurora_apply_unity()` / `aurora_unity_exclude()`） |
+| 强制关闭 | 覆盖率 / ASan 插桩构建；**显式** clang-tidy 门禁构建（`AURORA_ENABLE_CLANG_TIDY` 为真、来源为显式，且 unity 未显式表态，见下「极性判定」） |
+| 模块 | `cmake/AuroraUnity.cmake`（`aurora_apply_unity()` / `aurora_unity_exclude()`；显式来源判定复用 `cmake/AuroraUtils.cmake` 的 `aurora_option_is_explicit()`） |
 
 **机制**：把目标的多个源文件合并为少量批处理 TU（CMake 生成 `#include` 原文件的 unity 源），把「每个 TU 各解析一遍 `aurora.h` 伞头（300+ 公共头）」的重复成本摊到一批文件上。消费者 TU 的最大解析成本就是这把伞头，故 unity 对**全量 / 冷构建**收益最大，对单文件迭代是净亏（见下）。
 
-**取舍（为何缺省 OFF）**：unity 用「单文件迭代变慢」换「全量构建变快」——改动一个文件会令其所在整个批次（`AURORA_UNITY_BATCH_SIZE` 个文件）一起重编，且批次内容变了 ccache 亦不命中（缓存键按批处理 TU 的完整内容计算，改一个文件 = 整批换键）。适合大重构、CI 全量构建；不适合「改一个用例文件 → 编 → 跑」的日常小循环（那条路已经有 ccache + `AURORA_TEST_OPT_LEVEL` 兜底，见 §2）。
+**取舍（为何缺省 ON、批大小 8）**：unity 用「单文件迭代变慢」换「全量构建变快」——改动一个文件会令其所在整个批次（`AURORA_UNITY_BATCH_SIZE` 个文件）一起重编，且批次内容变了 ccache 亦不命中（缓存键按批处理 TU 的完整内容计算，改一个文件 = 整批换键）。全量 / 冷构建收益远大于单文件迭代惩罚（前者占日常大多数构建时长，后者单次只碰一个文件），故缺省改为 `ON`；批大小从 `16` 收到 `8`，把单文件迭代劣化压低约一半（同轮实测见下表：纯编译 2.99 倍、端到端 2.57 倍，**仍高于 2 倍目标**——批大小与批内文件构成共同决定劣化，若把 2 倍当硬门槛需显式关 unity 或把 `AURORA_UNITY_BATCH_SIZE` 调到更小档并复测）。需要把单文件迭代放在第一位时显式 `-DAURORA_UNITY_BUILD=OFF`（ccache + `AURORA_TEST_OPT_LEVEL` 兜底仍在，见 §2）；或保持全局 OFF 而只给大目标开启：`-DAURORA_UNITY_TARGETS=aurora_test_runner`。
 
-**实测**（本机 16 核、gcc、Release、ccache 关、`-j16`，全量构建墙钟；测试 `-O1` 即 `AURORA_TEST_OPT_LEVEL=auto`）：
+**实测**（本机 16 核、gcc 15、Release、ccache 关、`-j16`，全量目标 `all`（含三方与工具）、测试 `-O1` 即 `AURORA_TEST_OPT_LEVEL=auto`）：
 
-| 配置 | 墙钟 | CPU 时间 | 相对基线 | 说明 |
+| 配置 | 墙钟 | CPU 时间 | 相对同轮对照 | 说明 |
 |:---|:---|:---|:---|:---|
-| 基线（unity OFF、测试 `-O3`） | 12:17 | 45:21 | — | 既有默认行为 |
-| 仅测试 `-O1`（unity OFF） | 10:01 | 32:56 | -18% / -27% | 零迭代损失 |
-| 仅 unity batch 16（测试 `-O3`） | 3:21 | 25:59 | -73% / -43% | 库 + runner 合并 |
-| unity batch 16 + 测试 `-O1` | 2:35 | 17:33 | -79% / -61% | 全量最快，单文件迭代损失最大 |
+| 基线（unity OFF、测试 `-O3`） | 12:17 | 45:21 | — | 历史基线（批大小 16 时代） |
+| unity batch 16（测试 `-O3`） | 3:21 | 25:59 | — | 历史对照：-73% / -43% |
+| unity batch 16 + 测试 `-O1` | 2:35 | 17:33 | — | 历史对照：-79% / -61% |
+| unity batch 8 + 测试 `-O1`（当前缺省） | 3:17 | 42:36 | -41% / -45% | 本轮同轮实测 |
+| unity OFF + 测试 `-O1` | 5:33 | 77:48 | 对照 | 本轮同轮实测 |
 
-unity 是本机环境下的主导旋钮：单个 TU 的固定成本（伞头解析 + 进程/IO 开销）远高于代码生成，合并 16 个文件只付一次伞头。墙钟降幅（-73%）大于 CPU 降幅（-43%），因为边数从 688 降到 159，16 核的调度尾部同步收缩。
+（最后两行为同轮同条件互比（墙钟 -40.8% / CPU -45.2%，CPU = user+sys）；前三行为历史同轮测量，不与本轮绝对值直接相减——本轮机器绝对 CPU 显著偏高，收益看同轮比值。）
 
-单文件迭代（同条件，触碰一个用例文件后增量构建，ninja log 实测）：非 unity 只重编该 TU——`utest_button.cpp` 触碰增量约 4.5 s（`-O1`；全量构建内约 18.3 s，`-O3` 约 19.1 s）；unity batch 16 重编其所在 16 文件批次，含该文件的批次约 34 s（全量构建内 92 s，随并发波动）——单文件迭代约慢 5–8 倍。批次大小就是「全量收益 ÷ 迭代惩罚」的权衡旋钮，`-DAURORA_UNITY_BATCH_SIZE=8` 两者各折半。
+单文件迭代（同条件，触碰 `utest_button.cpp` 后增量构建，每档三次取中位，ninja/g++ 实测）：
+- unity OFF：单 TU 编译 5.96 s（5.95–6.00），含链接端到端 7.38 s；
+- unity batch 8：该文件落在 `unity_14`（8 文件：`utest_build_context` / `utest_button` / `utest_canvas` / `utest_chart_common` / `utest_checkbox` / `utest_chip` / `utest_cli` / `utest_cli_format`），批次 TU 编译 17.84 s（17.80–17.88），端到端 18.95 s；
+- 劣化：纯编译 2.99 倍、端到端 2.57 倍（链接约 1.4 s 固定开销摊薄比例）。batch 16 历史批次约 34 s（相对单 TU 约 5–8 倍），batch 8 约为其一半；同批前 4 个文件组批实测 13.94 s（仍约 2.4 倍），说明批内重文件构成影响显著，2 倍硬门槛应显式 OFF（或换更小批次并复测）。
 
 **ODR 冲突源排除**：合并进同一 unity TU 会重定义的文件经 `aurora_unity_exclude()` 标记 `SKIP_UNITY_BUILD_INCLUSION`（CMake 4.4 起对普通源文件生效）**独立编译，与关闭 unity 时逐字节相同**，其余 TU 照常合并。已知冲突源：
 - `src/aurora/net/` 多文件在匿名命名空间重名（`protocol_error` / `trim_ows` / `decimal` / `to_lower_ascii` / `ascii_lower` 等）且 `detail` 命名空间按文件重组；
 - `src/aurora/perf/profiler.cpp` 与 `perf_session.cpp` 重名 `same_zone_name`；
+- `window/detail/atspi_bridge.cpp`（Linux）：`AtspiBridge::Impl` 是外部链接类的嵌套定义，成员用到匿名命名空间的 `LibDbus` / `DBusWatch*`，GCC 报 `-Werror=subobject-linkage`（与 `media/audio_wasapi.cpp` 同族）；
 - 成对实现文件在各自匿名命名空间定义同名符号（两个语义不同的后端 / RHI 各自实现）：`app/os_hotkey.cpp` 与 `app/clipboard.cpp` 的 `test_backend()` / `TestBackend*`、`render/gpu/gpu_gl_rhi.cpp` 与 `render/gpu/wgpu_rhi.cpp` 的 `Vertex` / `VSOut` / `sample_gradient_lut` / `hex_u32` / `AURORA_MSAA_*` 等、`window/d3d11_surface.cpp` 的 `VSOut` 与 `wgpu_rhi.cpp` 冲突、`webview/engine_webkitgtk.cpp` 与 `engine_webview2.cpp` 的 `PendingEval` / `PendingCapture`、`webview/engine_null.cpp` 的 `NullEngine` 与 `net/engine.cpp`（已由 `net/*.cpp` 排除）冲突——典型报错 `redefinition of struct Vertex` / `ambiguating new declaration of test_backend()`。
 判定方法：全库扫描匿名命名空间内跨文件同名定义（类型 / constexpr·const 变量 / 函数），逐一排除冲突对——**不依赖 batch 边界运气**：之前本地 unity 全绿只是 batch 分组恰好避开冲突对、CI 上分组不同即撞，故凡发现跨文件同名匿名定义的文件对都整对排除。测试目录经全量单 TU 探针验证零冲突，无需排除。新增源文件若引入同类冲突，unity 构建会以重定义错误显式失败——把文件加进 `CMakeLists.txt` 的排除列表即可（不需要时为纯净收益）。
 
-**宏泄漏（另一类 batch 边界脆弱点）**：ODR 冲突是「同一 TU 内两个定义」；宏泄漏是「先包含的某个头 `#define` 了某标识符，后续头把它当宏展开」——二者都随 batch 边界（文件顺序 / 新增文件）漂移，属同一族「依赖 batch 边界运气」的问题。本仓的暴露案例：`backends (linux-x11-wayland-glfw)` 腿开 unity 后，`json.h` 在合并 TU 内被先包含的后端第三方头（`wgpu` / GL / X11 / GLFW）以宏替换了 `Type` / `Value` / `Result` / `Json`，`enum class Type` 被替换成 `enum class int` → `expected identifier before 'int'` 并级联 `does not name a type`。**判定**：unity 构建失败时，报错集中在某个本仓公共头（如 `json.h` / `result.h`）首行，且被污染的是一组常见标识符而非单一符号——先 `git grep -n '#define\s\+<标识符>'` 在全仓与 vendored 头里找元凶；若本仓内无定义，则来自系统 / 第三方头，需在该头 `#include` 之后、`json.h` 之前 `#undef`，或把引入该头且又 transitively 拉到公共头的源文件整文件排除出 unity（更省事、零侵入）。**处理**：优先「整文件排除」——把冲突源所在的 `.cpp` 加进 `CMakeLists.txt` 的排除列表独立编译（与关闭 unity 逐字节相同）；彻底修法是逐个公共头加 `#undef` 守卫，但那是独立审计，成本高。**历史受阻项**：早期把 unity 铺到 `core (windows-msvc)` / `core (windows-llvm)` 与 macOS 第二遍的尝试实测被两类问题挡回（本机 VS 2026 + Release、与 CI 同旗标）：① **匿名命名空间 ODR**——`storage/fs_backend.cpp` 与 `storage/sqlite_backend.cpp` 各自定义 `mtime_to_ms` / `ms_to_mtime`，MSVC 报 C2084「已有主体」；已按本节的「不依赖 batch 边界」原则补进排除列表，Linux 三腿同样受益（此前它们靠批次分组运气避开）。同族冲突在 Windows 面还有一批：`window/detail/win32_recent_documents.cpp` 的 `detail::{anonymous}::BridgeState` 与同域 TU 重名（GCC `redefinition of struct`），`media/audio_wasapi.cpp` 在 GCC 下触发 `-Werror=subobject-linkage`——说明需要一次全量清点而非逐条打补丁。② **Win32 对象式宏泄漏**——批次里任一 TU 先包含 `<windows.h>`，`render/display_list.cpp` 的 `CmdKind::DrawText` 就被替换成 `DrawTextA`（C2838 非法限定名 + C2676），`render/painter.cpp` 同处；GCC 侧同一位置报 `'DrawTextA' is not a member of 'aurora::CmdKind'`。第二条无法靠单文件排除收敛：对象式宏（`DrawText` / `CreateWindow` / `LoadImage` …）对批次内所有后续 TU 生效，而 windows.h 由平台层多处在包含。**Win32 宏审计已完成并落地守卫**（本机 gcc 16 冷构建实测驱动）：① ODR 类——`win32_recent_documents.cpp` 的 `BridgeState` 与 `audio_wasapi.cpp` 的 `-Werror=subobject-linkage` 两处已补进排除列表整文件独立编译；② 宏泄漏类——本仓从不调用裸 `DrawText` / `CreateWindow` API（`LoadImage` 只用带后缀的 `LoadImageW`），故在 Windows 目标上用 CMake 原生 `UNITY_BUILD_CODE_BEFORE_INCLUDE` 逐 include 前置 `#undef`（文件顶部单次 `#undef` 无效——同批次后续 TU 会重新 `#define`），与顶层 `NOMINMAX` 范式同款且只在 Windows 注入。本机实测：加守卫 + 排除后两档 unity 全量构建通过、ctest 全绿，CPU 边秒 -52.9%（batch 16）/ -46.6%（batch 8），墙钟 -48.2% / -43.8%。CI 侧：真实 runner 上的 unity 验证全绿后已铺开——`core` 矩阵全部 7 腿（linux-gcc-release/debug、linux-clang-release、windows-msvc/msvc-debug/mingw/llvm）与 `macos (clang, unified)` 的 unified 阶段均显式开启 unity；插桩作业（ASan / coverage / TSan / clang-tidy）按本节强制关闭口径自动退化，不受影响。默认开关仍保持 `OFF`（不影响消费者与本地迭代）。`backends` 三腿的第三方头宏泄漏（`json.h` 的 `Type` / `Value` / `Result`）属同类未审计项，仍不开 unity。
+**宏泄漏（另一类 batch 边界脆弱点）**：ODR 冲突是「同一 TU 内两个定义」；宏泄漏是「先包含的某个头 `#define` 了某标识符，后续头把它当宏展开」——二者都随 batch 边界（文件顺序 / 新增文件）漂移，属同一族「依赖 batch 边界运气」的问题。本仓的暴露案例：`backends (linux-x11-wayland-glfw)` 腿开 unity 后，`json.h` 在合并 TU 内被先包含的后端第三方头（`wgpu` / GL / X11 / GLFW）以宏替换了 `Type` / `Value` / `Result` / `Json`，`enum class Type` 被替换成 `enum class int` → `expected identifier before 'int'` 并级联 `does not name a type`。**判定**：unity 构建失败时，报错集中在某个本仓公共头（如 `json.h` / `result.h`）首行，且被污染的是一组常见标识符而非单一符号——先 `git grep -n '#define\s\+<标识符>'` 在全仓与 vendored 头里找元凶；若本仓内无定义，则来自系统 / 第三方头，需在该头 `#include` 之后、`json.h` 之前 `#undef`，或把引入该头且又 transitively 拉到公共头的源文件整文件排除出 unity（更省事、零侵入）。**处理**：优先「整文件排除」——把冲突源所在的 `.cpp` 加进 `CMakeLists.txt` 的排除列表独立编译（与关闭 unity 逐字节相同）；彻底修法是逐个公共头加 `#undef` 守卫，但那是独立审计，成本高。**历史受阻项**：早期把 unity 铺到 `core (windows-msvc)` / `core (windows-llvm)` 与 macOS 第二遍的尝试实测被两类问题挡回（本机 VS 2026 + Release、与 CI 同旗标）：① **匿名命名空间 ODR**——`storage/fs_backend.cpp` 与 `storage/sqlite_backend.cpp` 各自定义 `mtime_to_ms` / `ms_to_mtime`，MSVC 报 C2084「已有主体」；已按本节的「不依赖 batch 边界」原则补进排除列表，Linux 三腿同样受益（此前它们靠批次分组运气避开）。同族冲突在 Windows 面还有一批：`window/detail/win32_recent_documents.cpp` 的 `detail::{anonymous}::BridgeState` 与同域 TU 重名（GCC `redefinition of struct`），`media/audio_wasapi.cpp` 在 GCC 下触发 `-Werror=subobject-linkage`——说明需要一次全量清点而非逐条打补丁。② **Win32 对象式宏泄漏**——批次里任一 TU 先包含 `<windows.h>`，`render/display_list.cpp` 的 `CmdKind::DrawText` 就被替换成 `DrawTextA`（C2838 非法限定名 + C2676），`render/painter.cpp` 同处；GCC 侧同一位置报 `'DrawTextA' is not a member of 'aurora::CmdKind'`。第二条无法靠单文件排除收敛：对象式宏（`DrawText` / `CreateWindow` / `LoadImage` …）对批次内所有后续 TU 生效，而 windows.h 由平台层多处在包含。**Win32 宏审计已完成并落地守卫**（本机 gcc 16 冷构建实测驱动）：① ODR 类——`storage/fs_backend.cpp` 与 `sqlite_backend.cpp` 的 `mtime_to_ms` / `ms_to_mtime` 已各自改名（`fs_*` / `sqlite_*`）、`win32_recent_documents.cpp` 的 `BridgeState` 已改名为 `RecentDocumentsBridgeState`，三文件不再需要排除；`audio_wasapi.cpp` 的 `-Werror=subobject-linkage` 与 Linux 侧同族的 `atspi_bridge.cpp` 仍整文件独立编译；② 宏泄漏类——本仓从不调用裸 `DrawText` / `CreateWindow` API（`LoadImage` 只用带后缀的 `LoadImageW`），故在 Windows 目标上用 CMake 原生 `UNITY_BUILD_CODE_BEFORE_INCLUDE` 逐 include 前置 `#undef`（文件顶部单次 `#undef` 无效——同批次后续 TU 会重新 `#define`），与顶层 `NOMINMAX` 范式同款且只在 Windows 注入。本机实测：加守卫 + 排除后两档 unity 全量构建通过、ctest 全绿，CPU 边秒 -52.9%（batch 16）/ -46.6%（batch 8），墙钟 -48.2% / -43.8%。CI 侧：真实 runner 上的 unity 验证全绿后已铺开——`core` 矩阵全部 7 腿（linux-gcc-release/debug、linux-clang-release、windows-msvc/msvc-debug/mingw/llvm）与 `macos (clang, unified)` 的 unified 阶段均显式开启 unity；插桩作业（ASan / coverage / TSan / clang-tidy）按本节强制关闭口径自动退化，不受影响。默认开关已改为 `ON`（批大小缺省 `8`；插桩 / 显式 clang-tidy 自动退化不变）。`backends` 三腿的第三方头宏泄漏（`json.h` 的 `Type` / `Value` / `Result`）属同类未审计项，故 `backends` 腿与 `fast-linux-backends` 显式 `-DAURORA_UNITY_BUILD=OFF`（`core` / macos / fast 各腿显式 ON 或走缺省 ON 均已实测全绿）。
 
 **铺开首跑暴露的三类新事实（run 50297980965，均已修复）**：
 1. **MSVC 家族特有宏 `small`**：Windows SDK 链（`rpc.h` → `rpcndr.h`）定义 `#define small char`，MinGW 无此头链——测试代码大量以 `small` 作变量名 / 成员名（`shapes.small` / `const WebSocketOptions small{}`），CI `windows-msvc` / `windows-llvm` 实锤（C2059 / C2628）。守卫清单已加 `#undef small`（本仓不使用 RPC，安全）。教训：**宏守卫清单按「MinGW 绿、MSVC 家族红」的差集排查**——两家族 SDK 头链不同。
@@ -745,7 +752,13 @@ unity 是本机环境下的主导旋钮：单个 TU 的固定成本（伞头解�
 3. **macOS ObjC++ 批次 ODR**：`app` 侧 `clipboard` / `notification` / `tray` / `shell_integration` / `file_dialog_macos` 在各自匿名命名空间定义同签名 helper（`ns_string` / `to_utf8`），合并进同一 `.mm` 批次即 redefinition（CI macos unified 实测）。已按「不依赖 batch 边界运气」原则把 macOS 平台文件整组（16 文件）排除。
 4. **macOS SDK 类型撞名（测试侧）**：`MacTypes.h`（CoreGraphics 头链）在全局命名空间定义 `struct Point` / `struct Rect` / `typedef long Size`，与测试文件的 `using au::Point;` 等声明冲突（CI macos unified 实测，报 `declaration conflicts with target of using declaration` / `reference to 'Point' is ambiguous`）。**两轮迭代得到正确形态**：把 using 收进全局匿名命名空间**不够**——匿名命名空间隐式是全局命名空间成员，MacTypes 的 `typedef struct Point Point;` 无限定引用在全局作用域查找时仍把匿名命名空间成员当候选判 ambiguous；正确形态是把 using 块移进文件既有的具名命名空间 `aurora::test_cases::<stem>` 内的匿名命名空间（仓内既有 7 个测试文件即此形态，其它 unity 批次在 CI 上实测安全）：名字不进全局命名空间，SDK 头的引用无候选冲突，而命名空间内的非限定查找仍命中。修法覆盖 6 个文件的全部 using（不止 Point/Rect——`using au::Size;` 同样与 `typedef long Size` 撞）。教训：**合成自证必须覆盖 SDK 头的真实引用形态（typedef 引用），只测 struct 定义会漏判**。
 
-**极性判定（clang-tidy 门禁）**：`AURORA_ENABLE_CLANG_TIDY` 默认 `ON`，其 cache 项在**首次 configure 后即存在**；若按「clang-tidy 当前值」直接判定，普通构建目录的任何一次 reconfigure（glob verify / cmake 文件变更）都会把 unity 悄悄关掉（首次 configure 时 `option()` 尚未运行、项不存在故放行，之后恒存在故拦截）。故判据是「**clang-tidy 开 且 用户未显式开 unity** 才跳过」：`AURORA_UNITY_BUILD=ON` 由 `-D` 持久进 cache，用户意图跨 reconfigure 稳定；CI lint 作业（`-DAURORA_ENABLE_CLANG_TIDY=ON`、不带 unity）因此恒得真实 TU 路径——lint 从 `compile_commands.json` 取 TU 清单，unity 下清单会变成构建目录里的生成文件，按路径的排除名单 / 分片 / `--git-diff` 挑选全部失真。显式同时开两者时以用户意图为准（lint 将看到 unity TU，属已知取舍）。
+**默认 ON 后全量清点的冲突与处置（Linux / Windows 共用一份清单）**：
+1. **匿名命名空间重名**：`storage/fs_backend.cpp` ↔ `sqlite_backend.cpp` 的 `mtime_to_ms` / `ms_to_mtime` → 按文件前缀改名 `fs_mtime_to_ms` / `sqlite_mtime_to_ms`；`window/detail/win32_recent_documents.cpp` 的 `BridgeState` / `state()` → `RecentDocumentsBridgeState` / `recent_documents_state()`；`window/detail/wayland_drag.cpp` ↔ `wayland_clipboard.cpp` 的 `AURORA_WL_PIPE_CHUNK` / `set_nonblocking` / `source_send` / `source_cancelled` → 拖放侧加 `drag_` / `AURORA_WL_DRAG_*` 前缀；`window/detail/x11_*.cpp` 与 `window/x11_surface.cpp` 的 `AURORA_X_NONE` 改为各文件唯一名且用字面量 `0L` / `0UL` 赋值（不依赖 Xlib 的 `None` 宏仍存活）。
+2. **Win32 对象式宏泄漏**：`include/aurora/render/display_list.h` 在进入 `namespace aurora` 前 `#if defined(DrawText) #undef DrawText #endif`；同时 Windows 目标仍保留 `UNITY_BUILD_CODE_BEFORE_INCLUDE` 逐 include 守卫（`DrawText` / `CreateWindow` / `LoadImage` / `small` / `far` / `near`）。测试变量名 `far` / `small` 等改为非宏名（`itest_shadow.cpp`、`utest_net_http.cpp`、`utest_net_websocket.cpp`、`utest_scatter_chart.cpp`、`utest_segmented_control.cpp`、`utest_net_datagram.cpp`、`utest_net_framer.cpp`、`utest_containers.cpp`、`utest_text_input.cpp`、`utest_image_widget.cpp`、`utest_drawer.cpp`），并保留对 MSVC 家族 `small`（`rpcndr.h`）的守卫。
+3. **Xlib 宏泄漏（Linux）**：X11 TU 在包含 Xlib 之后解除与本仓同名的通用词宏（`None` / `CursorShape` / `Bool` 等；使用它们的文件先取常量），并统一用 `0UL` 常量取代 `None`；`tests/unit/utest_x11_surface.cpp` 在 Xlib 之后 `#undef None / Bool / Status / Success / True / False / CursorShape`，防止同批后续测试 TU 的 `json.h` 枚举项 `Bool` 被替换成 `int`。
+4. **第三方头依赖 Bool 宏的边界**：`glfw_surface.cpp` 经 `glfw3native.h` → `Xrandr` → `Xrender` → `Xutil` 需要 Xlib 的 `Bool` 宏，因此库内 X11 TU 不解除 `Bool`（保持其可见直到 `glfw_surface.cpp` 自己在 aurora 头之前解除）；该约束对 batch 重排敏感，若新增 X11/GL 相关 TU 需重跑单 TU 探针。
+
+**极性判定（clang-tidy 门禁）**：`AURORA_ENABLE_CLANG_TIDY` 默认 `ON`，其 cache 项在**首次 configure 后即存在**；若按「clang-tidy 当前值」直接判定，普通构建目录的任何一次 reconfigure（glob verify / cmake 文件变更）都会把 unity 悄悄关掉（首次 configure 时 `option()` 尚未运行、项不存在故放行，之后恒存在故拦截）。故判据是「**clang-tidy 开且来源为显式，且 unity 未被用户显式表态** 才跳过」（`aurora_option_is_explicit()` 区分显式 `-D` 与自动探测值；`AURORA_UNITY_TARGETS` 列出的目标或显式 `-DAURORA_UNITY_BUILD=ON` 均视为用户对 unity 的显式表态）：`AURORA_UNITY_BUILD=ON` 由 `-D` 持久进 cache，用户意图跨 reconfigure 稳定；CI lint 作业（`-DAURORA_ENABLE_CLANG_TIDY=ON`、不带 unity）因此恒得真实 TU 路径——lint 从 `compile_commands.json` 取 TU 清单，unity 下清单会变成构建目录里的生成文件，按路径的排除名单 / 分片 / `--git-diff` 挑选全部失真。显式同时开两者时以用户意图为准（lint 将看到 unity TU，属已知取舍）。
 
 **与其它开关的相互作用**：
 
@@ -755,9 +768,11 @@ unity 是本机环境下的主导旋钮：单个 TU 的固定成本（伞头解�
 - **测试分片**（`AURORA_TEST_SHARDS`）：正交，各分片 runner 独立合并。
 
 ```powershell
-cmake -S . -B build -DAURORA_UNITY_BUILD=ON                          # 开启（batch 16）
-cmake -S . -B build -DAURORA_UNITY_BUILD=ON -DAURORA_UNITY_BATCH_SIZE=8   # 更小批次：全量收益减半、单文件迭代惩罚减半
-cmake -S . -B build -DAURORA_UNITY_BUILD=ON -DAURORA_TEST_OPT_LEVEL=2     # 叠加测试 -O2
+cmake -S . -B build                                                     # 缺省开启（batch 8）
+cmake -S . -B build -DAURORA_UNITY_BUILD=OFF                            # 单文件迭代优先（ccache + 测试 -O1 兜底）
+cmake -S . -B build -DAURORA_UNITY_BUILD=OFF -DAURORA_UNITY_TARGETS=aurora_test_runner  # 全局关、只给 runner 开
+cmake -S . -B build -DAURORA_UNITY_BUILD=ON -DAURORA_UNITY_BATCH_SIZE=16   # 更大批次：全量更快、单文件迭代更慢
+cmake -S . -B build -DAURORA_UNITY_BUILD=ON -DAURORA_TEST_OPT_LEVEL=2      # 叠加测试 -O2
 ```
 
 ## 5 强制缓存变量（三方库源码构建内部）
@@ -872,7 +887,7 @@ GLFW 同口径自 `third_party/glfw` 源码构建，但仅在 `AURORA_BACKEND_GL
 | `CMAKE_BUILD_TYPE` | `Release`（若未设） | 常规构建默认 Release；覆盖率 / ASan 开关会自行清除其中的 `-O3` / `-Os` / `-DNDEBUG` |
 | `CMAKE_CXX_STANDARD` | `20` | 强制 C++20（`CMAKE_CXX_STANDARD_REQUIRED ON`，`CMAKE_CXX_EXTENSIONS OFF`） |
 | 生成器 | — | 推荐 `Ninja`（空转 / 增量调度远快于 Make）；Make 仍支持。GLFW / D3D11 后端链接依赖对应工具链的 `lib-*` 目录 |
-| 编译器 | — | GCC / Clang / MSVC（Visual Studio 2022 x64，经 vcvars / VsDevShell 提供 `cl`）均为受支持工具链。MSVC 注记：源码为 UTF-8，构建系统自动加 `/utf-8`；`/bigobj` 同处全局注入（放宽 obj 的 COFF 段数字段，触发面与代价见 §6 末段与 `cmake/AuroraMSVC.cmake` 注释），它不是 usage requirement，装走的库与消费者无需携带；`/FS` 亦同处注入（并行 `cl` 共写同一 `.PDB` 的串行化开关——VS 生成器由 MSBuild 自动加、Ninja 生成器不加，`Ninja Multi-Config` 的 Debug `/Zi` 边并发时直接报 C1041；被 sccache 等启动器包住时 `/FS` 仍不够，`/Z7` 可解但会牵动 `CMP0141`，CI 最终没走这条路，见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.4）；项目统一告警 `-Wall -Wextra -Wpedantic -Werror`（告警即错误）仅注入 GCC/Clang 目标；MSVC 分支为默认 `/W3` 面加 `/WX`（同口径，MSVC 全消费者面零 C 告警已经本机 VS18 实测；`jpeg_turbo_codec.cpp` 刻意 `/EHa` 与目标 PCH 的 `/EHsc` 不一致会报 C4652，已对该 TU 关闭预编译头消除；该 `/EHa` 与关 PCH 的门控取「MSVC 前端」而非仅 MSVC 编译器——clang-cl 对 `/EHsc` 内含 `/EHc`（假定 extern "C" 不抛）的落实比 MSVC 激进，会把 extern "C" 帧按 noexcept 区域处理，JPEG 错误回调经 libjpeg C 帧抛出的 C++ 异常被跳过本该匹配的 catch 直接外逸（实测 23.1.6，5 个图像测试报 unexpected non-standard exception；MSVC 下该假设仅作用于优化器、Debug `/Od` 侥幸可用）；驱动层提示 D9025 无抑制手段且 `/WX` 不将其升为错误），经 `aurora_compiler_library_warnings` 单一来源注入 aurora 库与全部消费者目标（测试 / 工具 / demo / 验收探针 / 消费者 PCH 锚点；`aurora_json` / `aurora_inspector_server` / `gen_error_codes` / `gen_debug_api` / `gen_i18n` 同口径接入）；测试 runner 另因 GCC 16 `std::variant` / `std::optional` 联合存储析构路径的 `-Wmaybe-uninitialized` 分析器误报（TU 内 pragma 不可抑制，实证与理由见 `cmake/AuroraTestRunner.cmake`）在目标级关闭该告警组，库目标保持全武装；`-ffp-contract=off` 的 MSVC 等价为 `/fp:precise` |
+| 编译器 | — | GCC / Clang / MSVC（Visual Studio 2022 x64，经 vcvars / VsDevShell 提供 `cl`）均为受支持工具链。MSVC 注记：源码为 UTF-8，构建系统自动加 `/utf-8`；`/bigobj` 同处全局注入（放宽 obj 的 COFF 段数字段，触发面与代价见 §6 末段与 `cmake/AuroraMSVC.cmake` 注释），它不是 usage requirement，装走的库与消费者无需携带；`/FS` 亦同处注入（并行 `cl` 共写同一 `.PDB` 的串行化开关——VS 生成器由 MSBuild 自动加、Ninja 生成器不加，`Ninja Multi-Config` 的 Debug `/Zi` 边并发时直接报 C1041；被 sccache 等启动器包住时 `/FS` 仍不够，`/Z7` 可解但会牵动 `CMP0141`，CI 最终没走这条路，见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.4）；项目统一告警 `-Wall -Wextra -Wpedantic -Werror`（告警即错误）仅注入 GCC/Clang 目标；MSVC 分支为默认 `/W3` 面加 `/WX`（同口径，MSVC 全消费者面零 C 告警已经本机 VS18 实测；`jpeg_turbo_codec.cpp` 刻意 `/EHa` 与目标 PCH 的 `/EHsc` 不一致会报 C4652，已对该 TU 关闭预编译头消除；该 `/EHa` 与关 PCH 的门控取「MSVC 前端」而非仅 MSVC 编译器——clang-cl 对 `/EHsc` 内含 `/EHc`（假定 extern "C" 不抛）的落实比 MSVC 激进，会把 extern "C" 帧按 noexcept 区域处理，JPEG 错误回调经 libjpeg C 帧抛出的 C++ 异常被跳过本该匹配的 catch 直接外逸（实测 23.1.6，5 个图像测试报 unexpected non-standard exception；MSVC 下该假设仅作用于优化器、Debug `/Od` 侥幸可用）；驱动层提示 D9025 无抑制手段且 `/WX` 不将其升为错误），经 `aurora_compiler_library_warnings` 单一来源注入 aurora 库与全部消费者目标（测试 / 工具 / demo / 验收探针 / 消费者 PCH 锚点；`aurora_json` / `aurora_inspector_server` / `gen_error_codes` / `gen_debug_api` / `gen_i18n` 同口径接入）；测试 runner 另因 GCC 16 `std::variant` / `std::optional` 联合存储析构路径的 `-Wmaybe-uninitialized` 分析器误报（TU 内 pragma 不可抑制，实证与理由见 `cmake/AuroraTestRunner.cmake`）在目标级关闭该告警组，库目标保持全武装；`-ffp-contract=off` 的 MSVC 等价为 `/fp:precise`。**`-Werror` / `/WX` 没有独立开关**：它硬编码在 `cmake/AuroraCompiler.cmake` 的 `aurora_compiler_library_warnings()`（库与全部消费者目标经 `aurora_compiler_consumer_options()` 共用），不存在 `AURORA_ENABLE_WERROR` 之类的 `-D` 旋钮，也不随 `CMAKE_BUILD_TYPE` 或插桩构建放宽（插桩只改 `-O` / 插桩旗标，不改告警面）；第三方目标统一 `-w` / `/w` 抑制，不参与告警面。需要临时诊断本地构建时只能经 `CMAKE_CXX_FLAGS` 追加覆盖（属本地临时手段，不入库、不改变 CI 门禁口径） |
 
 ---
 
@@ -1047,8 +1062,9 @@ aurora_setup_consumer_target(my_app)      # 可选再追加若干 PRIVATE includ
 # 测试注入点随 AURORA_ENABLE_DEBUG 裁切；SIMD 恒开；GLFW GPU 栅格随 AURORA_BACKEND_GLFW 恒编入
 -D AURORA_ENABLE_CCACHE=ON|OFF           # ccache 编译缓存（PATH 上有可用 ccache 且非 MSVC 时 ON，否则 OFF）
 -D AURORA_ENABLE_LLD=ON|OFF              # lld 链接器（GNU/Clang 家族且找得到 ld.lld 时 ON，否则 OFF）
--D AURORA_UNITY_BUILD=ON|OFF             # Unity/jumbo 构建（默认 OFF；全量构建加速、单文件迭代变慢，见 §4.8）
--D AURORA_UNITY_BATCH_SIZE=<N>           # unity 批次大小（默认 16；仅 AURORA_UNITY_BUILD=ON 时生效）
+-D AURORA_UNITY_BUILD=ON|OFF             # Unity/jumbo 构建（默认 ON；全量构建加速、单文件迭代变慢，见 §4.8）
+-D AURORA_UNITY_BATCH_SIZE=<N>           # unity 批次大小（默认 8；仅 AURORA_UNITY_BUILD=ON 时生效）
+-D AURORA_UNITY_TARGETS=<targets>        # 全局关闭时仍启用 unity 的目标名（分号分隔，如 aurora_test_runner）
 -D AURORA_ENABLE_CLANG_TIDY=ON|OFF       # lint / lint-fix 目标（clang-tidy + python + runner 脚本齐备时 ON，否则 OFF）
 -D AURORA_LINT_SHARD=0/6                 # TU 分片（默认空 = 全量一遍；CI 矩阵用，见 §4.5）
 -D AURORA_ENABLE_CLANG_FORMAT=ON|OFF     # format / format-check 目标（能解析本仓 .clang-format 的可执行 + python + 脚本齐备时 ON，否则 OFF）

@@ -847,7 +847,7 @@ fast 模式共用同一份展开定义，镜像腿沿用对应 full 腿的期望
 | fast-tidy | fast | native(DEBUG OFF/ON) 与 wasm 三套编译库，增量选集 | —（不跑 ctest） | `--changed-only` 只扫改动集中本身即 TU 的文件；头文件或全局配置改动记 `idle: true`，闭包与间接宏覆盖留给 full 全量 tidy |
 
 full 模式不含 `fast-*` 腿；fast 模式不含 MSVC VS 两腿、`windows-d3d11-glfw` 真后端腿、wasm 两遍（默认与 pthreads）、
-sanitizers（asan / asan-graphics / tsan / macos-asan / macos-tsan）、coverage（含 macos-coverage）、install-consumer、toggles、tls-providers、
+sanitizers（asan / asan-graphics / tsan / macos-asan / macos-tsan）、coverage（含 macos-coverage）、install-consumer、toggles、toggles-windows、tls-providers、
 全量 lint（主遍 6 片 / polarity / aux / windows / macos-lint 两遍）与 demos 全量。
 
 **demo 编译面按腿分档**（`demos` 的全量语义不变）：

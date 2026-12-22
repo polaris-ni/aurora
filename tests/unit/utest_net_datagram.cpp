@@ -292,11 +292,11 @@ AURORA_TEST_CASE(truncation_is_flagged_and_next_slot_gets_next_datagram) {
     auto receiver = bind_socket(DatagramOptions{});
     const auto target = bind_pair_endpoint(receiver);
 
-    std::vector<char> small(4);
+    std::vector<char> tiny_buf(4);
     std::vector<char> roomy(64);
     ReceiveLog first_slot;
     ReceiveLog second_slot;
-    receiver.receive(std::span<char>(small), receive_into(first_slot));
+    receiver.receive(std::span<char>(tiny_buf), receive_into(first_slot));
     receiver.receive(std::span<char>(roomy), receive_into(second_slot));
 
     send_and_pump(registry, sender, target, "abcdefghijkl");

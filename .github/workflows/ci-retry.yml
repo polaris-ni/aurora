@@ -55,6 +55,8 @@ jobs:
               "macos (clang-tidy, debug-off)",
               "macos (clang-tidy, debug-on)",
               "toggles (four feature polarity stages)",
+              "toggles-windows (mingw, unity on/off)",
+              "toggles-windows (msvc, unity on/off)",
               "tls provider (windows-schannel-plus-openssl)",
               "asan (ubuntu-gcc)",
               "asan (ubuntu-gcc, x11+glfw)",

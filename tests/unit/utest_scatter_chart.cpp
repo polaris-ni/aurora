@@ -274,8 +274,8 @@ AURORA_TEST_CASE(nearest_point_hit_by_euclidean_distance) {
     const auto center_pt = require_value(chart.hovered_point());
     AURORA_TEST_CHECK_EQ(center_pt.second, 0);
 
-    MouseEvent far = move_at(10.0F, 10.0F);  // 超出命中半径
-    chart.on_pointer_event(far);
+    MouseEvent outside = move_at(10.0F, 10.0F);  // 超出命中半径
+    chart.on_pointer_event(outside);
     AURORA_TEST_CHECK_FALSE(chart.hovered_point().has_value());
 }
 

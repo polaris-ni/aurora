@@ -47,13 +47,13 @@ namespace {
 ///
 /// 两者生命周期**不同**：引用计数归零只注销通路（窗口全关），投影记录仍留着——它是「本进程贡献过
 /// 哪些 OS 记录」的账本，撤销必须能在通路重开之后仍算得出上一次投影的范围。
-struct BridgeState {
+struct RecentDocumentsBridgeState {
     int refs = 0;  ///< 宿主守卫与自举的引用计数；> 0 时通路已登记
     std::vector<std::string> projected;  ///< 本进程投影记录（UTF-8 原样路径，去重）
 };
 
-auto state() -> BridgeState & {
-    static BridgeState instance;  // 单线程 UI：无锁（与 RecentDocuments 单例同款纪律）
+auto recent_documents_state() -> RecentDocumentsBridgeState & {
+    static RecentDocumentsBridgeState instance;  // 单线程 UI：无锁（与 RecentDocuments 单例同款纪律）
     return instance;
 }
 
@@ -167,7 +167,7 @@ auto project_backend(const std::vector<std::string> &plan) -> Result<void> {
         // 返回成功的确切含义是「已投递给 OS」，不等于「OS 已落记录」；后者由真机探针直查
         // Recent 目录验收，口径写进 `codespec/specification/06-app-platform.md` §8.10。
         SHAddToRecentDocs(SHARD_PATHW, wide.c_str());
-        auto &record = state().projected;
+        auto &record = recent_documents_state().projected;
         if (std::ranges::find(record, path) == record.end()) {
             record.emplace_back(path);  // 记账：撤销侧据此定位该条快捷方式
         }
@@ -178,7 +178,7 @@ auto project_backend(const std::vector<std::string> &plan) -> Result<void> {
 
 /// @brief 后端回调：撤销本进程投影记录内的条目。
 auto clear_backend() -> Result<void> {
-    auto &self = state();
+    auto &self = recent_documents_state();
     if (self.projected.empty()) {
         return Result<void>{};  // 无账可撤：空操作而非错误
     }
@@ -261,10 +261,10 @@ auto win32_recent_documents_project(const std::vector<std::string> &plan) -> Res
 
 auto win32_recent_documents_clear() -> Result<void> { return clear_backend(); }
 
-auto win32_recent_documents_projected_count() -> std::size_t { return state().projected.size(); }
+auto win32_recent_documents_projected_count() -> std::size_t { return recent_documents_state().projected.size(); }
 
 Win32RecentDocumentsBridge::Win32RecentDocumentsBridge() {
-    auto &self = state();
+    auto &self = recent_documents_state();
     if (self.refs == 0) {
         recent_documents::register_projection_backend(recent_documents::ProjectionBackend{
             .max_entries = AURORA_WIN32_RECENT_DOCUMENTS_MAX_ENTRIES,
@@ -281,7 +281,7 @@ auto Win32RecentDocumentsBridge::detach() -> void {
         return;  // 幂等：窗口销毁路径显式调用与析构调用共用一条出口
     }
     installed_ = false;
-    auto &self = state();
+    auto &self = recent_documents_state();
     self.refs = self.refs > 0 ? self.refs - 1 : 0;
     if (self.refs == 0) {
         recent_documents::unregister_projection_backend();

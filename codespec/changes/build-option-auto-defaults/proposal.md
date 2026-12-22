@@ -26,7 +26,7 @@
    - **平台相关**：`AURORA_BACKEND_WASM`（Emscripten）、`AURORA_BACKEND_D3D11`（Windows 且三枚系统库可链）；已有的 `AURORA_BACKEND_WIN32` / `AURORA_BACKEND_MACOS` / `AURORA_ENABLE_NET_TLS_SYSTEM` / `AURORA_ENABLE_WEBVIEW_WEBKITGTK` 保持平台推导，只改为经 `aurora_option` 声明以便进日志表。
    - **特性相关**：`AURORA_ENABLE_AUDIO` / `AURORA_ENABLE_WEBVIEW` 默认 `ON`（零构建依赖；未启用或运行期探测不到时已是静默 / 占位降级）。
    - **依赖探测**：X11（`find_package(X11 QUIET)` + `X11_Xfixes_FOUND`）、Wayland（`pkg_check_modules` 三件套 + `wayland-scanner` + xdg-shell XML）、GLFW（`third_party/glfw` + OpenGL）、`AURORA_ENABLE_IMAGE_JPEG` / `_WEBP` / `_PNG`、`AURORA_ENABLE_STORAGE_SQLITE`、`AURORA_ENABLE_NET_TLS_MBEDTLS`（各自探 `third_party/` 下源码）、`AURORA_ENABLE_CCACHE`、`AURORA_ENABLE_LLD`、`AURORA_ENABLE_CLANG_TIDY`、`AURORA_ENABLE_CLANG_FORMAT`（沿用 `aurora_find_clang_format` 的「能解析本仓 `.clang-format`」判据）。探测一律 `QUIET` / `find_program`，**开关打开后的既有 `REQUIRED` / `FATAL` 校验一字不动**——显式打开而依赖缺失仍然是 configure 期硬失败，不静默降级。
-4. **保持显式 `OFF` 的清单**（不属于平台 / 特性 / 依赖三类，改产物语义、性能口径或对宿主有硬要求）：`AURORA_ENABLE_COVERAGE`、`AURORA_ENABLE_ASAN`、`AURORA_ENABLE_TRACING`、`AURORA_UNITY_BUILD`、`AURORA_ENABLE_WASM_PTHREADS`（需宿主页面 COOP/COEP）、`AURORA_BACKEND_GPU_WGPU`（cargo 源码构建代价高）；以及全部产物类开关 `AURORA_BUILD_TESTS` / `AURORA_BUILD_E2E` / `AURORA_BUILD_DEMOS` / `AURORA_BUILD_DOCS` / `AURORA_BUILD_VERIFY_TOOLS` / `AURORA_BUILD_INSPECTOR_SERVER` / `AURORA_BUILD_FUZZ`——它们对「把 Aurora 当框架用」的下游没有意义，默认关才能让 `add_subdirectory` 消费零配置。
+4. **保持显式 `OFF` 的清单**（不属于平台 / 特性 / 依赖三类，改产物语义、性能口径或对宿主有硬要求）：`AURORA_ENABLE_COVERAGE`、`AURORA_ENABLE_ASAN`、`AURORA_ENABLE_TRACING`、`AURORA_ENABLE_WASM_PTHREADS`（需宿主页面 COOP/COEP）、`AURORA_BACKEND_GPU_WGPU`（cargo 源码构建代价高）；`AURORA_UNITY_BUILD` 后改为缺省 `ON`（批大小 8、插桩/显式 clang-tidy 自动退化，见 `BUILD_OPTIONS.md` §4.8）；以及全部产物类开关 `AURORA_BUILD_TESTS` / `AURORA_BUILD_E2E` / `AURORA_BUILD_DEMOS` / `AURORA_BUILD_DOCS` / `AURORA_BUILD_VERIFY_TOOLS` / `AURORA_BUILD_INSPECTOR_SERVER` / `AURORA_BUILD_FUZZ`——它们对「把 Aurora 当框架用」的下游没有意义，默认关才能让 `add_subdirectory` 消费零配置。
 5. **本仓侧显式化**：`CMakePresets.json` 的 `ninja` / `mingw` / `wasm` / `ninja-shards` / `measure` 预设显式打开产物类开关（本仓开发与 `ctest --preset ninja-test` 流程因此不变）；`.github/workflows/` 下各流水线的 configure 步骤把受影响的开关显式钉死为**当前的实际取值**（含 `AURORA_BUILD_TESTS=ON` 等），使 CI 覆盖面与失败模式与本批之前一字不差。
 6. **`AURORA_BUILD_TESTS=OFF` 时打印醒目告警**：明确告知 `enable_testing()` 与全部 `check_*` 门禁未注册、`ctest` 将空跑，避免下游把「没有用例」读成「全部通过」。
 7. **既有构建目录零变化**：影子项只在 `aurora_option` 自己写过值时才存在；升级前已 configure 过的目录里 cache 项没有影子，一律判为显式，reconfigure 后全部开关取值与升级前逐字相同。只有**新建**构建目录才走自动探测。
@@ -57,7 +57,7 @@
 | `AURORA_ENABLE_CLANG_TIDY` | 探测命中 `ON` | 依赖 | `clang-tidy` + python + `tools/check/run_clang_tidy.py` 三者齐备 |
 | `AURORA_ENABLE_CLANG_FORMAT` | 探测命中 `ON` | 依赖 | `aurora_find_clang_format` 选出了能解析本仓配置的可执行 + python + 脚本 |
 | `AURORA_ENABLE_COVERAGE` / `_ASAN` / `_TRACING` | `OFF` | 保持显式 | 改产物语义与性能口径 |
-| `AURORA_UNITY_BUILD` | `OFF` | 保持显式 | 全量构建与单文件迭代的折中，由人决定 |
+| `AURORA_UNITY_BUILD` | `ON` | 特性 / 构建策略（见 §4.8） | 后改为缺省 `ON`、批大小 8；需单文件迭代优先时显式 `OFF` |
 | `AURORA_ENABLE_WASM_PTHREADS` | `OFF` | 保持显式 | 宿主页面须 COOP/COEP |
 | `AURORA_BUILD_TESTS` / `_E2E` / `_DEMOS` / `_DOCS` / `_VERIFY_TOOLS` / `_INSPECTOR_SERVER` / `_FUZZ` | `OFF` | 产物类 | 对下游无意义；本仓靠预设与 CI 显式打开 |
 

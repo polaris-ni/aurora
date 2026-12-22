@@ -17,6 +17,14 @@ namespace aurora::rhi {
 class RhiBackend;  // 前置声明（完整定义见 render/rhi/rhi_backend.h）：回放目标抽象
 }  // namespace aurora::rhi
 
+// Windows SDK 的 <winuser.h> 把 DrawText 定义成对象式宏（映射到 DrawTextW / DrawTextA）。
+// unity 批次内先包含 <windows.h> 的 TU 会把该宏带进本头，令 `CmdKind::DrawText` 被宏替换成
+// 非法限定名；本仓从不调用 Win32 的 DrawText API，故在枚举声明前撤掉该宏（与主题刻度头
+// 的 `#undef small` 同款定点守卫）。
+#if defined(DrawText)
+#undef DrawText
+#endif
+
 namespace aurora {
 
 class Painter;  // 前置声明：replay 实现（display_list.cpp）依赖 Painter 完整类型

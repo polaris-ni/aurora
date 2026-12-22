@@ -48,8 +48,8 @@ AURORA_TEST_CASE(draw_shadow_hard_edge_darkens_offset_region) {
     AURORA_TEST_CHECK_LT(shadow_area.r, 200);  // 被阴影染暗
 
     // 远离阴影的区域应保持白色
-    const Color far = p.get_pixel(90, 10);
-    AURORA_TEST_CHECK_GT(far.r, 250);
+    const Color far_pixel = p.get_pixel(90, 10);
+    AURORA_TEST_CHECK_GT(far_pixel.r, 250);
 }
 
 AURORA_TEST_CASE(draw_shadow_blurred_decays_from_edge) {
@@ -67,8 +67,8 @@ AURORA_TEST_CASE(draw_shadow_blurred_decays_from_edge) {
     AURORA_TEST_CHECK_LT(below.r, 240);
 
     // 远离阴影处应保持白色
-    const Color far = p.get_pixel(5, 5);
-    AURORA_TEST_CHECK_GT(far.r, 250);
+    const Color far_pixel = p.get_pixel(5, 5);
+    AURORA_TEST_CHECK_GT(far_pixel.r, 250);
 
     // 模糊边缘应有中间值（渐变）：阴影矩形底部在 y=74，blur=6 距边缘 2px 衰减
     const Color edge = p.get_pixel(50, 76);

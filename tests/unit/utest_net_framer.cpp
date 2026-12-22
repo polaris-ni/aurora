@@ -258,9 +258,9 @@ AURORA_TEST_CASE(length_prefixed_decodes_both_byte_orders) {
     little.length_field_bytes = 1;
     auto built_little = Framer::length_prefixed(little);
     AURORA_TEST_REQUIRE(built_little.ok());
-    Framer small = std::move(built_little.value());
+    Framer small_framer = std::move(built_little.value());
     Recorder one;
-    AURORA_TEST_CHECK_EQ(must_feed(small,
+    AURORA_TEST_CHECK_EQ(must_feed(small_framer,
                                    "\x03"
                                    "abc",
                                    one.sink())

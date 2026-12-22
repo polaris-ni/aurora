@@ -32,6 +32,9 @@
 #                    （公共串的内置 mbedTLS 之外追加 OpenSSL provider）、构建加速旋钮组合
 #                    （unity + 测试 -O1）。DEBUG 的 AUTO 解析 configure-only 断言不在本矩阵——
 #                    已并入 core(linux-gcc-release) 末步（分钟级判据不另占 runner）。
+#   3a. toggles-windows — Windows 侧 unity ON/OFF 对照（MinGW + MSVC 两条 matrix 腿，各自
+#                    显式 ON 与 OFF 两遍配置 + 构建 + 全量 ctest，逐遍独立判定、末尾汇总）；
+#                    验证 Windows 匿名命名空间 ODR / Win32 宏泄漏修复在默认 unity ON 下全绿。
 #  3b. tls-providers — TLS 后端装配腿（Windows 动态 OpenSSL(vcpkg) 与系统栈 Schannel 并存）：
 #                    验证 `AURORA_NET_TLS_PROVIDERS` 的逐项探测→引擎宏推导→导入目标链接，以及
 #                    「系统栈 + provider 在同一次装配里同时成立」这条共存关系（单腿矩阵证明不了它）。
@@ -271,7 +274,7 @@ jobs:
           mode="$MATRIX_MODE"
           case "$mode" in
             full)
-              jobs='["core","backends","macos","macos-asan","macos-coverage","macos-tsan","macos-lint","toggles","tls-providers","asan","asan-graphics","tsan","coverage","wasm","install-consumer","lint","lint-aux","lint-polarity","lint-windows","housekeeping"]'
+              jobs='["core","backends","macos","macos-asan","macos-coverage","macos-tsan","macos-lint","toggles","toggles-windows","tls-providers","asan","asan-graphics","tsan","coverage","wasm","install-consumer","lint","lint-aux","lint-polarity","lint-windows","housekeeping"]'
               ;;
             fast)
               jobs='["fast-linux-gcc","fast-linux-backends","fast-windows-mingw","fast-windows-clang-cl","fast-macos","fast-tidy","housekeeping"]'
@@ -610,10 +613,11 @@ jobs:
             # Release 作业默认 DEBUG=AUTO→OFF，X11 读回被门控——显式 ON 使 etest_x11 真实运行
             # （期望集口径见 08-tooling §8.2「CI 作业口径」；Wayland 无人值守无合成器，不期望）。
             # GLFW 期望 xvfb + mesa(llvmpipe) 提供 GLX 3.3 兼容上下文。
-            # 注：本腿不开 AURORA_UNITY_BUILD——后端头（wgpu/GL/X11/GLFW）在 unity 合并 TU
-            # 内对 Type/Value/Result/Json 等标识符造成宏泄漏（json.h 解析失败），属本仓后端
-            # 头的系统性隐患，需独立头文件宏审计才能安全开启；此处仅保留安全的测试降优档。
-            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_BACKEND_X11=ON -DAURORA_BACKEND_WAYLAND=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_TEST_OPT_LEVEL=1
+            # 注：本腿显式关闭 AURORA_UNITY_BUILD（缺省已改为 ON，故必须显式钉 OFF）——后端头
+            # （wgpu/GL/X11/GLFW）在 unity 合并 TU 内对 Type/Value/Result/Json 等标识符造成宏
+            # 泄漏（json.h 解析失败），属本仓后端头的系统性隐患，需独立头文件宏审计才能安全
+            # 开启；此处仅保留安全的测试降优档。Windows 后端腿同口径（同样显式 OFF）。
+            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_UNITY_BUILD=OFF -DAURORA_BACKEND_X11=ON -DAURORA_BACKEND_WAYLAND=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_TEST_OPT_LEVEL=1
             e2e-expect: "x11,glfw"
           - name: windows-d3d11-glfw
             os: windows-latest
@@ -624,7 +628,7 @@ jobs:
             # Ninja Multi-Config + cl + sccache（core 的 windows-msvc 试过同款并回退，
             # 那条腿 PCH 占比高、收益为负；本腿 43.3 → 27.3，收益成立）。PCH 保留：
             # 关 PCH 的冷建代价 26 → 48 min 以上。
-            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
+            cmake-flags: -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DAURORA_UNITY_BUILD=OFF -DAURORA_BACKEND_D3D11=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_ENABLE_WEBVIEW=ON
             sccache: true
             e2e-expect: "win32,d3d11"
           # macOS 的 AppKit/GLFW/WGPU 真实后端腿已并入 2m. macos (clang, unified) 作业。
@@ -1445,6 +1449,100 @@ jobs:
             case "$outcome" in
               success|skipped) ;;
               *) echo "::error::toggles stage $name ended with $outcome"; failed=1 ;;
+            esac
+          done
+          exit "$failed"
+
+  # ---------------------------------------------------------------------------
+  # 3a. Windows unity 对照矩阵（MinGW + MSVC，各自跑 ON / OFF 两遍构建与全量 ctest）：
+  #     Windows 侧匿名命名空间 ODR 与 Win32 宏泄漏的修复（与 Linux 共用一份冲突清单）
+  #     只在「unity ON」的 Windows 腿上真正被编译与运行验证；同一腿再跑一遍显式 OFF
+  #     作为对照，确保两种批处理形态的测试结果一致。每遍独立 continue-on-error，末尾
+  #     汇总判定（任一形态失败整腿红、两者都跑完以保留归因）。MSVC 用默认 VS 多配置
+  #     生成器（--config Release），MinGW 用 Ninja + gcc；网络能力串仍走公共前缀。
+  # ---------------------------------------------------------------------------
+  toggles-windows:
+    name: toggles-windows (${{ matrix.name }}, unity on/off)
+    runs-on: windows-latest
+    timeout-minutes: 180
+    needs: legs
+    if: ${{ !cancelled() && needs.legs.outputs.mode == 'full' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mingw
+            mingw: true
+            cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          - name: msvc
+            mingw: false
+            cmake-flags: "" # 默认 Visual Studio 多配置生成器（cl）
+    env:
+      # 纯 Headless 编译面（未开后端/能力开关），E2E 期望集显式声明为空
+      AURORA_E2E_EXPECT: ""
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      # windows-latest 自带 MSYS2 mingw-w64 工具链；choco mingw 路径作后备（口径同 core）。
+      - name: Setup MinGW toolchain
+        if: matrix.mingw
+        shell: bash
+        run: |
+          for d in /c/msys64/mingw64/bin "/c/ProgramData/chocolatey/lib/mingw/tools/install/mingw64/bin"; do
+            if [ -x "$d/gcc.exe" ]; then echo "$d" >> "$GITHUB_PATH"; break; fi
+          done
+          gcc --version
+
+      - name: Setup network capability flags (Inspector + TLS provider)
+        id: net-flags
+        uses: ./.github/actions/setup-net-capability-flags
+
+      - name: Setup ccache
+        if: matrix.mingw
+        uses: hendrikmuhs/ccache-action@v1.2.25
+        with:
+          key: toggles-windows-${{ matrix.name }}
+          max-size: 2G
+
+      - name: unity-on (configure, build, full ctest)
+        id: unity_on
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-unity-on ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release \
+            ${{ matrix.cmake-flags }} -DAURORA_UNITY_BUILD=ON ${{ steps.net-flags.outputs.flags }}
+          cmake --build build-unity-on --config Release --parallel
+          ctest --test-dir build-unity-on --output-on-failure -C Release -j "$(nproc)"
+
+      - name: unity-off (configure, build, full ctest)
+        id: unity_off
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-unity-off ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release \
+            ${{ matrix.cmake-flags }} -DAURORA_UNITY_BUILD=OFF ${{ steps.net-flags.outputs.flags }}
+          cmake --build build-unity-off --config Release --parallel
+          ctest --test-dir build-unity-off --output-on-failure -C Release -j "$(nproc)"
+
+      - name: Enforce toggles-windows results
+        if: always()
+        shell: bash
+        env:
+          UNITY_ON_OUTCOME: ${{ steps.unity_on.outcome }}
+          UNITY_OFF_OUTCOME: ${{ steps.unity_off.outcome }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for name in UNITY_ON_OUTCOME UNITY_OFF_OUTCOME; do
+            outcome="${!name}"
+            case "$outcome" in
+              success|skipped) ;;
+              *) echo "::error::toggles-windows stage $name ended with $outcome"; failed=1 ;;
             esac
           done
           exit "$failed"
@@ -2581,7 +2679,7 @@ jobs:
     name: timing report + cache prune (housekeeping)
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    needs: [legs, core, backends, toggles, tls-providers, asan, asan-graphics, tsan, coverage, macos, macos-asan, macos-coverage, macos-tsan, macos-lint, wasm, install-consumer, fast-linux-gcc, fast-linux-backends, fast-windows-mingw, fast-windows-clang-cl, fast-macos, fast-tidy]
+    needs: [legs, core, backends, toggles, toggles-windows, tls-providers, asan, asan-graphics, tsan, coverage, macos, macos-asan, macos-coverage, macos-tsan, macos-lint, wasm, install-consumer, fast-linux-gcc, fast-linux-backends, fast-windows-mingw, fast-windows-clang-cl, fast-macos, fast-tidy]
     # 任一上游失败/跳过都要出表与清理（always），但整次运行被取消时不再起。
     if: ${{ always() && !cancelled() }}
     permissions:
@@ -2814,7 +2912,7 @@ jobs:
 
       - name: Configure
         shell: bash
-        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_BACKEND_X11=ON -DAURORA_BACKEND_WAYLAND=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_TEST_OPT_LEVEL=1 ${{ steps.net-flags.outputs.flags }}
+        run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -DCMAKE_BUILD_TYPE=Release -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_UNITY_BUILD=OFF -DAURORA_BACKEND_X11=ON -DAURORA_BACKEND_WAYLAND=ON -DAURORA_BACKEND_GLFW=ON -DAURORA_ENABLE_DEBUG=ON -DAURORA_ENABLE_AUDIO=ON -DAURORA_BUILD_VERIFY_TOOLS=ON -DAURORA_BACKEND_GPU_WGPU=ON -DAURORA_TEST_OPT_LEVEL=1 ${{ steps.net-flags.outputs.flags }}
 
       - name: Build (library + tools + tests)
         shell: bash

@@ -321,13 +321,13 @@ auto has_column_baseline_notice(const std::vector<Diagnostic> &diags) -> bool {
 AURORA_TEST_CASE(row_baseline_aligns_text_widgets_on_common_line) {
     // Row + Baseline：不同字号的两个 Text 首行基线共线。Text 的钩子即有效字体 ascent，
     // 容器按 cross_pos = max_above - ascent 定位 ⇒ 各子项「bounds.y + ascent」相等。
-    auto small = std::make_shared<Text>("small");
-    small->font_size(12.0F);
+    auto small_text = std::make_shared<Text>("small");
+    small_text->font_size(12.0F);
     auto large = std::make_shared<Text>("large");
     large->font_size(24.0F);
 
     Row row;
-    row.add(Node{std::shared_ptr<Widget>(small)});
+    row.add(Node{std::shared_ptr<Widget>(small_text)});
     row.add(Node{std::shared_ptr<Widget>(large)});
     row.set_cross_axis_alignment(CrossAxisAlignment::Baseline);
 

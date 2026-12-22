@@ -101,7 +101,9 @@ if (AURORA_ENABLE_CCACHE)
         # ---- 单一用户覆盖点：AURORA_CCACHE_ARGS ----
         # 追加式 ccache 命令行选项，嵌在框架默认之后。用于覆盖任意默认或设置本框架未
         # 单列的高级开关，例如：
-        #   -DAURORA_CCACHE_ARGS="--max-size=20G --max-files=1000000 --cache-dir=/path/to/ccache"
+        #   -DAURORA_CCACHE_ARGS="--max-size=20G --max-files=1000000"
+        # 缓存目录不是 CLI 选项（ccache 4.x 已无 --cache-dir）：用环境变量 CCACHE_DIR=/path/to/ccache
+        # （启动器只覆写列出的 CCACHE_*，其余环境变量原样继承）或 --set-config=cache_dir=...。
         # 注：CLI 选项会写入用户缓存的 ccache.conf 并持久生效；上方 CCACHE_* 环境注入不持久。
         # 若需完全接管配置，用 -DAURORA_ENABLE_CCACHE=OFF 关闭后自行在构建环境配置 ccache。
         set(AURORA_CCACHE_ARGS "" CACHE STRING

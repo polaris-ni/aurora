@@ -6,7 +6,7 @@
 | 提出日期 | 2026-12-12 |
 | 当前状态 | 实施中 |
 | 关联需求 | 无 |
-| 影响面 | 只动 CI 编排、demo 聚合目标、unity 排除列表与耗时观测工具，不涉及公共 API、构建开关默认值与覆盖矩阵：① `.github/workflows/ci.yml` 的 ccache 容量、demos 步、工件上传与新增的 `timing-report` 观测作业；② `cmake/AuroraDemos.cmake` 新增 `demos-smoke` 聚合目标与其选集；③ 仓库根 `CMakeLists.txt` 的 unity 排除列表补 `storage/fs_backend.cpp` / `sqlite_backend.cpp`；④ `tools/check/build_baseline.py` 增 ccache 与墙钟两段，并新增同目录的 `ci_time_report.py`；⑤ `codespec/ARCHITECTURE.md` §14.4、`codespec/BUILD_OPTIONS.md` §2.1 / §4.3 / §4.8、`codespec/specification/08-tooling.md` §8.2 的口径回写。作业名与矩阵腿数不变（新增 1 个纯观测作业）；unity 的腿清单同样不变——Windows / macOS 的铺开被实测挡回，见「unity」节。 |
+| 影响面 | 只动 CI 编排、demo 聚合目标、unity 排除列表与耗时观测工具，不涉及公共 API 与覆盖矩阵（后续补齐 `AURORA_UNITY_BUILD` 缺省 ON / batch 8 / `AURORA_UNITY_TARGETS` 与 `toggles-windows` 腿，见 `cmake/AuroraUnity.cmake` 与 `.github/workflows/ci-matrix.yml`）：① `.github/workflows/ci.yml` 的 ccache 容量、demos 步、工件上传与新增的 `timing-report` 观测作业；② `cmake/AuroraDemos.cmake` 新增 `demos-smoke` 聚合目标与其选集；③ 仓库根 `CMakeLists.txt` 的 unity 排除列表补 `storage/fs_backend.cpp` / `sqlite_backend.cpp`；④ `tools/check/build_baseline.py` 增 ccache 与墙钟两段，并新增同目录的 `ci_time_report.py`；⑤ `codespec/ARCHITECTURE.md` §14.4、`codespec/BUILD_OPTIONS.md` §2.1 / §4.3 / §4.8、`codespec/specification/08-tooling.md` §8.2 的口径回写。作业名与矩阵腿数不变（新增 1 个纯观测作业）；unity 的腿清单同样不变——Windows / macOS 的铺开被实测挡回，见「unity」节。 |
 
 ## 动机
 
@@ -93,6 +93,8 @@ CI 墙钟只由最长腿决定，不由平均腿决定：一次 push 运行展�
 2. **Win32 对象式宏泄漏**：批次内任一 TU 先包含 `<windows.h>`，`render/display_list.cpp` 的 `CmdKind::DrawText` 就被替换成 `DrawTextA`（C2838 非法限定名 + C2676），`render/painter.cpp` 同处。这条**无法靠单文件排除收敛**：对象式宏对批次内所有后续 TU 生效，而 windows.h 由平台层多处在包含；要安全开启须先做一次「Win32 宏 × 公共标识符」审计或给公共头加 `#undef` 守卫。
 
 判定：`backends` 三腿的第三方头泄漏（`json.h` 的 `Type` / `Value` / `Result` 被 wgpu / GL 头替换）与本条同类，macOS 第二遍（ObjC++ / WKWebView 头）同理未验证。故本轮 **unity 腿清单保持不变**（`linux-gcc-debug` / `linux-clang-release` / `toggles (fast-build)`），`core (linux-gcc-release)` 继续作非 unity 参照腿；「Win32 与后端头宏泄漏审计」单列后续项，审计通过后再谈铺开。
+
+**后续（本版已落地，见 `BUILD_OPTIONS.md` §4.8）**：上述两类挡回项已按全量清点处理完毕——① 匿名命名空间重名改名（`storage/fs_backend.cpp` ↔ `sqlite_backend.cpp` 的 `mtime_to_ms` / `ms_to_mtime`、`win32_recent_documents.cpp` 的 `BridgeState`、Wayland / X11 桥接文件的 `set_nonblocking` / `live_backends` / `initiator_slot` / `backend_registered` 等）并把 `atspi_bridge.cpp` 与 `audio_wasapi.cpp` 归入平台组独立编译；② `display_list.h` 前 `#undef DrawText` 并保留 Windows 目标逐 include 宏守卫（`small` / `far` / `near` 等），X11 TU 解除 `None` / `CursorShape` 等同名宏并显式限定 `::Display` / `::Window`，测试变量 `far` / `small` 改名、测试侧 `#undef Bool` 等；全库单 TU 探针（库 173 源 / 测试 481 源）编译零冲突。开关侧 `AURORA_UNITY_BUILD` 缺省改为 `ON`、`AURORA_UNITY_BATCH_SIZE` 缺省 `8`、新增 `AURORA_UNITY_TARGETS` 按目标启用（插桩 / 显式 clang-tidy 自动退化不变）；CI 新增 `toggles-windows`（MinGW + MSVC，unity ON/OFF 对照），`backends` 与 `fast-linux-backends` 腿显式 `-DAURORA_UNITY_BUILD=OFF`。本机 gcc 15 同轮实测全量墙钟 -41% / CPU -45%，单文件迭代端到端 2.57 倍（高于 2 倍目标，已如实回写 §4.8）；Windows 腿的 unity 结果待 `toggles-windows` 真实 runner 运行确认。
 
 代价要说清：这一项原本是 proposal 里最大的单点收益（按 CPU 口径 -40%），砍掉后 macOS 腿的压缩只能靠缓存预算，`windows-msvc` 腿没有可用的编译加速旋钮（VS 生成器挂不上启动器、unity 又被挡回）。因此判据 1 的达标路径变小，实测后若仍超预算，应把「宏泄漏审计」提为独立提案，而不是在这里放宽判据。
 

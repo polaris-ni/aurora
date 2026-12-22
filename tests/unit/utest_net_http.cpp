@@ -385,9 +385,9 @@ AURORA_TEST_CASE(byte_range_three_forms_convert_to_their_wire_texts) {
     AURORA_TEST_CHECK_EQ(empty_tail.to_header_value(), "");
 
     // 越界一律不裁剪：那是对端用 416 说话的事，本层不替它改数值。
-    const auto far = ByteRange::from(std::numeric_limits<std::uint64_t>::max());
-    AURORA_TEST_CHECK_TRUE(far.is_valid());
-    AURORA_TEST_CHECK_EQ(far.to_header_value(), "bytes=18446744073709551615-");
+    const auto max_range = ByteRange::from(std::numeric_limits<std::uint64_t>::max());
+    AURORA_TEST_CHECK_TRUE(max_range.is_valid());
+    AURORA_TEST_CHECK_EQ(max_range.to_header_value(), "bytes=18446744073709551615-");
 }
 
 AURORA_TEST_CASE(render_head_fills_range_and_if_range_from_the_knobs) {

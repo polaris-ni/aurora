@@ -139,10 +139,10 @@ AURORA_TEST_CASE(empty_bitmap_uses_placeholder_natural_size) {
 }
 
 AURORA_TEST_CASE(bitmap_natural_size_and_constraint_clamp) {
-    ImageView small{make_image(32, 16)};
-    LayoutEngine::layout(small, bounded(300.0F, 300.0F));
-    AURORA_TEST_CHECK_NEAR(small.size().width, 32.0F, 1e-4F);
-    AURORA_TEST_CHECK_NEAR(small.size().height, 16.0F, 1e-4F);
+    ImageView small_view{make_image(32, 16)};
+    LayoutEngine::layout(small_view, bounded(300.0F, 300.0F));
+    AURORA_TEST_CHECK_NEAR(small_view.size().width, 32.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(small_view.size().height, 16.0F, 1e-4F);
 
     // 位图大于约束时钳到约束上限。
     ImageView huge{make_image(500, 400)};
