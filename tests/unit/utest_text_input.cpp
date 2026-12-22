@@ -25,6 +25,7 @@
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
 #include "aurora/theming/theme.h"
+#include "aurora/theming/theme_scope.h"
 #include "aurora/widget/text_input.h"
 #include "framework/aurora_test.h"
 #include "framework/clipboard_memory_backend.h"
@@ -70,6 +71,7 @@ auto themed_ctx(const Theme &t) -> std::pair<std::shared_ptr<Environment>, Build
 /// 探针：把只在库内消费的表态位提到可读位置（`present` 不升公共面）。
 class TextInputProbe final : public TextInput {
   public:
+    using TextInput::layout_font_family_;
     using TextInput::present;
 };
 
@@ -1522,6 +1524,19 @@ AURORA_TEST_CASE(box_height_follows_theme_token) {
     AURORA_TEST_CHECK_FALSE(bare_props.contains("box_height"));
 
     // 变异自证：布局若仍按「字号度量 + 内边距」定高（漏读 box_height 行），① 的 44dp 断言即转红。
+}
+
+AURORA_TEST_CASE(layout_font_family_caches_theme_for_ctxless_paths) {
+    // 命中/事件/IME 路径拿不到 BuildContext，依赖布局期缓存的族名与绘制同源。
+    const auto [env_win, win] = themed_ctx(Theme::from_style(ThemeStyle::Windows, ColorScheme::Light));
+    (void)env_win;
+    TextInputProbe win_field;
+    LayoutEngine::layout(win_field, bounded(300.0F, 300.0F), win);
+    AURORA_TEST_CHECK_EQ(win_field.layout_font_family_, std::string{"Segoe UI Variable Text"});
+
+    TextInputProbe bare_field;
+    LayoutEngine::layout(bare_field, bounded(300.0F, 300.0F));
+    AURORA_TEST_CHECK_EQ(bare_field.layout_font_family_, std::string{"sans-serif"});
 }
 
 }  // namespace aurora::test_cases::utest_text_input

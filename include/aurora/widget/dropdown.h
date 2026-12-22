@@ -566,6 +566,7 @@ class Dropdown : public Widget {
         env_ = ctx.env;  // 环境链兜底写入（主写入点在 on_paint，见 PanelGeometry 文档）
         // 主框宽度 = 最长选项宽 + 箭头区；下拉为覆盖绘制不占布局
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = effective_font_size(ctx);
         float w = 80.0F;
         for (const auto &o : options_) {
@@ -605,6 +606,7 @@ class Dropdown : public Widget {
         // 更新，故事件侧查链读到的视口高恒新鲜，不像「采样成标量」那样滞后一帧。
         env_ = ctx.env;
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = effective_font_size(ctx);
         // 状态色解析：显式设置优先，否则跟随主题 primary；禁用态统一灰化。
         Color accent = accent_color_.value_or(inherit_theme(ctx).roles.primary);

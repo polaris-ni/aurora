@@ -274,7 +274,7 @@ au::Text("Welcome").font_size(24).bold();
 
 | 控件 | 关键属性 |
 |:---|:---|
-| `Text` | `content`、`font_size`（未表态即取主题正文档 `type_scale.body_medium`，见 §4.1）、`color`、`bold()`、`family()`（注：斜体经 `font_style=Italic` 设置，由 FontEngine 施加合成斜体实现，见 `text.h`）。支持指针拖选、键盘扩选与复制 |
+| `Text` | `content`、`font_size`（未表态即取主题正文档 `type_scale.body_medium`，见 §4.1）、`color`、`bold()`、`family()`（未表态时随主题 `type_scale.body_medium.family`，显式设值压过主题；斜体经 `font_style=Italic` 设置，由 FontEngine 施加合成斜体实现，见 `text.h`）。支持指针拖选、键盘扩选与复制 |
 | `RichText` / `TextSpan` | 富文本片段组合。片段来源是只读句柄 `ReadOnlyState<std::vector<TextSpan>>`（可由 `State<std::vector<TextSpan>>` 隐式降级或字面量自有来源承载） |
 | `RichTextEdit` | 富文本编辑器（`widget/rich_text_edit.h`）；序列化键 `text`（纯文本内容），回调 `on_text_input` |
 | `TextInput` | 全部 20 枚序列化键进 `TextInputProps` 权威表（`text_input.h`）：`value`（**必填可写来源行**，字段形状 `State<std::string>`）、`placeholder`、`font_size`、`corner_radius`、`padding`、`box_height`、`cursor_color`、`enabled`、`text_color`、`placeholder_color`、`background`、`focused_background`、`border_color`、`focused_border_color`、`border_width`、`selection_color`、`max_length`、`read_only`、`obscure_text`、`direction`。八枚色行与 `border_width` / `box_height` 未表态时回落主题令牌（`roles.on_surface` / `on_surface_variant` / `surface_container` / `surface_bright` / `outline` / `primary` 与 `controls.border_thickness` / `controls.control_height`），`selection_color` 走派生档（`roles.primary` 加 90 透明度）。回调 `on_changed`（每次编辑）/`on_submit`（Enter） |

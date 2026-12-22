@@ -304,8 +304,8 @@ class Stepper : public LeafWidget {
     /// @param ctx 构建上下文：供主题取色（未显式设色时回落对应角色）。
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         const auto &roles = inherit_theme(ctx).roles;
-        const Font f{.size_pt = 14.0F};
-        const Font f_bold{.size_pt = 14.0F, .weight = 700};
+        const Font f{.family = inherit_font_family(ctx), .size_pt = 14.0F};
+        const Font f_bold{.family = inherit_font_family(ctx), .size_pt = 14.0F, .weight = 700};
         constexpr float step_h = 40.0F;
         // 持有词条源的步骤按当前作用域刷新标题（语言热切换跟随）；字面构造不覆盖。
         for (auto &step : steps_) {

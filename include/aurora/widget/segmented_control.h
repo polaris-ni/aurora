@@ -308,7 +308,9 @@ class SegmentedControl : public LeafWidget {
             return;
         }
         if (e.action == MouseAction::Press && e.button == MouseButton::Left) {
-            const Font f{.size_pt = layout_font_size_};  // 本路径没有 BuildContext：用布局/绘制期解好的字号，与量宽同源
+            const Font f{
+                .family = layout_font_family_,
+                .size_pt = layout_font_size_};  // 本路径没有 BuildContext：用布局/绘制期解好的字号与族名，与量宽同源
             float x = 0.0F;
             for (size_t i = 0; i < segments_.size(); ++i) {
                 const float sw = render::FontEngine::measure_width(segments_[i], f) + 24.0F;
@@ -440,7 +442,8 @@ class SegmentedControl : public LeafWidget {
         sync_display_segments(ctx);
         layout_font_size_ =
             effective_font_size(ctx);  // 命中路径没有 BuildContext，按这份缓存取值（见 layout_font_size_）
-        const Font f{.size_pt = layout_font_size_};
+        layout_font_family_ = inherit_font_family(ctx);
+        const Font f{.family = inherit_font_family(ctx), .size_pt = layout_font_size_};
         // 分段条主框高：显式表态优先，未表态跟随主题 control_height（与 TextInput / Dropdown 同一令牌档）。
         const float seg_h = box_height_.value_or(inherit_theme(ctx).controls.control_height);
         float total_w = 0.0F;
@@ -458,7 +461,8 @@ class SegmentedControl : public LeafWidget {
         // 每帧必过的主写入点：`on_layout` 在布局缓存命中时整段被跳过，不可作为唯一写入点。
         sync_display_segments(ctx);
         layout_font_size_ = effective_font_size(ctx);
-        const Font f{.size_pt = layout_font_size_};
+        layout_font_family_ = inherit_font_family(ctx);
+        const Font f{.family = inherit_font_family(ctx), .size_pt = layout_font_size_};
         // 状态色解析：显式设置优先，否则跟随主题角色；禁用态统一灰化。
         Color accent = active_color_.value_or(inherit_theme(ctx).roles.primary);
         Color text = text_color_.value_or(inherit_theme(ctx).roles.on_surface);
@@ -533,6 +537,7 @@ class SegmentedControl : public LeafWidget {
     bool enabled_ = true;  ///< 禁用态灰化并忽略点击
     float layout_font_size_ =
         TypeScale{}.body_medium.size_pt;  ///< 布局/绘制期解出的字号（pt）：供无 ctx 的命中路径复用
+    std::string layout_font_family_;  ///< 布局/绘制期解出的族名：供无 ctx 的命中路径与字号同源
     // NOLINTEND(*-non-private-member-variables-in-classes)
 };
 

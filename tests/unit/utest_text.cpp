@@ -13,6 +13,7 @@
 #include "aurora/render/font_engine.h"
 #include "aurora/render/rhi/rhi_backend.h"
 #include "aurora/theming/theme.h"
+#include "aurora/theming/theme_scope.h"
 #include "aurora/widget/text.h"
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
@@ -38,6 +39,7 @@ constexpr const char *AURORA_LONG_WORDS = "aaa bbb ccc ddd eee fff ggg hhh iii j
 /// 探针：把只在库内消费的表态位提到可读位置（`present` 不升公共面）。
 class TextProbe final : public Text {
   public:
+    using Text::current_font;
     using Text::present;
 };
 
@@ -312,6 +314,31 @@ AURORA_TEST_CASE(text_explicit_color_overrides_theme) {
     Text t("hello");
     t.color(Color{0xE0, 0x1B, 0x24});  // error 红，刻意区别于两档 on_surface
     AURORA_TEST_CHECK(t.resolve_text_color(dark) == Color{0xE0, 0x1B, 0x24});
+}
+
+AURORA_TEST_CASE(text_family_follows_theme_when_unset) {
+    // 族名与字号同口径：未表态随主题 TypeScale 的平台族名，显式 .family() 压过主题且不入属性表。
+    const BuildContext bare;
+    AURORA_TEST_CHECK_EQ(inherit_font_family(bare), std::string{"sans-serif"});
+    AURORA_TEST_CHECK_EQ(TextProbe{}.current_font(bare).family, std::string{"sans-serif"});
+
+    const auto [env_win, win] = themed_ctx(Theme::from_style(ThemeStyle::Windows, ColorScheme::Light));
+    (void)env_win;
+    AURORA_TEST_CHECK_EQ(inherit_font_family(win), std::string{"Segoe UI Variable Text"});
+    AURORA_TEST_CHECK_EQ(TextProbe{}.current_font(win).family, std::string{"Segoe UI Variable Text"});
+
+    const auto [env_macos, macos] = themed_ctx(Theme::from_style(ThemeStyle::MacOs, ColorScheme::Light));
+    (void)env_macos;
+    AURORA_TEST_CHECK_EQ(TextProbe{}.current_font(macos).family, std::string{"SF Pro Text"});
+
+    TextProbe stated;
+    stated.set_content("hello");
+    stated.family("Custom Family");
+    AURORA_TEST_CHECK_EQ(stated.current_font(win).family, std::string{"Custom Family"});
+    AURORA_TEST_CHECK_EQ(stated.current_font(bare).family, std::string{"Custom Family"});
+    Json props = Json::object();
+    stated.serialize_props(props);
+    AURORA_TEST_CHECK_FALSE(props.contains("font_family"));
 }
 
 }  // namespace aurora::test_cases::utest_text

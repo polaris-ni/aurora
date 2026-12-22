@@ -372,7 +372,7 @@ class Chip : public LeafWidget {
             label_ = resolve_display_text(label_source_, ctx);
         }
         const float fs = resolve_font_size(ctx);
-        const Font f{.size_pt = fs};
+        const Font f{.family = inherit_font_family(ctx), .size_pt = fs};
         constexpr float h_pad = 10.0F;
         constexpr float v_pad = 4.0F;
         float w = h_pad * 2.0F;
@@ -422,7 +422,7 @@ class Chip : public LeafWidget {
     ///       导致管线绕过 `on_paint`，胶囊背景永不绘制（历史缺陷）。
     virtual auto paint_foreground(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
         const float fs = resolve_font_size(ctx);
-        const Font f{.size_pt = fs};
+        const Font f{.family = inherit_font_family(ctx), .size_pt = fs};
         const Color tc = resolve_text_color(ctx);
         const Color dc = resolve_delete_color(ctx);
         float x = bounds.origin.x + 10.0F;
@@ -621,7 +621,7 @@ class Badge : public SingleChild {
             const Rect badge_rect{.origin = Point{.x = bounds.origin.x + bounds.size.width - bw, .y = bounds.origin.y},
                                   .size = Size{.width = bw, .height = bh}};
             p.fill_rounded_rect(badge_rect, bh * 0.5F, resolve_badge_color(ctx));  // 胶囊徽章（对标 Material Badge）
-            const Font f{.size_pt = 11.0F, .weight = 700};
+            const Font f{.family = inherit_font_family(ctx), .size_pt = 11.0F, .weight = 700};
             const std::string txt = (count_ > 99) ? "99+" : std::to_string(count_);
             p.draw_text(badge_rect, txt, f, resolve_text_color(ctx));
         }

@@ -212,6 +212,7 @@ class ExpansionPanel : public SingleChild {
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         const auto &roles = inherit_theme(ctx).roles;
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = 13.0F;
         // 标题头
         const Rect head{.origin = bounds.origin, .size = Size{.width = bounds.size.width, .height = header_height_}};

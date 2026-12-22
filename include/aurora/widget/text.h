@@ -598,7 +598,7 @@ class Text : public LeafWidget, public TextProps {
         return *this;
     }
 
-    /// @brief 设置字体族名（链式）。族名不入属性表（从不参与序列化）。
+    /// @brief 设置字体族名（链式）：设置后压过主题，不入属性表（从不参与序列化）。
     /// @param f 字体 family（移入内部存储）；无匹配字体时由 FontEngine 走回退链。
     /// @return 自身引用，便于链式调用。
     auto family(std::string f) -> Text & {
@@ -752,19 +752,22 @@ class Text : public LeafWidget, public TextProps {
     /// @return 文本在该宽度下所需的尺寸（dp，经约束夹取）。
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override;
 
+    // 生效字体放 protected 供派生探针读取（公共 API 签名与访问面不变），便于断言族名随主题与显式覆盖。
+    /// @brief 生效字体：族名（未表态时随主题 TypeScale）＋ 字号行 ＋ 字重行拼装。
+    /// @param ctx 构建上下文：字号未表态时据此取主题正文档。
+    /// @return 供度量与绘制共用的 `Font`（尚未过非正字号兜底，见 `effective_font`）。
+    [[nodiscard]] auto current_font(const BuildContext &ctx) const -> Font {
+        return Font{.family = font_family_.value_or(inherit_font_family(ctx)),
+                    .size_pt = font_size(ctx),
+                    .weight = static_cast<int>(font_weight())};
+    }
+
   private:
     /// @brief 无选区哨兵：sel_end_ 取此值时表示当前没有选区。
     /// （命名带 `AURORA_` 前缀：类内 `static constexpr` 走全局常量口径，见 `.clang-tidy`。）
     static constexpr size_t AURORA_NO_SEL = static_cast<size_t>(-1);
 
-    /// @brief 生效字体：族名（本控件私有）＋ 字号行 ＋ 字重行拼装。
-    /// @param ctx 构建上下文：字号未表态时据此取主题正文档。
-    /// @return 供度量与绘制共用的 `Font`（尚未过非正字号兜底，见 `effective_font`）。
-    [[nodiscard]] auto current_font(const BuildContext &ctx) const -> Font {
-        return Font{.family = font_family_, .size_pt = font_size(ctx), .weight = static_cast<int>(font_weight())};
-    }
-
-    std::string font_family_ = Font{}.family;  ///< 字体族名（不入属性表，从不参与序列化）
+    std::optional<std::string> font_family_;  ///< 字体族名（未表态时随主题 TypeScale；不入属性表，从不参与序列化）
     std::optional<render::TextAAMode> text_aa_mode_;  ///< 逐控件抗锯齿覆写（不入属性表）
 
     size_t sel_start_ = 0;  ///< 选区起点（含入的码点下标：该字符被选中）

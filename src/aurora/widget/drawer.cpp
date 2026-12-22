@@ -205,6 +205,7 @@ auto ProgressDialog::on_paint(Painter &p, const Rect &bounds, const BuildContext
     p.fill_rect(box, roles.surface);
 
     Font f;
+    f.family = inherit_font_family(ctx);
     f.size_pt = 13.0F;
     p.draw_text(Rect{.origin = Point{.x = box.origin.x + 16.0F, .y = box.origin.y + 14.0F},
                      .size = Size{.width = box.size.width - 32.0F, .height = 20.0F}},

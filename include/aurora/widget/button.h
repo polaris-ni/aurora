@@ -1151,10 +1151,11 @@ class Button : public LeafWidget, public ButtonProps {
     /// `Theme::with_accessibility`），未表态字号经 `font_size` 行的派生回落点取那一份折好的快照；
     /// 控件侧再乘一次就是绕过 `TypeScale` 的第二条通道。
     /// @param ctx 构建上下文：字号未表态时据此解主题正文档。
-    /// @return 供度量与绘制共用的 `Font`（族名留给 `Text` 一族承载）
+    /// @return 供度量与绘制共用的 `Font`（族名取主题正文族）
     [[nodiscard]] auto effective_font(const BuildContext &ctx) const -> Font {
         const float fs = font_size(ctx);
-        return Font{.size_pt = fs > 0.0F ? fs : TypeScale{}.body_medium.size_pt,
+        return Font{.family = inherit_font_family(ctx),
+                    .size_pt = fs > 0.0F ? fs : TypeScale{}.body_medium.size_pt,
                     .weight = static_cast<int>(font_weight())};
     }
 

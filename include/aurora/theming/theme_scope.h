@@ -74,4 +74,18 @@ class ThemeScope : public Provider<Theme> {
     return t != nullptr ? *t : LIGHT_FALLBACK;
 }
 
+/// @brief 读取当前作用域主题的正文字体族名，供控件拼装 `Font` 时消费 `TypeScale` 的平台族名。
+///
+/// 风格档经 `retarget_type_scale` 把 `TypeScale` 十五档 `Font` 统一改写成该平台的族名（Windows 档
+/// `"Segoe UI Variable Text"`、macOS 档 `"SF Pro Text"` 等），故以 `body_medium.family` 代表整档族名。
+/// 控件未显式设族名时取此值，显式设值压过主题（与 `TextProps::font_size` 的「未表态随主题」同口径）。
+///
+/// @param ctx 当前构建上下文（由 layout/paint 传入）。
+/// @return 最近祖先注入主题的正文族名引用；未注入则指向 Material 基线档的 `"sans-serif"`。
+/// @note 有效期与 `inherit_theme` 相同：只在本次布局 / 绘制遍历内有效，跨遍历留存须显式拷贝。
+/// @note Thread: main-thread only
+[[nodiscard]] inline auto inherit_font_family(const BuildContext &ctx) -> const std::string & {
+    return inherit_theme(ctx).type_scale.body_medium.family;
+}
+
 }  // namespace aurora

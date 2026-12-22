@@ -177,7 +177,7 @@ auto InspectorPanel::on_paint(Painter &p, const Rect &bounds, const BuildContext
     p.fill_rect(header_rect, roles.surface_container_high);
     p.draw_text(Rect{.origin = Point{.x = bounds.origin.x + 8.0F, .y = bounds.origin.y + 6.0F},
                      .size = Size{.width = tree_w - 16.0F, .height = AURORA_HEADER_HEIGHT - 8.0F}},
-                "Widget Tree", Font{.size_pt = 11.0F}, roles.on_surface_variant);
+                "Widget Tree", Font{.family = inherit_font_family(ctx), .size_pt = 11.0F}, roles.on_surface_variant);
 
     // 树行
     const float tree_y_start = bounds.origin.y + AURORA_HEADER_HEIGHT;
@@ -207,7 +207,7 @@ auto InspectorPanel::on_paint(Painter &p, const Rect &bounds, const BuildContext
         const float indent = (static_cast<float>(depth) * 16.0F) + 8.0F;
         p.draw_text(Rect{.origin = Point{.x = bounds.origin.x + indent, .y = ry + 4.0F},
                          .size = Size{.width = tree_w - indent - 4.0F, .height = AURORA_ROW_HEIGHT - 6.0F}},
-                    label, Font{.size_pt = 10.0F}, roles.on_surface);
+                    label, Font{.family = inherit_font_family(ctx), .size_pt = 10.0F}, roles.on_surface);
     }
 
     // ---- 分隔条 ----
@@ -228,7 +228,7 @@ auto InspectorPanel::on_paint(Painter &p, const Rect &bounds, const BuildContext
     const std::string title_text = (selected_widget_ != nullptr) ? selected_widget_->type_name() : "(none selected)";
     p.draw_text(Rect{.origin = Point{.x = bounds.origin.x + props_x + 8.0F, .y = bounds.origin.y + 6.0F},
                      .size = Size{.width = props_w - 16.0F, .height = AURORA_HEADER_HEIGHT - 8.0F}},
-                title_text, Font{.size_pt = 11.0F}, roles.on_surface_variant);
+                title_text, Font{.family = inherit_font_family(ctx), .size_pt = 11.0F}, roles.on_surface_variant);
 
     // Export Code 按钮（右侧 header 右端）
     {
@@ -238,7 +238,8 @@ auto InspectorPanel::on_paint(Painter &p, const Rect &bounds, const BuildContext
         const float btn_y = bounds.origin.y + 3.0F;
         export_btn_rect_ = Rect{.origin = Point{.x = btn_x, .y = btn_y}, .size = Size{.width = btn_w, .height = btn_h}};
         p.fill_rect(export_btn_rect_, roles.primary);
-        p.draw_text(export_btn_rect_, "Export Code", Font{.size_pt = 9.0F}, roles.on_primary);
+        p.draw_text(export_btn_rect_, "Export Code", Font{.family = inherit_font_family(ctx), .size_pt = 9.0F},
+                    roles.on_primary);
     }
 
     // 属性行
@@ -265,11 +266,11 @@ auto InspectorPanel::on_paint(Painter &p, const Rect &bounds, const BuildContext
         // 属性名
         p.draw_text(Rect{.origin = Point{.x = bounds.origin.x + props_x + AURORA_PROP_INDENT, .y = ry + 4.0F},
                          .size = Size{.width = props_w * 0.4F, .height = AURORA_ROW_HEIGHT - 6.0F}},
-                    key, Font{.size_pt = 10.0F}, roles.on_surface_variant);
+                    key, Font{.family = inherit_font_family(ctx), .size_pt = 10.0F}, roles.on_surface_variant);
         // 属性值
         p.draw_text(Rect{.origin = Point{.x = bounds.origin.x + props_x + (props_w * 0.4F) + 4.0F, .y = ry + 4.0F},
                          .size = Size{.width = props_w * 0.55F, .height = AURORA_ROW_HEIGHT - 6.0F}},
-                    val, Font{.size_pt = 10.0F}, roles.on_surface);
+                    val, Font{.family = inherit_font_family(ctx), .size_pt = 10.0F}, roles.on_surface);
     }
 }
 

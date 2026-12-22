@@ -14,6 +14,7 @@
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/color_roles.h"  // 活令牌回落点：roles.primary / surface / on_surface_variant
+#include "aurora/theming/theme_scope.h"  // inherit_font_family
 #include "aurora/widget/descriptor.h"
 #include "aurora/widget/props.h"
 #include "aurora/widget/scroll_viewport.h"
@@ -444,11 +445,13 @@ class PullToRefresh : public SingleChild, public PullToRefreshProps {
             Point{.x = band.origin.x + (band.size.width / 2.0F), .y = band.origin.y + (band.size.height / 2.0F)}, 10.0F,
             2.5F, angle, angle + (4.712389F * std::clamp(progress(), 0.25F, 1.0F)), accent);
         if (state_ == PullToRefreshState::Refreshing) {
-            const float th = render::FontEngine::measure_height(Font{.size_pt = 11.0F});
+            const float th =
+                render::FontEngine::measure_height(Font{.family = inherit_font_family(ctx), .size_pt = 11.0F});
             // CJK-LITERAL: on-screen-demo - 刷新中 提示绘制在下拉带上，属上屏文案，不经控制台输出
             p.draw_text(Rect{.origin = Point{.x = band.origin.x, .y = band.origin.y + pull_ - th - 4.0F},
                              .size = Size{.width = band.size.width, .height = th}},
-                        "刷新中…", Font{.size_pt = 11.0F}, refreshing_text_color(ctx));
+                        "刷新中…", Font{.family = inherit_font_family(ctx), .size_pt = 11.0F},
+                        refreshing_text_color(ctx));
         }
     }
 

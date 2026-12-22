@@ -31,6 +31,7 @@ freeze: minor-versions-are-additive
 
 - **SVG 图标改矢量直绘，消除「光栅化 → 位图重采样」链路**：`paint_icon_data` 的 SVG 分支不再按逻辑尺寸光栅成位图后交 `draw_image` 双线性放大（高 DPI 下模糊的根因），改为把 viewBox 映射到目标盒后逐形状调 `Painter` 图元直绘——几何在设备空间解析，DPR 缩放与小数落点由图元抗锯齿表达，着色（白色直通，非白按通道乘法）作用于形状颜色而非像素。`SvgIconCache` 由「内容摘要 + 尺寸 + 着色三元组 LRU 光栅缓存（`get_or_rasterize` 返回 `Result<Image>`）」改为「内容摘要键 LRU 解析缓存（`get_or_parse` 返回 `Result<SvgShapeDoc>`）」——尺寸 / 着色 / DPR 与缓存彻底解耦，单源只解析一次；删除 `SvgIconSource` 类型。白名单拒绝与「解析失败不绘制、不崩溃、不产缓存条目」口径不变；`Image::load` / `Image::load_svg` 的 SVG 光栅化路径（图像资产解码语义）不受影响。**迁移**：直接消费 `SvgIconCache::get_or_rasterize` 的外部代码改调 `get_or_parse` 并自行映射 viewBox 直绘（库内 `Icon` / `IconButton` / `Chip` 头像槽已全部走新通道）；持有 `SvgIconSource` 的代码改持原始字节 `std::vector<std::uint8_t>`。
 
+- **控件文本族名跟随主题 `TypeScale`**：此前风格档通过 `retarget_type_scale` 把十五档 `Font::family` 改写为平台族名（Windows `Segoe UI Variable Text`、macOS `SF Pro Text`、Gnome `Adwaita Sans`、KDE `Noto Sans`），但控件 `Font` 拼装几乎全部留空族名、落到 `Font` 默认的伪族 `"sans-serif"`（内置 Noto Sans + 系统 CJK 回退），中英混排字重与基线因此略不一致。新增 `inherit_font_family(ctx)` 统一读 `type_scale.body_medium.family`，`Text` 的 `font_family_` 改可空（未表态随主题、显式 `.family()` 压过主题），其余控件 `Font` 拼装同步接入；无 `BuildContext` 的命中 / 事件 / IME 路径经布局期缓存与绘制同源。族名仍不入属性表、不参与序列化，Material 基线档与无头 golden 逐位不变。
 ## [1.0.0-alpha.12] - 2026-12-19
 
 > 类型：pre-release

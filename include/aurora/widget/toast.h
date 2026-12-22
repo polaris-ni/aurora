@@ -171,6 +171,7 @@ class ToastHost : public SingleChild {
         }
         // 叠加通知（自底/自顶堆叠）
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = 13.0F;
         const std::size_t n = std::min(queue_.size(), AURORA_MAX_VISIBLE);
         for (std::size_t i = 0; i < n; ++i) {

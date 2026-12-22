@@ -334,6 +334,7 @@ class TitleBar : public Widget {
         float cursor =
             window_controls_ && geom_.minimize.size.width > 0.0F ? geom_.minimize.origin.x - 8.0F : w - 12.0F;
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = 13.0F;
         for (std::size_t i = 0; i < actions_.size(); ++i) {
             const float tw = render::FontEngine::measure_width(actions_[i].label, f) + 16.0F;
@@ -370,9 +371,11 @@ class TitleBar : public Widget {
 
         // 标题/副标题两行（无副标题则单行垂直居中）。
         Font tf;
+        tf.family = inherit_font_family(ctx);
         tf.size_pt = 13.0F;
         tf.weight = 500;
         Font sf;
+        sf.family = inherit_font_family(ctx);
         sf.size_pt = 11.0F;
         const float text_x = icon_ != nullptr ? bounds.origin.x + 36.0F : bounds.origin.x + 12.0F;
         if (!title_.empty()) {
@@ -422,7 +425,7 @@ class TitleBar : public Widget {
 
         // Snap 弹窗（覆盖绘制于栏下方；展开态由 Move/Press 维护）。
         if (snap_open_) {
-            paint_snap_flyout(p, bounds, bg, fg, shadow);
+            paint_snap_flyout(p, bounds, bg, fg, shadow, ctx);
         }
     }
 
@@ -571,14 +574,15 @@ class TitleBar : public Widget {
         }
     }
 
-    auto paint_snap_flyout(Painter &p, const Rect &bounds, const Color &bg, const Color &fg, const Color &shadow) const
-        -> void {
+    auto paint_snap_flyout(Painter &p, const Rect &bounds, const Color &bg, const Color &fg, const Color &shadow,
+                           const BuildContext &ctx) const -> void {
         const Rect panel{
             .origin = Point{.x = bounds.origin.x + flyout_rect_.origin.x, .y = bounds.origin.y + flyout_rect_.origin.y},
             .size = flyout_rect_.size};
         p.draw_shadow(panel, 0.0F, 2.0F, 8.0F, shadow);
         p.fill_rect(panel, bg);
         Font tf;
+        tf.family = inherit_font_family(ctx);
         tf.size_pt = 12.0F;
         for (std::size_t i = 0; i < flyout_item_rects_.size() && i < flyout_labels_.size(); ++i) {
             const Rect ir{.origin = Point{.x = bounds.origin.x + flyout_item_rects_[i].origin.x,

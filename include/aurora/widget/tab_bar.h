@@ -501,6 +501,7 @@ class TabBar : public Widget {
         // 每帧必过的主写入点：`on_layout` 不量标签宽、命中路径（`tab_width`）又没有 BuildContext，
         // 字号只能由这里解好后递过去（见 layout_font_size_）。
         layout_font_size_ = effective_font_size(ctx);
+        layout_font_family_ = inherit_font_family(ctx);
         // 持有词条源的标签按当前作用域刷新文本（语言热切换跟随）；字面构造不覆盖。
         for (auto &tab : tabs_) {
             if (tab.has_label_source) {
@@ -514,6 +515,7 @@ class TabBar : public Widget {
         // 选中色：显式设置优先，否则跟随主题 primary（ThemeScope 换肤即生效）。
         const Color accent = active_color_.value_or(inherit_theme(ctx).roles.primary);
         Font label_font;
+        label_font.family = inherit_font_family(ctx);
         label_font.size_pt = layout_font_size_;
 
         float x = bounds.origin.x;
@@ -653,6 +655,7 @@ class TabBar : public Widget {
     /// @return 标签宽度（dp），不小于 60。
     [[nodiscard]] auto tab_width(std::size_t i) const -> float {
         Font f;
+        f.family = layout_font_family_;
         f.size_pt = layout_font_size_;  // 本路径没有 BuildContext：用绘制期解好的字号，与标签度量同源
         float w = render::FontEngine::measure_width(tabs_[i].label, f) + (tab_padding_ * 2.0F);
         if (tabs_[i].closable) {
@@ -679,6 +682,7 @@ class TabBar : public Widget {
     std::optional<float> font_size_;  ///< 标签字号 pt；空 = 跟随主题字阶正文档 `type_scale.body_medium`
     float tab_padding_ = 12.0F;  ///< 标签左右内边距 dp
     float layout_font_size_ = TypeScale{}.body_medium.size_pt;  ///< 绘制期解出的字号（pt）：供无 ctx 的命中路径复用
+    std::string layout_font_family_;  ///< 绘制期解出的族名：供无 ctx 的命中路径与字号同源
     // NOLINTEND(*-non-private-member-variables-in-classes)
 };
 

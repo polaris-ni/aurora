@@ -650,7 +650,7 @@ class CommandPalette : public Container {
                     resolve_divider_color(ctx).with_alpha(40));
 
         // ⑤ 结果列表 / 空态
-        const Font row_font{.size_pt = AURORA_ROW_FONT_SIZE};
+        const Font row_font{.family = inherit_font_family(ctx), .size_pt = AURORA_ROW_FONT_SIZE};
         const float list_top = card.origin.y + AURORA_CARD_PADDING + AURORA_FIELD_HEIGHT + AURORA_GAP;
         const Color muted = resolve_muted_color(ctx);
         if (results_.empty()) {

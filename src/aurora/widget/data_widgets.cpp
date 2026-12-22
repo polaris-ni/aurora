@@ -142,6 +142,7 @@ auto DataTable::column_extent(std::size_t col) const -> float {
 auto DataTable::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
     const auto &roles = inherit_theme(ctx).roles;
     Font f;
+    f.family = inherit_font_family(ctx);
     f.size_pt = 12.0F;
     // 行数多于可达高度、或列宽之和大于盒宽时，行背景/单元格会画到盒外：一律裁到自身 bounds
     // （与上一级容器的裁剪口径一致，避免覆盖相邻兄弟）。
@@ -240,6 +241,7 @@ auto TreeView::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> 
 auto TreeView::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
     const auto &roles = inherit_theme(ctx).roles;
     Font f;
+    f.family = inherit_font_family(ctx);
     f.size_pt = 12.0F;
     int row = 0;
     const int sel = selected_.get();
@@ -365,6 +367,7 @@ auto ListView::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> 
 auto ListView::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
     const auto &roles = inherit_theme(ctx).roles;
     Font f;
+    f.family = inherit_font_family(ctx);
     f.size_pt = 12.0F;
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const float y = bounds.origin.y + (static_cast<float>(i) * AURORA_ROW_HEIGHT);

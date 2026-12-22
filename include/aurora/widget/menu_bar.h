@@ -297,6 +297,7 @@ class MenuBar : public Widget {
 
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        layout_font_family_ = inherit_font_family(ctx);
         // 持词条源的标题与菜单项按当前 locale 刷新（与 Chip 等展示属性同口径；飞出层与投影同源）。
         for (auto &m : menus_) {
             refresh_menu_texts(m, ctx);
@@ -307,12 +308,14 @@ class MenuBar : public Widget {
     }
 
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
+        layout_font_family_ = inherit_font_family(ctx);
         const auto &roles = inherit_theme(ctx).roles;
         // 栏背景
         const Rect bar{.origin = bounds.origin, .size = Size{.width = bounds.size.width, .height = bar_height_}};
         p.fill_rect(bar, roles.surface_container_low);
 
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = 13.0F;
 
         // 顶级菜单标题
@@ -419,10 +422,12 @@ class MenuBar : public Widget {
     /// @brief 顶级菜单标题宽度。
     [[nodiscard]] auto title_width(std::size_t i) const -> float {
         Font f;
+        f.family = layout_font_family_;
         f.size_pt = 13.0F;
         return std::max(render::FontEngine::measure_width(menus_[i].title, f) + (AURORA_TITLE_PADDING * 2.0F), 40.0F);
     }
 
+    std::string layout_font_family_;  ///< 布局/绘制期解出的族名：供无 ctx 的命中路径与字号同源
     std::vector<Menu> menus_;
     int open_ = -1;
     float bar_height_ = 28.0F;
