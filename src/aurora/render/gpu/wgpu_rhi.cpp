@@ -816,7 +816,7 @@ constexpr int AURORA_GLYPH_PAGE = 1024;
 constexpr int AURORA_GLYPH_PAGE_MAX = 2048;
 constexpr std::size_t AURORA_GLYPH_PAGE_CAP = 8;  // 灰度页池上限（8 × 1 MB）
 // 彩色图集总内存预算（RGBA8 页 4 MB/常规页、16 MB/2048 超大页；超预算即 LRU 淘汰）。
-constexpr std::size_t AURORA_GLYPH_COLOR_BUDGET = 16U * 1024U * 1024U;
+constexpr std::size_t AURORA_GLYPH_COLOR_BUDGET = std::size_t{16} * 1024U * 1024U;
 
 // 软件端 sample_gradient（painter.cpp）的逐位镜像，仅供 LUT 生成期采样（同 GL 路径）：
 // texel j 以 t = j/255 取值——含 t<=0 取首色、t>=1 取尾色、无区间命中回落尾色的全部行为。

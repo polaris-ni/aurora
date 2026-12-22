@@ -209,7 +209,7 @@ auto count_non_white_from_x(const std::vector<std::uint8_t> &px, int x0) -> std:
     std::size_t n = 0;
     for (int y = 0; y < 128; ++y) {
         for (int x = x0; x < 192; ++x) {
-            const std::size_t idx = (static_cast<std::size_t>(y) * 192U + static_cast<std::size_t>(x)) * 4U;
+            const std::size_t idx = ((static_cast<std::size_t>(y) * 192U) + static_cast<std::size_t>(x)) * 4U;
             if (px[idx] != 255 || px[idx + 1] != 255 || px[idx + 2] != 255) {
                 ++n;
             }
@@ -869,7 +869,6 @@ AURORA_TEST_CASE(wgpu_geometry_effects_are_consumed_not_skipped) {
     AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 32, 24), (std::array<int, 4>{60, 120, 220, 255}));
     AURORA_TEST_CHECK_EQ(pixel_at(px, 64, 63, 63), (std::array<int, 4>{200, 40, 40, 255}));
 }
-
 
 AURORA_TEST_CASE(wgpu_color_glyph_uses_own_colors_and_alpha_clip) {
     const std::string family = "__aurora_wgpu_color_fixture";

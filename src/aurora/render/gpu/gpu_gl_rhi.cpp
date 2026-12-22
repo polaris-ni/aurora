@@ -996,7 +996,7 @@ constexpr int AURORA_GLYPH_PAGE = 1024;
 constexpr int AURORA_GLYPH_PAGE_MAX = 2048;
 constexpr std::size_t AURORA_GLYPH_PAGE_CAP = 8;  // 灰度页池上限（8 × 1 MB）
 // 彩色图集总内存预算（RGBA8 页 4 MB/常规页、16 MB/2048 超大页；超预算即 LRU 淘汰）。
-constexpr std::size_t AURORA_GLYPH_COLOR_BUDGET = 16U * 1024U * 1024U;
+constexpr std::size_t AURORA_GLYPH_COLOR_BUDGET = std::size_t{16} * 1024U * 1024U;
 }  // namespace
 
 // ---- GLFn：装载与完整性 ----
@@ -1465,8 +1465,8 @@ struct GpuGlRhi::Impl {
     // LRU 淘汰路径）。批 key 携带槽位页纹理名——跨页文本自然断批，同页连续字形合批。
     std::unordered_map<std::uint64_t, GlyphSlotRect> glyph_slots;
     std::vector<GlyphPage> glyph_pages;  // 惰性创建；灰/彩各自独立活跃页
-    int active_glyph_page = -1;        // 当前灰度放置页下标（-1 = 无）
-    int active_color_page = -1;        // 当前彩色放置页下标（-1 = 无）
+    int active_glyph_page = -1;  // 当前灰度放置页下标（-1 = 无）
+    int active_color_page = -1;  // 当前彩色放置页下标（-1 = 无）
     std::uint64_t glyph_lru_clock = 0;
     int glyph_page_size = AURORA_GLYPH_PAGE;
 
@@ -1556,8 +1556,8 @@ struct GpuGlRhi::Impl {
                               &program_mask,     &program_color_matrix, &program_noise,      &program_backdrop_h,
                               &program_backdrop, &program_refract,      &program_shadow_sdf, &program_border_grad,
                               &program_ellipse,  &program_text_color};
-        const char *names[18] = {"solid",    "border",     "gradient",   "image",       "text",   "shadow",
-                                 "blur",     "blend",      "mask",       "color-matrix", "noise",  "backdrop-h",
+        const char *names[18] = {"solid",    "border",     "gradient",   "image",        "text",    "shadow",
+                                 "blur",     "blend",      "mask",       "color-matrix", "noise",   "backdrop-h",
                                  "backdrop", "refraction", "shadow-sdf", "border-grad",  "ellipse", "text-color"};
         for (int i = 0; i < 18; ++i) {
             // 固定 18 元着色器源/句柄表，下标由 for 的常量上界约束；逐 texel 热路径不宜引入 .at() 异常路径
@@ -3146,7 +3146,7 @@ struct GpuGlRhi::Impl {
                         k.pipeline = is_color ? Pipeline::TextColor : Pipeline::Text;
                         k.clip = clip;
                         k.glyph_atlas_tex = slot.tex;  // 槽位所在页纹理（跨页文本自然断批）
-                        k.blend_pma = is_color;        // 彩色预乘源 → PMA 混合（ONE / ONE_MINUS_SRC_ALPHA）
+                        k.blend_pma = is_color;  // 彩色预乘源 → PMA 混合（ONE / ONE_MINUS_SRC_ALPHA）
                         begin_batch(k);
                         // 顶点坐标：物理像素 → 逻辑 dp（NDC 映射基准）；uv = 槽位预归一化矩形。
                         const float inv_s = 1.0F / scale;

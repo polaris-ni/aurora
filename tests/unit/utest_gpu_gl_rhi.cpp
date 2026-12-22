@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "aurora/core/font.h"
@@ -1115,7 +1116,7 @@ AURORA_TEST_CASE(gpu_gl_color_glyph_rgba_page_and_text_color_pipeline) {
     AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 1U);
     AURORA_TEST_CHECK_EQ(fake.draw_calls, 1);
     AURORA_TEST_CHECK_EQ(fake.rgba_sub_uploads.size(), 1U);  // RGBA 子上传
-    AURORA_TEST_CHECK_EQ(fake.sub_uploads.size(), 0U);       // 没走 R8 灰度路径
+    AURORA_TEST_CHECK_EQ(fake.sub_uploads.size(), 0U);  // 没走 R8 灰度路径
     const auto &up = fake.rgba_sub_uploads.front();
     AURORA_TEST_CHECK_TRUE(up.width > 0 && up.height > 0);
     AURORA_TEST_CHECK_EQ(up.data.size(), static_cast<std::size_t>(up.width) * static_cast<std::size_t>(up.height) * 4U);
@@ -1124,7 +1125,7 @@ AURORA_TEST_CASE(gpu_gl_color_glyph_rgba_page_and_text_color_pipeline) {
     bool rgba_page_alloc = false;
     for (const auto &alloc : fake.tex_allocs) {
         if (alloc.width == 1024 && alloc.height == 1024 &&
-            alloc.internal_format == static_cast<rhi::GLint_>(aurora::testing::AURORA_GL_INTERNAL_RGBA8) &&
+            std::cmp_equal(alloc.internal_format, aurora::testing::AURORA_GL_INTERNAL_RGBA8) &&
             alloc.format == static_cast<rhi::GLenum_>(aurora::testing::AURORA_GL_FORMAT_RGBA)) {
             rgba_page_alloc = true;
         }
@@ -1147,11 +1148,11 @@ AURORA_TEST_CASE(gpu_gl_color_glyph_rgba_page_and_text_color_pipeline) {
     AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 1U);
     AURORA_TEST_CHECK_EQ(fake.rgba_sub_uploads.size(), 1U);  // 无重传
     AURORA_TEST_CHECK_EQ(fake.sub_uploads.size(), 0U);
-    AURORA_TEST_REQUIRE(fake.last_vbo_data.size() == 8U * 20U);  // 两个 quad 同批
-    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[16], 255U);          // 第一个 quad r
-    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[18], 0U);            // 第一个 quad b
-    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[80U + 16U], 0U);     // 第二个 quad r（每 quad 4 顶点 = 80 字节）
-    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[80U + 18U], 255U);   // 第二个 quad b
+    AURORA_TEST_REQUIRE(fake.last_vbo_data.size() == static_cast<std::size_t>(8U) * 20U);  // 两个 quad 同批
+    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[16], 255U);  // 第一个 quad r
+    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[18], 0U);  // 第一个 quad b
+    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[80U + 16U], 0U);  // 第二个 quad r（每 quad 4 顶点 = 80 字节）
+    AURORA_TEST_CHECK_EQ(fake.last_vbo_data[80U + 18U], 255U);  // 第二个 quad b
     AURORA_TEST_CHECK_TRUE(fake.draw_blend_pma.back());
 
     // 第三帧：彩色与灰度（普通字形）同帧 → 管线不同必然断批；灰度仍走 R8 页与旧 Text 片元。
@@ -1164,7 +1165,7 @@ AURORA_TEST_CASE(gpu_gl_color_glyph_rgba_page_and_text_color_pipeline) {
     rhi_obj.end_frame();
     AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 2U);
     AURORA_TEST_CHECK_EQ(fake.rgba_sub_uploads.size(), 1U);
-    AURORA_TEST_REQUIRE(fake.sub_uploads.size() >= 1U);
+    AURORA_TEST_REQUIRE(!fake.sub_uploads.empty());
     AURORA_TEST_REQUIRE(fake.draw_programs.size() >= 3U);
     AURORA_TEST_CHECK_TRUE(fake.draw_programs[fake.draw_programs.size() - 2U] !=
                            fake.draw_programs[fake.draw_programs.size() - 1U]);
@@ -1175,7 +1176,7 @@ AURORA_TEST_CASE(gpu_gl_color_glyph_rgba_page_and_text_color_pipeline) {
     bool r8_page_alloc = false;
     for (const auto &alloc : fake.tex_allocs) {
         if (alloc.width == 1024 && alloc.height == 1024 &&
-            alloc.internal_format != static_cast<rhi::GLint_>(aurora::testing::AURORA_GL_INTERNAL_RGBA8)) {
+            std::cmp_not_equal(alloc.internal_format, aurora::testing::AURORA_GL_INTERNAL_RGBA8)) {
             r8_page_alloc = true;
         }
     }
@@ -1192,7 +1193,7 @@ AURORA_TEST_CASE(gpu_gl_color_glyph_rgba_page_and_text_color_pipeline) {
     dl4.replay(sink.backend());
     rhi_obj.end_frame();
     AURORA_TEST_CHECK_EQ(rhi_obj.stats().draw_calls, 1U);
-    AURORA_TEST_REQUIRE(fake.last_vbo_data.size() == 4U * 20U);
+    AURORA_TEST_REQUIRE(fake.last_vbo_data.size() == static_cast<std::size_t>(4U) * 20U);
     const auto a = fake.last_vbo_data[19];
     AURORA_TEST_CHECK_TRUE(a == 127 || a == 128);
 
@@ -1253,7 +1254,7 @@ AURORA_TEST_CASE(gpu_gl_color_page_byte_budget_lru_eviction) {
     int big_allocs = 0;
     for (const auto &alloc : fake.tex_allocs) {
         if (alloc.width == 2048 && alloc.height == 2048 &&
-            alloc.internal_format == static_cast<rhi::GLint_>(aurora::testing::AURORA_GL_INTERNAL_RGBA8)) {
+            std::cmp_equal(alloc.internal_format, aurora::testing::AURORA_GL_INTERNAL_RGBA8)) {
             ++big_allocs;
         }
     }

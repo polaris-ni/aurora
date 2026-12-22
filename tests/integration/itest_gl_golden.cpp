@@ -230,32 +230,27 @@ AURORA_TEST_CASE(gpu_bar_chart_within_tolerance_of_software_golden) {
     golden::compare_gpu_tolerance("chart_bar", current, AURORA_GEOMETRY_TOL, AURORA_CHART_BUDGET, &root);
 }
 
-
 AURORA_TEST_CASE(gpu_color_emoji_uses_own_colors_without_text_tint) {
     AURORA_ITEST_GL_GPU_OR_SKIP(ctx, gpu);
     if (!scenes::register_color_emoji_fixture()) {
         AURORA_TEST_SKIP("color emoji fixture font missing in the repo");
     }
     const auto red = scenes::render_display_list(
-        gpu, 192, 128,
-        [](au::Painter &p) { scenes::draw_color_emoji(p, au::Color{255, 0, 0, 255}); }, true);
+        gpu, 192, 128, [](au::Painter &p) { scenes::draw_color_emoji(p, au::Color{255, 0, 0, 255}); }, true);
     const auto blue = scenes::render_display_list(
-        gpu, 192, 128,
-        [](au::Painter &p) { scenes::draw_color_emoji(p, au::Color{0, 0, 255, 255}); }, true);
+        gpu, 192, 128, [](au::Painter &p) { scenes::draw_color_emoji(p, au::Color{0, 0, 255, 255}); }, true);
     AURORA_TEST_CHECK_TRUE(scenes::has_real_hue(red));  // 单色剪影通道差恒 0
     AURORA_TEST_CHECK_TRUE(red.pixels == blue.pixels);  // 换文字色像素逐位不变
 
     // 半透明（SetAlpha 0.5）：按 v_color.a 比例变淡且仍保留色相。
     const auto dim = scenes::render_display_list(
-        gpu, 192, 128,
-        [](au::Painter &p) { scenes::draw_color_emoji(p, au::Color{255, 0, 0, 255}, 0.5); }, true);
+        gpu, 192, 128, [](au::Painter &p) { scenes::draw_color_emoji(p, au::Color{255, 0, 0, 255}, 0.5); }, true);
     AURORA_TEST_CHECK_TRUE(dim.pixels != red.pixels);
     AURORA_TEST_CHECK_TRUE(scenes::has_real_hue(dim));
 
     // 圆角裁剪 coverage：裁剪框（x<32）外保持白底，框内仍有彩色墨迹。
     const auto clipped = scenes::render_display_list(
-        gpu, 192, 128,
-        [](au::Painter &p) { scenes::draw_color_emoji(p, au::Color{255, 0, 0, 255}, 1.0, true); }, true);
+        gpu, 192, 128, [](au::Painter &p) { scenes::draw_color_emoji(p, au::Color{255, 0, 0, 255}, 1.0, true); }, true);
     AURORA_TEST_CHECK_EQ(scenes::count_non_white_from_x(clipped, 32), 0U);
     AURORA_TEST_CHECK_TRUE(scenes::count_non_white_from_x(red, 32) > 0U);
 }

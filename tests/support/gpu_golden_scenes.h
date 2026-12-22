@@ -103,7 +103,8 @@ inline auto draw_color_emoji(au::Painter &p, au::Color text_color, double alpha 
     for (int y = 0; y < img.height; ++y) {
         for (int x = x0; x < img.width; ++x) {
             const std::size_t idx =
-                (static_cast<std::size_t>(y) * static_cast<std::size_t>(img.width) + static_cast<std::size_t>(x)) * 4U;
+                ((static_cast<std::size_t>(y) * static_cast<std::size_t>(img.width)) + static_cast<std::size_t>(x)) *
+                4U;
             if (img.pixels[idx] != 255 || img.pixels[idx + 1] != 255 || img.pixels[idx + 2] != 255) {
                 ++n;
             }

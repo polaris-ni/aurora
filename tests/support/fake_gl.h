@@ -221,7 +221,7 @@ class FakeGl {
         if (pixels != nullptr) {
             const auto *p = static_cast<const std::uint8_t *>(pixels);
             const std::size_t bpp = format == AURORA_GL_FORMAT_RGBA ? 4U : 1U;
-            up.data.assign(p, p + static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * bpp);
+            up.data.assign(p, p + (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * bpp));
         }
         if (format == AURORA_GL_FORMAT_RGBA) {
             current->rgba_sub_uploads.push_back(std::move(up));
