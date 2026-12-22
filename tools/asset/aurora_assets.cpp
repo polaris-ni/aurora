@@ -1,6 +1,6 @@
 // tools/asset/aurora_assets.cpp
 //
-// aurora_assets — asset pipeline CLI for Aurora (CHG-171).
+// aurora_assets — asset pipeline CLI for Aurora.
 //
 // Subcommands:
 //   scan    <root>             Build the manifest and blob table from a directory tree.

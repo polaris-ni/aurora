@@ -850,7 +850,7 @@ full 模式不含 `fast-*` 腿；fast 模式不含 MSVC VS 两腿、`windows-d3d
 sanitizers（asan / asan-graphics / tsan / macos-asan / macos-tsan）、coverage（含 macos-coverage）、install-consumer、toggles、tls-providers、
 全量 lint（主遍 6 片 / polarity / aux / windows / macos-lint 两遍）与 demos 全量。
 
-**demo 编译面按腿分档**（CHG-170；`demos` 的全量语义不变）：
+**demo 编译面按腿分档**（`demos` 的全量语义不变）：
 
 | 作业 | demo 目标 | 说明 |
 |:---|:---|:---|

@@ -6,7 +6,7 @@
 //     里经 `XChangeProperty` 送达（惰性，与 Win32 `WM_RENDERFORMAT` 同款哲学）。
 //   * 读入是**请求式**：`get_payload` 向当前 owner 发 `XConvertSelection`，随后在原地泵事件等
 //     `SelectionNotify`（不引入异步通道——剪贴板读取时机由应用自己选，不在帧循环关键路径上，
-//     与 CHG-023 为剪贴板定的「不引入异步读取」口径一致）。
+//     与「不引入异步读取」口径一致）。
 //   * 大块数据走 **INCR**：超过单属性上限的载荷先回一枚 `INCR` 类型的长度提示，再由请求方删属性、
 //     本桥在 `PropertyNotify` 里续发分片，末片零长收尾。读入侧对称处理。
 //   * 所有权丢失：`SelectionClear` ⇒ 清本地数据并触发 `on_ownership_lost`。

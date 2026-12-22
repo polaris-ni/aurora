@@ -316,7 +316,7 @@ jobs:
             os: ubuntu-26.04
             build-type: Release
             cmake-flags: -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DAURORA_UNITY_BUILD=ON
-            # demo 编译面三态（CHG-170）：demos=全量、smoke=选集、缺省=不建。
+            # demo 编译面三态：demos=全量、smoke=选集、缺省=不建。
             # 本腿是唯一「每次 push 全量」的腿，也是每周 schedule 的全量兜底腿。
             build-demos: demos
             # E2E 期望集 = 作业实际编译的真实后端（见 08-tooling §8.2「CI 作业口径」）。
@@ -1571,7 +1571,7 @@ jobs:
         id: net-flags
         uses: ./.github/actions/setup-net-capability-flags
 
-      # 缓存按腿封顶（CHG-170）：插桩腿的产物复用率本来最低（-O0 + 插桩旗标使缓存键几乎不重叠），
+      # 缓存按腿封顶：插桩腿的产物复用率本来最低（-O0 + 插桩旗标使缓存键几乎不重叠），
       # 却曾以单份 6.70 GB 吃穿仓库 10 GB 配额、把 macOS 腿的缓存挤出 LRU。1.5 G 只削冗余，
       # 不改变「第二次跑能否少编一点」这条判据。其余腿维持框架默认 10 G。上限只约束编译期
       # 写入，真正进仓库配额的是收尾裁剪后的体积（见下方 trim 步）。
@@ -1779,7 +1779,7 @@ jobs:
         uses: ./.github/actions/setup-net-capability-flags
 
       - name: Configure
-        # 缓存按腿封顶（CHG-170）：覆盖率构建强制关 PCH、-O0 插桩，缓存复用率低，1.5 G 足够。
+        # 缓存按腿封顶：覆盖率构建强制关 PCH、-O0 插桩，缓存复用率低，1.5 G 足够。
         run: cmake -S . -B build ${{ env.AURORA_PINNED_DEFAULTS }} -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DAURORA_ENABLE_COVERAGE=ON -DAURORA_CCACHE_MAX_SIZE=1.5G ${{ steps.net-flags.outputs.flags }}
 
       # headless runner 无 X display、无剪贴板工具：装 xvfb + xclip/xsel 提供虚拟显示，

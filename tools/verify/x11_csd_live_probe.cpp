@@ -23,8 +23,11 @@
 // 注意：像素判据依赖 AURORA_ENABLE_DEBUG=ON 构建（data() 才暴露帧缓冲）。
 
 #include <cmath>
-#include <cstdio>
+#include <iomanip>
+#include <sstream>
+#include <string>
 
+#include "aurora/core/log.h"
 #include "aurora/window/x11_surface.h"
 
 using namespace aurora;
@@ -38,13 +41,26 @@ int g_checks = 0;
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 int g_pass = 0;
 
+// raw 通道无格式控制，仿 bench_common.h ffmt 自定精度以对齐原 printf 输出。
+auto fixed1(double v) -> std::string {
+    std::ostringstream o;
+    o << std::fixed << std::setprecision(1) << v;
+    return o.str();
+}
+
+auto hex6(std::uint32_t v) -> std::string {
+    std::ostringstream o;
+    o << std::uppercase << std::hex << std::setw(6) << std::setfill('0') << v;
+    return o.str();
+}
+
 void check(bool ok, const char *name) {
     ++g_checks;
     if (ok) {
         ++g_pass;
-        std::printf("[PASS] %s\n", name);
+        AURORA_LOG_RAW("verify", "[PASS] ", name, "\n");
     } else {
-        std::printf("[FAIL] %s\n", name);
+        AURORA_LOG_RAW("verify", "[FAIL] ", name, "\n");
     }
 }
 
@@ -79,20 +95,18 @@ int main() {
     {
         X11Surface surf(320, 200, "csd-probe-client", client, WindowVisibility::Hidden);
         if (!surf.is_available()) {
-            std::printf("SKIP: no X display\n");
+            AURORA_LOG_RAW("verify", "SKIP: no X display\n");
             return 2;
         }
         const EdgeInsets inset = surf.content_inset();
-        std::printf("content_inset: top=%.1f left=%.1f right=%.1f bottom=%.1f\n", static_cast<double>(inset.top),
-                    static_cast<double>(inset.left), static_cast<double>(inset.right),
-                    static_cast<double>(inset.bottom));
+        AURORA_LOG_RAW("verify", "content_inset: top=", fixed1(inset.top), " left=", fixed1(inset.left),
+                       " right=", fixed1(inset.right), " bottom=", fixed1(inset.bottom), "\n");
         check(std::fabs(inset.top - 36.0F) < 0.01F && inset.left == 0.0F && inset.right == 0.0F,
               "client-side content_inset reports title bar height only");
         paint_content(surf);
         const std::uint32_t band = pixel_at(surf, 10, 10);
         const std::uint32_t below = pixel_at(surf, 10, 100);
-        std::printf("band=%06X below=%06X (expect 303030 / FFFFFF)\n", static_cast<unsigned>(band),
-                    static_cast<unsigned>(below));
+        AURORA_LOG_RAW("verify", "band=", hex6(band), " below=", hex6(below), " (expect 303030 / FFFFFF)\n");
         check(band == 0x303030U, "client-side title bar band painted with AdwaitaDark bg");
         check(below == 0xFFFFFFU, "client-side app content area not invaded by decoration");
     }
@@ -103,7 +117,7 @@ int main() {
         auto_ssd.title_bar = client.title_bar;
         X11Surface surf(320, 200, "csd-probe-auto", auto_ssd, WindowVisibility::Hidden);
         if (!surf.is_available()) {
-            std::printf("SKIP: no X display\n");
+            AURORA_LOG_RAW("verify", "SKIP: no X display\n");
             return 2;
         }
         const EdgeInsets inset = surf.content_inset();
@@ -119,7 +133,7 @@ int main() {
         frameless.decoration = DecorationPolicy::Frameless;
         X11Surface surf(320, 200, "csd-probe-frameless", frameless, WindowVisibility::Hidden);
         if (!surf.is_available()) {
-            std::printf("SKIP: no X display\n");
+            AURORA_LOG_RAW("verify", "SKIP: no X display\n");
             return 2;
         }
         const EdgeInsets inset = surf.content_inset();
@@ -129,6 +143,6 @@ int main() {
         check(pixel_at(surf, 10, 10) == 0xFFFFFFU, "frameless decoration draws nothing");
     }
 
-    std::printf("checks=%d pass=%d\n", g_checks, g_pass);
+    AURORA_LOG_RAW("verify", "checks=", g_checks, " pass=", g_pass, "\n");
     return (g_pass == g_checks) ? 0 : 1;
 }

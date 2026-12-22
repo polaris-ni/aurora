@@ -9,7 +9,7 @@
 //   ✅ 所有权丢失：持有要约时被本进程的立即写入接管，`on_event`（`OwnershipLost`）回调被触发
 //      一次，要约状态归零；
 //   ✅ 变更监听：`on_event`（`ContentChanged`）注册成功，经外壳工具（pbcopy）真实改写剪贴板后，
-//      changeCount 轮询在稳定确认后派发一次（CHG-099）。
+//      changeCount 轮询在稳定确认后派发一次。
 //
 //   ❌ 不证明**另一个应用**读取本进程的惰性要约（跨进程场景需要人手动复制粘贴）；本探针用
 //      同进程读取触发真实的 data provider 回调，不冒充跨应用验收。
@@ -177,7 +177,7 @@ auto main() -> int {
         check(ownership_lost == 1, "ownership-lost callback fired once",
               "count=" + aurora_verify::format_int(ownership_lost));
 
-        // ---- 变更监听（changeCount 轮询，CHG-099）----
+        // ---- 变更监听（changeCount 轮询）----
         // 探针没有帧循环，节拍由本探针手动驱动（与 MacOSSurface::poll_platform_events 同一入口）。
         int content_changed = 0;
         auto change_subscription =

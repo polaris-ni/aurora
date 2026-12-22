@@ -154,6 +154,7 @@ aurora/perf/stopwatch.h
 aurora/perf/trace_writer.h
 aurora/preferences/preferences.h
 aurora/render/dirty_region.h
+aurora/render/effects.h
 aurora/render/font_asset.h
 aurora/render/font_engine.h
 aurora/render/image_cache.h

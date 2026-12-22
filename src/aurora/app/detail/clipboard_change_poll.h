@@ -7,7 +7,7 @@
 // AppKit 对象与系统调用，输入是时间戳与读数、输出是「此刻是否派发」，供单测直接钉时序不变量；
 // NSPasteboard 读取与派发壳保留在 `macos_clipboard.cpp`。
 //
-// 口径（CHG-105 契约面）：
+// 口径（契约面）：
 // - 节拍：相邻两次重读的最小间隔 `AURORA_BEAT_INTERVAL_MS`；调用方可以每帧都调 `tick`，状态机自行按
 //   节拍闸门跳过未到期读数（空闲期由 `wait_events` 收敛到 `deadline` 承担）。
 // - 稳定确认：检测到读数变化后不立即派发，须读数在 `AURORA_STABLE_WINDOW_MS` 内不再变化才派发一次——

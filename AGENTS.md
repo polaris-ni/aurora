@@ -58,7 +58,7 @@ cmake --build build --target aurora_api_json # 改 widget / 类型 / 属性键�
 | 概念语义、跨框架对照、状态作用域决策树 | `CONCEPTS.md` |
 | 最小可编译配方 | `GUIDELINE.md` |
 
-子系统规格 `codespec/specification/01-core.md` … `09-cli.md` 共九篇（模块域→文件映射见 `SPECIFICATIONS.md` §5）。
+子系统规格 `codespec/specification/01-core.md` … `10-asset.md` 共十篇（模块域→文件映射见 `SPECIFICATIONS.md` §8.1）。
 
 > 模块存在性：`a11y` 跨 `core/`+`widget/`，`audio` 属 `media/`（经 `AURORA_ENABLE_AUDIO`）；均未单列 spec 但非不存在。编号写法见 `CODING_STANDARDS.md` §11。
 

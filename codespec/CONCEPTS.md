@@ -99,7 +99,8 @@
 
 // 正确：按值持有句柄——复制共享来源，引用计数保活
 auto flag = au::State<bool>{true};
-push_route(au::Checkbox{ flag });   // 子页面的句柄与 flag 共享来源，任一存活即来源存活
+au::Navigator nav;
+nav.push(au::Route{au::Node{au::Checkbox{flag}}, "detail"});  // 子页面的句柄与 flag 共享来源，任一存活即来源存活
 ```
 
 ---
