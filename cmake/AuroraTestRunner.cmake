@@ -37,6 +37,15 @@
     set(AURORA_E2E_TIMEOUT_MS "60000" CACHE STRING
             "Watchdog timeout (ms) injected via --timeout for etest_ (real backend) cases")
 
+    # 需看门狗兜底的非 E2E 用例清单（stem 精确匹配，分号分隔）。
+    # itest_gl_golden 在 macOS GitHub runner 的 WindowServer 会话偶发不稳定时，glfwInit /
+    # glfwCreateWindow 会在 AppKit 握手处无限阻塞（2026-12-22 fast-macos 实锤：同 runner
+    # 上次 1.63s Passed，本次挂 2h 被 job 超时取消）；runner 默认不设限时进程级无兜底，
+    # 整个 ctest 被这一个用例拖死。注入 --timeout 后 watchdog 线程到点 std::_Exit(3)，
+    # 用例记超时失败（FAIL）而非挂死，job 可继续编排后续用例。
+    set(AURORA_WATCHDOG_CASES "itest_gl_golden" CACHE STRING
+            "Semicolon-separated itest_/utest_ stems that need runner --timeout watchdog (real-GL/GPU window init can hang on headless CI sessions)")
+
     # runner 目标统一配置（分片共享）：链接 aurora + C++20 + 消费者 PCH + 告警；
     # tests/ 供框架头解析，
     # examples/demos 供 E2E 用例包含与 demo 同源的场景头（scenes/*.h）；
@@ -249,12 +258,17 @@
         # CTest 注册：每条用例 = runner --run=<stem>（进程隔离，文件级粒度）。
         # E2E（etest_）用例额外注入看门狗超时与 LABELS e2e：真实窗口事件循环挂起时 runner
         # 默认不设限，须显式设限；标签供 `ctest -L e2e` 按层独立编排。
+        # AURORA_WATCHDOG_CASES 清单（如 itest_gl_golden）同样注入 --timeout：真实 GL/GPU
+        # 建窗在无头 CI 会话偶发阻塞时，进程级看门狗兜底，避免单个用例拖死整批 ctest。
         foreach (tst ${AURORA_TEST_CASE_SOURCES})
             get_filename_component(tname ${tst} NAME_WE)
             if (tname MATCHES "^etest_")
                 add_test(NAME ${tname} COMMAND aurora_test_runner --run=${tname}
                         --timeout=${AURORA_E2E_TIMEOUT_MS})
                 set_tests_properties(${tname} PROPERTIES LABELS "e2e")
+            elseif (tname IN_LIST AURORA_WATCHDOG_CASES)
+                add_test(NAME ${tname} COMMAND aurora_test_runner --run=${tname}
+                        --timeout=${AURORA_E2E_TIMEOUT_MS})
             else ()
                 add_test(NAME ${tname} COMMAND aurora_test_runner --run=${tname})
             endif ()
@@ -282,11 +296,15 @@
             # CTest 用例名带分片号（<stem>_s<k>）：文件级粒度下 stem 全局唯一，编号仅为可读性。
             # etest_ 的超时与 LABELS 注入与单 runner 分支同口径（分片下 etest_ 会被散列到
             # 不同 runner，故按层编排须用 `ctest -L e2e`，不能按 runner 挑）。
+            # AURORA_WATCHDOG_CASES 清单同样按 stem 注入 --timeout，与单 runner 分支同口径。
             foreach (tname ${_shard_stems_${k}})
                 if (tname MATCHES "^etest_")
                     add_test(NAME ${tname}_s${k} COMMAND ${_tgt} --run=${tname}
                             --timeout=${AURORA_E2E_TIMEOUT_MS})
                     set_tests_properties(${tname}_s${k} PROPERTIES LABELS "e2e")
+                elseif (tname IN_LIST AURORA_WATCHDOG_CASES)
+                    add_test(NAME ${tname}_s${k} COMMAND ${_tgt} --run=${tname}
+                            --timeout=${AURORA_E2E_TIMEOUT_MS})
                 else ()
                     add_test(NAME ${tname}_s${k} COMMAND ${_tgt} --run=${tname})
                 endif ()
