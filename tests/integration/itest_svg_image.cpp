@@ -2,7 +2,8 @@
 /// 目标单元: include/aurora/core/image.h
 /// 测试说明: 内置 SVG 子集光栅化与 Image::load / load_svg 集成——viewBox/固有尺寸、rect/circle/
 ///           ellipse/line/polygon 光栅化、fill 与 stroke 分层（描边居中、压在填充之上，polyline
-///           开链而 polygon 闭链）、颜色解析、目标尺寸缩放、内容嗅探、不支持标签降级、
+///           开链而 polygon 闭链）、2 点零面积折线（两点 polyline / <path> 单段直线子路径及闭合形态）
+///           按描边绘出不整条跳过、颜色解析、目标尺寸缩放、内容嗅探、不支持标签降级、
 ///           viewBox 回退、尺寸/形状数量防御、边缘超采样抗锯齿（覆盖率部分 alpha）、
 ///           A/a 真椭圆弧展平、rect rx/ry 椭圆圆角
 
@@ -259,6 +260,40 @@ AURORA_TEST_CASE(svg_stroke_only_polyline_paints_open_path) {
     AURORA_TEST_CHECK(on_path[0] == 0 && on_path[1] == 0 && on_path[2] == 0);
     // 折线围成的「假想闭合区」内部（离任何段都 > 半宽）必须保持透明：旧实现正是在这里误按填充绘制。
     AURORA_TEST_CHECK_EQ(px(img, 30, 70)[3], 0);
+}
+
+// 回归守门：2 点零面积折线（<polyline> 两点、<path> 单段直线子路径及其闭合形态）不得被
+// 整条跳过——描边按逐边距离判定，开链 1 条边、闭合 3 点退化链同样有墨；零面积填充仍不画。
+AURORA_TEST_CASE(svg_two_point_geometry_strokes_instead_of_skipped) {
+    struct Doc {
+        const char *name;
+        const char *body;
+    };
+    const Doc docs[] = {
+        // 开链两点 polyline：edges = n-1 = 1，唯一一条边整段描边。
+        {.name = "svg_polyline_two_points.svg",
+         .body =
+             R"(<svg viewBox="0 0 20 20"><polyline points="2,10 18,10" fill="none" stroke="black" stroke-width="4"/></svg>)"},
+        // <path> 单段直线子路径（2 点，未闭合）：按 Polyline 保留，1 条边描边。
+        {.name = "svg_path_open_segment.svg",
+         .body =
+             R"(<svg viewBox="0 0 20 20"><path d="M2 10 L18 10" fill="none" stroke="black" stroke-width="4"/></svg>)"},
+        // 闭合的 2 点子路径：展平时补收口点成 3 点零面积链，描边仍覆盖该段。
+        {.name = "svg_path_closed_segment.svg",
+         .body =
+             R"(<svg viewBox="0 0 20 20"><path d="M2 10 L18 10 Z" fill="none" stroke="black" stroke-width="4"/></svg>)"},
+    };
+    for (const Doc &doc : docs) {
+        const std::string path = write_file(doc.name, doc.body);
+        const auto r = aurora::Image::load(path);
+        AURORA_TEST_REQUIRE_TRUE(r.ok());
+        // 线上（段中点）不透明、线外透明；fill 无面积不产生墨。
+        const auto on_path = px(r.value(), 10, 10);
+        AURORA_TEST_CHECK_EQ(on_path[3], 255);
+        AURORA_TEST_CHECK(on_path[0] == 0 && on_path[1] == 0 && on_path[2] == 0);
+        AURORA_TEST_CHECK_EQ(px(r.value(), 10, 2)[3], 0);
+        AURORA_TEST_CHECK_EQ(px(r.value(), 10, 18)[3], 0);
+    }
 }
 
 AURORA_TEST_CASE(svg_polyline_stroke_does_not_close_polygon_stroke_does) {

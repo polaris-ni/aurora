@@ -198,11 +198,12 @@ AURORA_TEST_CASE(svg_icon_vector_paint_covers_and_tints) {
         const Color center = pixel_at(img, 12, 12);
         AURORA_TEST_CHECK_EQ(center.a, 255);  // 中心整覆盖
         // 边界像素应有部分覆盖：5/32*24=3.75，左边缘落在像素 3 内（0.25 覆盖），
-        // 不透明合成下看 RGB（0 < r < 255）。整数对齐的几何不产生半覆盖，故取 5..27。
+        // 直 alpha 语义下看 A 通道（0 < a < 255；白色直通 RGB 恒 255）。整数对齐的几何
+        // 不产生半覆盖，故取 5..27。
         bool partial = false;
         for (int y = 0; y < 24 && !partial; ++y) {
             const Color e = pixel_at(img, 3, y);
-            partial = e.a != 0 && e.r > 0 && e.r < 255;
+            partial = e.a > 0 && e.a < 255;
         }
         AURORA_TEST_CHECK_MSG(partial, "fill_polygon edge pixels are anti-aliased (partial coverage)");
     }
@@ -416,11 +417,9 @@ AURORA_TEST_CASE(icon_button_state_colors) {
     AURORA_TEST_CHECK_TRUE(same_rgb(normal, roles.on_surface_variant));
     AURORA_TEST_CHECK_TRUE(same_rgb(hover, roles.on_surface));
     AURORA_TEST_CHECK_TRUE(same_rgb(press, roles.primary));
-    // 禁用态经 0.38 透明度叠加后整体压暗：三通道不高于常态且确有变暗。
-    AURORA_TEST_CHECK_MSG(disabled.r <= normal.r && disabled.g <= normal.g && disabled.b <= normal.b,
-                          "disabled icon not brighter than normal");
-    AURORA_TEST_CHECK_MSG(disabled.r < normal.r || disabled.g < normal.g || disabled.b < normal.b,
-                          "disabled icon dimmed vs normal (alpha applied)");
+    // 禁用态经 0.38 透明度降透明：直 alpha 语义下降透明落在 alpha 通道，RGB 保持源色直色。
+    AURORA_TEST_CHECK_MSG(same_rgb(disabled, normal), "disabled icon keeps the straight glyph color");
+    AURORA_TEST_CHECK_MSG(disabled.a < normal.a, "disabled icon dimmed vs normal (alpha applied)");
 
     icon::IconRegistry::clear();
 }

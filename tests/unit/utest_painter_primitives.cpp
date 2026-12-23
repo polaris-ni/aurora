@@ -31,7 +31,8 @@ constexpr int AURORA_DIM_ALPHA = 89;
 
 [[nodiscard]] auto alpha_at(const Painter &p, int x, int y) -> int { return static_cast<int>(p.get_pixel(x, y).a); }
 
-/// @brief 取 R 通道：帧缓冲按不透明合成（set_pixel 恒写 alpha=255），故墨量差异看 RGB。
+/// @brief 取 R 通道：不透明源（a=255）直写 RGB 可比墨量；半透明源在直 alpha 缓冲上 RGB 恒为
+///        源色直色，墨量差异须看 alpha_at。
 [[nodiscard]] auto red_at(const Painter &p, int x, int y) -> int { return static_cast<int>(p.get_pixel(x, y).r); }
 
 [[nodiscard]] auto rect_at(float x, float y, float w, float h) -> Rect {
@@ -73,23 +74,23 @@ AURORA_TEST_CASE(polyline_covers_segments_and_join) {
 AURORA_TEST_CASE(polyline_join_has_no_double_composite) {
     // 图例联动把系列降到 alpha 0.35。真 SDF 只按几何算一次覆盖度，故顶点与段中部墨量一致；
     // 若退化成「逐段 draw_line + 顶点圆盘」，顶点会二次源覆盖合成而明显更浓（串珠）。
-    // 注意：帧缓冲按不透明合成（set_pixel 恒写 alpha=255），覆盖度体现在 RGB 上，故比 R 通道。
+    // 注意：直 alpha 缓冲上半透明笔画的墨量体现在 alpha 通道（RGB 恒为源色直色），故比 A 通道。
     const Color dim{255, 0, 0, static_cast<std::uint8_t>(AURORA_DIM_ALPHA)};
 
     Painter p;
     p.begin(AURORA_CANVAS, AURORA_CANVAS);
     p.stroke_polyline(elbow(), 4.0F, dim);
-    const int at_join = red_at(p, 30, 5);
-    const int on_segment = red_at(p, 15, 5);
+    const int at_join = alpha_at(p, 30, 5);
+    const int on_segment = alpha_at(p, 15, 5);
     AURORA_TEST_CHECK_EQ(at_join, on_segment);
-    AURORA_TEST_CHECK_EQ(red_at(p, 30, 15), on_segment);
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 30, 15), on_segment);
 
     // 自检：二次合成在本帧缓冲上确实可被检出（否则上面的相等断言是空转）。
     Painter twice;
     twice.begin(AURORA_CANVAS, AURORA_CANVAS);
     twice.stroke_polyline(elbow(), 4.0F, dim);
     twice.stroke_polyline(elbow(), 4.0F, dim);
-    AURORA_TEST_CHECK_GT(red_at(twice, 15, 5), on_segment);
+    AURORA_TEST_CHECK_GT(alpha_at(twice, 15, 5), on_segment);
     AURORA_TEST_CHECK_LT(on_segment, 255);  // 0.35 覆盖度必弱于不透明
 }
 
@@ -99,9 +100,9 @@ AURORA_TEST_CASE(polyline_applies_global_alpha) {
     p.set_alpha(0.5);
     p.stroke_polyline(elbow(), 4.0F, Color::red());
 
-    const int r = red_at(p, 15, 5);
-    AURORA_TEST_CHECK_GT(r, 0);
-    AURORA_TEST_CHECK_LT(r, 255);
+    // 直 alpha 语义：全局透明度落在 alpha 通道（255×0.5 量化 = 128），源色 RGB 原样保留。
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 15, 5), 128);
+    AURORA_TEST_CHECK_EQ(red_at(p, 15, 5), 255);
 }
 
 AURORA_TEST_CASE(polyline_respects_clip) {
@@ -156,7 +157,7 @@ AURORA_TEST_CASE(polygon_fills_convex_and_concave) {
 
     AURORA_TEST_CHECK_EQ(alpha_at(p, 20, 10), 255);  // 上部整覆盖
     AURORA_TEST_CHECK_EQ(alpha_at(p, 7, 30), 255);  // 左下腿内部
-    AURORA_TEST_CHECK_EQ(alpha_at(p, 30, 30), 255);  // 右下腿内部
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 32, 30), 255);  // 右下腿内部（(30,30) 恰在楔形右边界线上）
     AURORA_TEST_CHECK_EQ(alpha_at(p, 20, 28), 0);  // 楔形缺口内：不覆盖
     AURORA_TEST_CHECK_EQ(alpha_at(p, 38, 20), 0);  // 多边形外
 }
@@ -170,14 +171,14 @@ AURORA_TEST_CASE(polygon_edge_is_antialiased) {
     p.fill_polygon(tri, Color::red());
 
     AURORA_TEST_CHECK_EQ(alpha_at(p, 10, 10), 255);  // 内部整覆盖
-    // 帧缓冲按不透明合成（set_pixel 恒写 alpha=255），半覆盖体现在 RGB：0 < r < 255。
+    // 直 alpha 缓冲上不透明源的半覆盖体现在 A 通道：0 < a < 255（RGB 恒为源色直色）。
     // 斜边 x+y=40 的半覆盖带在反对角侧（如 (20,19)），对角线 (y,y) 恰好整像素跨过，
     // 故全画布扫描而非沿对角线采样。
     bool partial = false;
     for (int y = 0; y < AURORA_CANVAS && !partial; ++y) {
         for (int x = 0; x < AURORA_CANVAS && !partial; ++x) {
-            const int r = red_at(p, x, y);
-            partial = r > 0 && r < 255;
+            const int a = alpha_at(p, x, y);
+            partial = a > 0 && a < 255;
         }
     }
     AURORA_TEST_CHECK_MSG(partial, "hypotenuse pixels are partially covered (anti-aliased)");
@@ -192,9 +193,9 @@ AURORA_TEST_CASE(polygon_respects_clip_and_alpha) {
                                      Point{.x = 35.0F, .y = 35.0F}, Point{.x = 5.0F, .y = 35.0F}}};
     p.fill_polygon(square, Color::red());
 
-    const int r = red_at(p, 7, 20);  // 裁剪内：global_alpha 生效（不透明合成看 RGB）
-    AURORA_TEST_CHECK_GT(r, 0);
-    AURORA_TEST_CHECK_LT(r, 255);
+    // 直 alpha 语义：全局透明度落在 alpha 通道（255×0.5 量化 = 128），源色 RGB 原样保留。
+    AURORA_TEST_CHECK_EQ(alpha_at(p, 7, 20), 128);  // 裁剪内：global_alpha 生效
+    AURORA_TEST_CHECK_EQ(red_at(p, 7, 20), 255);  // 裁剪内：源色直色不压暗
     AURORA_TEST_CHECK_EQ(alpha_at(p, 30, 20), 0);  // 裁剪外
 }
 

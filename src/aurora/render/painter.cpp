@@ -75,13 +75,153 @@ detail::PaintTiming g_pt;  // 当前帧累加器（aurora::g_pt）
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 detail::PaintTiming g_pt_last;  // 上一完成绘制帧快照
 
-// 覆盖率恒为 1 的行区间整段写入：与 set_pixel 在「无圆角裁剪、coverage == 1」下逐位一致
-// （不透明直写；半透明走与 set_pixel 同一批量混合）。row 指向该行区间首像素。
 /// @brief 不透明整段写入的源模式像素数（16 像素 = 64 字节，编译为定长 SSE 存储）。
 constexpr int AURORA_OPAQUE_PATTERN_PIXELS = 16;
 /// @brief 不透明整段写入的源模式字节数。
 constexpr int AURORA_OPAQUE_PATTERN_BYTES = AURORA_OPAQUE_PATTERN_PIXELS * 4;
 
+/// @brief 透明目标（dst A=0）上的字形落墨：直 alpha 语义——写源色原值、覆盖度写 A。
+/// @param p 目标像素首字节（RGBA8 直 alpha，4 字节一组）。
+/// @param sr 字形源色 sRGB 红分量。
+/// @param sg 字形源色 sRGB 绿分量。
+/// @param sb 字形源色 sRGB 蓝分量。
+/// @param fr 红通道合成覆盖度（0..1，已乘全局透明度与源 alpha）。
+/// @param fg 绿通道合成覆盖度。
+/// @param fb 蓝通道合成覆盖度。
+/// @note 离屏透明缓冲（Scroll 内容滑动窗口等）经 composite_pixels 以 straight-over 贴底：
+///       透明像素若按「不透明底混合 + 写 A=255」的旧口径落墨，字形边缘会与清零黑底相乘变暗、
+///       且整像素落成不透明（表现为滚入视口的文字带断续黑描边）。直 alpha 写入后，合成期得到
+///       `bg·(1-a) + c·a`（线性光），与不透明底上的字形混合同式。LCD 三通道覆盖度无法用单一
+///       alpha 表达，取三通道均值（灰度等效）最小化合成误差。不透明目标（主画布 begin_frame
+///       恒铺不透明底色）不走本路径，既有像素基线逐位不动。
+inline auto blend_glyph_on_transparent(std::uint8_t *p, std::uint8_t sr, std::uint8_t sg, std::uint8_t sb, float fr,
+                                       float fg, float fb) -> void {
+    const float cov = (fr == fg && fg == fb) ? fr : ((fr + fg) + fb) / 3.0F;
+    if (cov <= 0.0F) {
+        return;  // 零覆盖：保持透明像素原样（落 A 会把清零黑底盖成不透明）
+    }
+    const int a8 = detail::round_half_up(255.0F * cov);
+    if (a8 <= 0) {
+        return;  // 覆盖度极小量化后仍为 0：整像素跳过（A==0 ⇔ RGB==0 不变量，不得写 RGB）
+    }
+    p[0] = sr;
+    p[1] = sg;
+    p[2] = sb;
+    p[3] = static_cast<std::uint8_t>(a8);
+}
+
+/// @brief 半透明目标（0 < dst A < 255）上的直 alpha source-over 单像素落墨。
+/// @param p 目标像素首字节（RGBA8 直 alpha，4 字节一组）。
+/// @param sr 源色 sRGB 红分量。
+/// @param sg 源色 sRGB 绿分量。
+/// @param sb 源色 sRGB 蓝分量。
+/// @param fr 红通道有效覆盖度（[0,1]，已乘全局透明度与源 alpha）。
+/// @param fg 绿通道有效覆盖度。
+/// @param fb 蓝通道有效覆盖度。
+/// @note 离屏缓冲可能已有半透明内容（先落过半透明填充或前批字形），此时按直 alpha 语义做
+///       straight-over：`A_out = cov + da·(1−cov)`、`RGB_out = (src·cov + dst·da·(1−cov)) / A_out`
+///       （线性光）。缓冲再经 composite_pixels 以 straight-over 贴底时，与「先贴第一层再贴第二层」
+///       的分层合成同式同值——旧口径按不透明底混合并写 A=255，会把既有半透明层拍成不透明并引入
+///       黑底误差。A 取三通道覆盖度均值（与 blend_glyph_on_transparent 同一口径；RGB 分子仍按各
+///       通道覆盖度计，底层贡献逐通道精确，仅背景权重用均值近似）。零覆盖不改既有像素（含 A）。
+///       不透明目标（dst A==255）不走本函数，既有混合基线逐位不动。
+inline auto blend_straight_over_pixel(std::uint8_t *p, std::uint8_t sr, std::uint8_t sg, std::uint8_t sb, float fr,
+                                      float fg, float fb) -> void {
+    const float cov = (fr == fg && fg == fb) ? fr : ((fr + fg) + fb) / 3.0F;
+    if (cov <= 0.0F) {
+        return;
+    }
+    const float da = static_cast<float>(p[3]) / 255.0F;
+    const float dst_w = da * (1.0F - cov);  // 既有层的保留权重 da·(1−cov)
+    const float oa = cov + dst_w;
+    if (detail::round_half_up(255.0F * oa) <= 0) {
+        return;  // 合成不透明度量化后仍为 0：整像素跳过（A==0 ⇔ RGB==0 不变量）
+    }
+    p[0] = linear_to_srgb(((detail::srgb_to_linear(sr) * fr) + (detail::srgb_to_linear(p[0]) * dst_w)) / oa);
+    p[1] = linear_to_srgb(((detail::srgb_to_linear(sg) * fg) + (detail::srgb_to_linear(p[1]) * dst_w)) / oa);
+    p[2] = linear_to_srgb(((detail::srgb_to_linear(sb) * fb) + (detail::srgb_to_linear(p[2]) * dst_w)) / oa);
+    p[3] = static_cast<std::uint8_t>(detail::round_half_up(255.0F * oa));
+}
+
+/// @brief 直 alpha 整段覆写（透明底段落墨）：与 fill_opaque_span 同构的 16 像素模式复制。
+/// @param row 目标段首像素（count 个连续像素，每像素 4 字节）。
+/// @param count 段内像素数（> 0）。
+/// @param sr 源色 sRGB 红分量。
+/// @param sg 源色 sRGB 绿分量。
+/// @param sb 源色 sRGB 蓝分量。
+/// @param a8 量化后的 8 位源 alpha（quantize_global_alpha 唯一口径；调用方保证 > 0）。
+auto fill_straight_span(std::uint8_t *row, int count, std::uint8_t sr, std::uint8_t sg, std::uint8_t sb,
+                        std::uint8_t a8) -> void {
+    std::uint8_t pattern[AURORA_OPAQUE_PATTERN_BYTES];
+    for (int i = 0; i < AURORA_OPAQUE_PATTERN_PIXELS; ++i) {
+        std::uint8_t *p = pattern + (static_cast<std::size_t>(i) * 4U);
+        p[0] = sr;
+        p[1] = sg;
+        p[2] = sb;
+        p[3] = a8;
+    }
+    int written = 0;
+    for (; written + AURORA_OPAQUE_PATTERN_PIXELS <= count; written += AURORA_OPAQUE_PATTERN_PIXELS) {
+        std::memcpy(row + (static_cast<std::size_t>(written) * 4U), pattern, AURORA_OPAQUE_PATTERN_BYTES);
+    }
+    std::memcpy(row + (static_cast<std::size_t>(written) * 4U), pattern,
+                static_cast<std::size_t>(count - written) * 4U);
+}
+
+/// @brief 半透明源整段填充按目标 alpha 分档：255 段沿用调用点既有批量混合内核（位级不变），
+///        0 段直 alpha 覆写落墨，过渡段（0 < A < 255）逐像素 straight-over。
+/// @param row 目标行区间首像素（n 个连续像素，每像素 4 字节）。
+/// @param sr 源色 sRGB 红分量。
+/// @param sg 源色 sRGB 绿分量。
+/// @param sb 源色 sRGB 蓝分量。
+/// @param fa 源有效 alpha（[0,1]，与 255 段既有混合权重同一浮点值；调用方保证量化后 a8 > 0）。
+/// @param a8 量化后的 8 位源 alpha（quantize_global_alpha 唯一口径，透明底落墨写此值）。
+/// @param n 段内像素数（> 0）。
+/// @note KGamma 为 true 时 255 段走 blend_srgb_over_region（线性光，set_pixel / 圆角过渡带口径）；
+///       false 时走 blend_linear_region（字节空间，fill_rect 快/慢路径全覆写分支既有内核）。
+///       两内核对同一像素各自与不分档时逐位一致——分档只按「目标 alpha 是否满足既有混合的
+///       不透明前提」分流，不透明目标（全 255 段）的输出逐位不变。
+template <bool KGamma>
+auto blend_span_by_dst_alpha(std::uint8_t *row, std::uint8_t sr, std::uint8_t sg, std::uint8_t sb, float fa,
+                             std::uint8_t a8, int n) -> void {
+    int i = 0;
+    while (i < n) {
+        const std::uint8_t da = row[(static_cast<std::size_t>(i) * 4U) + 3U];
+        int j = i + 1;
+        if (da == 255) {
+            while (j < n && row[(static_cast<std::size_t>(j) * 4U) + 3U] == 255) {
+                ++j;
+            }
+            if constexpr (KGamma) {
+                blend_srgb_over_region(row + (static_cast<std::size_t>(i) * 4U), sr, sg, sb, fa, fa, fa, j - i);
+            } else {
+                blend_linear_region(row + (static_cast<std::size_t>(i) * 4U), sr, sg, sb, fa, 1.0F - fa, j - i);
+            }
+        } else if (da == 0) {
+            while (j < n && row[(static_cast<std::size_t>(j) * 4U) + 3U] == 0) {
+                ++j;
+            }
+            fill_straight_span(row + (static_cast<std::size_t>(i) * 4U), j - i, sr, sg, sb, a8);
+        } else {
+            while (j < n) {
+                const std::uint8_t dj = row[(static_cast<std::size_t>(j) * 4U) + 3U];
+                if (dj == 0 || dj == 255) {
+                    break;
+                }
+                ++j;
+            }
+            for (int k = i; k < j; ++k) {
+                blend_straight_over_pixel(row + (static_cast<std::size_t>(k) * 4U), sr, sg, sb, fa, fa, fa);
+            }
+        }
+        i = j;
+    }
+}
+
+// 覆盖率恒为 1 的行区间整段写入（draw_line / stroke_polyline / fill_sector / stroke_arc 的核心段
+// 与圆角填充的全覆写区共用）：不透明直写；半透明按目标 alpha 分档——255 段沿用既有线性光混合
+// （位级不变），0 段直 alpha 覆写，过渡段逐像素 straight-over，与羽化带 set_pixel 路径同口径，
+// 同一笔画内核心段与边缘不再出现「压暗不透明 / 直色半透明」两种语义。row 指向该行区间首像素。
 auto fill_opaque_span(std::uint8_t *row, int count, Color c) -> void {
     if (c.a == 255) {
         // 逐字节写是每像素 4 次存储；圆角填充的整行区间窄（数十到数百像素）且行行不同，
@@ -103,8 +243,11 @@ auto fill_opaque_span(std::uint8_t *row, int count, Color c) -> void {
                     static_cast<std::size_t>(count - written) * 4U);
         return;
     }
+    if (c.a == 0) {
+        return;  // 全透明源不落墨（旧口径恒等混合 + 写 A=255）
+    }
     const float a = static_cast<float>(c.a) / 255.0F;
-    blend_srgb_over_region(row, c.r, c.g, c.b, a, a, a, count);
+    blend_span_by_dst_alpha<true>(row, c.r, c.g, c.b, a, c.a, count);
 }
 
 // 覆盖率恒为 1 的横向区间整段写入：frame 为帧缓冲首像素，width 为缓冲宽（像素）。
@@ -476,19 +619,22 @@ auto Painter::fill_rect_fast_path(int &x0, int &y0, int &x1, int &y1, Color c) -
                         first, row_bytes);
         }
     } else {
-        // 半透明：走 SIMD 批量混合（与 set_pixel 的 a<255 分支同一浮点公式，位级一致），
-        // 省去逐像素的越界/裁剪/全局透明度开销。
-        // 注意：必须乘以全局透明度 global_alpha_（转场淡入淡出依赖），
-        // 与 set_pixel 的 c.a *= global_alpha_ 语义一致。
+        // 半透明：按目标 alpha 分档整行落墨——255 段沿用 blend_linear_region 既有内核（位级不变），
+        // 0 段直 alpha 覆写，过渡段逐像素 straight-over；仍省去逐像素的越界/裁剪/全局透明度开销。
+        // 注意：rect_clips_only 前提下全局透明度恒为 1，a8 与 set_pixel 的 quantize_global_alpha
+        // 唯一口径一致（恒等）；a==0 时整片不落墨（旧口径近恒等混合 + 写 A=255）。
+        if (c.a == 0) {
+            return true;
+        }
         const float a = (static_cast<float>(c.a) * static_cast<float>(global_alpha_)) / 255.0F;
-        const float inv = 1.0F - a;
+        const std::uint8_t a8 = detail::quantize_global_alpha(c.a, global_alpha_);
         const int count = x1 - x0;
         for (int y = y0; y < y1; ++y) {
             std::uint8_t *row =
                 pixels_.data() +
                 (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x0)) *
                  4U);
-            blend_linear_region(row, c.r, c.g, c.b, a, inv, count);
+            blend_span_by_dst_alpha<false>(row, c.r, c.g, c.b, a, a8, count);
         }
     }
     return true;
@@ -615,7 +761,12 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
     // 慢路径逐像素 source-over 仍须乘以全局透明度 global_alpha_（与 set_pixel 一致），
     // 否则 set_alpha(<1) 淡入淡出对矩形填充无效（转场/全局淡变）。
     const float fa = (static_cast<float>(c.a) * static_cast<float>(global_alpha_)) / 255.0F;
-    const float finv = 1.0F - fa;
+    // 量化 alpha 唯一口径（与 set_pixel 一致）：透明底段落墨写此值；量化为 0 即整片不落墨
+    // （旧口径近恒等混合 + 写 A=255；主画布 A 恒为 255，逐位不变）。
+    const std::uint8_t fill_a8 = detail::quantize_global_alpha(c.a, global_alpha_);
+    if (fill_a8 == 0) {
+        return;
+    }
     // 行内全覆写的跨行复用：圆角矩形绝大多数行的全覆写区间相同，且区间内像素与源色逐字节相同，
     // 故与快速路径同法——先写一行，后续同起点同长度的行直接整段 memcpy（省掉逐像素字节写）。
     // 过渡带只改各自行的两端，区间内不被动到，故任一已写行都可作为复制源。
@@ -631,10 +782,9 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
     const std::uint8_t band_base_a = single_rounded_clip ? detail::quantize_global_alpha(c.a, global_alpha_) : 0;
     // 覆盖度 → 生效 alpha：逐像素与外层循环的常覆盖度整段混合共用同一量化式，保证两条路径
     // 对同一点给出逐位相同的 a8（set_pixel 的圆角分支也是这一式，只是多乘了一层 cov）。
-    const auto band_alpha = [&](float cov) -> float {
-        const auto a8 = static_cast<std::uint8_t>(
+    const auto band_alpha8 = [&](float cov) -> std::uint8_t {
+        return static_cast<std::uint8_t>(
             std::max(0.0, std::min(255.0, static_cast<double>(band_base_a) * static_cast<double>(cov))));
-        return static_cast<float>(a8) / 255.0F;
     };
     // 圆弧过渡带每像素的混合：源色三通道的线性光值与 `1 − a` 都是循环不变量，但写入 `pixels_`
     // 与 `g_gamma_tables` 在编译器眼里可能别名，逐像素重算会反复回读三张表。这里一次算好源色
@@ -651,11 +801,28 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
         if (cov <= 0.0F) {
             return;
         }
-        const float a = band_alpha(cov);
+        const std::uint8_t a8 = band_alpha8(cov);
+        if (a8 == 0) {
+            return;  // 覆盖度极小量化为 0：整像素跳过（A==0 ⇔ RGB==0 不变量，不得写 RGB）
+        }
+        const float a = static_cast<float>(a8) / 255.0F;
         const float inv = 1.0F - a;
         std::uint8_t *px =
             pixels_.data() +
             (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x)) * 4U);
+        if (px[3] == 0) {
+            // 透明目标：直 alpha 落墨（源色原值 + 量化 alpha），同 set_pixel 口径。
+            px[0] = c.r;
+            px[1] = c.g;
+            px[2] = c.b;
+            px[3] = a8;
+            return;
+        }
+        if (px[3] != 255) {
+            // 半透明目标：直 alpha straight-over（既有半透明层不被拍成不透明）。
+            blend_straight_over_pixel(px, c.r, c.g, c.b, a, a, a);
+            return;
+        }
         px[0] = detail::linear_to_srgb((band_lin_r * a) + (detail::srgb_to_linear(px[0]) * inv));
         px[1] = detail::linear_to_srgb((band_lin_g * a) + (detail::srgb_to_linear(px[1]) * inv));
         px[2] = detail::linear_to_srgb((band_lin_b * a) + (detail::srgb_to_linear(px[2]) * inv));
@@ -704,8 +871,9 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
                     band_cov = band_cr->coverage(static_cast<float>(bx0), static_cast<float>(y));
                 }
             }
-            // 覆盖度为 0 或弦中段为空（细长条）：原逐像素路径会逐点早退，行为与耗时都保持原样。
-            if (bx0 >= bx1 || band_cov <= 0.0F) {
+            // 覆盖度为 0、弦中段为空（细长条）或量化 alpha 为 0：原逐像素路径会逐点早退，
+            // 行为与耗时都保持原样（put_band_pixel 对量化为 0 的像素整点跳过）。
+            if (bx0 >= bx1 || band_cov <= 0.0F || band_alpha8(band_cov) == 0) {
                 for (int x = sx0; x < sx1; ++x) {
                     put_band_pixel(x, y);
                 }
@@ -718,8 +886,9 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
                 pixels_.data() +
                 (((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(bx0)) *
                  4U);
-            const float band_a = band_alpha(band_cov);
-            blend_srgb_over_region(band_row, c.r, c.g, c.b, band_a, band_a, band_a, bx1 - bx0);
+            const std::uint8_t band_a8 = band_alpha8(band_cov);
+            blend_span_by_dst_alpha<true>(band_row, c.r, c.g, c.b, static_cast<float>(band_a8) / 255.0F, band_a8,
+                                          bx1 - bx0);
             for (int x = bx1; x < sx1; ++x) {
                 put_band_pixel(x, y);
             }
@@ -754,7 +923,8 @@ auto Painter::fill_rect_slow_path(int x0, int y0, int x1, int y1, Color c) -> vo
                                        static_cast<std::size_t>(safe_x0)) *
                                       4U);
                 const int count = safe_x1 - safe_x0;
-                blend_linear_region(row, c.r, c.g, c.b, fa, finv, count);
+                // 半透明：按目标 alpha 分档；255 段沿用 blend_linear_region（字节空间既有内核）。
+                blend_span_by_dst_alpha<false>(row, c.r, c.g, c.b, fa, fill_a8, count);
             }
         }
         // 右过渡区（圆弧）：只扫 [safe_x1, x1) 与支持区间的交集
@@ -1873,10 +2043,30 @@ auto Painter::set_pixel(int x, int y, Color c) -> void {
             pixels_[i + 3] = 255;
             return;
         }
+        if (c.a == 0) {
+            // 全透明源不落墨：旧口径做一次恒等混合并写 A=255，会把离屏缓冲里的半透明像素拍成
+            // 不透明（主画布 A 恒为 255、RGB 恒等往返，此分支逐位不变）。
+            return;
+        }
+        const float a = c.a / 255.0F;
+        std::uint8_t *p = &pixels_[i];
+        if (p[3] == 0) {
+            // 透明目标：直 alpha 落墨（源色原值 + 量化 alpha），与 blend_glyph_on_transparent
+            // 同口径——半透明源落透明底不得与黑底混黑后写 A=255。
+            p[0] = c.r;
+            p[1] = c.g;
+            p[2] = c.b;
+            p[3] = c.a;
+            return;
+        }
+        if (p[3] != 255) {
+            // 半透明目标：直 alpha straight-over（既有半透明层不被拍成不透明）。
+            blend_straight_over_pixel(p, c.r, c.g, c.b, a, a, a);
+            return;
+        }
         // coverage == 1.0，直接 source-over 混合（在线性光空间进行，避免 sRGB 空间
         // 线性 alpha 造成的半透明边缘发暗/文字发虚）。
-        const float a = c.a / 255.0F;
-        blend_srgb_over_region(&pixels_[i], c.r, c.g, c.b, a, a, a, 1);
+        blend_srgb_over_region(p, c.r, c.g, c.b, a, a, a, 1);
         return;
     }
     // 慢路径：圆角裁剪（SDF 覆盖度 0..1 抗锯齿）
@@ -1888,7 +2078,23 @@ auto Painter::set_pixel(int x, int y, Color c) -> void {
         return;  // 被裁剪区域外（含圆角硬边）
     }
     c.a = static_cast<std::uint8_t>(std::max(0.0, std::min(255.0, static_cast<double>(c.a) * cov)));
+    if (c.a == 0) {
+        return;  // 覆盖度极小量化为 0：不落墨（旧口径近恒等混合 + 写 A=255；主画布逐位不变）
+    }
     const float a = c.a / 255.0F;
+    if (pixels_[i + 3] == 0) {
+        // 透明目标：直 alpha 落墨（源色原值 + 量化 alpha），同 fast path 口径。
+        pixels_[i + 0] = c.r;
+        pixels_[i + 1] = c.g;
+        pixels_[i + 2] = c.b;
+        pixels_[i + 3] = c.a;
+        return;
+    }
+    if (pixels_[i + 3] != 255) {
+        // 半透明目标：直 alpha straight-over。
+        blend_straight_over_pixel(&pixels_[i], c.r, c.g, c.b, a, a, a);
+        return;
+    }
     pixels_[i + 0] = blend_srgb_over(pixels_[i + 0], c.r, a);
     pixels_[i + 1] = blend_srgb_over(pixels_[i + 1], c.g, a);
     pixels_[i + 2] = blend_srgb_over(pixels_[i + 2], c.b, a);
@@ -1916,7 +2122,18 @@ auto Painter::blend_subpixel(int x, int y, Color c, std::uint8_t cr, std::uint8_
     const float fb = (cb / 255.0F) * cov;
     const std::size_t i =
         ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x)) * 4U;
-    blend_srgb_over_region(&pixels_[i], c.r, c.g, c.b, fr, fg, fb, 1);
+    std::uint8_t *p = &pixels_[i];
+    // 透明目标（离屏缓冲清零基底）走直 alpha 落墨：见 blend_glyph_on_transparent。
+    if (p[3] == 0) {
+        blend_glyph_on_transparent(p, c.r, c.g, c.b, fr, fg, fb);
+        return;
+    }
+    if (p[3] != 255) {
+        // 半透明目标：直 alpha straight-over（既有半透明层不被拍成不透明）。
+        blend_straight_over_pixel(p, c.r, c.g, c.b, fr, fg, fb);
+        return;
+    }
+    blend_srgb_over_region(p, c.r, c.g, c.b, fr, fg, fb, 1);
 }
 
 auto Painter::blend_subpixel_span(int x0, int y, Color c, const std::uint8_t *src, int n, bool lcd, float src_alpha)
@@ -2007,8 +2224,10 @@ auto Painter::blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *
                 const std::uint8_t cb = lcd ? row_src[(k * 3) + 2] : row_src[k];
                 std::uint8_t *p = &pixels_[(row_base + static_cast<std::size_t>(x)) * 4U];
                 if (cr == 0 && cg == 0 && cb == 0) {
-                    if (!skip_zero) {
-                        p[3] = 255;  // 与逐像素路径同口径：零覆盖只可能改写 A
+                    // 零覆盖不落墨：透明/半透明目标保持原样；不透明目标维持旧口径「零覆盖只可能
+                    // 改写 A」——而 A 本就是 255，跳过即逐位等价。
+                    if (p[3] == 255 && !skip_zero) {
+                        p[3] = 255;
                     }
                     continue;
                 }
@@ -2017,6 +2236,16 @@ auto Painter::blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *
                     p[1] = c.g;
                     p[2] = c.b;
                     p[3] = 255;
+                    continue;
+                }
+                if (p[3] == 0) {
+                    // 透明目标：直 alpha 落墨（写源色 + 覆盖度），见 blend_glyph_on_transparent。
+                    blend_glyph_on_transparent(p, c.r, c.g, c.b, cr / 255.0F, cg / 255.0F, cb / 255.0F);
+                    continue;
+                }
+                if (p[3] != 255) {
+                    // 半透明目标：直 alpha straight-over，见 blend_straight_over_pixel。
+                    blend_straight_over_pixel(p, c.r, c.g, c.b, cr / 255.0F, cg / 255.0F, cb / 255.0F);
                     continue;
                 }
                 const float fr = cr / 255.0F;
@@ -2042,6 +2271,16 @@ auto Painter::blend_subpixel_block(int x0, int y0, Color c, const std::uint8_t *
             }
             const std::size_t i = (row_base + static_cast<std::size_t>(x)) * 4U;
             std::uint8_t *p = &pixels_[i];
+            if (p[3] == 0) {
+                // 透明目标：直 alpha 落墨（写源色 + 覆盖度），见 blend_glyph_on_transparent。
+                blend_glyph_on_transparent(p, c.r, c.g, c.b, fr, fg, fb);
+                continue;
+            }
+            if (p[3] != 255) {
+                // 半透明目标：直 alpha straight-over，见 blend_straight_over_pixel。
+                blend_straight_over_pixel(p, c.r, c.g, c.b, fr, fg, fb);
+                continue;
+            }
             // gamma-correct source-over（逐位等价于 blend_srgb_over），已验证与旧实现位级一致。
             p[0] = linear_to_srgb((sr_lin[0] * fr) + (g_gamma_tables.srgb_to_linear[p[0]] * (1.0F - fr)));
             p[1] = linear_to_srgb((sr_lin[1] * fg) + (g_gamma_tables.srgb_to_linear[p[1]] * (1.0F - fg)));
@@ -2148,7 +2387,18 @@ auto Painter::blend_color_block(int x0, int y0, const std::uint8_t *src, int w, 
             const float a = (static_cast<float>(sa) / 255.0F) * cov;
             const std::size_t i =
                 ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width_)) + static_cast<std::size_t>(x)) * 4U;
-            blend_srgb_over_region(&pixels_[i], sr, sg, sb, a, a, a, 1);
+            std::uint8_t *p = &pixels_[i];
+            if (p[3] == 0) {
+                // 透明目标：直 alpha 落墨（写源色 + 覆盖度），见 blend_glyph_on_transparent。
+                blend_glyph_on_transparent(p, sr, sg, sb, a, a, a);
+                continue;
+            }
+            if (p[3] != 255) {
+                // 半透明目标：直 alpha straight-over，见 blend_straight_over_pixel。
+                blend_straight_over_pixel(p, sr, sg, sb, a, a, a);
+                continue;
+            }
+            blend_srgb_over_region(p, sr, sg, sb, a, a, a, 1);
         }
     }
 }
@@ -2301,7 +2551,22 @@ auto composite_one_pixel(std::uint8_t *dp, const std::uint8_t *sp) -> void {
         dp[3] = 255;
         return;
     }
+    if (dp[3] == 0) {
+        // 透明目标：直 alpha 落墨（源色与源 alpha 原样写入），与 blend_glyph_on_transparent
+        // 同口径——否则缓冲半透明像素会与清零黑底二次混黑、并落成不透明（Scroll 缓冲内
+        // 文字滚入透明视口时表现为断续黑描边）。不透明目标维持既有混合基线。
+        dp[0] = sp[0];
+        dp[1] = sp[1];
+        dp[2] = sp[2];
+        dp[3] = sa;
+        return;
+    }
     const float a = static_cast<float>(sa) / 255.0F;
+    if (dp[3] != 255) {
+        // 半透明目标：直 alpha straight-over（既有半透明层不被拍成不透明）。
+        blend_straight_over_pixel(dp, sp[0], sp[1], sp[2], a, a, a);
+        return;
+    }
     blend_srgb_over_region(dp, sp[0], sp[1], sp[2], a, a, a, 1);
 }
 
@@ -2504,11 +2769,25 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
                         // 先按唯一口径量化全局透明度，再走「a == 255 直写 / 否则线性光混合」。
                         std::uint8_t *dp = drow + (static_cast<std::size_t>(x) * 4U);
                         const std::uint8_t a = ga_one ? sp[3] : detail::quantize_global_alpha(sp[3], global_alpha_);
+                        if (a == 0) {
+                            continue;  // 量化后全透明（global_alpha<1）不落墨：旧口径恒等混合 + 写 A=255
+                        }
                         if (a == 255) {
                             dp[0] = sp[0];
                             dp[1] = sp[1];
                             dp[2] = sp[2];
                             dp[3] = 255;
+                        } else if (dp[3] == 0) {
+                            // 透明目标：直 alpha 落墨，与 composite_one_pixel 同口径（否则缓冲半透明
+                            // 像素与清零黑底二次混黑并落成不透明）。不透明目标维持既有混合基线。
+                            dp[0] = sp[0];
+                            dp[1] = sp[1];
+                            dp[2] = sp[2];
+                            dp[3] = a;
+                        } else if (dp[3] != 255) {
+                            // 半透明目标：直 alpha straight-over，与 composite_one_pixel 同口径。
+                            const float af = static_cast<float>(a) / 255.0F;
+                            blend_straight_over_pixel(dp, sp[0], sp[1], sp[2], af, af, af);
                         } else {
                             const float af = static_cast<float>(a) / 255.0F;
                             blend_srgb_over_region(dp, sp[0], sp[1], sp[2], af, af, af, 1);

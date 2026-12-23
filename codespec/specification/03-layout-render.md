@@ -453,6 +453,35 @@ A = 255（满覆盖下线性光插值精确等于源色）。其余像素与源�
 表达式与取整口径不变。逐像素 `blend_subpixel` 不读源色 alpha（子像素文字的既有口径），故以上退化只以
 源不透明为前提，基准比对用例也据此选用不透明源 + `set_alpha` 覆盖半透明权重。
 
+**透明 / 半透明目标上的直 alpha 落墨**：`blend_subpixel` / `blend_subpixel_block`（含彩色位图入口 `blend_color_block`）、
+`set_pixel`（快路径与圆角慢路径）、`fill_rect`（快路径半透明分支与圆角慢路径的全覆写 / 退化行弦段 / 圆弧过渡带）、
+`fill_opaque_span` 的半透明回退（`draw_line` / `stroke_polyline` / `fill_sector` / `stroke_arc` 核心段）与
+`composite_pixels`（含一般仿射内联分支）在目标像素 A < 255 时按直 alpha 语义落墨：
+
+- **dst A == 0**（`begin` 清零基底 / `clear_rect` 后的未绘制区，典型为 Scroll 滑动窗口等离屏缓冲）：写直 alpha
+  结果——RGB 写源色原值、A 写量化 alpha 或 `round_half_up(255 × 覆盖度)`（Gray 取单通道覆盖度；LCD 三通道
+  覆盖度无法以单一 alpha 表达，取三通道均值）。
+- **dst A ∈ (0,255)**（缓冲里已有半透明内容：先落过半透明填充、阴影或前批字形）：按 straight-over 合成——
+  `A_out = cov + da·(1−cov)`、`RGB_out = (src·cov + dst·da·(1−cov)) / A_out`（线性光，`da` 为目标既有不透明度）。
+  缓冲再经 `composite_pixels` 以 straight-over 贴底时，与「分层逐层合成」同式同值；按「不透明底混合 + 写
+  A=255」的旧口径会把既有半透明层拍成不透明并引入黑底误差。字形（LCD）的 A_out 取三通道覆盖度均值口径、
+  RGB 分子仍按各通道覆盖度计——底层贡献逐通道精确，仅背景权重用均值近似；单 alpha 源（`set_pixel` / 填充 /
+  composite）公式精确。整段填充按目标 alpha 分档：255 段沿用调用点原混合内核（`blend_srgb_over_region` /
+  `blend_linear_region`，位级不变），0 段整段直写，过渡段逐像素 straight-over。
+- **dst A == 255**（主画布 `begin_frame` 恒铺不透明底色）：维持既有混合与 A = 255 口径，像素逐位不变。
+
+零覆盖像素与全透明源（`c.a == 0` 或量化 / 覆盖度加权后为 0）一律整像素不落墨——不得写 A=255 把清零黑底
+盖成不透明，也不得写 RGB 非零而 A=0（A==0 ⇔ RGB==0 不变量）。缘由：离屏缓冲经 `composite_pixels` 以
+straight-over 贴底，透明 / 半透明像素若按「不透明底混合 + A=255」落墨，字形边缘会与黑底相乘变暗并落成
+不透明（滚入视口的文字带断续黑描边），半透明填充则被拍成不透明色块；直 alpha 写入后合成期得到
+`bg·(1−a) + c·a`（线性光），与不透明底上的字形混合同式，多层内容保持分层可合成性。逐位判据：
+`utest_painter` 的 `blend_subpixel_on_transparent_target_writes_straight_alpha` /
+`blend_color_block_on_transparent_target_writes_straight_alpha` / `composite_glyph_buffer_matches_direct_draw` /
+`set_pixel_translucent_targets_follow_straight_alpha` / `fill_rect_translucent_targets_follow_straight_alpha` /
+`glyph_blends_on_translucent_buffer_follow_straight_over` /
+`blend_color_block_on_translucent_buffer_follows_straight_over` /
+`composite_translucent_layers_follow_straight_over` 与 `utest_scroll.scroll_buffer_glyph_blends_match_direct_render`。
+
 **字形位图整块混合**：文本发射端把每个字形的 A8 / 3×A8 覆盖率位图一次交给 `blend_subpixel_block`（`blend_subpixel_span`
 是它 `h == 1` 的特例，两者共用同一实现），块入口只做一次入口检查、行取舍（画布边界与矩形裁剪的 y 区间）、
 x 交集与源色线性光查表，逐行只跑像素循环；行取舍与逐行提前返回等价，裁剪取整口径（下界 `ceil`、上界 `floor`）
@@ -646,7 +675,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 | `to_image()` | 导出为 `Image` |
 | `shift_pixels(float dy)` | 就地垂直平移帧缓冲（`dy` 为逻辑 dp，>0 下移、<0 上移）。录制态静默 no-op |
 
-**离屏合成的两条路径**：输入矩阵的 `m12` / `m21` 恰为 0（纯平移、非均匀缩放、翻转及其平移复合）时逆变换可分离，`composite_pixels` 把逐像素映射预计算为两张一维表，内层退化为「查表 + 连续内存扫描」；表项用与慢路径逐字相同的浮点表达式求值，故逐位一致。其余矩阵（旋转 / 斜切）逐像素映射，可安全提升的量分四类预计算：列中心 `(x + 0.5) / scale`、两个列乘项 `m11·xc` / `m21·xc`（每次调用一遍），行中心及其乘项（每行一遍）；坐标仍按 `(m11·xc) + (m12·yc) + tx` 的原始结合次序求值（**不得**改为增量累加，浮点结合律差异会让边缘像素跳格）。`global_alpha == 1` 时 `quantize_global_alpha` 是恒等，直接取源 alpha；无圆角裁剪时内联 `set_pixel` 的无圆角写入分支（`a == 255` 直写、否则线性光混合），有圆角裁剪时仍回 `set_pixel` 保留 SDF 覆盖度语义。90° 整倍数旋转不另设转置内核：`from_rotate(90)` 的 `cos(π/2)` 在 float 下非 0，转置落点无法与逐像素公式逐位一致。逐像素落点的取整使用整数等价换算（向零截断后按差值补一），**不得**在内层循环调用 `std::floor`——基线构建下它是 libm 调用，而每个像素要算两个坐标（30° 旋转合成 1920×1080 0.33 → 0.25 ms，约 -20%～-24%；取整结果在源像素坐标范围内与 `std::floor` 逐值相同）。可分离快路径在有效列区间的映射为步长 +1 的连续源段时（纯平移恒真），须按行对源连续段按 8 像素一组判定 alpha 齐一：全 255 整组 32 字节直写、全 0 整组跳过，其余回落与逐像素分支逐字相同的判定与写出口径，尾部不足一组走逐像素；组判定不做字节序假设：每组 32 字节按 4 个字（每字 2 像素）载入，alpha 槽位掩码由字节序列经 `std::bit_cast` 合成，整组不透明 / 全透明判定各只需 4 次载入 + 掩码与 / 或（合成微基准 1100×608 0.1543 → 0.1428 ms，-7.5%）。滚动容器每帧整幅合成（1100×760 视口）因此 0.56 → 0.24 ms，像素逐位不变。
+**离屏合成的两条路径**：输入矩阵的 `m12` / `m21` 恰为 0（纯平移、非均匀缩放、翻转及其平移复合）时逆变换可分离，`composite_pixels` 把逐像素映射预计算为两张一维表，内层退化为「查表 + 连续内存扫描」；表项用与慢路径逐字相同的浮点表达式求值，故逐位一致。其余矩阵（旋转 / 斜切）逐像素映射，可安全提升的量分四类预计算：列中心 `(x + 0.5) / scale`、两个列乘项 `m11·xc` / `m21·xc`（每次调用一遍），行中心及其乘项（每行一遍）；坐标仍按 `(m11·xc) + (m12·yc) + tx` 的原始结合次序求值（**不得**改为增量累加，浮点结合律差异会让边缘像素跳格）。`global_alpha == 1` 时 `quantize_global_alpha` 是恒等，直接取源 alpha；无圆角裁剪时内联 `set_pixel` 的无圆角写入分支（`a == 255` 直写、透明目标（A == 0）直 alpha 直写——源色与源 alpha 原样保留，否则线性光混合），有圆角裁剪时仍回 `set_pixel` 保留 SDF 覆盖度语义。90° 整倍数旋转不另设转置内核：`from_rotate(90)` 的 `cos(π/2)` 在 float 下非 0，转置落点无法与逐像素公式逐位一致。逐像素落点的取整使用整数等价换算（向零截断后按差值补一），**不得**在内层循环调用 `std::floor`——基线构建下它是 libm 调用，而每个像素要算两个坐标（30° 旋转合成 1920×1080 0.33 → 0.25 ms，约 -20%～-24%；取整结果在源像素坐标范围内与 `std::floor` 逐值相同）。可分离快路径在有效列区间的映射为步长 +1 的连续源段时（纯平移恒真），须按行对源连续段按 8 像素一组判定 alpha 齐一：全 255 整组 32 字节直写、全 0 整组跳过，其余回落与逐像素分支逐字相同的判定与写出口径，尾部不足一组走逐像素；组判定不做字节序假设：每组 32 字节按 4 个字（每字 2 像素）载入，alpha 槽位掩码由字节序列经 `std::bit_cast` 合成，整组不透明 / 全透明判定各只需 4 次载入 + 掩码与 / 或（合成微基准 1100×608 0.1543 → 0.1428 ms，-7.5%）。滚动容器每帧整幅合成（1100×760 视口）因此 0.56 → 0.24 ms，像素逐位不变。
 
 **滚动增量重锚的缓冲搬移**：滚动容器的离屏缓冲高 = 视口高 ×(1 + 2×`overscan`)，默认 3 屏，而合成只读取视口那一屏。重锚点只搬移「新视口内能由当前有效行段覆盖」的行（`detail::ScrollShiftAccess::shift_rows`），**不得**对整块缓冲做无差别 `memmove`；覆盖不到的前导行段按行段重绘（通常 ≈ 单帧滚动量）。有效行段以 `valid_lo_` / `valid_hi_` 跟踪：整块重录后为整块缓冲，发生行搬移后收窄为新视口，锚点未变（端点夹取、亚像素位移）时按新旧视口并集生长——因此夹取阶段只有前导一侧需要重绘。动画脏带坐标是「上次绘制锚点」下的缓冲局部坐标，重锚点时必须先按本帧位移 `delta` 换算到新锚点、并夹到新视口行段；视口之外的动画更新不必重绘，等其滚入视口时由前导条带按段绘出。`synthetic-uniform`（1100×760 视口）整帧 0.92 → 0.53 ms（`shift` 0.52 → 0.15 ms），像素逐位不变。
 

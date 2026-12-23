@@ -6,6 +6,7 @@
 /// snap/paging 收位短滑动（含 Center 对齐与半页回弹）、reduce-motion 直落端点、
 /// scroll_to 的即时/动画/夹取语义、offset_signal 随各通道发布、六行属性表（含 overscan）自描述、
 /// 序列化往返与「未表态不落盘」纪律，
+/// 离屏缓冲内字形混合与不透明底直绘逐位一致（透明缓冲直 alpha 语义的端到端判据），
 /// 拖入自动滚边的控件级接线（Over 落点在边缘带内按帧推进 offset、方向跟落点所在带、带外 /
 /// nullopt / 已到边缘即收车、帧钟为假想钟），
 /// 以及 scroll_regression 段（计数类门槛 G-5 至 G-8，阈值取自 tools/check/perf_gates.json，
@@ -123,6 +124,35 @@ class BandBox final : public Widget {
 auto bounded(float w, float h) -> Constraints {
     return Constraints{.min = Size{.width = 0.0F, .height = 0.0F}, .max = Size{.width = w, .height = h}};
 }
+
+/// @brief 覆盖度图样哑控件：用字形混合原语（blend_subpixel）逐像素落墨，模拟文字字形的
+///        半透明边缘——离屏缓冲验收需要「经字形混合路径写入的直 alpha 像素」与直绘对账。
+class GlyphBox final : public Widget {
+  public:
+    GlyphBox(float w, float h) : w_(w), h_(h) {}
+
+    [[nodiscard]] auto type_name() const -> const char * override { return "GlyphBox"; }
+
+  protected:
+    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
+        return c.constrain(Size{.width = w_, .height = h_});
+    }
+    auto on_paint(Painter &p, const Rect &bounds, const BuildContext & /*ctx*/) -> void override {
+        const Color color{100, 104, 118, 255};
+        const int x0 = static_cast<int>(bounds.origin.x);
+        const int y0 = static_cast<int>(bounds.origin.y);
+        for (int row = 0; row < static_cast<int>(h_); ++row) {
+            for (int col = 0; col < static_cast<int>(w_); ++col) {
+                const auto cov = static_cast<std::uint8_t>(((row * 37) + (col * 61)) & 0xFF);
+                p.blend_subpixel(x0 + col, y0 + row, color, cov, cov, cov);
+            }
+        }
+    }
+
+  private:
+    float w_;
+    float h_;
+};
 
 auto find_prop(const WidgetDescriptor &d, const char *name) -> const PropDescriptor * {
     for (const auto &p : d.properties) {
@@ -447,6 +477,49 @@ AURORA_TEST_CASE(incremental_scroll_matches_one_shot_jump_pixels) {
     pb.begin(100, 100);
     jumped->paint(pb, view, ctx);
     AURORA_TEST_CHECK_EQ(diff_pixels(ps, pb), 0);
+}
+
+AURORA_TEST_CASE(scroll_buffer_glyph_blends_match_direct_render) {
+    // 缺陷验收：视口内经离屏缓冲路径落墨的字形边缘，必须与「不透明底上直绘」逐位一致。
+    // Scroll 把内容录进透明离屏缓冲（clear_rect 清成透明黑）再贴回视口：字形混合或合成任一环
+    // 按「不透明底」口径处理透明缓冲，缓冲内像素都会与清零黑底相乘变暗并落成不透明——表现为
+    // 滚入视口的文字带断续黑描边，而视口外（不透明底上）的文字正常。
+    constexpr BuildContext ctx;
+    const Rect view{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 100.0F, .height = 100.0F}};
+    const Rect content_box{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 100.0F, .height = 40.0F}};
+    const Color base{245, 245, 247, 255};  // 与真实窗口 begin_frame 铺底同款的不透明底色
+
+    Scroll s;
+    s.add(Node{std::make_shared<GlyphBox>(100.0F, 40.0F)});
+    LayoutEngine::layout(s, bounded(100.0F, 100.0F));
+    Painter via_buffer;
+    via_buffer.begin(100, 100);
+    via_buffer.fill_rect(view, base);
+    s.paint(via_buffer, view, ctx);
+
+    GlyphBox direct_box(100.0F, 40.0F);
+    LayoutEngine::layout(direct_box, bounded(100.0F, 100.0F));
+    Painter direct;
+    direct.begin(100, 100);
+    direct.fill_rect(view, base);
+    direct_box.paint(direct, content_box, ctx);
+
+    int diff = 0;
+    std::string first_mismatch;
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 0; x < 100; ++x) {
+            const Color ca = via_buffer.get_pixel(x, y);
+            const Color cb = direct.get_pixel(x, y);
+            if (ca.r != cb.r || ca.g != cb.g || ca.b != cb.b || ca.a != cb.a) {
+                if (first_mismatch.empty()) {
+                    first_mismatch = " at (" + std::to_string(x) + "," + std::to_string(y) + ")";
+                }
+                ++diff;
+            }
+        }
+    }
+    AURORA_TEST_CHECK_MSG(diff == 0,
+                          "scroll-buffered glyph pixels must match opaque-background direct render" + first_mismatch);
 }
 
 AURORA_TEST_CASE(restore_key_restores_offset_on_first_scrollable_layout) {

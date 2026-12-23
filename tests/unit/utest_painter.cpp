@@ -11,6 +11,12 @@
 /// 录制态五类必清零反例）、离屏合成（可分离仿射的最近邻落点、缩放 + 平移、180° 旋转的一般路径）、
 /// 子像素批量混合的零 / 满覆盖端点与逐像素 blend_subpixel 基准逐位一致（Gray / LCD × 全局透明度 1 / 0.5 ×
 /// 无裁剪 / 矩形裁剪 / 圆角裁剪）、字形位图整块混合与逐行 span 调用逐字节一致、
+/// 透明目标（清零基底）上的字形直 alpha 落墨：批量与逐像素同口径、RGB=源色 / A=量化覆盖度 / 零覆盖不落墨
+/// （Gray / LCD × 裁剪）、彩色字形反预乘直 alpha 落墨、字形缓冲 composite 贴回透明画布与缓冲逐位一致且
+/// 贴回不透明底与直绘逐位一致、
+/// 半透明目标（0 < A < 255）上的直 alpha straight-over：set_pixel / fill_rect 快慢路径 / 字形批量与逐像素 /
+/// 彩色字形 / composite 可分离与一般仿射各入口在透明底直写 (源色, 量化 alpha)、半透明底按
+/// A=cov+da·(1−cov) 与线性光 RGB 合成、零覆盖与全透明源不落墨、不透明底维持既有混合基线逐位不变、
 /// 圆角裁剪下线性 / 径向渐变的过渡带与逐像素 coverage 基准逐位一致、
 /// 多色标径向的按段批处理与逐像素回退在无裁剪 / 圆角裁剪下逐字节一致、
 /// 线性渐变在「全局透明度 1」与「量化后同值」两条 alpha 口径下逐字节一致、
@@ -18,6 +24,7 @@
 /// 一般仿射合成的落点与「逐像素映射 + set_pixel」基准逐字节一致
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -545,6 +552,471 @@ AURORA_TEST_CASE(glyph_blit_block_matches_row_spans) {
             }
         }
     }
+}
+
+// 透明目标（清零基底）上的字形混合必须写「源色原值 + 覆盖度作 A」的直 alpha 结果：离屏缓冲
+// （Scroll 内容滑动窗口等）经 composite_pixels 以 straight-over 贴底，透明像素若按「不透明底
+// 混合 + 写 A=255」的旧口径落墨，字形边缘会与黑底相乘变暗并落成不透明像素（滚入视口的文字
+// 带断续黑描边）；零覆盖像素不得落墨（会把清零黑底盖成不透明）。批量块入口与逐像素入口必须
+// 同口径。LCD 三通道覆盖度在单 alpha 缓冲中取三通道均值（灰度等效）。
+AURORA_TEST_CASE(blend_subpixel_on_transparent_target_writes_straight_alpha) {
+    const Color color{100, 104, 118, 255};
+    constexpr int k_width = 8;
+    // 覆盖 0 / 255 端点与多种中间值；LCD 逐通道独立（触发均值路径）。
+    const std::uint8_t gray_cov[] = {0, 1, 64, 128, 200, 255, 37, 90};
+    const std::uint8_t lcd_cov[] = {255, 128, 0,   0,  0, 255, 200, 100, 50,  128, 128, 128,
+                                    255, 0,   255, 12, 0, 0,   255, 255, 255, 90,  33,  66};
+    const std::span<const std::uint8_t> gray_span(gray_cov, k_width);
+    const std::span<const std::uint8_t> lcd_span(lcd_cov, static_cast<std::size_t>(k_width) * 3U);
+    for (bool lcd : {false, true}) {
+        for (int clip_kind = 0; clip_kind < 3; ++clip_kind) {
+            Painter subject;
+            Painter reference;
+            subject.begin(k_width, 1);
+            reference.begin(k_width, 1);
+            const Rect clip_rect = rect_at(1.0F, 0.0F, 6.0F, 1.0F);
+            for (Painter *canvas : {&subject, &reference}) {
+                if (clip_kind == 1) {
+                    canvas->push_clip(clip_rect);
+                } else if (clip_kind == 2) {
+                    canvas->push_clip_rounded(clip_rect, 2.0F);
+                }
+            }
+            const std::span<const std::uint8_t> cov = lcd ? lcd_span : gray_span;
+            for (int x = 0; x < k_width; ++x) {
+                const auto k = static_cast<std::size_t>(x);
+                reference.blend_subpixel(x, 0, color, lcd ? cov[(k * 3U) + 0U] : cov[k],
+                                         lcd ? cov[(k * 3U) + 1U] : cov[k], lcd ? cov[(k * 3U) + 2U] : cov[k]);
+            }
+            subject.blend_subpixel_span(0, 0, color, cov.data(), k_width, lcd, 1.0F);
+            for (Painter *canvas : {&subject, &reference}) {
+                if (clip_kind != 0) {
+                    canvas->pop_clip();
+                }
+            }
+            AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
+            // 语义断言只在无裁剪画布上成立（裁剪外像素保持原样，其「保持」行为已由逐位一致覆盖）。
+            if (clip_kind != 0) {
+                continue;
+            }
+            for (int x = 0; x < k_width; ++x) {
+                const auto k = static_cast<std::size_t>(x);
+                const Color px = subject.get_pixel(x, 0);
+                float fr = 0.0F;
+                if (!lcd) {
+                    fr = static_cast<float>(cov[k]) / 255.0F;
+                } else {
+                    const float r = static_cast<float>(cov[(k * 3U) + 0U]) / 255.0F;
+                    const float g = static_cast<float>(cov[(k * 3U) + 1U]) / 255.0F;
+                    const float b = static_cast<float>(cov[(k * 3U) + 2U]) / 255.0F;
+                    fr = (r == g && g == b) ? r : ((r + g) + b) / 3.0F;
+                }
+                if (fr <= 0.0F) {
+                    AURORA_TEST_CHECK_MSG(px.r == 0 && px.g == 0 && px.b == 0 && px.a == 0,
+                                          "zero coverage must keep the transparent pixel untouched");
+                    continue;
+                }
+                AURORA_TEST_CHECK_EQ(px.r, color.r);
+                AURORA_TEST_CHECK_EQ(px.g, color.g);
+                AURORA_TEST_CHECK_EQ(px.b, color.b);
+                AURORA_TEST_CHECK_EQ(px.a, static_cast<std::uint8_t>(aurora::detail::round_half_up(255.0F * fr)));
+            }
+        }
+    }
+}
+
+// 彩色字形（FreeType 预乘 BGRA 位图）落到透明目标必须反预乘出直色落墨（A = 源 alpha × 覆盖度），
+// 而非与黑底混黑后写 A=255；全透明源像素不得触碰目标。
+AURORA_TEST_CASE(blend_color_block_on_transparent_target_writes_straight_alpha) {
+    Painter p;
+    p.begin(4, 1);
+    // 每像素 4 字节预乘 BGRA。取 255/128 与 255/85 的整数倍做源值：反预乘除法精确无舍入。
+    // (B,G,R,A)：像素 0 = (16,32,64,128) → 直色 (128,64,32)、A=128；
+    //            像素 1 = (10,30,40,85)  → 直色 (120,90,30)、A=85；
+    //            像素 2 = (255,255,255,255) → 直色原样、A=255（全覆盖落墨与旧基线同值）；
+    //            像素 3 = (0,0,0,0) → 全透明源不写目标。
+    const std::array<std::uint8_t, 16> bgra = {16, 32, 64, 128, 10, 30, 40, 85, 255, 255, 255, 255, 0, 0, 0, 0};
+    aurora::detail::GlyphBlitAccess::blend_color_block(p, 0, 0, bgra.data(), 4, 1, 16);
+    const Color px0 = p.get_pixel(0, 0);
+    AURORA_TEST_CHECK(px0.r == 128 && px0.g == 64 && px0.b == 32 && px0.a == 128);
+    const Color px1 = p.get_pixel(1, 0);
+    AURORA_TEST_CHECK(px1.r == 120 && px1.g == 90 && px1.b == 30 && px1.a == 85);
+    const Color px2 = p.get_pixel(2, 0);
+    AURORA_TEST_CHECK(px2.r == 255 && px2.g == 255 && px2.b == 255 && px2.a == 255);
+    AURORA_TEST_CHECK_MSG(p.get_pixel(3, 0) == Color::transparent(), "fully transparent source must not touch target");
+}
+
+// 直 alpha 语义端到端：字形写入透明缓冲 → composite 贴回。
+//  - 贴回透明画布：像素与缓冲逐位一致（源 alpha 原样保留，不得与黑底二次混黑）；
+//  - 贴回不透明底：与「直接在不透明底上绘同一字形」逐位一致（真实窗口路径的既有基线）。
+AURORA_TEST_CASE(composite_glyph_buffer_matches_direct_draw) {
+    constexpr int k_width = 8;
+    constexpr int k_height = 2;
+    const Color color{100, 104, 118, 255};
+    const std::uint8_t cov_bytes[] = {0, 128, 255, 64, 1, 200, 37, 90, 16, 255, 0, 130, 77, 33, 255, 5};
+    const std::span<const std::uint8_t> cov(cov_bytes, static_cast<std::size_t>(k_width * k_height));
+    const auto cov_at = [k_width, cov](int x, int y) {
+        return cov[(static_cast<std::size_t>(y) * static_cast<std::size_t>(k_width)) + static_cast<std::size_t>(x)];
+    };
+    Painter src;
+    src.begin(k_width, k_height);
+    for (int y = 0; y < k_height; ++y) {
+        for (int x = 0; x < k_width; ++x) {
+            src.blend_subpixel(x, y, color, cov_at(x, y), cov_at(x, y), cov_at(x, y));
+        }
+    }
+    const Matrix2D identity = Matrix2D::from_translate(0.0F, 0.0F);
+
+    Painter canvas;
+    canvas.begin(k_width, k_height);
+    canvas.composite(src, identity);
+    AURORA_TEST_CHECK_EQ(count_diff_pixels(canvas, src), 0);
+
+    const Rect full = rect_at(0.0F, 0.0F, static_cast<float>(k_width), static_cast<float>(k_height));
+    Painter direct;
+    direct.begin(k_width, k_height);
+    direct.fill_rect(full, Color{245, 245, 247, 255});
+    for (int y = 0; y < k_height; ++y) {
+        for (int x = 0; x < k_width; ++x) {
+            direct.blend_subpixel(x, y, color, cov_at(x, y), cov_at(x, y), cov_at(x, y));
+        }
+    }
+    Painter via_buffer;
+    via_buffer.begin(k_width, k_height);
+    via_buffer.fill_rect(full, Color{245, 245, 247, 255});
+    via_buffer.composite(src, identity);
+    AURORA_TEST_CHECK_EQ(count_diff_pixels(via_buffer, direct), 0);
+}
+
+// 直 alpha 语义第二面：半透明源落「透明 / 半透明目标」。透明底落墨写 (源色, 量化 alpha)，
+// 不得与黑底混黑后写 A=255；半透明底按 straight-over 合成（A = cov + da·(1−cov)、
+// RGB = (src·cov + dst·da·(1−cov)) / A，线性光），既有半透明层不得被拍成不透明；
+// 不透明目标维持既有混合基线逐位不变；全透明源（含圆角覆盖度量化为 0）整像素不落墨。
+AURORA_TEST_CASE(set_pixel_translucent_targets_follow_straight_alpha) {
+    const Color src{200, 120, 60, 128};
+    // 透明底：直 alpha 落墨；全透明源不落墨。
+    Painter p;
+    p.begin(4, 1);
+    p.blend_pixel(0, 0, src);
+    const Color stamped = p.get_pixel(0, 0);
+    AURORA_TEST_CHECK_MSG(stamped.r == src.r && stamped.g == src.g && stamped.b == src.b && stamped.a == src.a,
+                          "semi-transparent source on transparent target must stamp straight alpha");
+    p.blend_pixel(1, 0, Color{0, 0, 0, 0});
+    AURORA_TEST_CHECK_MSG(p.get_pixel(1, 0) == Color::transparent(), "zero-alpha source must not touch target");
+
+    // 半透明底：straight-over 公式逐通道核对。
+    const Color base{40, 60, 80, 128};
+    p.blend_pixel(2, 0, base);
+    p.blend_pixel(2, 0, src);
+    const Color blended = p.get_pixel(2, 0);
+    const float sa = static_cast<float>(src.a) / 255.0F;
+    const float da = static_cast<float>(base.a) / 255.0F;
+    const float dst_w = da * (1.0F - sa);
+    const float oa = sa + dst_w;
+    const auto expect_channel = [&](std::uint8_t dst, std::uint8_t sc) {
+        return aurora::detail::linear_to_srgb(
+            ((aurora::detail::srgb_to_linear(sc) * sa) + (aurora::detail::srgb_to_linear(dst) * dst_w)) / oa);
+    };
+    AURORA_TEST_CHECK(blended.a < 255);
+    AURORA_TEST_CHECK_EQ(blended.a, static_cast<std::uint8_t>(aurora::detail::round_half_up(255.0F * oa)));
+    AURORA_TEST_CHECK_EQ(blended.r, expect_channel(base.r, src.r));
+    AURORA_TEST_CHECK_EQ(blended.g, expect_channel(base.g, src.g));
+    AURORA_TEST_CHECK_EQ(blended.b, expect_channel(base.b, src.b));
+
+    // 不透明底 parity：既有线性光混合 + A=255 基线逐位不变。
+    Painter q;
+    q.begin(1, 1);
+    q.fill_rect(rect_at(0.0F, 0.0F, 1.0F, 1.0F), Color{245, 245, 247, 255});
+    q.blend_pixel(0, 0, src);
+    const Color opaque_blended = q.get_pixel(0, 0);
+    AURORA_TEST_CHECK_EQ(opaque_blended.a, 255);
+    AURORA_TEST_CHECK_EQ(opaque_blended.r, aurora::detail::blend_srgb_over(245, src.r, sa));
+    AURORA_TEST_CHECK_EQ(opaque_blended.g, aurora::detail::blend_srgb_over(245, src.g, sa));
+    AURORA_TEST_CHECK_EQ(opaque_blended.b, aurora::detail::blend_srgb_over(247, src.b, sa));
+
+    // 圆角裁剪慢路径（coverage 量化口径）同语义：透明底直写。
+    Painter r;
+    r.begin(6, 6);
+    r.push_clip_rounded(rect_at(0.0F, 0.0F, 6.0F, 6.0F), 2.0F);
+    r.blend_pixel(3, 3, src);
+    r.pop_clip();
+    const Color rounded_blended = r.get_pixel(3, 3);
+    AURORA_TEST_CHECK_MSG(rounded_blended.r == src.r && rounded_blended.g == src.g && rounded_blended.b == src.b &&
+                              rounded_blended.a == src.a,
+                          "rounded-clip path must stamp straight alpha on transparent target");
+}
+
+// fill_rect 半透明分支同族修复：透明底整片直写 (源色, 量化 alpha)（16 像素模式复制热路径）；
+// 半透明底按 straight-over 合成；不透明底沿用既有字节空间批量混合内核逐位不变；全透明色整片
+// 不落墨；圆角裁剪慢路径内部同口径、AA 过渡带像素保留直色与部分覆盖 alpha。
+AURORA_TEST_CASE(fill_rect_translucent_targets_follow_straight_alpha) {
+    const Color fill{200, 120, 60, 128};
+    const Rect full = rect_at(0.0F, 0.0F, 8.0F, 4.0F);
+    // 快路径：透明底 → 整片 (源色, alpha)。
+    Painter p;
+    p.begin(8, 4);
+    p.fill_rect(full, fill);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            const Color px = p.get_pixel(x, y);
+            AURORA_TEST_CHECK_MSG(px.r == fill.r && px.g == fill.g && px.b == fill.b && px.a == fill.a,
+                                  "semi-transparent fill on transparent target must stamp straight alpha");
+        }
+    }
+    // 半透明底：再叠一层 → straight-over 公式（源与底同为半透明，da==128 的中间档被覆盖）。
+    p.fill_rect(full, fill);
+    const float sa = static_cast<float>(fill.a) / 255.0F;
+    const float da = static_cast<float>(fill.a) / 255.0F;
+    const float dst_w = da * (1.0F - sa);
+    const float oa = sa + dst_w;
+    const auto expect_over = [&](std::uint8_t dst, std::uint8_t sc) {
+        return aurora::detail::linear_to_srgb(
+            ((aurora::detail::srgb_to_linear(sc) * sa) + (aurora::detail::srgb_to_linear(dst) * dst_w)) / oa);
+    };
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            const Color px = p.get_pixel(x, y);
+            AURORA_TEST_CHECK(px.a < 255);
+            AURORA_TEST_CHECK_EQ(px.a, static_cast<std::uint8_t>(aurora::detail::round_half_up(255.0F * oa)));
+            AURORA_TEST_CHECK_EQ(px.r, expect_over(fill.r, fill.r));
+            AURORA_TEST_CHECK_EQ(px.g, expect_over(fill.g, fill.g));
+            AURORA_TEST_CHECK_EQ(px.b, expect_over(fill.b, fill.b));
+        }
+    }
+
+    // 全透明色整片不落墨。
+    Painter z;
+    z.begin(4, 4);
+    z.fill_rect(rect_at(0.0F, 0.0F, 4.0F, 4.0F), Color{0, 0, 0, 0});
+    AURORA_TEST_CHECK_MSG(is_all_zero(z), "fully transparent fill must not touch the buffer");
+
+    // 不透明底 parity：字节空间批量混合（blend_linear_region 既有内核）逐位不变。
+    Painter q;
+    q.begin(4, 1);
+    q.fill_rect(rect_at(0.0F, 0.0F, 4.0F, 1.0F), Color{245, 245, 247, 255});
+    q.fill_rect(rect_at(0.0F, 0.0F, 4.0F, 1.0F), fill);
+    const auto expect_linear = [&](std::uint8_t dst, std::uint8_t sc) {
+        return static_cast<std::uint8_t>((static_cast<float>(dst) * (1.0F - sa)) + (static_cast<float>(sc) * sa));
+    };
+    for (int x = 0; x < 4; ++x) {
+        const Color px = q.get_pixel(x, 0);
+        AURORA_TEST_CHECK_EQ(px.a, 255);
+        AURORA_TEST_CHECK_EQ(px.r, expect_linear(245, fill.r));
+        AURORA_TEST_CHECK_EQ(px.g, expect_linear(245, fill.g));
+        AURORA_TEST_CHECK_EQ(px.b, expect_linear(247, fill.b));
+    }
+
+    // 圆角裁剪慢路径：内部全覆写区直写同口径；AA 过渡带像素保留直色与部分覆盖 alpha。
+    Painter r;
+    r.begin(8, 8);
+    r.push_clip_rounded(rect_at(0.0F, 0.0F, 8.0F, 8.0F), 2.0F);
+    r.fill_rect(rect_at(0.0F, 0.0F, 8.0F, 8.0F), fill);
+    r.pop_clip();
+    const Color mid = r.get_pixel(4, 4);
+    AURORA_TEST_CHECK_MSG(mid.r == fill.r && mid.g == fill.g && mid.b == fill.b && mid.a == fill.a,
+                          "rounded-fill interior must stamp straight alpha on transparent target");
+    const Color band = r.get_pixel(0, 1);
+    AURORA_TEST_CHECK_MSG(band.r == fill.r && band.g == fill.g && band.b == fill.b,
+                          "AA band must keep the straight source color");
+    AURORA_TEST_CHECK(band.a > 0 && band.a < fill.a);
+}
+
+// 半透明底上的字形落墨：直 alpha straight-over（A 取覆盖度均值口径、RGB 分子按各通道覆盖度），
+// 既有半透明层不被拍成不透明；批量 span 与逐像素同口径；不透明底 parity 逐位不变；零覆盖不落墨。
+AURORA_TEST_CASE(glyph_blends_on_translucent_buffer_follow_straight_over) {
+    const Color color{100, 104, 118, 255};
+    const Color base{240, 235, 225, 153};  // 先落一层半透明底 → (240,235,225,153)
+    constexpr int k_width = 6;
+    const std::uint8_t gray_covs[] = {0, 1, 64, 128, 200, 255};
+    const std::span<const std::uint8_t> gray_span(gray_covs, k_width);
+    // LCD 逐通道独立：均值路径、零覆盖（三通道全 0）与端点都覆盖。
+    const std::uint8_t lcd_covs[] = {255, 0, 128, 0, 0, 0, 200, 30, 90, 128, 128, 128, 255, 255, 0, 64, 12, 200};
+    const std::span<const std::uint8_t> lcd_span(lcd_covs, static_cast<std::size_t>(k_width) * 3U);
+    const auto mean_cov = [](float r, float g, float b) { return (r == g && g == b) ? r : ((r + g) + b) / 3.0F; };
+
+    for (bool lcd : {false, true}) {
+        const std::span<const std::uint8_t> cov = lcd ? lcd_span : gray_span;
+        // 缓冲底：透明画布上 fill 半透明色（走 fill_rect 快路径直写）。
+        Painter p;
+        p.begin(k_width, 1);
+        p.fill_rect(rect_at(0.0F, 0.0F, static_cast<float>(k_width), 1.0F), base);
+        for (int x = 0; x < k_width; ++x) {
+            const auto k = static_cast<std::size_t>(x);
+            p.blend_subpixel(x, 0, color, lcd ? cov[(k * 3U) + 0U] : cov[k], lcd ? cov[(k * 3U) + 1U] : cov[k],
+                             lcd ? cov[(k * 3U) + 2U] : cov[k]);
+        }
+        const float da = static_cast<float>(base.a) / 255.0F;
+        for (int x = 0; x < k_width; ++x) {
+            const auto k = static_cast<std::size_t>(x);
+            const Color px = p.get_pixel(x, 0);
+            const float fr = static_cast<float>(lcd ? cov[(k * 3U) + 0U] : cov[k]) / 255.0F;
+            const float fg = static_cast<float>(lcd ? cov[(k * 3U) + 1U] : cov[k]) / 255.0F;
+            const float fb = static_cast<float>(lcd ? cov[(k * 3U) + 2U] : cov[k]) / 255.0F;
+            const float cov_m = mean_cov(fr, fg, fb);
+            if (cov_m <= 0.0F) {
+                AURORA_TEST_CHECK_MSG(px == base, "zero coverage must keep the translucent pixel untouched");
+                continue;
+            }
+            const float dst_w = da * (1.0F - cov_m);
+            const float oa = cov_m + dst_w;
+            const auto expect_glyph = [&](std::uint8_t dst, std::uint8_t sc, float fc) {
+                return aurora::detail::linear_to_srgb(
+                    ((aurora::detail::srgb_to_linear(sc) * fc) + (aurora::detail::srgb_to_linear(dst) * dst_w)) / oa);
+            };
+            if (cov_m < 1.0F) {
+                AURORA_TEST_CHECK(px.a < 255);  // 全覆盖落墨照旧写 A=255，其余档不得拍成不透明
+            }
+            AURORA_TEST_CHECK_EQ(px.a, static_cast<std::uint8_t>(aurora::detail::round_half_up(255.0F * oa)));
+            AURORA_TEST_CHECK_EQ(px.r, expect_glyph(base.r, color.r, fr));
+            AURORA_TEST_CHECK_EQ(px.g, expect_glyph(base.g, color.g, fg));
+            AURORA_TEST_CHECK_EQ(px.b, expect_glyph(base.b, color.b, fb));
+        }
+
+        // 批量 span 与逐像素同口径：同一半透明底上两条入口逐位一致。
+        Painter span_canvas;
+        span_canvas.begin(k_width, 1);
+        span_canvas.fill_rect(rect_at(0.0F, 0.0F, static_cast<float>(k_width), 1.0F), base);
+        span_canvas.blend_subpixel_span(0, 0, color, cov.data(), k_width, lcd, 1.0F);
+        AURORA_TEST_CHECK_EQ(count_diff_pixels(span_canvas, p), 0);
+    }
+
+    // 不透明底 parity：既有线性光混合 + A=255 逐位不变（零覆盖像素保持底色，不参与公式核对）。
+    Painter q;
+    q.begin(k_width, 1);
+    q.fill_rect(rect_at(0.0F, 0.0F, static_cast<float>(k_width), 1.0F), Color{245, 245, 247, 255});
+    for (int x = 0; x < k_width; ++x) {
+        const auto k = static_cast<std::size_t>(x);
+        q.blend_subpixel(x, 0, color, gray_span[k], gray_span[k], gray_span[k]);
+    }
+    for (int x = 0; x < k_width; ++x) {
+        const auto k = static_cast<std::size_t>(x);
+        const float fr = static_cast<float>(gray_span[k]) / 255.0F;
+        if (fr <= 0.0F) {
+            continue;
+        }
+        const Color px = q.get_pixel(x, 0);
+        AURORA_TEST_CHECK_EQ(px.a, 255);
+        AURORA_TEST_CHECK_EQ(px.r, aurora::detail::blend_srgb_over(245, color.r, fr));
+        AURORA_TEST_CHECK_EQ(px.g, aurora::detail::blend_srgb_over(245, color.g, fr));
+        AURORA_TEST_CHECK_EQ(px.b, aurora::detail::blend_srgb_over(247, color.b, fr));
+    }
+}
+
+// 彩色字形（FreeType 预乘 BGRA 位图）落到半透明目标：反预乘出直色后按 straight-over 合成，
+// 既有半透明层不被拍成不透明；全透明源像素不触碰目标；全覆盖源照旧覆写为不透明。
+AURORA_TEST_CASE(blend_color_block_on_translucent_buffer_follows_straight_over) {
+    Painter p;
+    p.begin(3, 1);
+    const Color base{96, 144, 192, 170};
+    p.fill_rect(rect_at(0.0F, 0.0F, 3.0F, 1.0F), base);
+    // 预乘 BGRA：像素 0 = (32,64,96,128) → 反预乘直色 (191,128,64)、有效 alpha 128/255；
+    //            像素 1 = (0,0,0,0) → 全透明源不写；像素 2 = (255,255,255,255) → 全覆盖覆写。
+    const std::array<std::uint8_t, 12> bgra = {32, 64, 96, 128, 0, 0, 0, 0, 255, 255, 255, 255};
+    aurora::detail::GlyphBlitAccess::blend_color_block(p, 0, 0, bgra.data(), 3, 1, 12);
+
+    const float cov = 128.0F / 255.0F;  // global_alpha == 1，有效 alpha 即源 alpha
+    const float da = static_cast<float>(base.a) / 255.0F;
+    const float dst_w = da * (1.0F - cov);
+    const float oa = cov + dst_w;
+    const auto expect = [&](std::uint8_t dst, std::uint8_t sc) {
+        return aurora::detail::linear_to_srgb(
+            ((aurora::detail::srgb_to_linear(sc) * cov) + (aurora::detail::srgb_to_linear(dst) * dst_w)) / oa);
+    };
+    const Color px0 = p.get_pixel(0, 0);
+    AURORA_TEST_CHECK(px0.a < 255);
+    AURORA_TEST_CHECK_EQ(px0.a, static_cast<std::uint8_t>(aurora::detail::round_half_up(255.0F * oa)));
+    AURORA_TEST_CHECK_EQ(px0.r, expect(base.r, 191));
+    AURORA_TEST_CHECK_EQ(px0.g, expect(base.g, 128));
+    AURORA_TEST_CHECK_EQ(px0.b, expect(base.b, 64));
+    AURORA_TEST_CHECK_MSG(p.get_pixel(1, 0) == base, "fully transparent source must not touch the translucent pixel");
+    const Color px2 = p.get_pixel(2, 0);
+    AURORA_TEST_CHECK_MSG(px2.r == 255 && px2.g == 255 && px2.b == 255 && px2.a == 255,
+                          "fully covered source must overwrite as opaque");
+}
+
+// 半透明源缓冲贴到半透明画布：可分离平移快路径与一般仿射路径都按直 alpha straight-over 合成
+// （既有半透明层不被拍成不透明），且与「逐像素 blend_pixel 直译基准」逐位一致；
+// 不透明画布 parity 维持既有混合基线（线性光 + A=255）。
+AURORA_TEST_CASE(composite_translucent_layers_follow_straight_over) {
+    // 源缓冲：透明底 + 两种半透明色块（中间 alpha 与低 alpha）。
+    Painter src;
+    src.begin(4, 2);
+    src.fill_rect(rect_at(0.0F, 0.0F, 2.0F, 2.0F), Color{200, 120, 60, 128});
+    src.fill_rect(rect_at(2.0F, 0.0F, 2.0F, 2.0F), Color{40, 90, 160, 64});
+    const Color base{96, 144, 192, 170};
+    const float da = static_cast<float>(base.a) / 255.0F;
+    // 画布：透明底 + 半透明底色 → (B, da)。
+    Painter canvas;
+    canvas.begin(4, 2);
+    canvas.fill_rect(rect_at(0.0F, 0.0F, 4.0F, 2.0F), base);
+    canvas.composite(src, Matrix2D::from_translate(0.0F, 0.0F));
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            const Color s = src.get_pixel(x, y);
+            const float sa = static_cast<float>(s.a) / 255.0F;
+            const float dst_w = da * (1.0F - sa);
+            const float oa = sa + dst_w;
+            const auto expect = [&](std::uint8_t dst, std::uint8_t sc) {
+                return aurora::detail::linear_to_srgb(
+                    ((aurora::detail::srgb_to_linear(sc) * sa) + (aurora::detail::srgb_to_linear(dst) * dst_w)) / oa);
+            };
+            const Color px = canvas.get_pixel(x, y);
+            AURORA_TEST_CHECK(px.a < 255);
+            AURORA_TEST_CHECK_EQ(px.a, static_cast<std::uint8_t>(aurora::detail::round_half_up(255.0F * oa)));
+            AURORA_TEST_CHECK_EQ(px.r, expect(base.r, s.r));
+            AURORA_TEST_CHECK_EQ(px.g, expect(base.g, s.g));
+            AURORA_TEST_CHECK_EQ(px.b, expect(base.b, s.b));
+        }
+    }
+
+    // 不透明画布 parity：既有线性光混合 + A=255 逐位不变（全透明源像素不触碰目标）。
+    Painter opaque_canvas;
+    opaque_canvas.begin(4, 2);
+    opaque_canvas.fill_rect(rect_at(0.0F, 0.0F, 4.0F, 2.0F), Color{96, 144, 192, 255});
+    opaque_canvas.composite(src, Matrix2D::from_translate(0.0F, 0.0F));
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            const Color s = src.get_pixel(x, y);
+            if (s.a == 0) {
+                AURORA_TEST_CHECK_EQ(opaque_canvas.get_pixel(x, y), Color{96, 144, 192, 255});
+                continue;
+            }
+            const float sa = static_cast<float>(s.a) / 255.0F;
+            const Color px = opaque_canvas.get_pixel(x, y);
+            AURORA_TEST_CHECK_EQ(px.a, 255);
+            AURORA_TEST_CHECK_EQ(px.r, aurora::detail::blend_srgb_over(96, s.r, sa));
+            AURORA_TEST_CHECK_EQ(px.g, aurora::detail::blend_srgb_over(144, s.g, sa));
+            AURORA_TEST_CHECK_EQ(px.b, aurora::detail::blend_srgb_over(192, s.b, sa));
+        }
+    }
+
+    // 一般仿射路径（旋转）同口径：与「逐像素映射 + blend_pixel」基准逐位一致。
+    constexpr int logical = 8;
+    Painter src2;
+    src2.begin(4, 4);
+    src2.fill_rect(rect_at(0.0F, 0.0F, 4.0F, 4.0F), Color{200, 120, 60, 128});
+    const Matrix2D m = Matrix2D::from_rotate_about(45.0F, Point{.x = 2.0F, .y = 2.0F});
+    Painter subject;
+    subject.begin(logical, logical);
+    subject.fill_rect(rect_at(0.0F, 0.0F, static_cast<float>(logical), static_cast<float>(logical)), base);
+    subject.composite(src2, m);
+    Painter reference;
+    reference.begin(logical, logical);
+    reference.fill_rect(rect_at(0.0F, 0.0F, static_cast<float>(logical), static_cast<float>(logical)), base);
+    const Matrix2D inv = m.inverse();
+    for (int y = 0; y < logical; ++y) {
+        for (int x = 0; x < logical; ++x) {
+            const Point lp =
+                inv.apply_to_point(Point{.x = static_cast<float>(x) + 0.5F, .y = static_cast<float>(y) + 0.5F});
+            if (lp.x >= 0.0F && lp.x < 4.0F && lp.y >= 0.0F && lp.y < 4.0F) {
+                const Color c = src2.get_pixel(static_cast<int>(std::floor(lp.x)), static_cast<int>(std::floor(lp.y)));
+                if (c.a != 0) {
+                    reference.blend_pixel(x, y, c);
+                }
+            }
+        }
+    }
+    AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
 }
 
 AURORA_TEST_CASE(blend_pixel_writes_single_pixel) {
