@@ -324,12 +324,15 @@ au::Text("Welcome").font_size(24).bold();
 入行、由控件在布局 / 绘制期按当前 locale 解析；其余属性面此前只收 `std::string`，调用点只能自行 `resolve()`。
 现已补齐同形重载：`TextInputProps::set_placeholder`、`Icon` / `IconButton::set_semantic_label`、
 `FormField` 的 `LocalizedValidator`（`std::function<LocalizedString(const std::string &)>`）、
-`SegmentedControl` / `RadioGroup` 的选项列表、`ExpansionPanel` 的标题，均可直接交词条。
+`SegmentedControl` / `RadioGroup` / `Dropdown` 的选项列表、`ExpansionPanel` 的标题，均可直接交词条。
 
-这些入口在**设置 / 构造 / 验证当时**按 `default_catalog()` 与 `Locale{}` 解析成字面文本，不保留词条句柄——
-因此语言热切换需重建控件或重新 `validate()`，与「启动期钉区域」的既有用法一致；需要随 locale 自动重解析的
-控件仍只有 `Text` / `Button`。为避免花括号初始化在 `std::vector<std::string>` 与 `std::vector<LocalizedString>`
-两个构造间产生歧义，同批补了 `const char *` 精确匹配重载（`SegmentedControl` / `RadioGroup` 用
+其中 `SegmentedControl` / `RadioGroup` / `Dropdown` 的选项列表与 `ExpansionPanel` 的标题**保留词条源**，
+在布局 / 绘制期按当前作用域重新解析（`resolve_display_text`），运行期切换 locale 无需重建控件；
+选项类控件的默认稳定 key 取词条 Id（`stable_key_of`），不随语言变化。`TextInputProps::set_placeholder`、
+`Icon` / `IconButton::set_semantic_label`、`FormField` 的 `LocalizedValidator` 仍在设置 / 验证当时按
+`default_catalog()` 与 `Locale{}` 解析成字面文本或校验消息，语言热切换需重建控件或重新 `validate()`。
+为避免花括号初始化在 `std::vector<std::string>` 与 `std::vector<LocalizedString>` 两个构造间产生歧义，
+同批补了 `const char *` 精确匹配重载（`SegmentedControl` / `RadioGroup` / `Dropdown` 用
 `std::initializer_list<const char *>`，`ExpansionPanel` / `set_placeholder` / `set_semantic_label` 用 `const char *`）。
 
 ### 3.3 布局容器

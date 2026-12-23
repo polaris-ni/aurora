@@ -25,17 +25,44 @@ if (MINGW)
 endif ()
 
 # 从 errors.toml 重新生成头/目录/API（仅在 errors.toml 变更时触发）。
-# Emscripten 工具链下宿主生成器必须以**原生**编译：.js 产物既无执行位（直接执行 exit 126），
+# 构建期生成器必须以**宿主原生**形态编译：Emscripten 下 .js 产物既无执行位（直接执行 exit 126），
 # 且 Emscripten 3.x 已移除 NODEFS——程序内 ifstream/ofstream 落在 MEMFS 内存盘，读写不到
-# 仓库真实文件（「cannot open input file」）。「node + .js」只解决执行、解决不了文件系统契约，
-# 故此处按工具链切换：Emscripten 时在父 configure 期完成原生子配置（清 CMAKE_TOOLCHAIN_FILE
-# 与 CC/CXX 环境以摆脱 emcc），构建期由 ALL 目标先行产出原生 exe 再触发生成命令。
+# 仓库真实文件（「cannot open input file」）；任何交叉编译（工具链文件 / MSVC -A ARM64 等）
+# 下目标架构 exe 也无法在构建机执行（ARM64 exe 在 x64 Windows 报 incompatible / MSB8066）。
+# 故 Emscripten / 交叉编译统一切到 host-tools 模式：父 configure 期完成原生子配置（清
+# CMAKE_TOOLCHAIN_FILE 与 CC/CXX 环境以摆脱目标工具链，并显式选宿主生成器平台），构建期由
+# ALL 目标先行产出原生 exe 再触发生成命令。
 # gen_error_codes 无 aurora 链接依赖（json 实现源文件直接编入）；gen_i18n 链 aurora_json 静态库，
 # 子配置里多编一个 json TU 集合，仍不含 aurora 库本体——子配置成本一次 configure + 两份工具。
-if (EMSCRIPTEN)
+# Visual Studio 以 -A 指定目标架构时 CMAKE_CROSSCOMPILING 可能仍为假，故按目标/宿主处理器
+# 差异兜底判定。
+set(_aurora_host_tools_required OFF)
+if (EMSCRIPTEN OR CMAKE_CROSSCOMPILING)
+    set(_aurora_host_tools_required ON)
+endif ()
+if (NOT _aurora_host_tools_required AND CMAKE_SYSTEM_PROCESSOR AND CMAKE_HOST_SYSTEM_PROCESSOR)
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _aurora_target_proc)
+    string(TOLOWER "${CMAKE_HOST_SYSTEM_PROCESSOR}" _aurora_host_proc)
+    if (_aurora_target_proc MATCHES "^(x86_64|amd64)$")
+        set(_aurora_target_proc "x64")
+    elseif (_aurora_target_proc MATCHES "^(aarch64|arm64)$")
+        set(_aurora_target_proc "arm64")
+    endif ()
+    if (_aurora_host_proc MATCHES "^(x86_64|amd64)$")
+        set(_aurora_host_proc "x64")
+    elseif (_aurora_host_proc MATCHES "^(aarch64|arm64)$")
+        set(_aurora_host_proc "arm64")
+    endif ()
+    if (NOT _aurora_target_proc STREQUAL _aurora_host_proc)
+        set(_aurora_host_tools_required ON)
+    endif ()
+    unset(_aurora_target_proc)
+    unset(_aurora_host_proc)
+endif ()
+if (_aurora_host_tools_required)
     set(AURORA_NATIVE_TOOLS_DIR "${CMAKE_BINARY_DIR}/_native_tools")
-    # 注意用 HOST 判定：Emscripten 交叉下 WIN32 恒假（系统名 Emscripten），
-    # 而原生子项目跑在宿主上——exe 后缀与编译器探测都必须跟随宿主平台。
+    # 注意用 HOST 判定：交叉编译下 WIN32 可能跟随目标系统，而原生子项目跑在宿主上——
+    # exe 后缀与编译器探测都必须跟随宿主平台。
     if (CMAKE_HOST_WIN32)
         set(_gen_tool_suffix ".exe")
     else ()
@@ -43,10 +70,49 @@ if (EMSCRIPTEN)
     endif ()
     set(_gen_error_codes_exe "${AURORA_NATIVE_TOOLS_DIR}/gen_error_codes${_gen_tool_suffix}")
     set(_gen_i18n_exe "${AURORA_NATIVE_TOOLS_DIR}/gen_i18n${_gen_tool_suffix}")
-    # Windows 宿主：内层自动探测会选中 PATH 上的 LLVM clang++（无 MSVC 环境时链接缺
-    # winpthread.lib 直接挂），显式优先 MinGW gcc/g++——与仓库 ninja preset 同口径。
+    # Visual Studio 生成器：沿用同一生成器与工具集，但平台必须钉回宿主架构，
+    # 否则子配置继承 -A ARM64 / Win32 平台，产出的 exe 仍无法在构建机运行。
+    set(_native_tools_generator_args -G "${CMAKE_GENERATOR}")
+    if (CMAKE_GENERATOR MATCHES "^Visual Studio")
+        if (CMAKE_GENERATOR_TOOLSET)
+            list(APPEND _native_tools_generator_args -T "${CMAKE_GENERATOR_TOOLSET}")
+        endif ()
+        if (CMAKE_HOST_WIN32)
+            if (CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(ARM64|aarch64|AARCH64)$")
+                set(_native_tools_platform "ARM64")
+            elseif (CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86|i[3-6]86)$")
+                set(_native_tools_platform "Win32")
+            else ()
+                set(_native_tools_platform "x64")
+            endif ()
+            list(APPEND _native_tools_generator_args -A "${_native_tools_platform}")
+            unset(_native_tools_platform)
+        endif ()
+    endif ()
+    # 多配置生成器必须显式指定构建配置，且用逐配置输出目录把 exe 钉回统一路径（单配置没有
+    # 配置子目录，否则按图中路径找不到产物）。
+    if (CMAKE_CONFIGURATION_TYPES)
+        set(_native_tools_config "Release")
+        set(_native_tools_config_args --config "${_native_tools_config}")
+    else ()
+        if (CMAKE_BUILD_TYPE)
+            set(_native_tools_config "${CMAKE_BUILD_TYPE}")
+        else ()
+            set(_native_tools_config "Release")
+        endif ()
+        set(_native_tools_config_args "")
+    endif ()
+    set(_native_tools_output_dirs
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${AURORA_NATIVE_TOOLS_DIR}
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG=${AURORA_NATIVE_TOOLS_DIR}
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=${AURORA_NATIVE_TOOLS_DIR}
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO=${AURORA_NATIVE_TOOLS_DIR}
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL=${AURORA_NATIVE_TOOLS_DIR})
+    # Windows 宿主且非 Visual Studio：内层自动探测会选中 PATH 上的 LLVM clang++（无 MSVC
+    # 环境时链接缺 winpthread.lib 直接挂），显式优先 MinGW gcc/g++——与仓库 ninja preset 同口径。
+    # Visual Studio 生成器必须走自身 MSVC 工具链，不能把 gcc 传给 -G "Visual Studio ..."。
     set(_native_tools_compilers "")
-    if (CMAKE_HOST_WIN32)
+    if (CMAKE_HOST_WIN32 AND NOT CMAKE_GENERATOR MATCHES "^Visual Studio")
         # NO_CMAKE_FIND_ROOT_PATH：Emscripten 工具链把 PROGRAM 搜索根限定在 emsdk 内，
         # 常规 find_program 搜不到 PATH 上的 MinGW（静默失败回退 clang++）。
         find_program(AURORA_NATIVE_GCC NAMES gcc NO_CMAKE_FIND_ROOT_PATH)
@@ -97,23 +163,28 @@ if (EMSCRIPTEN)
                     # `-DVAR="v"` 会把引号原样写进子进程 cache（曾致导出文件名拼成
                     # `freetype-config-"release".cmake` 非法路径）。生成器名含空格，
                     # 变量作独立 argv token 传入，由子 cmake 原生解析。
-                    -G
-                    ${CMAKE_GENERATOR}
+                    ${_native_tools_generator_args}
                     -DCMAKE_TOOLCHAIN_FILE=
-                    -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+                    -DCMAKE_BUILD_TYPE=${_native_tools_config}
+                    ${_native_tools_output_dirs}
                     ${_native_tools_toggles}
                     ${_native_tools_compilers}
             RESULT_VARIABLE _native_tools_cfg
             OUTPUT_QUIET ERROR_VARIABLE _native_tools_err)
     if (NOT _native_tools_cfg EQUAL 0)
-        aurora_error("native generator subproject configure failed (required to run build-time tools under Emscripten): ${_native_tools_err}")
+        aurora_error("host generator subproject configure failed (required to run build-time tools when cross-compiling): ${_native_tools_err}")
     endif ()
-    unset(_native_tools_toggles)
     add_custom_target(native_gen_tools ALL
-            COMMAND ${CMAKE_COMMAND} --build "${AURORA_NATIVE_TOOLS_DIR}" --target gen_error_codes --target gen_i18n
+            COMMAND ${CMAKE_COMMAND} --build "${AURORA_NATIVE_TOOLS_DIR}" ${_native_tools_config_args}
+                    --target gen_error_codes --target gen_i18n
             BYPRODUCTS "${_gen_error_codes_exe}" "${_gen_i18n_exe}"
-            COMMENT "Building native gen_error_codes / gen_i18n (host tools under Emscripten)")
+            COMMENT "Building host gen_error_codes / gen_i18n (native tools for cross-compiling)")
     set(AURORA_GEN_I18N_EXE "${_gen_i18n_exe}")
+    unset(_native_tools_toggles)
+    unset(_native_tools_generator_args)
+    unset(_native_tools_output_dirs)
+    unset(_native_tools_config_args)
+    unset(_native_tools_config)
 else ()
     set(_gen_error_codes_exe $<TARGET_FILE:gen_error_codes>)
     # 下游助手 aurora_i18n_generate()（cmake/AuroraI18n.cmake）按本变量取生成器，两分支同出口。
@@ -184,8 +255,8 @@ add_custom_command(
 add_custom_target(generate_error_codes DEPENDS
         ${AURORA_SOURCE_DIR}/include/aurora/core/error_codes.gen.h
         ${AURORA_SOURCE_DIR}/codespec/ERROR_CATALOG.md)
-if (EMSCRIPTEN)
-    # 生成命令依赖原生 exe：先于 custom command 构建子项目产物。
+if (_aurora_host_tools_required)
+    # 生成命令依赖宿主 exe：先于 custom command 构建子项目产物。
     add_dependencies(generate_error_codes native_gen_tools)
 endif ()
 add_dependencies(aurora generate_error_codes)

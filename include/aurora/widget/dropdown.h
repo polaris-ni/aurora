@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <optional>
 #include <set>
 #include <string>
@@ -11,6 +12,8 @@
 #include "aurora/core/color.h"
 #include "aurora/core/font.h"
 #include "aurora/environment/media_query.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
@@ -18,14 +21,16 @@
 #include "aurora/theming/theme_scope.h"
 #include "aurora/theming/type_scale.h"  // 未显式设字号时取字阶正文档；非正字号的兜底也来自它的声明默认值
 #include "aurora/widget/descriptor.h"
+#include "aurora/widget/provider.h"  // resolve_display_text / stable_key_of
 #include "aurora/widget/widget.h"
 
 namespace aurora {
 
 /// @brief 下拉选择器：点击展开选项列表，选择后收起。
 ///
-/// 选项为字符串列表（序列化友好、AI 可枚举）；泛型选项经 `on_change(index)`
-/// 回调在调用侧映射。选中序号存于响应式 `selected()`。
+/// 选项为字符串列表（序列化友好、AI 可枚举）或 `LocalizedString` 词条列表（布局 / 绘制期
+/// 按当前 locale 热解析，切语言无需重建控件）；泛型选项经 `on_change(index)` 回调在调用侧映射。
+/// 选中序号存于响应式 `selected()`。
 ///
 /// 可定制性（对标 Qt QComboBox / Flutter DropdownButton）：
 /// - 颜色：主框背景/边框/文本/箭头；选中高亮 `accent_color` 未显式设置时跟随主题 `Theme::primary`；
@@ -53,7 +58,35 @@ class Dropdown : public Widget {
         const int max_idx = static_cast<int>(options_.size()) - 1;
         selected_.set(std::clamp(initial, 0, std::max(0, max_idx)));
     }
+    /// @brief 以字面选项列表构造（`const char *` 精确匹配，避免花括号初始化歧义）。
+    /// @param options 选项字面文本列表。
+    /// @param initial 初始选中序号；越界时钳制到合法范围。
+    Dropdown(std::initializer_list<const char *> options, int initial = 0)
+        : Dropdown(std::vector<std::string>(options.begin(), options.end()), initial) {}
+    /// @brief 以词条选项列表构造（持有词条源，布局 / 绘制期解析）。
+    /// @param options 选项词条列表。
+    /// @param initial 初始选中序号；越界时钳制到合法范围。
+    /// @note 显示文本随当前 locale 热切换；选项 key 取词条 Id，不随语言变化。
+    explicit Dropdown(const std::vector<LocalizedString> &options, int initial = 0)
+        : options_(resolve_localized_options(options)), option_sources_(options) {
+        const int max_idx = static_cast<int>(options_.size()) - 1;
+        selected_.set(std::clamp(initial, 0, std::max(0, max_idx)));
+    }
 
+  private:
+    /// @brief 把词条列表解析为当前区域文本列表。
+    /// @param options 词条选项列表。
+    /// @return 等长字面文本列表。
+    static auto resolve_localized_options(const std::vector<LocalizedString> &options) -> std::vector<std::string> {
+        std::vector<std::string> out;
+        out.reserve(options.size());
+        for (const auto &o : options) {
+            out.push_back(o.resolve(&default_catalog(), Locale{}));
+        }
+        return out;
+    }
+
+  public:
     /// @brief 控件类型名，自描述/Inspector 据此分派工厂。
     /// @return 静态字符串 "Dropdown"。
     [[nodiscard]] auto type_name() const -> const char * override { return "Dropdown"; }
@@ -147,7 +180,7 @@ class Dropdown : public Widget {
         return *this;
     }
 
-    /// @brief 设置稳定 key 表（与 options 等长；缺省取选项文本）。
+    /// @brief 设置稳定 key 表（与 options 等长；缺省取词条 Id 或选项文本）。
     /// @param keys 各选项稳定 key。
     /// @return 引用 *this。
     auto set_option_keys(std::vector<std::string> keys) -> Dropdown & {
@@ -161,7 +194,7 @@ class Dropdown : public Widget {
         on_change_key_ = std::move(cb);
         return *this;
     }
-    /// @brief 取指定下标的稳定 key（无显式 key 表时回落选项文本）。
+    /// @brief 取指定下标的稳定 key（显式 key 表优先；否则取词条 Id，词条源为空时取当前显示文本）。
     /// @param index 数据源下标。
     /// @return 稳定 key；越界为空串。
     [[nodiscard]] auto option_key(int index) const -> std::string {
@@ -169,7 +202,16 @@ class Dropdown : public Widget {
             return {};
         }
         const auto i = static_cast<std::size_t>(index);
-        return i < option_keys_.size() ? option_keys_[i] : options_[i];
+        if (i < option_keys_.size()) {
+            return option_keys_[i];
+        }
+        if (i < option_sources_.size()) {
+            const std::string key = stable_key_of(option_sources_[i]);
+            if (!key.empty()) {
+                return key;
+            }
+        }
+        return options_[i];
     }
 
     /// @brief 多选开关：开启后点选切换选中集合，最近点选下标仍走 `on_change(int)`。
@@ -493,6 +535,7 @@ class Dropdown : public Widget {
         const auto *options_val = props.at("options");
         if (options_val != nullptr && options_val->is_array()) {
             options_.clear();
+            option_sources_.clear();  // JSON 只承载字面文本：回填后不再按旧词条源刷新
             for (const auto &o : *options_val) {
                 options_.push_back(o.as_or<std::string>(""));
             }
@@ -562,8 +605,20 @@ class Dropdown : public Widget {
     }
 
   protected:
+    /// @brief 按当前作用域刷新显示文本（持有词条源时）。
+    /// @param ctx 构建上下文：提供 locale 与词表作用域。
+    auto sync_display_options(const BuildContext &ctx) -> void {
+        if (option_sources_.size() != options_.size()) {
+            return;
+        }
+        for (std::size_t i = 0; i < options_.size(); ++i) {
+            options_[i] = resolve_display_text(option_sources_[i], ctx);
+        }
+    }
+
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         env_ = ctx.env;  // 环境链兜底写入（主写入点在 on_paint，见 PanelGeometry 文档）
+        sync_display_options(ctx);
         // 主框宽度 = 最长选项宽 + 箭头区；下拉为覆盖绘制不占布局
         Font f;
         f.family = inherit_font_family(ctx);
@@ -605,6 +660,7 @@ class Dropdown : public Widget {
         // 不可作为唯一写入点）。存的是 root_env_ 的地址——窗口生命周期内恒定、每帧原地
         // 更新，故事件侧查链读到的视口高恒新鲜，不像「采样成标量」那样滞后一帧。
         env_ = ctx.env;
+        sync_display_options(ctx);
         Font f;
         f.family = inherit_font_family(ctx);
         f.size_pt = effective_font_size(ctx);
@@ -857,6 +913,7 @@ class Dropdown : public Widget {
     // NOLINTBEGIN(*-non-private-member-variables-in-classes)
     /// @brief 选项文本列表：构造/反序列化回填，绘制、命中测试与宽度测量按序号索引。
     std::vector<std::string> options_;
+    std::vector<LocalizedString> option_sources_;  ///< 词条源；空 = 字面选项，非空时与 options_ 等长
     State<int> selected_{0};  ///< 选中序号信号：写入即通知订阅者（collect_signals 暴露）
     std::set<int> selected_set_;  ///< 多选选中集合（数据源下标）；单选时同步只含 selected_
     bool multi_select_ = false;  ///< 多选开关；缺省关闭保持单选行为

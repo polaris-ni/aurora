@@ -572,6 +572,8 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 | `bench_theme` | `tools/bench/bench_theme.cpp` | 主题读面基准（Headless 下才可运行；同一棵树跑「整值拷贝 / 按引用 / 不读」三形态 × 字体族名三档——小串内的 Material 基线档、注入的越界长族名档、以及缺省配置下窗口每帧注入的本机平台族名档，输出一帧内主题解析次数、每次解析的堆分配与纳秒、换肤一帧耗时；非 CTest 断言） |
 | `bench_gpu` | `tools/bench/bench_gpu.cpp` | GPU 离屏基准（CPU 对照两形态恒在；wgpu 后端编入时追加四形态，未编入如实标注跳过，非 CTest 断言） |
 
+交叉编译（含 Emscripten 与 MSVC `-A ARM64`）下，构建期运行的 `gen_error_codes` / `gen_i18n` 改由 `<build>/_native_tools` 宿主子配置产出并执行（`AuroraToolGenerators.cmake` 的 `_aurora_host_tools_required` 分支，`EMSCRIPTEN OR CMAKE_CROSSCOMPILING` 加目标/宿主处理器差异兜底）；目标架构 exe 不会在构建机运行，生成命令仍依赖宿主 exe 先行构建。
+
 **自定义目标**
 
 | 目标 | 说明 |

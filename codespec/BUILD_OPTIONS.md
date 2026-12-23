@@ -207,7 +207,7 @@ cmake --build build-verify --target aurora_verify_x11_cursor
 | `AURORA_BACKEND_X11` | 依赖探测：非 Apple 的 Unix 且 `find_package(X11)` 命中 `X11_Xfixes_FOUND` 时 `ON`，否则 `OFF`；**Emscripten 目标恒 `OFF`**（同上，不适用） | X11 / Linux 桌面后端（`X11Surface`，pimpl 完整实现） | `AURORA_BACKEND_X11` | `${X11_LIBRARIES} ${X11_Xfixes_LIB}`（`find_package(X11)`；XFIXES 供剪贴板选择区归属监听，缺项配置期 FATAL） |
 | `AURORA_BACKEND_WAYLAND` | 依赖探测：非 Apple 的 Unix 且 `wayland-client` / `wayland-cursor` / `xkbcommon` / `wayland-scanner` 与 xdg-shell XML 齐备时 `ON`，否则 `OFF`；**Emscripten 目标恒 `OFF`**（同上，不适用） | 原生 Wayland / Linux 桌面后端（`WaylandSurface`，pimpl 完整实现） | `AURORA_BACKEND_WAYLAND` | `${WAYLAND_CLIENT_LIBRARIES}` `${WAYLAND_CURSOR_LIBRARIES}` `${XKBCOMMON_LIBRARIES}`（`pkg-config`） |
 | `AURORA_BACKEND_MACOS` | Apple `ON`，否则 `OFF` | macOS 后端（`MacOSSurface`）。开关默认值与 `enable_language(OBJCXX)` 同处在顶层 `CMakeLists.txt` 声明并先于目标定义：后端模块在 `add_library(aurora)` 之后才 include，默认值若留在那里声明，不带 `-D` 的裸 configure 会取不到 OBJCXX 语言规则而在 generate 期报错（本机实测）。非 Apple 开启 FATAL；**Apple 上关闭同样 FATAL**——`src/aurora/app/detail/` 下的 macOS 应用域实现（通知、托盘、最近文档、菜单栏桥）只按平台宏门控，关掉后端后它们仍被编成纯 C++ 却拿不到框架与桥符号，该组合当前不可构建，故显式拒绝而非留个静默坏态 | `AURORA_BACKEND_MACOS` | `Cocoa` `AppKit` `Carbon` `UniformTypeIdentifiers`（框架；`Carbon` 供热键，`UniformTypeIdentifiers` 供文件对话框的 `UTType` 筛选折算） |
-| `AURORA_BACKEND_WASM` | Emscripten `ON`，否则 `OFF` | WebAssembly 后端（`WasmSurface`，需 Emscripten 工具链：`cmake --preset wasm`（经 `$EMSDK` 注入 toolchain，等价 `emcmake cmake`）；非 Emscripten 开启 FATAL。构建期生成器改经 `_native_tools` 原生子项目产出，见 `AuroraTools.cmake` / `AuroraToolGenerators.cmake`：该子配置按「仅生成器」口径显式关掉产物类目标、桌面后端与 lint/format——不钉死时会落到依赖探测，宿主装了 Wayland / OpenGL 开发包就把 `third_party/glfw` 拉进子 configure 并索要 `wayland-client` 等 pkg-config 模块，只装 Emscripten 依赖的作业于是在产出生成器之前硬失败；唯一例外是链接库本体的 `gen_codegen_matrix`——它要在构建期跑，而在 node 下由 `-sNODERAWFS` 直接透传宿主文件系统，免去为它整编一遍原生库） | `AURORA_BACKEND_WASM` | Emscripten 工具链 |
+| `AURORA_BACKEND_WASM` | Emscripten `ON`，否则 `OFF` | WebAssembly 后端（`WasmSurface`，需 Emscripten 工具链：`cmake --preset wasm`（经 `$EMSDK` 注入 toolchain，等价 `emcmake cmake`）；非 Emscripten 开启 FATAL。构建期生成器在 Emscripten 与一切交叉编译（含 MSVC `-A ARM64`）下统一切到 `_native_tools` 宿主子项目产出，见 `AuroraTools.cmake` / `AuroraToolGenerators.cmake`：判定为 `EMSCRIPTEN OR CMAKE_CROSSCOMPILING`，并由目标/宿主处理器不一致兜底（Visual Studio 用 `-A` 选架构时不一定置位 `CMAKE_CROSSCOMPILING`）；子配置把生成器平台钉回宿主架构、逐配置输出目录钉平，并按「仅生成器」口径显式关掉产物类目标、桌面后端与 lint/format——不钉死时会落到依赖探测，宿主装了 Wayland / OpenGL 开发包就把 `third_party/glfw` 拉进子 configure 并索要 `wayland-client` 等 pkg-config 模块，只装 Emscripten 依赖的作业于是在产出生成器之前硬失败；唯一例外是链接库本体的 `gen_codegen_matrix`——它要在构建期跑，而在 node 下由 `-sNODERAWFS` 直接透传宿主文件系统，免去为它整编一遍原生库） | `AURORA_BACKEND_WASM` | Emscripten 工具链 |
 | `AURORA_BACKEND_TUI` | `OFF`（刻意 opt-in：终端不能作为全局自动探测结果，否则从终端启动的桌面应用会被意外路由到 TUI；**Emscripten 恒 `OFF`，开启 FATAL**） | 终端语义单元格后端（`TuiSurface` + 内部 `TuiRhi` / 输入折算层）。`TuiSurface` 仅经 `Application(Scene, unique_ptr<Surface>)` 显式注入，不参与 `auto_detect_surface()`；单终端会话仅支持单窗口，第二实例 `create()` 返回明确错误 | `AURORA_BACKEND_TUI` | 无三方依赖（Windows 复用 `user32` 控制台 API，POSIX 复用 termios / ioctl） |
 
 ### 3.1 GLFW 源码构建
@@ -517,7 +517,7 @@ cmake -S . -B build -DAURORA_LLD_DIR="<LLVM 安装根>/bin"                     
 | 配置来源 | 仓库根 `.clang-tidy`（`Checks` / `CheckOptions` / `HeaderFilterRegex`） |
 | 扫描范围 | `compile_commands.json` 中全部**非 `third_party/`** 翻译单元，另有具名排除（见下「排除名单」） |
 | 去重 | 按 `(file, line, check)` 去重——头文件诊断会在每个包含它的 TU 中重复上报，原始条数不可直接用作门禁计数 |
-| 结构化清单 | `lint` / `lint-fix` 始终把完整清单写到该构建目录的 `lint-findings.json`（`shard` / `tu_count` / `tu_total` / `unique_findings` / `broken_tus` / `by_check` / `by_file` / `findings`）：门禁 stdout 只印 top-N 文件表，尾数不在其中，判因与存量清点必须以这份 JSON 为准。`findings` 每条为 `[文件, 行, check, severity, 消息, 首发 TU]`——头文件告警按 `(file, line, check)` 去重后只剩一条，「谁把它拉进分析的」这个判因起点靠第 6 位留下（`clang-analyzer` 一类只在某条具体调用路径上才命中的检查尤其需要）；解析按 sorted 清单顺序走、与并发完成顺序无关，故「首发」跨轮次确定可比 |
+| 结构化清单 | `lint` / `lint-fix` 始终把完整清单写到该构建目录的 `lint-findings.json`（`shard` / `tu_count` / `tu_total` / `unique_findings` / `broken_tus` / `crashed_tus` / `missing_tus` / `by_check` / `by_file` / `findings`）：门禁 stdout 只印 top-N 文件表，尾数不在其中，判因与存量清点必须以这份 JSON 为准。`findings` 每条为 `[文件, 行, check, severity, 消息, 首发 TU]`——头文件告警按 `(file, line, check)` 去重后只剩一条，「谁把它拉进分析的」这个判因起点靠第 6 位留下（`clang-analyzer` 一类只在某条具体调用路径上才命中的检查尤其需要）；解析按 sorted 清单顺序走、与并发完成顺序无关，故「首发」跨轮次确定可比 |
 | 分片 | `AURORA_LINT_SHARD=<i>/<n>`（默认空 = 一遍跑全量）：把已排序的 TU 清单切成 n 份、本目录只跑第 i 份，供 CI 矩阵并跑多个作业。只改排布、不减覆盖面，也**不改判据**（任一片红即整门红）。详见下「墙钟与分片」 |
 | 依赖 | `clang-tidy`（PATH）+ python（PATH）+ `CMAKE_EXPORT_COMPILE_COMMANDS`（未开启时本模块自动打开） |
 | 生成物先决 | 聚合目标 `lint-prereq` 收全部「lint 直读源文件所依赖的构建期产物」：`wayland-gen`（存在时）+ 全部构建期词表生成目标（`cmake/AuroraI18n.cmake` 经全局属性 `AURORA_I18N_LINT_PREREQ_TARGETS` 登记，demos 关闭时该段清单为空）。`lint` / `lint-fix` 在 configure 期依赖它，不经编译链的 lint 腿（CI 增量作业直接调 `run_clang_tidy.py`）显式 `cmake --build <dir> --target lint-prereq` |
@@ -544,9 +544,9 @@ python tools/check/run_clang_tidy.py --build-dir build --tu-list build/lint-sele
 
 **进度可观测**：runner 启动时先印本片覆盖面分解（总数 / 待分析 / 缓存复放），此后每完成一个 TU 印一行 `[lint] <已处理>/<总数> processed, <未处理> pending | <耗时>s | exit <码> | <文件>`，按真实完成顺序输出，故能从日志直接看出还剩几个、哪个 TU 拖慢了整片。分母含缓存复放的 TU，否则「已处理 + 未处理」会随命中数漂移。`lint` / `lint-fix` 目标用 `USES_TERMINAL` 把命令放进 Ninja 的 console pool、Python 另加 `-u`，绕开「自定义命令 stdout 缓冲到结束才吐」——lint 动辄几十分钟，作业一旦被超时取消，缓冲里的进度会整段丢失，日志只剩一行目标描述；现在即使被取消也能看到停在哪个 TU。
 
-**每个 TU 的结论按退出码对账（`crashed` 与 `broken` 分开记账）**：干净 TU 在 `--quiet` 下输出为空、退出码 0，故「输出非空」不能当作「分析跑过」的凭据；进程被 OOM killer 杀掉、`abort`、栈溢出时同样一行诊断都不产出，唯一可用的判据是**子进程退出码**。runner 因此把退出码原样带回、归一成五格（`ok` / `broken` / `crashed` / `timeout` / `error`）：`.clang-tidy` 的 `WarningsAsErrors` 为空，有告警不改变退出码，故「退出码 ≠ 0 且没有前端诊断」只可能是「这次分析没给出结论」——记为 `crashed`（附带十六进制退出码 / 信号编号 / `LLVM ERROR:` 原文），与编译失败（`broken`）分开列在汇总里，两者都让整遍红灯并写成 `crashed_tus` / `broken_tus` 两栏。收尾再打一行 `[lint] completeness: <总数> selected | <分析> + <复放> | ok … | broken … | crashed … | timed out … | spawn-failed … | unaccounted 0`：五格相加必须等于总数，缺一格即「没跑到」，与「跑过且干净」在日志里长得不一样。
+**每个 TU 的结论按退出码对账（`crashed` 与 `broken` 分开记账）**：干净 TU 在 `--quiet` 下输出为空、退出码 0，故「输出非空」不能当作「分析跑过」的凭据；进程被 OOM killer 杀掉、`abort`、栈溢出时同样一行诊断都不产出，唯一可用的判据是**子进程退出码**。runner 因此把退出码原样带回、归一成六格（`ok` / `broken` / `crashed` / `timeout` / `error` / `missing`）：`.clang-tidy` 的 `WarningsAsErrors` 为空，有告警不改变退出码，故「退出码 ≠ 0 且没有前端诊断」只可能是「这次分析没给出结论」——记为 `crashed`（附带十六进制退出码 / 信号编号 / `LLVM ERROR:` 原文），与编译失败（`broken`）分开列在汇总里，两者都让整遍红灯并写成 `crashed_tus` / `broken_tus` 两栏；此外每个选中的 TU 必须产出一条完成记录，worker 抛异常或结果缺项记为 `missing`（`missing_tus`），绝不按空输出归成 `ok`。收尾再打一行 `[lint] completeness: <总数> selected | <分析> + <复放> | ok … | broken … | crashed … | timed out … | spawn-failed … | missing … | unaccounted 0`：六格相加必须等于总数，缺一格即「没跑到」，与「跑过且干净」在日志里长得不一样。
 
-这条对账直接决定并行跑法能不能信：`--jobs` 越高，内存峰值越容易被系统回收——小 TU 先跑完报了告警，大 TU 被杀，整遍就只剩前者的诊断（本机曾实测同一份 5 TU 清单三次分别得 3 / 3 / 12 条、且 3.3 s 就收工）。判据的注入式自检是 `python tools/check/run_clang_tidy.py --self-test`（六种形态的 `(输出, 退出码)` 直喂归一函数，CTest 用例名 `check_lint_runner_accounting`），它不跑 tidy、不需要构建目录。
+这条对账直接决定并行跑法能不能信：`--jobs` 越高，内存峰值越容易被系统回收——小 TU 先跑完报了告警，大 TU 被杀，整遍就只剩前者的诊断（本机曾实测同一份 5 TU 清单三次分别得 3 / 3 / 12 条、且 3.3 s 就收工）。判据的注入式自检是 `python tools/check/run_clang_tidy.py --self-test`（各形态的 `(输出, 退出码)` 直喂归一函数，含结果缺失哨兵，CTest 用例名 `check_lint_runner_accounting`），它不跑 tidy、不需要构建目录。
 
 **缓存只收「有结论」的结果**：条目携带 `verdict` 字段且只有 `ok` 才被复放，`CACHE_SCHEMA` 参与指纹（格式一变老条目自然落空）。这条是上一条的影子：一次被杀留下的空结果若进了缓存，就会在同一份指纹下被永久复放——本机实测过三阶段复现（`stored 1` → `replayed 1` → 真会报诊断的同指纹 TU 仍 `replayed 1`、根本没分析）。CI 的 `.tidy-cache` 走 `actions/cache` 跨 run 恢复，缓存一旦被污染，假绿会跟着缓存走。
 
@@ -778,7 +778,7 @@ cmake -S . -B build -DAURORA_UNITY_BUILD=ON -DAURORA_TEST_OPT_LEVEL=2      # 叠
 
 ## 5 强制缓存变量（三方库源码构建内部）
 
-FreeType 与 HarfBuzz 均从仓库内置源码（`third_party/freetype`、`third_party/harfbuzz`）经 `add_subdirectory` 编入 `aurora` 静态库（断网可构建、版本确定）。构建顺序 `zlib` → `libpng` → `freetype` → `harfbuzz`：libpng 以 `find_package(ZLIB REQUIRED)` 取内置 zlib（`cmake/AuroraThirdParty.cmake` 预置 cache + 同名 ALIAS 接入，见其注释），freetype 以 `find_package(PNG)` 取内置 libpng；harfbuzz 在 `if (TARGET freetype)` 时自动开启 `HB_HAVE_FREETYPE`（提供 `hb-ft.h` 并链接 freetype）。aurora 直接 `target_link_libraries(aurora PUBLIC freetype harfbuzz)`，文本 shaping 由 HarfBuzz（`hb_shape` + `hb_ft_font`）完成，故 FreeType 自身保持 `FT_DISABLE_HARFBUZZ=ON`（standalone，避免别名耦合）。
+FreeType 与 HarfBuzz 均从仓库内置源码（`third_party/freetype`、`third_party/harfbuzz`）经 `add_subdirectory` 编入 `aurora` 静态库（断网可构建、版本确定）。内置 HarfBuzz 已剔除上游 `test/` 目录下的 subset/layout 校验数据（含超 Windows `MAX_PATH` 的文件名），仅保留测试夹具 `test/api/fonts/NotoColorEmoji.subset.multiple_size_tables.ttf`；避免未开启 `core.longpaths` 的 Windows 首次检出或同步失败，构建与测试均不依赖被移除的数据。构建顺序 `zlib` → `libpng` → `freetype` → `harfbuzz`：libpng 以 `find_package(ZLIB REQUIRED)` 取内置 zlib（`cmake/AuroraThirdParty.cmake` 预置 cache + 同名 ALIAS 接入，见其注释），freetype 以 `find_package(PNG)` 取内置 libpng；harfbuzz 在 `if (TARGET freetype)` 时自动开启 `HB_HAVE_FREETYPE`（提供 `hb-ft.h` 并链接 freetype）。aurora 直接 `target_link_libraries(aurora PUBLIC freetype harfbuzz)`，文本 shaping 由 HarfBuzz（`hb_shape` + `hb_ft_font`）完成，故 FreeType 自身保持 `FT_DISABLE_HARFBUZZ=ON`（standalone，避免别名耦合）。
 
 **PNG 链（zlib + libpng）是 CBDT/CBLC 彩色位图字形的硬前提**：这类字体的彩色位图是内嵌 PNG（如 Noto Color Emoji），FreeType 需 `FT_CONFIG_OPTION_USE_PNG` 才能解码；禁用它则 `FT_LOAD_COLOR` 拿不到位图，静默回退到兼容外轮廓——彩色 emoji 渲染成单色文字色（CI 的 Linux 腿实锤过）。COLR 矢量彩色字形（如 Segoe UI Emoji）不依赖此链。GPU 彩色字形页统一为 RGBA8、上传字节零重排（原始 BGRA）并由片元 `.bgra` swizzle 还原——与 `FT_DISABLE_PNG` 的边界是职责分工：PNG 链负责解出 BGRA 位图，页格式与管线负责承载与混合；关闭 PNG 链则彩色位图解码不出，GPU 页无彩色输入可载。
 
@@ -800,10 +800,21 @@ FreeType 与 HarfBuzz 均从仓库内置源码（`third_party/freetype`、`third
 | `HB_BUILD_VECTOR` | `OFF` | 关闭 HarfBuzz vector 库 |
 | `HB_BUILD_GPU` | `OFF` | 关闭 HarfBuzz GPU 后端 |
 | `HB_BUILD_UTILS` | `OFF` | 关闭 HarfBuzz 命令行工具 |
+| `HB_BUILD_GPU_DEMO` | `OFF` | HarfBuzz：关 GPU 演示（`AUTO` 也会探测，显式规定） |
+| `HB_HAVE_CORETEXT` / `HB_HAVE_DIRECTWRITE` / `HB_HAVE_GDI` / `HB_HAVE_UNISCRIBE` / `HB_HAVE_GLIB` / `HB_HAVE_GRAPHITE2` / `HB_HAVE_ICU` / `HB_HAVE_CAIRO` / `HB_HAVE_GOBJECT` / `HB_HAVE_INTROSPECTION` | `OFF` | HarfBuzz 只保留核心 OpenType shaper + `hb-ft`，关闭全部平台/外部绑定后端（避免 macOS 默认 CoreText 造成跨平台差异） |
 | `GLFW_BUILD_EXAMPLES` | `OFF` | GLFW（仅 `AURORA_BACKEND_GLFW=ON`）：关示例 |
 | `GLFW_BUILD_TESTS` | `OFF` | GLFW：关测试 |
 | `GLFW_BUILD_DOCS` | `OFF` | GLFW：关文档 |
 | `GLFW_INSTALL` | `OFF` | GLFW：关安装规则 |
+
+**三方库编译面裁剪**（在上述缓存开关之外，按本仓实际用到的能力剔除空 TU 与未用模块）：
+
+- **Wuffs**：`AuroraCompression.cmake` 以 `WUFFS_CONFIG__MODULES` 启用模块化编译，仅开 `BASE / ADLER32 / CRC32 / DEFLATE / LZW / GIF / GZIP / ZLIB / PNG`，关闭 BMP/BZIP2/CBOR/JSON/NIE/TGA/WBMP 与 aux 层。
+- **FreeType**：以 `FT_CONFIG_MODULES_H="aurora_ftmodule.h"` 指向生成的裁剪模块表，仅注册 `autofit / tt / cff / psaux / psnames / pshinter / sfnt / smooth / svg`；从目标剔除 BDF/PCF/PFR/Type1/Type42/CID/WinFNT/HVF/SDF/raster1 驱动源文件与全部 WIN32 下的 `ftver.rc`（`44 → 33` TU）。保留 `FT_DISABLE_BZIP2=ON`、PNG 链、SVG 渲染与 bzip2 公开桩。
+- **HarfBuzz**：关闭全部平台/外部后端后，从 `harfbuzz` 目标剔除 CMake 无条件列出的空壳源文件（`hb-coretext* / hb-directwrite* / hb-gdi / hb-uniscribe / hb-glib / hb-graphite2 / hb-wasm-*`，`69 → 57` TU）。
+- **zlib / libpng**：消费者不直接 include 其头文件；zlib 剔除 `gz*.c` 与 `compress.c` / `uncompr.c`（只留 inflate/deflate 内核与校验，`15 → 9` TU），libpng 维持完整读写路径（`png.c` 简化 API 引用写侧销毁符号，不拆写侧）。
+- **libjpeg-turbo**：仅编译库源（跳过工具/测试 shim），并剔除关闭特性对应的算术编码模块 `jaricom/jcarith/jdarith`；`jmorecfg.h` 无条件启用 lossless，8/12/16 精度与 lossless 源必须保留（`101 → 98` TU）。
+- **libwebp**：仅保留 `src/` 与 `sharpyuv/` 中实际链路（decode/encode/demux + SharpYUV），剔除 `src/mux/` 与 `demux/anim_decode.c`；按目标架构剔除 `_neon.c` / `_sse2|_sse41|_avx2` / `_mips*|_msa` 空桩（Apple 多架构按 `CMAKE_OSX_ARCHITECTURES` 保留全部切片，`123 → 86` TU，x86_64 口径）。
 
 GLFW 同口径自 `third_party/glfw` 源码构建，但仅在 `AURORA_BACKEND_GLFW=ON` 时经 `add_subdirectory(... EXCLUDE_FROM_ALL)` 引入并静态链接；默认 OFF 时链接产物不含 GLFW。
 

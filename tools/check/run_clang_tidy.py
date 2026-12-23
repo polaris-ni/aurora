@@ -28,7 +28,7 @@ Why `--emscripten`:
 Exit codes:
     0  no findings, and every selected TU compiled and **reported back** (or --fix mode completed)
     1  findings present with the configured severity, or some TU failed to compile / timed out /
-       **died without a verdict** (see below)
+       **died without a verdict** / produced **no completion record** (see below)
        (a TU that fails to compile emits **no** `[check]` diagnostics, so "0 findings" would be
        a coverage collapse rather than a clean bill — hence it is a hard failure, not a pass)
     2  usage / environment error (no compile database, clang-tidy missing, broken rewrite)
@@ -306,7 +306,7 @@ def write_c_tu_config(base_config: str | None, build_dir: str) -> str:
 
 # 一个 TU 的**结论形态**。判据刻意只看「是否给出了结论」，不看输出长短（干净 TU 在
 # `--quiet` 下输出为空，见模块头的说明）。
-VERDICTS = ("ok", "broken", "crashed", "timeout", "error")
+VERDICTS = ("ok", "broken", "crashed", "timeout", "error", "missing")
 
 
 def classify_run(out: str, rc: int | None) -> tuple[str, str]:
@@ -315,13 +315,16 @@ def classify_run(out: str, rc: int | None) -> tuple[str, str]:
     `rc` 为 None 表示「没有退出码可读」——超时与进程起不来这两种脚本自造的哨兵占用了它，
     缓存复放的条目同样是 None（那时只有一个「上次结论为 ok」的凭据，见 `ResultCache.load`）。
 
-    verdict 的五个取值与 main() 的记账一一对应：
+    verdict 的六个取值与 main() 的记账一一对应：
       ok      给出了结论（干净或有诊断），可入缓存
       broken  编译器前端报错：有 `error:` 诊断，退出码非零属正常
       crashed 退出码非零或命中崩溃原文，但没有前端诊断 ⇒ 没有结论
       timeout 超过单 TU 时限，脚本自造 `__TIMEOUT__`
       error   进程根本没起来（OSError），脚本自造 `__ERROR__`
+      missing 没有完成记录（worker 抛异常或产物缺失），脚本自造 `__MISSING__`
     """
+    if out.startswith("__MISSING__"):
+        return "missing", out.strip()
     if out.startswith("__TIMEOUT__"):
         return "timeout", out.strip()
     if out.startswith("__ERROR__"):
@@ -375,6 +378,7 @@ def run_selftest() -> int:
         ("killed-mid-stream", "src/a.cpp:3:5: warning: x [readability-x]\n", -9, "crashed"),
         ("timeout-sentinel", "__TIMEOUT__ src/a.cpp\n", None, "timeout"),
         ("spawn-failure-sentinel", "__ERROR__ src/a.cpp: WinError 8\n", None, "error"),
+        ("missing-completion-record", "__MISSING__ src/a.cpp: no completion record\n", None, "missing"),
     ]
     failures: list[str] = []
     for name, out, rc, want in cases:
@@ -383,7 +387,7 @@ def run_selftest() -> int:
             failures.append(f"classify_run({name}) = {got}, want {want} (rc={rc})")
         if not detail and want != "ok":
             failures.append(f"classify_run({name}) returned an empty detail")
-    # 缓存侧的硬边界：只有 ok 可入缓存，其余四种都必须是「没有结论」。
+    # 缓存侧的硬边界：只有 ok 可入缓存，其余五种都必须是「没有结论」。
     for verdict in VERDICTS:
         want = verdict == "ok"
         if store_allowed(verdict) != want:
@@ -747,6 +751,9 @@ def main() -> int:
     # OOM）。与 broken 分开记账——两者的处置相同（红灯、不入缓存），但成因不同，日志里必须
     # 能一眼区分「编译不过」与「根本没跑完」。判据见 classify_run。
     crashed: dict[str, str] = {}
+    # 结果缺失：选中的 TU 没有拿到完成记录（worker 抛异常或结果字典缺项）。缺失绝不能按空
+    # 输出归成 ok——那正是「进程被 OOM 杀死却静默计 0 findings」的假绿入口。
+    missing: dict[str, str] = {}
     exit_codes: dict[str, int | None] = {}
     t0 = time.time()
     outputs: dict[str, str] = dict(cached_out)
@@ -762,9 +769,15 @@ def main() -> int:
             # as_completed 而非 ex.map：后者按提交顺序逐个 yield，只要队首那个 TU 慢（或卡住），
             # 后面早已跑完的一批就一直不打印，进度看着像整个作业挂死。按真实完成顺序收，
             # 才能一直看到「刚跑完的是谁、还剩几个」，也才能从日志里定位拖慢整片的那个 TU。
-            futures = [ex.submit(run_one, args) for args in jobs_args]
-            for fut in as_completed(futures):
-                tu, out, dt, rc = fut.result()
+            future_to_tu = {ex.submit(run_one, args): args[0] for args in jobs_args}
+            for fut in as_completed(future_to_tu):
+                tu = future_to_tu[fut]
+                try:
+                    tu, out, dt, rc = fut.result()
+                except Exception as exc:  # noqa: BLE001 - worker 失联也必须落成可对账的缺失记录
+                    dt = 0.0
+                    rc = None
+                    out = f"__MISSING__ {tu}: worker failed: {type(exc).__name__}: {exc}\n"
                 outputs[tu] = out
                 exit_codes[tu] = rc
                 processed += 1
@@ -777,14 +790,19 @@ def main() -> int:
               f"(every TU replayed from cache; no analysis this run)", flush=True)
     # 解析一律按 sorted 的 TU 清单顺序进行：缓存复放与真跑的产物在此合流，故去重后记下的
     # 「首发 TU」与全量跑法同一口径（`found_by` 的跨轮次可比性依赖这一点）。
-    # 每个 TU 在这里恰好拿到一个 verdict（五选一），收尾的完整性对账就是数这五格。
+    # 每个 TU 在这里恰好拿到一个 verdict（六选一），收尾的完整性对账就是数这六格。
     verdicts: dict[str, str] = {}
     for tu in tus:
-        out = outputs.get(tu, "")
+        if tu in outputs:
+            out = outputs[tu]
+        else:
+            out = f"__MISSING__ {tu}: no completion record\n"
         verdict, detail = classify_run(out, exit_codes.get(tu))
         verdicts[tu] = verdict
         if verdict in ("timeout", "error"):
             timeouts.append(detail)
+        if verdict == "missing":
+            missing[tu] = detail
         for line in out.splitlines():
             m = DIAG.match(line.strip())
             if not m:
@@ -819,8 +837,8 @@ def main() -> int:
         for tu in to_run:
             out = outputs.get(tu, "")
             verdict, _detail = classify_run(out, exit_codes.get(tu))
-            if tu in broken or tu in crashed or not store_allowed(verdict):
-                continue  # 编译失败 / 崩溃 / 超时的 TU 绝不入缓存：见 ResultCache 的类注释
+            if tu in broken or tu in crashed or tu in missing or not store_allowed(verdict):
+                continue  # 编译失败 / 崩溃 / 超时 / 缺失的 TU 绝不入缓存：见 ResultCache 的类注释
             cache.store(tu, out)
         print(f"[lint] cache: stored {cache.stored}; "
               f"replayed {cache.hits} of {len(tus)} (elapsed {time.time() - t0:.0f}s)", flush=True)
@@ -846,20 +864,29 @@ def main() -> int:
             print("   ", t)
     if crashed:
         print(f"\n[lint] FATAL: {len(crashed)}/{len(tus)} translation units died without a verdict "
-              f"(killed / crashed / out of memory) - their warnings are not tallied; this run's "
-              f"coverage is incomplete (do not treat as 'already clean')")
+              f"(results missing: killed / crashed / out of memory) - their warnings are not tallied; "
+              f"this run's coverage is incomplete (do not treat as 'already clean')")
         for tu_, msg in list(crashed.items())[:10]:
             print(f"    {norm(tu_)}: {msg}")
         if len(crashed) > 10:
             print(f"    ... {len(crashed) - 10} more TUs")
-    # 逐项对账：选定的每一个 TU 恰好落进五格之一，五格相加必须等于 total。`unaccounted` 非零
+    if missing:
+        print(f"\n[lint] FATAL: {len(missing)}/{len(tus)} translation units have no completion record "
+              f"(results missing) - their warnings are not tallied; this run's coverage is incomplete "
+              f"(do not treat as 'already clean')")
+        for tu_, msg in list(missing.items())[:10]:
+            print(f"    {norm(tu_)}: {msg}")
+        if len(missing) > 10:
+            print(f"    ... {len(missing) - 10} more TUs")
+    # 逐项对账：选定的每一个 TU 恰好落进六格之一，六格相加必须等于 total。`unaccounted` 非零
     # 只可能来自「清单里的 TU 没进 verdicts」（脚本自身出错），故它是一条自检而非统计。
     verdict_counts = Counter(verdicts.values())
     accounted = sum(verdict_counts.values())
     print(f"[lint] completeness: {total_tus} selected | {len(to_run)} analysed + "
           f"{len(cached_out)} replayed | ok {verdict_counts['ok']} | broken {verdict_counts['broken']} | "
           f"crashed {verdict_counts['crashed']} | timed out {verdict_counts['timeout']} | "
-          f"spawn-failed {verdict_counts['error']} | unaccounted {total_tus - accounted}")
+          f"spawn-failed {verdict_counts['error']} | missing {verdict_counts['missing']} | "
+          f"unaccounted {total_tus - accounted}")
 
     print("\n=== by area ===")
     for k, v in by_area.most_common():
@@ -890,6 +917,8 @@ def main() -> int:
             # 与 broken_tus 并列：退出码非零 / 崩溃原文、但没有任何前端诊断的 TU。两栏都非空
             # 也合法（同一遍里既有编译失败又有被杀），聚合脚本必须两栏都读。
             "crashed_tus": sorted([[f, m] for f, m in crashed.items()]),
+            # 与 crashed_tus 并列：没有完成记录的 TU（worker 异常 / 结果缺项），同样使覆盖面不完整。
+            "missing_tus": sorted([[f, m] for f, m in missing.items()]),
             "by_check": by_check.most_common(),
             "by_file": by_file.most_common(),
             # 每条 = [文件, 行, check, severity, 消息, 首发 TU]
@@ -903,8 +932,8 @@ def main() -> int:
         print("\n[lint] --fix applied; not failing the build (review the diff).")
         return 0
     # 没有结论的 TU 即便本轮 0 告警也必须红灯：绿灯的含义是「这些 TU 干净」，不是「没跑到」。
-    # crashed 与 broken / timeout 同格——被杀 / OOM 同样让这一遍的覆盖面不完整。
-    if broken or timeouts or crashed:
+    # crashed / missing 与 broken / timeout 同格——被杀 / OOM / 缺记录同样让覆盖面不完整。
+    if broken or timeouts or crashed or missing:
         return 1
     return 1 if blocking else 0
 
