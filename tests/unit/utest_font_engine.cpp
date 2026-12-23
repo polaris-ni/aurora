@@ -806,7 +806,8 @@ AURORA_TEST_CASE(fixed_cell_advance_keeps_glyph_fallback_active) {
     AURORA_TEST_REQUIRE_GT(cell.cell_width_px, 0);
 
     // 链上族：注册一份比例字体（Noto Sans 测试资产）到私有名下，它覆盖 CJK 而等宽主族未必覆盖。
-    render::register_font_memory("utest-fb-mono-cjk-fallback", aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
+    render::register_font_memory("utest-fb-mono-cjk-fallback",
+                                 aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
 
     // 挑一个「链上族有、主族没有」的码点：先在该族量出宽度，再看主族量不到（宽度为 0
     // 或与格宽同值都不算「主族缺字」）。独立基准取自 measure_width，不依赖选面策略。

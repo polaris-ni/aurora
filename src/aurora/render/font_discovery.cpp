@@ -211,15 +211,15 @@ auto mono_preference_families() -> std::span<const char *const> {
 ///        `find_glyph` 的缺字回退语义自行命中，序列仅决定先看哪一族）。
 auto cjk_preference_families() -> std::span<const char *const> {
 #ifdef AURORA_PLATFORM_WINDOWS
-    static constexpr std::array FAMILIES{"Microsoft YaHei", "Microsoft YaHei UI", "SimSun", "MS Gothic",
-                                           "Malgun Gothic", "Yu Gothic UI"};
+    static constexpr std::array FAMILIES{"Microsoft YaHei", "Microsoft YaHei UI", "SimSun",
+                                         "MS Gothic",       "Malgun Gothic",      "Yu Gothic UI"};
 #elif defined(AURORA_PLATFORM_LINUX)
-    static constexpr std::array FAMILIES{"Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK TC",
-                                           "Noto Sans CJK KR", "WenQuanYi Micro Hei", "WenQuanYi Zen Hei",
-                                           "Droid Sans Fallback"};
+    static constexpr std::array FAMILIES{"Noto Sans CJK SC",   "Noto Sans CJK JP",    "Noto Sans CJK TC",
+                                         "Noto Sans CJK KR",   "WenQuanYi Micro Hei", "WenQuanYi Zen Hei",
+                                         "Droid Sans Fallback"};
 #elif defined(AURORA_PLATFORM_MACOS)
-    static constexpr std::array FAMILIES{"PingFang SC", "Hiragino Sans GB", "Songti SC", "Apple SD Gothic Neo",
-                                           "Aqua Kana", "Arial Unicode MS"};
+    static constexpr std::array FAMILIES{"PingFang SC",         "Hiragino Sans GB", "Songti SC",
+                                         "Apple SD Gothic Neo", "Aqua Kana",        "Arial Unicode MS"};
 #else
     static constexpr std::array<const char *, 0> FAMILIES{};
 #endif

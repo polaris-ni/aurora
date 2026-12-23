@@ -655,7 +655,7 @@ AURORA_TEST_CASE(composite_glyph_buffer_matches_direct_draw) {
     const Color color{100, 104, 118, 255};
     const std::uint8_t cov_bytes[] = {0, 128, 255, 64, 1, 200, 37, 90, 16, 255, 0, 130, 77, 33, 255, 5};
     const std::span<const std::uint8_t> cov(cov_bytes, static_cast<std::size_t>(k_width * k_height));
-    const auto cov_at = [k_width, cov](int x, int y) {
+    const auto cov_at = [cov](int x, int y) {
         return cov[(static_cast<std::size_t>(y) * static_cast<std::size_t>(k_width)) + static_cast<std::size_t>(x)];
     };
     Painter src;

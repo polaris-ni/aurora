@@ -96,8 +96,7 @@ auto set_default_font_file(const std::string &path) -> void;
 /// @param family 逻辑字体族名（同 `resolve_faces` 的键）。
 /// @param weight 请求字重 100..900（段内字重排序口径同 `resolve_faces`）。
 /// @return 族自身候选 FontFace 指针列表引用（内部缓存常驻，勿持久化裸指针跨 shutdown）。
-[[nodiscard]] auto resolve_family_faces(const std::string &family, int weight = 400)
-    -> const std::vector<FontFace *> &;
+[[nodiscard]] auto resolve_family_faces(const std::string &family, int weight = 400) -> const std::vector<FontFace *> &;
 
 /// @brief 按设计轴取值派生字面：返回与 `base` 等长、同序的候选面列表。
 ///

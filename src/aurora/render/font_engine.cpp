@@ -1050,9 +1050,9 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
             // （如 Segoe UI Bold）时，私有静态族的 700 请求会被跳过合成，而字形其实从
             // 低字重主面取得。真粗体面（weight>=600）上的字形不再叠加轮廓加粗。
             const bool glyph_bold = (ctx.embolden_strength > 0) && (sg.face->weight < 600);
-            std::uint64_t key = make_key(static_cast<std::uint32_t>(sg.face->id), static_cast<std::uint32_t>(sg.gi),
-                                         static_cast<std::uint32_t>(ctx.px), static_cast<std::uint8_t>(mode),
-                                         opts.italic, glyph_bold);
+            std::uint64_t key =
+                make_key(static_cast<std::uint32_t>(sg.face->id), static_cast<std::uint32_t>(sg.gi),
+                         static_cast<std::uint32_t>(ctx.px), static_cast<std::uint8_t>(mode), opts.italic, glyph_bold);
             // 直通缓存优先：键比较命中即跳过图集哈希查找（命中时仍按 `find` 语义提升 LRU）。
             void *record = nullptr;
             const GlyphAtlas::Entry *e = glyph_probe_lookup(key);
@@ -1130,8 +1130,7 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                                                                          : entry_width;
                     ne.rows = entry_rows;
                     ne.pitch = entry_pitch;
-                    ne.advance =
-                        (static_cast<float>(entry_advance) / 64.0F) + (glyph_bold ? ctx.embolden_px : 0.0F);
+                    ne.advance = (static_cast<float>(entry_advance) / 64.0F) + (glyph_bold ? ctx.embolden_px : 0.0F);
                     if (!resampled.empty()) {
                         // CBDT 重采样：紧凑行距缓冲整体移交。
                         ne.buf = std::move(resampled);

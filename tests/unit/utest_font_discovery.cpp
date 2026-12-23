@@ -293,8 +293,7 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
         const auto &faces = render::resolve_faces(info.family, 400);
         const auto &defaults = default_chain_faces();
         for (const auto *fc : faces) {
-            if ((fc != nullptr) && (fc->weight >= 600) &&
-                std::ranges::find(defaults, fc) == defaults.end()) {
+            if ((fc != nullptr) && (fc->weight >= 600) && std::ranges::find(defaults, fc) == defaults.end()) {
                 bold_family = info.family;
                 bold_face = fc;
                 break;
