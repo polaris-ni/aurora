@@ -723,7 +723,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 - **按坐标派生独立字面，而不是在原 face 上设坐标**：`FT_Face` 的变轴坐标是**实例状态**，同一 face 被两处用不同取值必然互相覆盖；而字形图集与 shaping 缓存都以 `FontFace::id` 分键。故 `resolve_variable_faces(base, variations)` 为每组坐标各开一个同源 face（内存字体共享字节、文件字体按记录路径重开），**新 id** 使两张缓存自动分键——度量、绘制、命中三条路径一行都不用改。派生面按 `(基础面 id 序列 + 坐标摘要)` 缓存，随 `register_font_*` 与 `shutdown_font_discovery()` 一并释放：它们的 `FT_Face` 没有别的持有者，漏清就是每换一次轴泄漏一个 face。
 - **未指定的轴取字体默认值**（不是 0——0 对 `wght` 是越界值）；请求值越界**夹到该轴声明范围**；标签不在该字体上、或字体根本不是可变字体时**静默直通**（不派生、不改任何输出、不产生缓存条目）。这条直通路径是「同一份 UI 代码要能同时跑在可变与静态字体上」的实现处。
-- **`wght` 轴与 `Font::weight` 的关系**：派生面的 `weight` 记为轴取值，上层据此判「已有粗体面」而**不再叠合成粗体**——否则请求字重 700 的可变字体会被「真实字重 + 合成加粗」双重加粗。`Font::weight` 本身仍走既有的「按字重选文件 + 缺粗体时 `FT_Outline_Embolden` 合成」路径，故不给 `variations` 时渲染输出逐位不变（两个内置字体都是静态字体，默认路径零影响）。
+- **`wght` 轴与 `Font::weight` 的关系**：派生面的 `weight` 记为轴取值，上层据此判「已有粗体面」而**不再叠合成粗体**——否则请求字重 700 的可变字体会被「真实字重 + 合成加粗」双重加粗。`Font::weight` 本身走「按字重选面 + 低字重面上 `FT_Outline_Embolden` 合成」路径，且**按实际选面字重逐字形裁决**：某个字形从真粗体面（`weight >= 600`）取得时不叠合成粗体，从低字重面取得时才合成——默认链尾段的平台真粗体面（如 Segoe UI Bold）因此不会让私有静态族的 700 请求误判「已有粗体面」而漏合成。
 - **`Font` 的相等比较含变轴**：漏掉它会让两段只有轴取值不同的文本共用同一份 shaping 结果。行高与 ascent 也与绘制走同一条选面入口（`resolve_faces_for`）——可变字体的字面框随轴变化，度量若只按族 / 字重取面就会与实绘的轴取值错开。
 
 **彩色字形（COLR v0/v1 与 CBDT/CBLC）**：判定统一为「以 `FT_LOAD_COLOR` 加载并渲染后，`bitmap.pixel_mode == BGRA`」——不逐表识别 COLR / CBDT / SVG，FreeType 已经把这几种彩色载体归一到同一个输出形状，逐表分支只会多出一组要维护的格式名。普通字形在该标志下行为不变（标志只是**允许**彩色输出）。
@@ -734,35 +734,35 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 - **混合**：FreeType 的彩色位图是**预乘** BGRA（实测所有通道恒 ≤ alpha）。绘制时反预乘出源色，再交给与文本同一个 sRGB 内核——`lerp(dst, src, a)` 在线性空间里正是预乘源的 `dst·(1-a) + src_premult`。逐像素调用（而非覆盖度路径的整块批量）是因为每个像素的源色都不同，整块只共享位置与裁剪。
 - **GPU 后端（GL / wgpu）已兑现**：两个后端均承载两种图集页——灰度页仍为 R8 单通道（覆盖度 × 文字色，走 `Text` 管线），彩色页为 RGBA8（走 `TextColor` 管线）。彩色字形沿用软件同语义「用字形自身颜色」：片元忽略顶点色 rgb、仅取 `v_color.a` 承接全局 / 图层 alpha 并同乘裁剪 coverage，输出预乘色走 PMA 混合（`ONE / ONE_MINUS_SRC_ALPHA`）。上传零重排：`FontEngine` 产出的预乘 BGRA 字节原样写入 RGBA8 页，片元以 `.bgra` swizzle 还原 RGBA（不依赖 `GL_BGRA` 外部格式，WebGL2 可用）；未命中上传一次、命中零拷贝。两页池独立互不挤占：灰度池维持 8 页上限；彩色池以**总字节预算 16 MB** 封顶（1024² 常规页 4 MB、2048² 超大专用页 16 MB），放入新页若超预算即按 LRU 淘汰最旧彩色页直到回到预算内（不淘汰刚放入的页；2048² 页恰为 16 MB ⇒ 独占预算）。跨池或彩色 / 灰度切换按管线断批；同彩色管线换文字色合批且像素不变。彩色条目 `pitch != width * 4` 时生产路径放弃该字形、pen 照常推进（不崩溃、不越界读；断言只存在于测试 / fake 桩）。**已知边界（不视为缺陷）**：> 2048² 的彩色字形在 GPU 侧页内放不下、放弃不画（与灰度超大字形同契约），而软件直绘无页限制可画；色彩空间上软件在 sRGB 解码后的线性空间混合，GPU 文本管线在半透明边缘直接在帧缓冲空间混合，存在可预期残差，验收以语义不变量（真实色相、文字色不改变像素、alpha / 裁剪按比例生效）与容差为据，不与软件逐位比对。其余后端按实现降级为 A8 剪影（降级逻辑保留，未来后端仍可只报 A8）。
 
-**字体族枚举（`render::list_font_families(monospace_only = false)` → `vector<FontFamilyInfo>`，见 `render/font_discovery.h`）**：供「字体族下拉」这类 UI 直接消费。此前的公共面**只**有按名解析（`resolve_faces(family, weight)`）——每一条都要求调用方**先知道族名**，而系统字体目录的扫描根本没有族名产出（既有 `register_system_fallbacks()` 只是固定候选文件清单，且经 `add_default_face()` 只挂进 `""` / `"sans-serif"` 两个键，不产生族名），于是消费方只能自己复制一套目录扫描或手写族名表，两者都会与框架的 `resolve_faces` 口径漂移。
+**字体族枚举（`render::list_font_families(monospace_only = false)` → `vector<FontFamilyInfo>`，见 `render/font_discovery.h`）**：供「字体族下拉」这类 UI 直接消费。枚举与解析共用**同一个目录扫描 catalog**（族名 → 文件路径）：没有这层 catalog，系统字体目录的扫描就没有族名产出，消费方只能自己复制一套目录扫描或手写族名表，两者都会与框架的 `resolve_faces` 口径漂移。
 
 - **同源保证（核心不变量）**：返回的每个 `family` 都保证 `resolve_faces(family, weight)` 能解析出**属于该族**的面，而不是悄悄落到默认链——枚举出来的名字点下去解析不到 face 比不枚举更糟。实现上系统字体目录只建「族名 → 文件路径」的 catalog（不预开上百个 `FT_Face`），`resolve_faces` 未命中时按 catalog **懒加载**该族。**注意**：判这条不变量不能用「`resolve_faces` 非空」——它对任何未命中族都会 emit 默认链，因而**恒非空**，是一条空转判据；须与「必然落到纯默认链的哨兵族」做序列对拍（`utest_font_discovery` 已按此实现）。
 - **等宽判定以度量为准**：取该族一个面，同像素尺寸下比较 `'i'` / `'W'` / `'0'` 的 advance 是否全等。既有族名特判（`monospace` / `mono`）**降级为补充命中**，只在度量不可得时生效——故「名字像等宽但度量非等宽」的族判 `false`。
 - **三平台同口径**：目录扫描 + `FT_Face::family_name`（Windows `C:\Windows\Fonts` 递归；Linux `/usr/share/fonts` 等；macOS `/System/Library/Fonts` 等）。**不引入 fontconfig**：它给出的族名与 `FT_Face::family_name` 不同源，反而会让三平台口径对不齐。返回的**集合**允许因平台所装字体而异，但排序、去重、等宽判定、与 `resolve_faces` 的同源性四处逐平台一致。
 
-**按族缺字回退链（`resolve_faces(family, weight, span<const std::string> fallback_families)` 重载 + `TextLayoutOpts::font_fallback_chain`）**：全局默认链是**进程级固定序列**——`add_default_face()` 只往 `""` / `"sans-serif"` 两个键挂面且**不产生族名**，故调用方既看不到全局链里有哪些族，也无法改变其顺序或插入族名。于是「本族缺字时先看哪一族」此前没有任何表达入口：等宽 + CJK 缺字回退这类需求（默认回退至系统等宽 CJK 字体、**回退链顺序可配**）无法落地。本重载即该入口。
+**按族缺字回退链（`resolve_faces(family, weight, span<const std::string> fallback_families)` 重载 + `TextLayoutOpts::font_fallback_chain`）**：全局默认链是**进程级固定序列**（用户显式注册的默认键 → sans-serif 平台偏好族 → CJK 覆盖族，见下文「默认字体」）——调用方既看不到它的展开结果，也无法改变其顺序或插入族名。于是「本族缺字时先看哪一族」在这条按族回退链之前没有表达入口：等宽 + CJK 缺字回退这类需求（默认回退至系统等宽 CJK 字体、**回退链顺序可配**）需要它。本重载即该入口。
 
-- **顺序即语义，框架不重排**：链上族按给定顺序依次追加到「本族自身的面」之后，全局默认链仍只作**尾部回落**。字重排序只作用于**单个族自身**（精确匹配字重的面排该族首位、其余按字重距离升序，与无链时同口径），**不跨族重排**——否则「A 族优先于 B 族」的声明会被打乱。这条与无链路径的差别是实质性的：无链时主族与全局链合并后做**一次**全局 weight 排序，有链时改为分段（每族一段、段内排序、段间保序）。
+- **顺序即语义，框架不重排**：链上族按给定顺序依次追加到「本族自身的面」之后，全局默认链仍只作**尾部回落**。两条路径（无链 / 有链）同为**分段发射**（每族一段、段内按字重稳定排序、段间严格保序）——无链路径的段序是「主族 → generic 表 → 用户默认键 → sans 表 → CJK 表」，有链路径在主族与用户默认键之间插入声明的链族。分段让「A 族优先于 B 族」的声明不被跨族字重重排打乱；`resolve_family_faces(family, weight)`（**族自身面**，不含默认链尾段）与 `font_variation_axes` 同口径，避免静态族的轴查询被链尾可变面污染。
 - **链上族名与 `list_font_families()` 同源**：链上任一族名都经与族名枚举**同一条**懒加载路径解析（目录 catalog → `materialize_catalog_family`），故取自枚举结果的族名必定解析得到属于该族的面；**解析不到的族跳过**（含伪族名 `""` / `"sans-serif"` / `"default` —— 它们是默认链的键而非族名，链上出现它们等于把尾部回落提前），不阻断后续链段，最终仍由全局链兜底。
 - **不指定即零影响**：链长为 0 时本重载与无链重载**共用同一条代码路径与同一份缓存条目**（缓存键此时恰为 `family#weight`、不带任何链编码），输出逐字节一致。有链时缓存键追加 U+001F 分隔的链编码，不同链互不污染。
 - **承载形态是定长数组 + 长度**（`font_fallback_chain` + `font_fallback_chain_size`，容量 `AURORA_TEXT_FALLBACK_CHAIN_MAX = 8`），不是 `vector` / `shared_ptr`：后两者会让 `TextLayoutOpts` 失去字面类型，本仓既有 12 处 `constexpr TextLayoutOpts` 全部编译失败。超出容量的项**丢弃并保留前 N 项**（顺序语义不变），不静默扩容。
-- **稳定序**：按 `family` 升序、去重（下拉数据源要求，不让 UI 侧自己排序）。伪族名 `""` / `"sans-serif"` / `"default"` 是默认链的键而非族名，**不**出现在结果里（三者指向同一个 Noto Sans 面，列出来只会让下拉出现三个等价项，其中一个还是空串）。
-- **缓存与失效**：目录扫描首次调用时建立，随 `shutdown_font_discovery()` 自然失效；调用方**无需**手动刷新。未初始化时返回仅含内置族 / 已注册族的集合，不崩溃。
-- **内置等宽族**：框架此前没有任何内置等宽族（内置族只有非等宽的 Noto Sans），故内置 **Cascadia Code**（SIL OFL 1.1，见 `THIRD_PARTY_LICENSES.md`）并注册到族名 `"Cascadia Code"`——只注册到自己的名下、**不挂默认链**，既有默认链行为不变。
+- **稳定序**：按 `family` 升序、去重（下拉数据源要求，不让 UI 侧自己排序）。伪族名 `""` / `"sans-serif"` / `"default"` 是默认链的键而非族名，**不**出现在结果里（列出来只会让下拉出现三个等价项，其中一个还是空串）。
+- **缓存与失效**：目录扫描首次调用时建立，随 `shutdown_font_discovery()` 自然失效；调用方**无需**手动刷新。未初始化时返回仅含已注册族与系统目录族的集合，不崩溃。
+- **测试资产族**：框架不内置任何等宽族——`tests/fixtures/fonts/` 随仓分发 **Cascadia Code**（SIL OFL 1.1，见 `THIRD_PARTY_LICENSES.md`）与 Noto Sans（OFL）两份测试字体，测试 runner 启动时经 `set_default_font_file` / `register_font_file` 注册（Cascadia 只挂自己的族名、**不挂默认链**）。生产二进制零字体字节，需要等宽的调用方按族名显式选择或注册自己的字体。
 
 **度量与绘制**：`measure_width` / `measure_height` / `measure_ascent` / `draw_text`。
 
 **选中原语**：`caret_x(text, idx, font)` / `hit_test_char(text, x, font)` / `hit_test_char_inclusive`（以码点为索引，UTF-8 安全）。
 
-**默认字体**是内置 Noto Sans（OFL），引擎首次使用时自动注册为 `""` / `"sans-serif"` / `"Noto Sans"` / `"default"`，含 Headless，保证跨机文本渲染逐位确定。缺字按候选 `FT_Face` 链回退（含系统 CJK 字体）避免豆腐块；无任何可用字体文件时回退内置 `BitmapFont` 保底。
+**默认字体**（库零内置）来自**统一跨平台字体发现**：目录扫描 catalog（`list_font_families()` 的同一事实来源）按平台**偏好族名表**展开。解析顺序（`resolve_faces` 的默认链兜底段）：用户显式注册的默认键（`""` / `"sans-serif"` / `"default"`，经 `set_default_font` / `register_font_*` 写入）→ sans-serif 偏好族（Windows `Segoe UI / Segoe UI Variable / Arial / Tahoma`；Linux `Noto Sans / DejaVu Sans / Liberation Sans / FreeSans`；macOS `Helvetica Neue / Helvetica / Arial`）→ CJK 覆盖族（Windows `Microsoft YaHei` 等；Linux `Noto Sans CJK` 系、文泉驿；macOS `PingFang SC` 等）。表条目经 catalog 懒物化（与枚举同源），未安装的族跳过；`serif` / `monospace` 两族各走自己的偏好表。缺字按候选 `FT_Face` 链回退避免豆腐块；无任何可用字体（如 WASM 无字体可扫）时回退内置 `BitmapFont` 保底。
 
-**系统保底链的平台清单**（`register_system_fallbacks()`，库内部、经 `add_default_face()` 追加在内置 Noto Sans **之后**，故纯拉丁度量逐位不变、只补齐此前无面可落的 CJK 请求）：Windows 8 个文件名（msyh / simsun / MSGOTHIC 等）、Linux 10 个路径、**macOS 9 个路径**（`Helvetica.ttc` / `LucidaGrande.ttc` / `Supplemental/Songti.ttc` / `Hiragino Sans GB.ttc` / `PingFang.ttc` / `AquaKana.ttc` / `AppleSDGothicNeo.ttc` / 两处 `Arial Unicode`）——清单形态三平台一致（显式候选、不存在者跳过），不引 CoreText、不依赖发现层成败。本批实测（macOS 26.7.2 虚拟机）：除 `PingFang.ttc` 缺席外均在位，默认链首仍是 Noto Sans，`中` / `あ` 经全链 `FT_Get_Char_Index` 取得真实字形索引；该条由 `tests/unit/utest_font_discovery.cpp` 的平台门控用例钉住（非 Apple 构建记 SKIP，本机无 CJK 字体文件时也如实 SKIP 而非假绿）。
+**平台偏好表是数据不是机制**：三平台共用同一套「generic 族名 → 偏好族序列」解析（表驱动、目录 catalog 唯一事实来源），仅表内容随平台不同；表条目以 `FT_Face::family_name` 口径命名，Windows 条目以实测定名，其余平台按发行版惯例列出、由 CI 与真机补证（不存在即跳过，无害）。固定候选**文件清单**的旧形态已移除——清单外的已装字体（新发行版、新装的 CJK 族）随目录扫描自动纳入，不再需要改库补清单。
 
-**主题风格档带来的族名偏好**（口径详见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）：四套平台风格在标定字阶时整组替换 `Font::family`——Windows 档 `Segoe UI Variable Text`、macOS 档 `SF Pro Text`、GNOME 档 `Adwaita Sans`、KDE 档 `Noto Sans`；Material 档不动族名，十五档保持默认键 `sans-serif`。**族名是偏好而非保证**：`resolve_faces` 先在注册表命中（内置 Noto Sans 的四个键即在此层），未命中才按系统字体目录懒加载该族，仍解析不到则落默认链，**全程不报错**。
+**主题风格档带来的族名偏好**（口径详见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）：四套平台风格在标定字阶时整组替换 `Font::family`——Windows 档 `Segoe UI Variable Text`、macOS 档 `SF Pro Text`、GNOME 档 `Adwaita Sans`、KDE 档 `Noto Sans`；Material 档不动族名，十五档保持默认键 `sans-serif`。**族名是偏好而非保证**：`resolve_faces` 先在注册表命中（用户 `register_font_*` 写入的键，包括测试框架注册的族），未命中才按系统字体目录懒加载该族，仍解析不到则落默认链，**全程不报错**。
 
-对 §10.1 的确定性渲染需求（SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001）的影响分两面。**无头 / CI / 未装该系统字体的机器**上四档的族名一律解析到同一份内置 Noto Sans，字面与度量逐位不变——风格档换的是取值表，不是字形来源，golden 基线因此与风格轴正交（字号仍随档变，但那是同一字面下的确定缩放）。**真机装了该系统字体**时，文本度量随平台所装字体而异，这是「观感跟随平台」的预期结果而非漂移；两机的字体确定性差值属仍在测项，不作为本节的既成承诺。
+对 §10.1 的确定性渲染需求（SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001）的影响分两面。**测试进程**上框架把仓库随发的 Noto Sans 测试资产注册进默认链首（`tests/fixtures/fonts/`，与 golden 基线生成时的字形逐字节同源），无头 / CI / 任何机器的字面与度量逐位一致——风格档换的是取值表，不是字形来源，golden 基线因此与风格轴正交（字号仍随档变，但那是同一字面下的确定缩放）。**真机生产**上默认链首随平台偏好表落到系统 UI 字体（Windows 即 Segoe UI），文本度量随平台所装字体而异，这是「观感跟随平台」的预期结果而非漂移；两机的字体确定性差值属仍在测项，不作为本节的既成承诺。
 
-由这两面得出一条测试纪律：**做绝对宽度或像素断言的用例，须先钉 Material 档**（`Theme::from_style(ThemeStyle::Material, …)` / `set_theme_style(Material)`），或经 `register_font` 注入同一份 TTF 把字面锁死——与 [`07-environment-modifier.md`](07-environment-modifier.md) §5.2 的既有测试约定同源，否则同一份用例在 Windows 构建与 Linux 构建上判据漂移。KDE 档恰好把族名写成 `Noto Sans`，而注册表命中优先于目录懒加载，故它恒取内置面，**不**随系统所装 Noto Sans 的版本变化——这不是巧合，是「内置键先命中」这条解析顺序的直接推论。
+由这两面得出一条测试纪律：**做绝对宽度或像素断言的用例，须先钉 Material 档**（`Theme::from_style(ThemeStyle::Material, …)` / `set_theme_style(Material)`）——框架注册的测试字体已把默认链首锁死；需要自定义字面的用例再经 `register_font` 注入同一份 TTF。与 [`07-environment-modifier.md`](07-environment-modifier.md) §5.2 的既有测试约定同源，否则同一份用例在 Windows 构建与 Linux 构建上判据漂移。KDE 档恰好把族名写成 `Noto Sans`，而注册表命中优先于目录懒加载，测试进程里它恒取框架注册的测试资产面，**不**随系统所装 Noto Sans 的版本变化——这不是巧合，是「注册键先命中」这条解析顺序的直接推论。
 
 **抗锯齿**：`enum class TextAAMode { Supersample, ClearType }` 加进程级 `set_text_aa_mode(mode)` / `text_aa_mode()`，默认 `Supersample`。`Supersample` 用 `FT_RENDER_MODE_NORMAL` 输出 A8 灰度覆盖度，与背景无关；`ClearType` 用 `FT_RENDER_MODE_LCD` 输出 3× 水平 RGB 子像素覆盖度，经 `Painter::blend_subpixel` 逐通道合成，**仅当文本不透明时启用**，半透明或字体不可用时自动回退 `Supersample`。
 
@@ -776,7 +776,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 **等宽整格度量（`monospace_cell(f, scale)` → `render::CellMetrics`）**：按列排版的消费方（终端网格、表格单元格）需要整像素单格尺寸来同时定列位与判换行，而 `measure_*` 给的是浮点自然度量，逐格各自取整会让列位随列号漂移。`CellMetrics{cell_width_px, cell_height_px, ascent_px}` 三值均为**物理像素整数**，口径：宽取参考字形集 `{'0', U+2500}` 在绘制同源像素尺寸（`lround(px_measure × scale)`）下整像素 hinted advance 的最大值——含 U+2500 是因为制表符在部分字体里比 ASCII 数字宽，只量 `'0'` 会让相邻边框压字；不放宽到全字形集是避免把网格画稀（`utest_font_engine.cpp` 以 `display_width` 反查上界，钉住「≥ 两者最大且 ≤ 最大 + 1」）。高与基线与绘制侧同源（`floor(line_height_px + 0.5)` / `floor(ascender_px + 0.5)`，即首行 pen 的 snap 口径），故按本度量排的多行文本与 `draw_text` 的行推进共用同一行盒；`cell_width_px` 恒 ≥ 1，`scale <= 0` 按 1 处理，无可用字体面时回退 `BitmapFont` 整格口径。**合成粗体的 embolden 量不计入格宽**（绘制期膨胀允许字形溢出半格，但不推挤邻格）。列起点与换行一律由消费方按本度量自行计算。
 
-**固定格推进档位（`TextLayoutOpts::fixed_cell_advance_px`，`optional<float>`，nullopt = 不启用）**：字形落笔与推进的默认算式是 `dx0 = floor(pen_x + x_off) + left` / `pen_x += x_adv`，而 `x_adv` 取 HarfBuzz 给出的**该 face 自己**的物理 px advance——于是回退面的双宽字形（实测 Cascadia Code 14pt 单格 11px、汉字 19px）会把同一 run 内其后的字形整体挪位并**逐字累积**。开启本档位后推进量改由调用方给定（每字形一律 `fixed_cell_advance_px` px），**只改推进量、不改选面逻辑**：缺字照旧走回退链落到 CJK 面，档位与选面解耦。
+**固定格推进档位（`TextLayoutOpts::fixed_cell_advance_px`，`optional<float>`，nullopt = 不启用）**：字形落笔与推进的默认算式是 `dx0 = floor(pen_x + x_off) + left` / `pen_x += x_adv`，而 `x_adv` 取 HarfBuzz 给出的**该 face 自己**的物理 px advance——于是回退面的双宽字形（实测等宽字体 14pt 单格 11px、汉字 19px）会把同一 run 内其后的字形整体挪位并**逐字累积**。开启本档位后推进量改由调用方给定（每字形一律 `fixed_cell_advance_px` px），**只改推进量、不改选面逻辑**：缺字照旧走回退链落到 CJK 面，档位与选面解耦。
 
 三条口径：
 
@@ -810,7 +810,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 **Shape 缓存**：`shape_line(line, faces, px, opts)` 是全库唯一 shaping 入口，其外包一层进程级 LRU 缓存，键为 `{line, px, opts, faces_key, chain_key}`，双上限 **4096 条 / 8 MiB**，命中即复用已 shape 的 `ShapedLine::glyphs` 并跳过 `hb_shape`，结果与重算逐位一致。命中路径**零堆分配**：查找用只借用行视图与 opts 的透明探针，不为构造 owning 键拷贝整行文本；返回值是缓存条目内字形数组的 `std::span<const ShapedGlyph>` 而非整份副本。该视图的有效期到对应条目被淘汰为止——刚命中的条目已被提到 MRU，淘汰只从 LRU 尾部取，故「取出即消费」的调用形态安全；调用方**不得**跨行或跨帧长期持有（长循环里早先取出的条目可能被后续插入挤掉）。行切分改为逐行回调（每行以指向调用方文本的 `std::string_view` 交出），不再逐字符建串、也不再为行集合建一次 `std::vector`，故绘制/度量/光标/命中四条路径的单行文本调用都不再产生字符串拷贝与行集合分配。公共 API：`FontEngine::shape_cache_stats()`（返回 `ShapeCacheStats{hits, misses, entries, bytes}`）与 `FontEngine::shape_cache_clear()`；二者**不受 `AURORA_ENABLE_PROFILING` 门控，任何构建下均可读**。字体注入接口内部自动清空 shape 缓存，避免字体集合变更后复用旧字形索引。
 
-> **Headless 行为**：字体加载**不按后端分支**——`render/font_discovery` 无条件注册内置 Noto Sans（见上文「默认字体」），`HeadlessSurface` 下走同一 FreeType 栅格化路径，`draw_text` 实际写入内存帧缓冲。这正是上文「含 Headless 逐位确定」与 §10.1 像素级 golden 回归成立的前提，涉及真实字形绘制的问题在无头下同样可复现。
+> **Headless 行为**：字体加载**不按后端分支**——`render/font_discovery` 对 Headless 走与桌面同一套统一发现（系统字体目录 catalog + 平台偏好族表），HeadlessSurface 下同一 FreeType 栅格化路径，`draw_text` 实际写入内存帧缓冲。测试进程的确定性由框架注册的 Noto Sans 测试资产保证（见上文「默认字体」与「主题风格档」两面段），这也是 §10.1 像素级 golden 回归成立的前提，涉及真实字形绘制的问题在无头下同样可复现。
 
 **图标绘制通道（`icon::paint_icon_data`）**：`Icon` / `IconButton` 与需要图标前导内容的控件（`Chip` 头像槽）共用同一绘制入口（`icon/icon.h`）。字形变体按 `{族名, 码位}` 构造 `Font`、UTF-8 编码码位后走 `draw_text`，盒内垂直居中（行盒顶对齐 + 光学中心垂直补偿参数化）；SVG 变体**矢量直绘**：`icon::SvgIconCache` 按 FNV-1a 内容摘要为键 LRU 缓存 `detail::parse_svg_shapes` 的解析产物 `SvgShapeDoc`（viewBox + 用户坐标形状表，字节上限 4 MB 独立于 `ImageCache` 的 64 MB 预算——后者以路径字符串为键、经 `Image::load` 解码，承载不了内容寻址维度，故独立建缓存而不合并），绘制时把 viewBox 映射到目标盒后逐形状调 `Painter` 图元（rect → `fill_rounded_rect` / `fill_rect`，ellipse → `fill_ellipse`，polygon / 展平 path → `fill_polygon`，描边走 `stroke_polyline` / `stroke_ellipse` / `draw_rounded_border`，描边宽度随映射同比缩放）。几何在设备空间解析，**不经位图重采样**——DPR 缩放与小数落点由图元抗锯齿表达，着色（白色直通原色，非白按通道乘法）作用于形状颜色而非像素，尺寸 / 着色 / DPR 与解析缓存彻底解耦。白名单拒绝内嵌位图 / 外部对象 / 滤镜 / 脚本 / 样式表等内置解析器不实现的特性（`icon-svg-unsupported`）；解析失败不绘制、不崩溃、不产缓存条目。`Image::load` / `Image::load_svg` 的 SVG **光栅化**路径（图像资产解码语义）保持独立，不经本通道。
 

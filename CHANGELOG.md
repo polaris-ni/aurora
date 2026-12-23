@@ -22,10 +22,16 @@ freeze: minor-versions-are-additive
 
 ## [Unreleased]
 
+### Breaking
+
+- **库不再内置任何字体**：删除公共头 `aurora/render/noto_font_data.h` 与 `render::noto_sans_ttf()`，库内内置的 Noto Sans（~431 KB）与 Cascadia Code（~379 KB）字节数组一并移除——静态链入 aurora 的二进制体积随之减少约 800 KB。默认字体语义同步变更：默认链首不再恒为内置 Noto Sans，改由**统一跨平台字体发现**按平台偏好族表解析（Windows 桌面即 Segoe UI 系、CJK 落微软雅黑等覆盖族，详见 `specification/03-layout-render.md` §8.2「默认字体」）；`resolve_faces("Cascadia Code")` 在未注册该族名的环境下不再解析出内置面。WASM 等无文件系统可扫的平台默认链为空，文本回退内置 `BitmapFont`。测试与 golden 的确定性不受影响：测试框架把仓库随发的 `tests/fixtures/fonts/` 两份 OFL 字体注册进默认链首，与被删内置字节逐位等价，全部既有 golden 不重生成逐位通过。
+
 ### Added
 
 - **`Painter::fill_polygon(const std::vector<Point>&, Color)`**：抗锯齿简单多边形填充公共图元（偶奇规则，凸 / 凹皆可；扫描线 + 逐行 8 子扫描线、行内解析覆盖，写口走 `set_pixel` 故吃裁剪栈与 `global_alpha`）。点数 < 3 或全透明色为无操作；DisplayList 录制为 `CmdKind::PolygonFill`（点集经 point pool 引用），`SoftwareRhi` 逐条转发，GL / wgpu 后端按耳切三角化首版降级（结构正确优先，与 `Polyline` 的 GPU 降级先例同口径）。
 - **`SvgShape` / `SvgShapeDoc` 与 `detail::parse_svg_shapes`**（`aurora/core/image.h`）：内置 SVG 子集解析产物公共描述符（viewBox + 用户坐标形状表：rect / ellipse / line / polygon 四形态，各带 fill / stroke / stroke_width）与解析入口（白名单校验 + path 展平，形状数 ≤ 4096）；`load_image_svg` 改为复用同一解析段，光栅化逐字节行为不变。
+- **统一跨平台字体发现（`render/font_discovery` 重构）**：系统字体目录扫描 catalog 成为默认链与 generic 族解析的唯一事实来源，替代原先「内置 Noto + 各平台硬编码候选文件清单 + serif/monospace 两处写死特判」的三套并存机制。`sans-serif` / `serif` / `monospace`（含 `mono`）按平台偏好族名表展开（表驱动、三平台同机制仅数据不同，表条目经与 `list_font_families()` 同一条 catalog 懒物化路径解析、未安装即跳过）；默认链兜底段 = 用户显式注册的默认键（`set_default_font` / `register_font_*`）→ sans-serif 偏好族 → CJK 覆盖族，`Font::weight` 请求在段内精确匹配。目录外的已装字体（新发行版、新装 CJK 族）随扫描自动纳入，不再需要改库补清单。新增公共查询 `render::resolve_family_faces(family, weight)`：返回**族自身**候选面（不含默认链兜底尾段），供 `font_variation_axes` 等静态属性查询避免被默认链尾段的可变字体污染；`resolve_faces` 两条路径（无链 / 有链）统一为分段发射（段内字重排序、段间保序），并修正此前链式路径「排序只作用于 owned 缓存、返回的裸指针序列未同步」的缺陷。
+- **测试资产字体（tests/fixtures/fonts/）**：随仓分发 Noto Sans Regular 与 Cascadia Code Regular 两份 OFL 字体及许可文本，测试 runner 启动时自动注册为确定性默认链首（幂等且自愈——字体子系统被用例 shutdown 后重入即恢复），供 golden 与度量类用例跨机逐位对拍；库本体零字体字节。
 
 ### Changed
 
@@ -43,6 +49,10 @@ freeze: minor-versions-are-additive
 
 - **滚动离屏缓冲内文字边缘发黑：字形混合与像素合成按目标 alpha 分支**：`Scroll` 等离屏缓冲把内容录进透明缓冲再 straight-over 贴回视口，字形混合（`blend_subpixel` / `blend_subpixel_block` / `blend_color_block`）与 `composite_pixels` 原先一律按「不透明底混合 + 写 A=255」落墨——缓冲内字形边缘像素与清零黑底相乘变暗并落成不透明，滚入视口的文字出现断续黑描边（灰色文字边缘实测低至 (2,2,2)，字色 (100,104,118)），视口外文字不受影响。现按目标像素 alpha 分支：dst A == 0 时写直 alpha 结果（RGB=源色原值、A=量化覆盖度；LCD 取三通道均值），零覆盖不落墨；dst A == 255（主画布 `begin_frame` 恒铺不透明底色）维持既有口径逐位不变，不透明底上的像素基线不变。透明基底上的字形边缘像素表示由「黑底预暗」改为「原色 + 覆盖度」，受影响的 5 张 golden（`golden_basic_column` 与四张 chart）已同批再生成，变化像素逐像素核验均为字形边缘的 alpha 通道改写。判据：`utest_painter` 透明目标三用例、`utest_scroll.scroll_buffer_glyph_blends_match_direct_render`；口径回写 `specification/03-layout-render.md` §8.1 与 `ARCHITECTURE.md` 渲染不变量清单。
 - **半透明目标上的直 alpha 语义补完（`set_pixel` / `fill_rect` / 字形 / 合成的 dst A∈(0,255) 分支）**：上轮只处理 dst A == 0；离屏缓冲里已有半透明内容（先落过半透明填充、阴影或前批字形）时，后续落墨仍按「不透明底混合 + 写 A=255」——既有半透明层被拍成不透明并引入黑底误差。现按目标像素 alpha 三分支：dst A == 0 写 (源色, 量化 alpha)；dst A ∈ (0,255) 按 straight-over 合成（A = cov + da·(1−cov)、RGB = (src·cov + dst·da·(1−cov)) / A，线性光；LCD 的 A 取三通道覆盖度均值、RGB 分子按各通道覆盖度，底层贡献逐通道精确）；dst A == 255 维持既有混合基线逐位不变（主画布恒走此分支，像素基线不变）。落点：`set_pixel` 快 / 圆角慢路径、`fill_rect` 快路径与圆角慢路径（全覆写区 / 退化行弦段按目标 alpha 分档整段写入，255 段沿用原混合内核位级不变）、`blend_subpixel` / `blend_subpixel_block` / `blend_color_block`、`composite_one_pixel` / `composite_pixels` 一般仿射内联分支，以及同族的 `fill_opaque_span` 半透明回退（`draw_line` / `stroke_polyline` / `fill_sector` / `stroke_arc` 核心段，避免同一笔画核心段压暗不透明、羽化带直色半透明的两种语义接缝）。同族口径一并修正：全透明源（a == 0 或量化后为 0）与零覆盖一律整像素不落墨（旧口径近恒等混合 + 写 A=255，透明缓冲内表现为黑底 stamping；主画布 A 恒 255，逐位不变）；`blend_glyph_on_transparent` 与圆角过渡带在量化 alpha 为 0 时整像素跳过（A==0 ⇔ RGB==0 不变量）。受影响 golden（四张 chart + `chart_sparkline` + `icon_gallery_light` / `icon_gallery_dark` + `material_effect_primitives`）已同批再生成并逐像素核验：图表与图标的变化像素全部满足「旧像素 = 新直色 × alpha 合成到黑底」的伽马关系（maxDelta ≤ 1）且 alpha 只降不升；material 的 64 个变化像素为边框 AA 带画在 backdrop 圆角弧带半透明像素上的 straight-over（逐阶段二分定位）。判据：`utest_painter` 半透明目标五用例、`utest_painter_primitives.polyline_applies_global_alpha` / `polyline_join_has_no_double_composite`（墨量改比 alpha 通道）、`utest_icon.icon_button_state_colors`（禁用态降透明落 alpha 通道）、`itest_dialog_visibility.visibility_flip_repaints_the_next_frame`（遮罩落墨计非零 alpha）；口径回写 `specification/03-layout-render.md` §8.1 与 `ARCHITECTURE.md` 渲染不变量清单。
+
+### Migration
+
+- **内置字体消费方**：原依赖内置 Noto Sans / Cascadia Code 的代码改为自行注册字体——文件路径经 `FontEngine::register_font(family, path)` / `set_default_font(path)`，内存字节经 `register_font_from_memory(family, bytes)`（或 asset 系统取用后注册）；把自有 TTF 注册到空族名（`""`）即可恢复「默认链首 = 指定字体」的确定性语义（WASM / 自包含场景推荐此形态）。此前把 `"Cascadia Code"` 当作「库保证存在的等宽族」的代码，改为显式注册等宽字体，或按 `list_font_families(monospace_only=true)` 从系统目录解析。默认观感变化的容忍方无需动作：桌面默认文本改为平台 UI 字体（Windows Segoe UI 系），CJK 覆盖族经默认链尾段自动回退。
 
 ## [1.0.0-alpha.12] - 2026-12-19
 

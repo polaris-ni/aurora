@@ -32,7 +32,7 @@ inline constexpr std::size_t AURORA_TEXT_FALLBACK_CHAIN_MAX = 8;
 // - `ClearType`：屏幕最佳——`FT_RENDER_MODE_LCD` 输出 3× 水平 RGB 子像素覆盖度，
 //   由 `Painter::blend_subpixel` 逐通道合成，得到真·子像素锐利文本（非灰度降级）。
 //   仅当文本不透明（`c.a == 255`）时使用，否则自动回退 `Supersample`。
-//   跨机一致（字体由引擎内置打包），不依赖系统 ClearType 调谐。
+//   跨机一致（测试进程的字体由框架随仓固定注册），不依赖系统 ClearType 调谐。
 
 /// @brief 文本布局附加选项：在「字体度量」之外影响测量与绘制的排版属性。
 ///
@@ -157,11 +157,12 @@ struct CellMetrics {
 /// 设计目标：widget/布局层只依赖本接口的抽象语义，不关心字形解码来源。
 ///
 /// 实现策略：以 FreeType 作为唯一字体内核（经 CMake FetchContent 编入静态库），
-/// 跨平台一致、确定性。内置 Noto Sans（OFL）作为全平台默认字体（引擎首次使用时自动
-/// 注册，含 Headless），确保跨机文本渲染逐位确定；缺字按候选 FT_Face 链回退（含系统
-/// CJK 字体），避免豆腐块。`set_default_font` / `register_font` / `register_font_from_memory`
-/// 可注入私有字体。无任何可用字体文件时回退到内置 `BitmapFont`（零依赖位图字体），
-/// 保证 headless 渲染始终可输出文本。
+/// 跨平台一致。库本体不内置任何字体：默认字体来自统一跨平台字体发现（系统字体目录
+/// 扫描 catalog + 平台偏好族表，Windows 桌面即 Segoe UI 系），缺字按候选 FT_Face 链
+/// 回退（含 CJK 覆盖族），避免豆腐块。`set_default_font` / `register_font` /
+/// `register_font_from_memory` 可注入私有字体（注册到空族名即钉住默认链首，测试与
+/// 自包含场景由此获得确定性）。无任何可用字体文件时回退到内置 `BitmapFont`（零依赖
+/// 位图字体），保证 headless 渲染始终可输出文本。
 ///
 /// 文本选中相关原语 `caret_x` / `hit_test_char` 以「码点」为索引单位（UTF-8 安全），
 /// 供 Text/TextInput 精确落光标与命中测试，无需 widget 自行计算布局。
@@ -191,8 +192,8 @@ class FontEngine {
     /// @param ttf_path 该族对应的字体文件路径。
     static auto register_font(const std::string &family, const std::string &ttf_path) -> void;
 
-    /// @brief 注册内存字体（family 为空表示默认 sans-serif）。用于打包内置/私有 TTF 字节，
-    ///        例如引擎内置的 Noto Sans 即经此注册，避免运行时依赖字体文件路径。
+    /// @brief 注册内存字体（family 为空表示默认 sans-serif）。用于打包私有 TTF 字节，
+    ///        避免运行时依赖字体文件路径（库本体不内置字体；测试框架的确定性字体即经此注册）。
     /// @param family 字体族名；空串落入默认 sans-serif 槽。
     /// @param ttf_bytes 完整 TTF 文件字节；注册后由引擎持有其生命周期。
     static auto register_font_from_memory(const std::string &family, const std::vector<std::uint8_t> &ttf_bytes)

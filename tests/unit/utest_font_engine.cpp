@@ -18,10 +18,10 @@
 #include "aurora/core/font.h"
 #include "aurora/render/font_discovery.h"
 #include "aurora/render/font_engine.h"
-#include "aurora/render/noto_font_data.h"
 #include "aurora/render/painter.h"
 #include "aurora/render/text_aa_mode.h"
 #include "framework/aurora_test.h"
+#include "framework/test_fonts.h"
 
 namespace aurora::test_cases::utest_font_engine {
 
@@ -271,9 +271,12 @@ AURORA_TEST_CASE(synthetic_bold_adds_ink_when_no_bold_face_registered) {
     // Font.weight 语义：请求 weight>=600 而字体族无 bold 面时，渲染层经 FT_Outline_Embolden
     // 合成粗体——粗体文本的落墨量必须显著高于 regular（此前 weight 被渲染层完全忽略，
     // 粗体与 regular 逐位相同，本用例守门该缺口不再回归）。
+    // 族钉在私有注册的静态测试资产上：默认链的平台偏好族（如 Segoe UI）自带真实粗体面，
+    // 请求 700 会选中真粗体而非合成，前提即不成立。
+    render::register_font_memory("utest-synth-bold", aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
     const std::string text = "Aurora bold";
-    const Font regular{.size_pt = 24.0F, .weight = 400};
-    const Font bold{.size_pt = 24.0F, .weight = 700};
+    const Font regular{.family = "utest-synth-bold", .size_pt = 24.0F, .weight = 400};
+    const Font bold{.family = "utest-synth-bold", .size_pt = 24.0F, .weight = 700};
 
     Painter p_reg;
     p_reg.begin(160, 40);
@@ -793,7 +796,7 @@ AURORA_TEST_CASE(fixed_cell_advance_keeps_glyph_fallback_active) {
     // 跨平台要害：**不能依赖「等宽族恰好没有某个字形」**。CI macOS 环境实测
     // `Cascadia Code` 解析出的面序列本身含汉字，该字形不落回退面，用例虽仍会绿
     // 却已不测任何东西（空转判据）。故这里改为**用回退链显式构造**缺字场景：
-    // 主族取内嵌等宽族，链上给一个注册到私有名下的比例字体族，再挑一个该比例族
+    // 主族取注册的等宽测试资产，链上给一个注册到私有名下的比例字体族，再挑一个该比例族
     // 有、主族没有的码点 —— 「选了链上的面」这件事由选面结果本身保证，不靠环境侥幸。
     //
     // 判据用**墨迹存在性 + 宽度口径**：开档后该码点必须落墨（回退面被选中），
@@ -802,9 +805,8 @@ AURORA_TEST_CASE(fixed_cell_advance_keeps_glyph_fallback_active) {
     const render::CellMetrics cell = render::FontEngine::monospace_cell(f, 1.0F);
     AURORA_TEST_REQUIRE_GT(cell.cell_width_px, 0);
 
-    // 链上族：注册一份比例字体（Noto Sans）到私有名下，它覆盖 CJK 而等宽主族未必覆盖。
-    const auto noto = render::noto_sans_ttf();
-    render::register_font_memory("utest-fb-mono-cjk-fallback", std::vector<std::uint8_t>{noto.begin(), noto.end()});
+    // 链上族：注册一份比例字体（Noto Sans 测试资产）到私有名下，它覆盖 CJK 而等宽主族未必覆盖。
+    render::register_font_memory("utest-fb-mono-cjk-fallback", aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
 
     // 挑一个「链上族有、主族没有」的码点：先在该族量出宽度，再看主族量不到（宽度为 0
     // 或与格宽同值都不算「主族缺字」）。独立基准取自 measure_width，不依赖选面策略。

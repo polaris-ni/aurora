@@ -14,12 +14,14 @@
 #include "aurora/render/font_discovery.h"
 #include "aurora/render/font_engine.h"
 #include "framework/aurora_test.h"
+#include "framework/test_fonts.h"
 
 namespace aurora::test_cases::utest_font_variations {
 
 using aurora::render::font_variation_axes;
 using aurora::render::FontEngine;
 using aurora::render::resolve_faces;
+using aurora::render::resolve_family_faces;
 using aurora::render::resolve_variable_faces;
 
 namespace {
@@ -41,19 +43,23 @@ namespace {
 }  // namespace
 
 AURORA_TEST_CASE(static_font_reports_no_design_axes) {
-    // 内置默认族是静态字体：没有 fvar 表，查询结果是空列表而不是错误。
-    const auto axes = FontEngine::variation_axes("");
+    // 显式注册的静态字体（Noto Sans 测试资产）没有 fvar 表：查询结果是空列表而不是错误。
+    // 默认链不再承诺「链首是静态字体」（平台偏好族可含 Segoe UI Variable 这类可变字体），
+    // 故静态语义的守门改在私有注册族上钉住。
+    render::register_font_memory("utest-var-static", aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
+    const auto axes = FontEngine::variation_axes("utest-var-static");
     AURORA_TEST_CHECK_TRUE(axes.empty());
-    const auto named = FontEngine::variation_axes("sans-serif");
-    AURORA_TEST_CHECK_TRUE(named.empty());
 }
 
 AURORA_TEST_CASE(variation_request_on_static_font_is_a_passthrough) {
     // 静态字体上请求变轴：不派生新面，返回的仍上游列表本身（同指针同序）。
     // 这条钉的是「同一份 UI 代码要能同时跑在可变与静态字体上」——请求落空是静默的。
+    // 基准取**族自身面**（resolve_family_faces）：完整链解析的兜底尾段含平台可变字体
+    // （如 Segoe UI Variable），会让「静态族直通」的前提失效。
     // 族名用具名 string：传字面量会让 GCC 的 -Wdangling-reference 误判返回引用指向参数。
-    const std::string default_family;
-    const auto &base = resolve_faces(default_family, 400);
+    render::register_font_memory("utest-var-static-pass", aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
+    const std::string static_family{"utest-var-static-pass"};
+    const auto &base = resolve_family_faces(static_family, 400);
     AURORA_TEST_REQUIRE_TRUE(!base.empty());
     const std::vector<FontVariation> wanted{{.tag = "wght", .value = 700.0F}};
     const auto &resolved = resolve_variable_faces(base, wanted);

@@ -977,7 +977,6 @@ struct EmitContext {
     float line_h = 0.0F;
     float ascent = 0.0F;
     FT_Pos embolden_strength = 0;
-    bool synthetic_bold = false;
     float embolden_px = 0.0F;
 };
 
@@ -1003,13 +1002,13 @@ struct EmitContext {
     }
     // 与度量（px_measure）保持一致的逻辑像素尺寸，再按设备缩放；保证绘制字形尺寸 == 布局度量尺寸。
     const int px = std::max(1, static_cast<int>(std::lround(static_cast<float>(px_measure(f)) * scale)));
-    // 合成粗体：请求 weight>=600 而已解析面均无 bold 时，经 FT_Outline_Embolden 加粗轮廓。
-    // embolden_px 同时叠加到 pen 推进与图集 advance，避免字形相互重叠（度量/命中走常规
-    // advance，粗体文本选区宽度差约 1px，可接受）。
+    // 合成粗体：请求 weight>=600 时经 FT_Outline_Embolden 加粗轮廓，**按实际选面字重逐字形
+    // 裁决**（见 emit_glyphs_with_context 内 glyph_bold 的判定）。embolden_px 同时叠加到 pen
+    // 推进与图集 advance，避免字形相互重叠（度量/命中走常规 advance，粗体文本选区宽度差约
+    // 1px，可接受）。
     const bool want_bold = f.weight >= 600;
-    const bool has_bold_face = std::ranges::any_of(faces, [](const FontFace *fc) { return fc->weight >= 600; });
     const FT_Pos embolden_strength =
-        (want_bold && !has_bold_face) ? static_cast<FT_Pos>(std::lround(static_cast<float>(px) * 0.045F * 64.0F)) : 0;
+        want_bold ? static_cast<FT_Pos>(std::lround(static_cast<float>(px) * 0.045F * 64.0F)) : 0;
     EmitContext ctx;
     ctx.faces = &faces;
     ctx.px = px;
@@ -1017,7 +1016,6 @@ struct EmitContext {
     ctx.line_h = line_height_px(faces, px);
     ctx.ascent = ascender_px(faces, px);
     ctx.embolden_strength = embolden_strength;
-    ctx.synthetic_bold = embolden_strength > 0;
     ctx.embolden_px = static_cast<float>(embolden_strength) / 64.0F;
     return ctx;
 }
@@ -1048,9 +1046,13 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                 continue;
             }
             const FT_Face face = sg.face->face;  // NOLINT
+            // 合成粗体逐字形裁决：链级 any_of 判定会误判——默认链尾段含平台真实粗体面
+            // （如 Segoe UI Bold）时，私有静态族的 700 请求会被跳过合成，而字形其实从
+            // 低字重主面取得。真粗体面（weight>=600）上的字形不再叠加轮廓加粗。
+            const bool glyph_bold = (ctx.embolden_strength > 0) && (sg.face->weight < 600);
             std::uint64_t key = make_key(static_cast<std::uint32_t>(sg.face->id), static_cast<std::uint32_t>(sg.gi),
                                          static_cast<std::uint32_t>(ctx.px), static_cast<std::uint8_t>(mode),
-                                         opts.italic, ctx.synthetic_bold);
+                                         opts.italic, glyph_bold);
             // 直通缓存优先：键比较命中即跳过图集哈希查找（命中时仍按 `find` 语义提升 LRU）。
             void *record = nullptr;
             const GlyphAtlas::Entry *e = glyph_probe_lookup(key);
@@ -1072,8 +1074,9 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                 // 字形是无副作用的标志位（不改变灰度/子像素渲染结果）。
                 FT_Load_Glyph(face, sg.gi, FT_LOAD_DEFAULT | FT_LOAD_COLOR);
                 const FT_GlyphSlot slot = face->glyph;  // NOLINT
-                // 合成粗体：加载后、渲染前加粗轮廓（strength 为 F26.6 像素）。仅可缩放轮廓有效。
-                if (ctx.synthetic_bold && (slot->format == FT_GLYPH_FORMAT_OUTLINE)) {
+                // 合成粗体：加载后、渲染前加粗轮廓（strength 为 F26.6 像素）。仅低字重面上的
+                // 可缩放轮廓有效（glyph_bold 的判定见上）。
+                if (glyph_bold && (slot->format == FT_GLYPH_FORMAT_OUTLINE)) {
                     FT_Outline_Embolden(&slot->outline, ctx.embolden_strength);
                 }
                 FT_Render_Glyph(slot, mode == GlyphAtlas::Mode::Lcd ? FT_RENDER_MODE_LCD : FT_RENDER_MODE_NORMAL);
@@ -1128,7 +1131,7 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
                     ne.rows = entry_rows;
                     ne.pitch = entry_pitch;
                     ne.advance =
-                        (static_cast<float>(entry_advance) / 64.0F) + (ctx.synthetic_bold ? ctx.embolden_px : 0.0F);
+                        (static_cast<float>(entry_advance) / 64.0F) + (glyph_bold ? ctx.embolden_px : 0.0F);
                     if (!resampled.empty()) {
                         // CBDT 重采样：紧凑行距缓冲整体移交。
                         ne.buf = std::move(resampled);
@@ -1166,7 +1169,7 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
             // 叠加 letter/word_spacing（dp 间距须乘 scale 换算到物理像素），与 metric 同源。
             // letter_spacing 仅加在相邻字形之间（整串共 (n-1) 次），末字形后不加，与 line_prefix 一致。
             // 合成粗体额外叠加 embolden_px：轮廓加粗向右扩展约 strength/64，若不扩推进，
-            // 相邻字形会以 embolden_px 重叠。
+            // 相邻字形会以 embolden_px 重叠（仅对合成粗体的字形叠加，真粗体面上的字形不加）。
             //
             // 固定格档位（fixed_cell_advance_px）：推进量由调用方给定，不再看各 face 自己的
             // advance —— 回退面的双宽字形因此不再把同 run 后续字形逐字推偏。此档下**不叠加**
@@ -1176,7 +1179,7 @@ auto emit_glyphs_with_context(const EmitContext &ctx, const std::string &text, c
             if (fixed_cell) {
                 pen_x += *opts.fixed_cell_advance_px;
             } else {
-                pen_x += sg.x_adv + (ctx.synthetic_bold ? ctx.embolden_px : 0.0F);
+                pen_x += sg.x_adv + (glyph_bold ? ctx.embolden_px : 0.0F);
             }
             if (sg.cp == ' ' && opts.word_spacing != 0.0F) {
                 pen_x += opts.word_spacing * ctx.scale;

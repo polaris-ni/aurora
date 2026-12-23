@@ -664,13 +664,13 @@ class ThemedControls : public au::VideoControls {
 
 ## 21 字体与文本渲染
 
-Aurora 以 **FreeType** 为字体内核（栅格化）、**HarfBuzz** 为文本 shaping（均经 `third_party/` 源码构建编入静态库），默认字体为内置 **Noto Sans（OFL）**，跨平台（含 Headless）确定性。无需任何配置即可使用默认字体；仅在需要自定义 / 嵌入字体时显式注册。
+Aurora 以 **FreeType** 为字体内核（栅格化）、**HarfBuzz** 为文本 shaping（均经 `third_party/` 源码构建编入静态库）。**库本体不内置任何字体**：默认字体来自统一跨平台字体发现（系统字体目录扫描 + 平台偏好族表，Windows 桌面即 Segoe UI 系），CJK 缺字沿默认链尾段回退；无任何可用字体（如 WASM）时回退内置 `BitmapFont` 保底。桌面开箱即用；WASM / 自包含场景需自行注册字体。
 
 ```cpp
 #include "aurora/render/font_engine.h"
 
-// 1) 使用内置默认字体（无需注册）
-au::Text("Hello, 世界").font_size(16);          // 默认 Noto Sans，CJK 走系统回退链
+// 1) 使用默认字体（无需注册；桌面 = 系统 UI 字体，CJK 走默认链尾段回退）
+au::Text("Hello, 世界").font_size(16);          // Windows 上拉丁落 Segoe UI、中文落微软雅黑
 
 // 2) 从文件注册（按 family 名引用）
 au::FontEngine::register_font("MyBrand", "C:/Fonts/Brand-Regular.ttf");
@@ -688,8 +688,8 @@ au::FontEngine::set_default_font("C:/Fonts/Fallback.ttf");
 au::FontEngine::set_text_aa_mode(au::TextAAMode::ClearType);
 ```
 
-- `family` 为空字符串 / `"sans-serif"` / `"Noto Sans"` / `"default"` 均指向内置默认字体。
-- 缺字（如未注册 CJK 的 Latin 字体）自动沿系统字体回退链（Windows msyh / simsun / MSGOTHIC；macOS Songti / Hiragino Sans GB / PingFang / AquaKana / Apple SD Gothic Neo / Arial Unicode）查找，避免豆腐块。
+- `family` 为空字符串 / `"sans-serif"` / `"default"` 是默认链的键；`"serif"` / `"monospace"` / `"mono"` 是通用别名，各按平台偏好族表展开。
+- 缺字自动沿默认链尾段的平台 CJK 覆盖族回退（Windows 微软雅黑 / SimSun / MS Gothic 等；Linux Noto CJK 系、文泉驿；macOS PingFang SC / Hiragino Sans GB / Songti SC 等），避免豆腐块；表条目来自系统字体目录扫描，未安装的族跳过。
 - 度量（`measure_width` / `caret_x` / `hit_test_char`）与绘制（`draw_text`）在逻辑 dp 空间一致；`display_*` 系列按物理像素尺寸折算，用于缩放屏下的实显命中校正（见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §8.2）。
 
 ---

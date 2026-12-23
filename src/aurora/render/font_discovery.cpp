@@ -12,11 +12,8 @@
 #include <unordered_map>
 #include <utility>
 
-#include "aurora/core/log.h"
 #include "aurora/core/platform.h"
-#include "aurora/render/cascadia_font_data.h"
 #include "aurora/render/freetype_library.h"
-#include "aurora/render/noto_font_data.h"
 
 #include FT_MULTIPLE_MASTERS_H  // FT_Get_MM_Var / FT_Set_Var_Design_Coordinates（可变字体变轴）
 
@@ -115,15 +112,10 @@ auto push_face(const std::string &family, const std::shared_ptr<FontFace> &ff) -
 
 // ---- 系统字体目录 catalog（族名 → 字体文件）----
 //
-// 为什么要有它：`list_font_families()` 的同源保证要求「枚举出来的族一定解析得到面」，而既有
-// 的 `register_system_fallbacks()` 只是**固定候选文件清单**（Win 8 枚文件名、Linux 10 条路径、
-// macOS 9 条路径），
-// 且经 `add_default_face()` 只挂进 `""` / `"sans-serif"` 两个键——**不产生任何族名**。故系统字体
-// 目录扫描是本条从零新增的能力，不是「把已有的扫描暴露出来」。
-//
-// 为什么只存「族名 → 文件路径」而不预注册全部 FT_Face：Windows 字体目录有 150+ 个字体文件，
-// 全量预注册会让进程启动即持有上百个 face。catalog 只记位置，`resolve_faces` 未命中时按目录
-// **懒加载**该族；`list_font_families` 需要判等宽时才临时开面（量完即关）。
+// 为什么要有它：默认链与 generic 族（`serif` / `monospace`）的解析都以本 catalog 为唯一
+// 事实来源——`list_font_families()` 的同源保证要求「枚举出来的族一定解析得到面」，默认链
+// 的平台偏好族与 CJK 覆盖族也取自同一次扫描。catalog 只记位置，`resolve_faces` 未命中时
+// 按目录懒物化该族；`list_font_families` 需要判等宽时才临时开面（量完即关）。
 
 /// @brief 一个字体族的来源（文件 + face 下标）。
 struct FontSource {
@@ -142,12 +134,11 @@ bool g_catalog_scanned = false;
 constexpr int AURORA_MONOSPACE_PROBE_PX = 16;
 
 /// @brief 系统字体目录（按平台）。三平台同口径：目录扫描 + `FT_Face::family_name`。
-/// @return 该平台的字体目录候选根（不存在者由调用方跳过）。
+/// @return 该平台的字体目录候选根（不存在者由调用方跳过）；WASM / 其余平台为空表。
 auto system_font_roots() -> std::vector<std::string> {
     std::vector<std::string> roots;
 #ifdef AURORA_PLATFORM_WINDOWS
-    // Windows 的系统字体目录是固定位置（`GetWindowsDirectory` 引入 shell32 依赖不值得，
-    // 且与既有 `register_system_fallbacks()` 的写法保持一致）。
+    // Windows 的系统字体目录是固定位置（`GetWindowsDirectory` 引入 shell32 依赖不值得）。
     roots.emplace_back("C:\\Windows\\Fonts");
 #elif defined(AURORA_PLATFORM_LINUX)
     roots.emplace_back("/usr/share/fonts");
@@ -164,6 +155,75 @@ auto system_font_roots() -> std::vector<std::string> {
     }
 #endif
     return roots;
+}
+
+// ---- generic 族偏好表（按平台；三平台同机制、仅数据不同）----
+//
+// 默认链与 `serif` / `monospace` 不再持硬编码候选文件清单：本处只声明「该 generic 族在本
+// 平台依次偏好哪些族名」，表条目经与 `list_font_families()` 同一条 catalog 懒物化路径解析
+// （同源不变量），未安装的族跳过（无害）；全部落空时默认链为空，上层回退内置 BitmapFont。
+// WASM（浏览器无文件系统可扫）与其余未知平台给空表。族名取 `FT_Face::family_name` 口径，
+// Windows 条目以本机实测定名，其余平台按发行版惯例列出、由 CI 与真机补证。
+
+/// @brief `sans-serif`（含默认链首段）在该平台的偏好族序列。
+auto sans_preference_families() -> std::span<const char *const> {
+#ifdef AURORA_PLATFORM_WINDOWS
+    static constexpr std::array FAMILIES{"Segoe UI", "Segoe UI Variable", "Arial", "Tahoma"};
+#elif defined(AURORA_PLATFORM_LINUX)
+    static constexpr std::array FAMILIES{"Noto Sans", "DejaVu Sans", "Liberation Sans", "FreeSans"};
+#elif defined(AURORA_PLATFORM_MACOS)
+    static constexpr std::array FAMILIES{"Helvetica Neue", "Helvetica", "Arial"};
+#else
+    static constexpr std::array<const char *, 0> FAMILIES{};
+#endif
+    return FAMILIES;
+}
+
+/// @brief `serif` 在该平台的偏好族序列。
+auto serif_preference_families() -> std::span<const char *const> {
+#ifdef AURORA_PLATFORM_WINDOWS
+    static constexpr std::array FAMILIES{"Times New Roman", "Cambria", "Georgia"};
+#elif defined(AURORA_PLATFORM_LINUX)
+    static constexpr std::array FAMILIES{"Noto Serif", "DejaVu Serif", "Liberation Serif", "FreeSerif"};
+#elif defined(AURORA_PLATFORM_MACOS)
+    static constexpr std::array FAMILIES{"Times New Roman", "Georgia", "Palatino"};
+#else
+    static constexpr std::array<const char *, 0> FAMILIES{};
+#endif
+    return FAMILIES;
+}
+
+/// @brief `monospace` / `mono` 在该平台的偏好族序列。
+auto mono_preference_families() -> std::span<const char *const> {
+#ifdef AURORA_PLATFORM_WINDOWS
+    static constexpr std::array FAMILIES{"Cascadia Code", "Cascadia Mono", "Consolas", "Courier New"};
+#elif defined(AURORA_PLATFORM_LINUX)
+    static constexpr std::array FAMILIES{"Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "FreeMono"};
+#elif defined(AURORA_PLATFORM_MACOS)
+    static constexpr std::array FAMILIES{"Menlo", "Monaco", "Courier New"};
+#else
+    static constexpr std::array<const char *, 0> FAMILIES{};
+#endif
+    return FAMILIES;
+}
+
+/// @brief CJK 覆盖族序列（默认链尾段，保中日韩请求非 tofu；覆盖拉丁之外的全部 CJK 码位由
+///        `find_glyph` 的缺字回退语义自行命中，序列仅决定先看哪一族）。
+auto cjk_preference_families() -> std::span<const char *const> {
+#ifdef AURORA_PLATFORM_WINDOWS
+    static constexpr std::array FAMILIES{"Microsoft YaHei", "Microsoft YaHei UI", "SimSun", "MS Gothic",
+                                           "Malgun Gothic", "Yu Gothic UI"};
+#elif defined(AURORA_PLATFORM_LINUX)
+    static constexpr std::array FAMILIES{"Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK TC",
+                                           "Noto Sans CJK KR", "WenQuanYi Micro Hei", "WenQuanYi Zen Hei",
+                                           "Droid Sans Fallback"};
+#elif defined(AURORA_PLATFORM_MACOS)
+    static constexpr std::array FAMILIES{"PingFang SC", "Hiragino Sans GB", "Songti SC", "Apple SD Gothic Neo",
+                                           "Aqua Kana", "Arial Unicode MS"};
+#else
+    static constexpr std::array<const char *, 0> FAMILIES{};
+#endif
+    return FAMILIES;
 }
 
 /// @brief 是否是可扫描的字体文件扩展名。
@@ -281,8 +341,6 @@ auto materialize_catalog_family(const std::string &family) -> bool {
     }
     return any;
 }
-
-auto register_system_fallbacks() -> void;
 }  // namespace
 
 auto init_font_discovery() -> void {
@@ -293,28 +351,9 @@ auto init_font_discovery() -> void {
     if (ft_library() == nullptr) {
         return;
     }
-    // 内嵌 Noto Sans（OFL）作为全平台确定性默认字体（latin）。
-    const auto noto_data = noto_sans_ttf();
-    std::vector<std::uint8_t> noto(noto_data.begin(), noto_data.end());
-    const auto nf = make_face_from_memory(std::move(noto));
-    if (nf) {
-        // 同一 FT_Face 挂到多个逻辑名构成默认链。
-        g_registry[""].push_back(nf);
-        g_registry["sans-serif"].push_back(nf);
-        g_registry["Noto Sans"].push_back(nf);
-        g_registry["default"].push_back(nf);
-    }
-    // 内置 Cascadia Code（SIL OFL 1.1）：框架此前**没有任何内置等宽族**——内置族只有非等宽的
-    // Noto Sans，于是「系统等宽字体枚举」这条能力在本仓拿不到一个正例（名字像等宽但度量非等宽
-    // 的反例倒是可以造）。注册到**它自己的族名**下、不挂默认链：既有默认链行为零改动，
-    // 需要等宽的消费方按族名 `"Cascadia Code"` 选即可。
-    const auto cascadia_data = cascadia_code_ttf();
-    std::vector<std::uint8_t> cascadia(cascadia_data.begin(), cascadia_data.end());
-    if (const auto cf = make_face_from_memory(std::move(cascadia))) {
-        g_registry["Cascadia Code"].push_back(cf);
-    }
-    // 平台系统字体回退（含 CJK），保证缺字非 tofu。
-    register_system_fallbacks();
+    // 本函数不再注册任何内置字体：默认链 = 用户显式注册的默认键 → sans-serif 偏好族 →
+    // CJK 覆盖族，全部按需经 catalog 懒物化（见 `resolve_faces` 的兜底段）。库零内置字体，
+    // 无字体环境由上层回退内置 BitmapFont 保底。
 }
 
 auto shutdown_font_discovery() -> void {
@@ -371,10 +410,98 @@ auto add_default_face(const std::shared_ptr<FontFace> &ff) -> void {
     invalidate_resolve_cache();
 }
 
+namespace {
+
+/// @brief 分段解析的共享机械（`resolve_faces` / `resolve_family_faces` 复用）：
+///        注册表去重追加、段内按请求字重稳定排序、裸指针序列与 owned 缓存同步。
+struct SegmentBuilder {
+    int weight = 0;  ///< 请求字重（段内排序的距离基准）。
+    std::vector<std::shared_ptr<FontFace>> uniq;  ///< owned 序列（段序即最终序）。
+    std::vector<FontFace *> *seen = nullptr;  ///< 裸指针序列（append 时同步积累，末尾 `sync_seen`）。
+
+    /// @brief 把一个注册表键的面去重追加进序列（按裸指针地址去重，保留首现：链上族与主族
+    ///        指向同一个面时只取首现）。
+    auto append_family_faces(const std::string &key) -> void {
+        const auto it = g_registry.find(key);
+        if (it == g_registry.end()) {
+            return;
+        }
+        for (auto &ff : it->second) {
+            if (ff && std::ranges::find(*seen, ff.get()) == seen->end()) {
+                seen->push_back(ff.get());
+                uniq.push_back(ff);
+            }
+        }
+    }
+
+    /// @brief 追加一族并对其段内做字重稳定排序（精确字重优先、保持注册序），段间严格保序
+    ///        ——「顺序即语义，框架不重排」。
+    auto emit_segment(const std::string &key) -> void {
+        const std::size_t begin = uniq.size();
+        append_family_faces(key);
+        if (uniq.size() > begin) {
+            // 只重排本段（[begin, size)），已定格的前序段不受影响。
+            std::vector<std::shared_ptr<FontFace>> seg(uniq.begin() + static_cast<std::ptrdiff_t>(begin), uniq.end());
+            std::ranges::stable_sort(seg, [w = weight](const auto &a, const auto &b) {
+                return std::abs(a->weight - w) < std::abs(b->weight - w);
+            });
+            std::copy(seg.begin(), seg.end(), uniq.begin() + static_cast<std::ptrdiff_t>(begin));
+        }
+    }
+
+    /// @brief 排序结束后以 owned 缓存的最终序重建裸指针序列：返回给调用方的序列与
+    ///        `g_resolve_cache` 严格同序（weight 参数因此对真实选面生效）。
+    auto sync_seen() -> void {
+        for (std::size_t i = 0; i < uniq.size(); ++i) {
+            (*seen)[i] = uniq[i].get();
+        }
+    }
+};
+
+/// @brief 两级解析缓存查询（裸指针 → owned）：命中返回裸指针条目引用，未命中返回 nullptr。
+///        owned 命中时从 shared_ptr 重建裸指针序列并写入裸指针缓存。
+auto probe_resolve_cache(const std::string &cache_key) -> const std::vector<FontFace *> * {
+    const auto pit = g_resolve_ptr_cache.find(cache_key);
+    if (pit != g_resolve_ptr_cache.end()) {
+        return &pit->second;
+    }
+    const auto cit = g_resolve_cache.find(cache_key);
+    if (cit != g_resolve_cache.end()) {
+        auto &ptrs = g_resolve_ptr_cache[cache_key];
+        ptrs.reserve(cit->second.size());
+        for (auto &sp : cit->second) {
+            ptrs.push_back(sp.get());
+        }
+        return &ptrs;
+    }
+    return nullptr;
+}
+
+/// @brief 系统字体目录族的按需物化（已在注册表的族跳过）。目录扫描的族首次被请求时按目录
+///        懒加载——这是「枚举出来的族一定解析得到面」这一同源保证的实现处。
+auto ensure_family_loaded(const std::string &name) -> void {
+    if (!name.empty() && !g_registry.contains(name)) {
+        materialize_catalog_family(name);
+    }
+}
+
+/// @brief generic 族名 → 平台偏好表：`serif` / `monospace` 是通用别名，按平台声明依次展开；
+///        其余族名无 generic 表（空表）。
+auto generic_table_for(const std::string &family) -> std::span<const char *const> {
+    if (family == "serif") {
+        return serif_preference_families();
+    }
+    if (family == "monospace" || family == "mono") {
+        return mono_preference_families();
+    }
+    return {};
+}
+
+}  // namespace
+
 auto resolve_faces(const std::string &family, int weight) -> const std::vector<FontFace *> & {
-    // 空链走**原路径**：主族与全局链合并后做一次全局 weight 排序（见下方 else 分支的注释），
-    // 是既有消费者观察到的行为。分段实现只用于「调用方显式声明了非空链」，否则分段会把
-    // 「主族与全局链一起排序」悄悄改成「各自成段」，破坏「不指定时逐字节一致」这条不变量。
+    // 空链与显式链共用同一条分段实现：主族 → 链族 → 默认链，段内按字重、段间严格保序。
+    // 缓存键仍按「空链不带链编码」区分，与既有消费者观察到的缓存行为保持一致。
     return resolve_faces(family, weight, std::span<const std::string>{});
 }
 
@@ -383,8 +510,8 @@ auto resolve_faces(const std::string &family, int weight, std::span<const std::s
     init_font_discovery();
     const bool has_chain = !fallback_families.empty();
     // 缓存键 = family + 请求字重（不同字重的排序结果不同，须分别缓存）+ 回退链。
-    // 空链时键**恰为** `family#weight`（不带任何链编码），与本函数加链前的键逐字节相同 ⇒ 复用
-    // 同一份缓存条目，既有消费者不仅输出不变、连缓存行为都不变。
+    // 空链时键**恰为** `family#weight`（不带任何链编码），与分段化之前的键逐字节相同 ⇒ 复用
+    // 同一份缓存条目，既有消费者的缓存行为不变。
     std::string cache_key = family + "#" + std::to_string(weight);
     if (has_chain) {
         // 链编码用 U+001F（UNIT SEPARATOR）作分隔：它不是任何真实字体族名的字符，故不同的
@@ -395,126 +522,88 @@ auto resolve_faces(const std::string &family, int weight, std::span<const std::s
             cache_key += '\x1F';
         }
     }
-    // 裸指针缓存命中：直接返回引用，零分配。
-    const auto pit = g_resolve_ptr_cache.find(cache_key);
-    if (pit != g_resolve_ptr_cache.end()) {
-        return pit->second;
+    if (const auto *hit = probe_resolve_cache(cache_key)) {
+        return *hit;
     }
-    // shared_ptr 缓存命中：从 owned 重建裸指针 vector 并缓存。
-    const auto cit = g_resolve_cache.find(cache_key);
-    if (cit != g_resolve_cache.end()) {
-        auto &ptrs = g_resolve_ptr_cache[cache_key];
-        ptrs.reserve(cit->second.size());
-        for (auto &sp : cit->second) {
-            ptrs.push_back(sp.get());
-        }
-        return ptrs;
-    }
-    // 系统字体目录的族首次被请求时**按需加载**：`list_font_families()` 承诺「枚举出来的族一定
-    // 解析得到属于该族的面」，而这个承诺对目录扫描出来的族只能靠这一步兑现。回退链上的族名
-    // 走**同一条**路径 —— 这是「链上族名与 list_font_families() 同源」的实现处。
-    const auto ensure_family_loaded = [](const std::string &name) -> void {
-        if (!name.empty() && !g_registry.contains(name)) {
-            materialize_catalog_family(name);
-        }
-    };
+
+    // 按需物化主族、链上族、generic 表与默认链的 sans / CJK 表——全部走**同一条**目录懒加载
+    // 路径（「表条目与链上族名同源于 list_font_families()」的实现处）。物化会整体失效解析缓存
+    // （含下方将取的 seen 引用），故必须先于 seen 引用全部完成。
+    const auto generic_table = generic_table_for(family);
     ensure_family_loaded(family);
     for (const auto &fb : fallback_families) {
         ensure_family_loaded(fb);
     }
-
-    // 去重：按裸指针地址去重，保留首次出现（链上族与主族指向同一个面时只取首现）。
-    std::vector<std::shared_ptr<FontFace>> uniq;
-    auto &seen = g_resolve_ptr_cache[cache_key];
-    const auto append_family_faces = [&](const std::string &key) -> void {
-        const auto it = g_registry.find(key);
-        if (it == g_registry.end()) {
-            return;
-        }
-        for (auto &ff : it->second) {
-            if (ff && std::ranges::find(seen, ff.get()) == seen.end()) {
-                seen.push_back(ff.get());
-                uniq.push_back(ff);
-            }
-        }
-    };
-
-    if (!has_chain) {
-        // ---- 原路径（回退链为空）：与本函数加链前的实现逐行一致 ----
-        auto emit = [&append_family_faces](const std::string &key) -> void { append_family_faces(key); };
-        if (!family.empty()) {
-            emit(family);
-            if (family == "serif") {
-                emit("Times New Roman");
-            } else if (family == "monospace" || family == "mono") {
-                emit("Consolas");
-            }
-        }
-        // 默认链兜底（去重已在 append_family_faces 内完成）。
-        emit("");
-        emit("sans-serif");
-        emit("default");
-        // 字重感知排序：精确匹配请求字重的面排最前（保持注册序），其余按字重距离升序稳定排列。
-        // find_glyph 取首个含该字形的面 → 有粗体面时粗体字优先命中，缺字仍回退其他字重/脚本回退面。
-        // 注意：必须同步重排 `seen`（返回给调用方的裸指针序列），否则排序只作用于 owned 缓存、
-        // 实际选面顺序不变，weight 参数形同虚设。
-        std::ranges::stable_sort(uniq, [weight](const auto &a, const auto &b) {
-            return std::abs(a->weight - weight) < std::abs(b->weight - weight);
-        });
-        for (std::size_t i = 0; i < uniq.size(); ++i) {
-            seen[i] = uniq[i].get();
-        }
-        g_resolve_cache[cache_key] = std::move(uniq);
-        return seen;
+    for (const char *f : generic_table) {
+        ensure_family_loaded(f);
+    }
+    for (const char *f : sans_preference_families()) {
+        ensure_family_loaded(f);
+    }
+    for (const char *f : cjk_preference_families()) {
+        ensure_family_loaded(f);
     }
 
-    // ---- 分段路径（调用方声明了非空回退链）----
-    //
-    // 为什么分段：需求是「顺序由调用方给定且框架不得重排」。若沿用空链路径的单次全局 weight
-    // 排序，链上族的面会与主族、默认链的面按字重距离互相穿插，「A 族优先于 B 族」的声明即被
-    // 打乱。故每个族各自成段、段内按字重距离稳定排序（与无链时同口径），段间严格保持声明序：
-    //   主族 → 链族1 → 链族2 → … → 默认链（仅尾部回落）
-    //
-    // 段内排序而非段间排序，是「精确字重优先」这条既有语义在族内的保留：某个链族有自己的粗体面
-    // 时该族内仍粗体优先，只是不跨族争夺位置。
-    const auto sort_segment_weight = [weight](std::vector<std::shared_ptr<FontFace>> &seg) {
-        std::ranges::stable_sort(seg, [weight](const auto &a, const auto &b) {
-            return std::abs(a->weight - weight) < std::abs(b->weight - weight);
-        });
-    };
-    const auto emit_segment = [&](const std::string &key) {
-        const std::size_t begin = uniq.size();
-        append_family_faces(key);
-        if (uniq.size() > begin) {
-            // 只重排本段（[begin, size)），已定格的前序段不受影响。
-            std::vector<std::shared_ptr<FontFace>> seg(uniq.begin() + static_cast<std::ptrdiff_t>(begin), uniq.end());
-            sort_segment_weight(seg);
-            std::copy(seg.begin(), seg.end(), uniq.begin() + static_cast<std::ptrdiff_t>(begin));
-        }
-    };
+    SegmentBuilder builder{.weight = weight, .seen = &g_resolve_ptr_cache[cache_key]};
 
+    // 分段排序的段序：主族 → generic 表 → 链族1 → … → 用户默认键（""/"sans-serif"/"default"）
+    // → sans 表 → CJK 表。默认链只作尾部回落；「用户默认键优先于平台偏好族」是 `set_default_font`
+    // 的覆盖语义所在，也是测试框架把确定性字体钉在链首的机制（平台真机与无头 CI 因此同一份字形）。
     if (!family.empty()) {
-        emit_segment(family);
-        if (family == "serif") {
-            emit_segment("Times New Roman");
-        } else if (family == "monospace" || family == "mono") {
-            emit_segment("Consolas");
+        builder.emit_segment(family);
+        for (const char *f : generic_table) {
+            builder.emit_segment(f);
         }
     }
     for (const auto &fb : fallback_families) {
         // 空串是默认链的键而非族名（`list_font_families` 明确不列出伪族名），链上出现空串按
         // 「解析不到面」跳过——否则等于把尾部回落提前，与调用方声明的顺序相悖。
         if (!fb.empty()) {
-            emit_segment(fb);
+            builder.emit_segment(fb);
         }
     }
     // 默认链兜底：仍只作**尾部**回落，位置在整条链之后。
-    emit_segment("");
-    emit_segment("sans-serif");
-    emit_segment("default");
+    builder.emit_segment("");
+    builder.emit_segment("sans-serif");
+    builder.emit_segment("default");
+    for (const char *f : sans_preference_families()) {
+        builder.emit_segment(f);
+    }
+    for (const char *f : cjk_preference_families()) {
+        builder.emit_segment(f);
+    }
 
-    g_resolve_cache[cache_key] = uniq;  // uniq 已按最终段序排好，拷贝一份持有 shared_ptr 保活
-    return seen;
+    builder.sync_seen();
+    g_resolve_cache[cache_key] = std::move(builder.uniq);
+    return *builder.seen;
+}
+
+auto resolve_family_faces(const std::string &family, int weight) -> const std::vector<FontFace *> & {
+    init_font_discovery();
+    // 缓存键带 "#own" 后缀：与完整链解析（默认链兜底尾段参与）区分开。
+    std::string cache_key = family + "#" + std::to_string(weight) + "#own";
+    if (const auto *hit = probe_resolve_cache(cache_key)) {
+        return *hit;
+    }
+
+    // 族自身语义只物化主族与 generic 表（sans / CJK 表属于默认链兜底，不属于「族自身」）。
+    const auto generic_table = generic_table_for(family);
+    ensure_family_loaded(family);
+    for (const char *f : generic_table) {
+        ensure_family_loaded(f);
+    }
+
+    SegmentBuilder builder{.weight = weight, .seen = &g_resolve_ptr_cache[cache_key]};
+    // 伪族名（"" / "sans-serif" / "default"）的「族自身」= 对应注册键里用户显式注册的面
+    // （emit_segment 对空键同样生效）；generic 族名再接偏好表展开——与完整链解析的主族段
+    // 同构，仅去掉默认链兜底尾段。
+    builder.emit_segment(family);
+    for (const char *f : generic_table) {
+        builder.emit_segment(f);
+    }
+    builder.sync_seen();
+    g_resolve_cache[cache_key] = std::move(builder.uniq);
+    return *builder.seen;
 }
 
 namespace {
@@ -662,7 +751,9 @@ auto resolve_variable_faces(const std::vector<FontFace *> &base, std::span<const
 }
 
 auto font_variation_axes(const std::string &family, int weight) -> std::vector<FontAxisInfo> {
-    const auto &faces = resolve_faces(family, weight);
+    // 族自身面（不含默认链兜底尾段）：默认链的 sans / CJK 偏好族可含可变字体（如 Segoe UI
+    // Variable），若走完整链解析，静态族的轴查询会被链尾可变面污染、返回错误的轴集合。
+    const auto &faces = resolve_family_faces(family, weight);
     std::vector<FontAxisInfo> out;
     for (const FontFace *fc : faces) {
         if (fc == nullptr || fc->face == nullptr || !FT_HAS_MULTIPLE_MASTERS(fc->face)) {
@@ -751,103 +842,5 @@ auto list_font_families(bool monospace_only) -> std::vector<FontFamilyInfo> {
     }
     return out;
 }
-
-namespace {
-
-auto register_system_fallbacks() -> void {
-#ifdef AURORA_PLATFORM_WINDOWS
-    // 系统字体目录；拉丁回退 + CJK 回退（确保 CJK 非 tofu）。
-    struct SysFont {
-        const char *file;
-    };
-    constexpr std::array<const char *, 2> roots = {"C:\\Windows\\Fonts", nullptr};
-    constexpr std::array candidates = {
-        SysFont{"segoeui.ttf"},  // 拉丁回退
-        SysFont{"arial.ttf"},   SysFont{"msyh.ttc"},  // 中日韩（微软雅黑）
-        SysFont{"msyh.ttf"},    SysFont{"simsun.ttc"},  // 中文（宋体）
-        SysFont{"simsun.ttf"},  SysFont{"MSGOTHIC.TTC"},  // 日文
-        SysFont{"malgun.ttf"},  // 韩文（微软雅黑韩文）
-    };
-    for (const char *root : roots) {
-        if (root == nullptr) {
-            continue;
-        }
-        const std::string base = root;
-        for (const auto &c : candidates) {
-            const std::string path = base + "\\" + c.file;
-            auto ff = make_face_from_file(path);
-            if (ff) {
-                add_default_face(ff);
-            }
-        }
-    }
-#elif defined(AURORA_PLATFORM_LINUX)
-    // 常见发行版字体路径（Fedora / Debian•Ubuntu / Arch）；拉丁回退 + CJK 回退（确保 CJK 非 tofu）。
-    // 不依赖 fontconfig：直接探测候选文件，保持零三方依赖与确定性。
-    // 数组大小必须与初始化项个数严格一致：多出的元素会被值初始化为 nullptr，
-    // 而 make_face_from_file 的 const std::string& 形参会隐式构造 std::string(nullptr)
-    // —— libstdc++ 对此无条件抛 "construction from null"，会让 init_font_discovery() 直接失败。
-    constexpr std::array<const char *, 10> candidates = {
-        // 拉丁回退
-        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",  // Fedora
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",  // Debian/Ubuntu
-        "/usr/share/fonts/TTF/DejaVuSans.ttf",  // Arch
-        "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",  // Fedora
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",  // Debian/Ubuntu
-        // 中日韩（Noto CJK / 文泉驿）
-        "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",  // Fedora
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",  // Debian/Ubuntu
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",  // Arch
-        "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
-        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-    };
-    for (const char *path : candidates) {
-        if (path == nullptr) {
-            continue;
-        }
-        auto ff = make_face_from_file(path);
-        if (ff) {
-            add_default_face(ff);
-        }
-    }
-#elif defined(AURORA_PLATFORM_MACOS)
-    // macOS 的系统字体目录是固定位置（不引 CoreText / 不依赖 `system_font_roots()` 的扫描结果）：
-    // 保底链要的是「无论发现层成败都一定有可用 face」，故这里同样用显式候选清单，与 Win / Linux 两支
-    // 同形态。候选按「拉丁 → 中日韩」排列，且**排在内置 Noto Sans 之后**（本函数由
-    // `init_font_discovery()` 在内置注册之后调用，同权重解析按登记序取先者），因此纯拉丁度量
-    // 逐位不变，补齐的只是此前无 face 可落的路径：CJK 请求原先落成 tofu，现在落到系统真实字体。
-    // 本机实测（macOS 26.7.2 x86_64）：`Helvetica.ttc` / `LucidaGrande.ttc` / `Songti.ttc` /
-    // `Hiragino Sans GB.ttc` / `AquaKana.ttc` / `AppleSDGothicNeo.ttc` / `Arial Unicode.ttf` 在位，
-    // `PingFang.ttc` **缺席**（该文件随架构与系统版本浮动，故仍列作候选，不存在者由循环跳过）。
-    constexpr std::array<const char *, 9> candidates = {
-        // 拉丁回退
-        "/System/Library/Fonts/Helvetica.ttc",
-        "/System/Library/Fonts/LucidaGrande.ttc",  // Apple 的 UI 保底族
-        // 中文（简中宋体 / 冬青黑 / 黑体）
-        "/System/Library/Fonts/Supplemental/Songti.ttc",
-        "/System/Library/Fonts/Hiragino Sans GB.ttc",
-        "/System/Library/Fonts/PingFang.ttc",
-        // 日文与韩文
-        "/System/Library/Fonts/AquaKana.ttc",
-        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
-        // 宽覆盖兜底（单文件含拉丁 + CJK + 符号；两份位置任其在位者命中）
-        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-        "/Library/Fonts/Arial Unicode.ttf",
-    };
-    for (const char *path : candidates) {
-        if (path == nullptr) {
-            continue;
-        }
-        auto ff = make_face_from_file(path);
-        if (ff) {
-            add_default_face(ff);
-        }
-    }
-#else
-    (void)0;
-#endif
-}
-
-}  // namespace
 
 }  // namespace aurora::render

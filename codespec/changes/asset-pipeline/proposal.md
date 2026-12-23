@@ -154,7 +154,7 @@
 ### 迁移批次：加法式落地
 
 1. **既有 API 零改动**：`Image::load` / `load_svg`、`register_font_memory` / `register_font_file`、`IconRegistry`、`MessageCatalog::load_binary` 的签名与语义都不动；asset 只增适配器。没有 deprecation，没有 breaking change。
-2. **内置资产不迁入 asset**：内置 Noto Sans 与内置词表继续走生成的字节表（`render/noto_font_data.h`、`i18n/builtin_messages.gen.h`），因为它们要在 asset 系统启动前就可用，迁入会引入 bootstrap 环；它们不是应用资产，不占清单。
+2. **内置资产不迁入 asset**：内置词表继续走生成的字节表（`i18n/builtin_messages.gen.h`），因为它们要在 asset 系统启动前就可用，迁入会引入 bootstrap 环；它们不是应用资产，不占清单。（后续提案已将内置 Noto Sans 字体整体移除——库不再内置任何字体，字体改由统一跨平台发现与应用注册提供；本条关于词表的结论不受影响。）
 3. **demo 逐步迁移**：新增 `demo_asset_gallery`，开发期用 `DirectorySource`，发布期用 `EmbeddedSource`；既有 `demo_image` 等可以继续 `from_file`，不强制迁移。CI 增加 `scan --check`、`pack`、`embed` 三步，验证清单与包不漂移。
 4. **工具链**：tools/asset 的 `aurora_assets` 子命令 `scan` / `pack` / `embed` / `verify` / `list` / `extract` / `watch`；cmake/AuroraAssets.cmake 提供 `aurora_add_asset_pack` 与 `aurora_embed_asset_pack`，用 `add_custom_command` 把清单、包、生成源串成依赖。工具输出支持 `--json`，错误走结构化错误码，不新增 printf。`pack` 内置确定性门禁：只允许白名单字段，时间戳 / 构建机绝对路径 / 未排序遍历直接拒包；测试只调 `aurora_assets pack` 两次比对，不在测试里复制打包逻辑。
 5. **不新增构建开关**：asset 随库常编入；工具随既有 tools 目标构建。包格式版本是数据字段，不是 feature 宏。

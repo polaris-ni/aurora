@@ -23,8 +23,10 @@ struct FontFace {
     std::string path;  ///< 文件字体的路径（内存字体为空）；派生变轴字面时据此重开 face
 };
 
-/// @brief 初始化字体发现：懒注册内嵌 Noto Sans 与平台系统回退；重复调用为幂等。
-/// @note 引擎首次用到字体时自动完成，无需显式调用点。
+/// @brief 初始化字体发现：标记初始化并触发 FreeType 懒加载；重复调用为幂等。
+/// @note 库本体不内置任何字体：默认链 = 用户显式注册的默认键 → sans-serif 平台偏好族 →
+///       CJK 覆盖族，全部按需经系统字体目录懒物化（见 `resolve_faces`）；无任何可用字体时
+///       由上层回退内置 `BitmapFont`。引擎首次用到字体时自动完成初始化，无需显式调用点。
 auto init_font_discovery() -> void;
 
 /// @brief 关闭字体发现：释放所有已注册 FT_Face 并清空注册表；仅在进程退出路径调用。
@@ -79,6 +81,24 @@ auto set_default_font_file(const std::string &path) -> void;
 [[nodiscard]] auto resolve_faces(const std::string &family, int weight, std::span<const std::string> fallback_families)
     -> const std::vector<FontFace *> &;
 
+/// @brief 解析逻辑 family 的**族自身**候选面：不含默认链兜底尾段。
+///
+/// 与 `resolve_faces` 的差异只在尾部：完整链解析以「主族 → 链族 → 默认链（用户默认键 →
+/// sans-serif 偏好族 → CJK 覆盖族）」兜底，本函数只给出「主族 → generic 表」段——即「这个族
+/// 自己能提供哪些面」。适用场景：
+/// 1. 查询族自身的静态属性（如 `font_variation_axes` 读轴表）——默认链的平台偏好族可能含
+///    可变字体（如 Segoe UI Variable），走完整链解析会让静态族的查询被链尾污染；
+/// 2. 判定「该族是否解析得到面」而不关心缺字兜底。
+///
+/// generic 族名（`serif` / `monospace` / `mono`）的「族自身」即其平台偏好表展开；伪族名
+/// `""` / `"sans-serif"` / `"default"` 的「族自身」为对应注册键里用户显式注册的面。
+///
+/// @param family 逻辑字体族名（同 `resolve_faces` 的键）。
+/// @param weight 请求字重 100..900（段内字重排序口径同 `resolve_faces`）。
+/// @return 族自身候选 FontFace 指针列表引用（内部缓存常驻，勿持久化裸指针跨 shutdown）。
+[[nodiscard]] auto resolve_family_faces(const std::string &family, int weight = 400)
+    -> const std::vector<FontFace *> &;
+
 /// @brief 按设计轴取值派生字面：返回与 `base` 等长、同序的候选面列表。
 ///
 /// 派生而非「在原 face 上设坐标」的原因：FT_Face 的变轴坐标是**实例状态**，同一 face 被两处用
@@ -106,7 +126,7 @@ auto set_default_font_file(const std::string &path) -> void;
 /// @return 轴列表（顺序同字体内部顺序）；非可变字体为空。
 [[nodiscard]] auto font_variation_axes(const std::string &family, int weight = 400) -> std::vector<FontAxisInfo>;
 
-/// @brief 内部：向默认链追加候选 FT_Face（平台字体发现使用）。
+/// @brief 内部：向默认链追加候选 FT_Face（应用在发现层之外补充兜底候选时使用）。
 /// @param ff 待加入 `""`/`sans-serif` 默认链的字体面共享指针；空指针被忽略。
 auto add_default_face(const std::shared_ptr<FontFace> &ff) -> void;
 
@@ -136,7 +156,7 @@ struct FontFamilyInfo {
 /// 等宽判定、与 `resolve_faces` 的同源性这四处必须逐平台一致。
 ///
 /// 伪族名 `""` / `"sans-serif"` / `"default"` 是默认链的键而非族名，**不**出现在结果里
-/// （它们指向同一个 Noto Sans 面，列出来只会让下拉里出现三个等价项）。
+/// （列出来只会让下拉里出现三个等价项）。
 ///
 /// 无头（headless）与其余后端走**同一实现**（字体发现不按后端分支）：至少内置族与经
 /// `register_font_*` 注册的族一定出现在结果里，故无头 / CI 通道也能断言同源性。

@@ -9,6 +9,7 @@
 #include "aurora/render/font_engine.h"
 #include "aurora/render/freetype_library.h"
 #include "framework/aurora_test.h"
+#include "framework/test_fonts.h"
 
 namespace aurora::test_cases::utest_freetype_library {
 
@@ -36,6 +37,10 @@ AURORA_TEST_CASE(shutdown_then_access_reinitializes) {
     // 覆盖「发现层重建时是否仍握着旧 library 的 face」。
     const float width = render::FontEngine::measure_width("A", Font{});
     AURORA_TEST_CHECK_GT(width, 0.0F);
+
+    // 关闭把注册表一并清空了：重入注册助手把确定性测试字体钉回默认链首（自愈判据按链首
+    // 来源路径幂等），避免单进程顺序跑全量时后续字体用例落系统字体而度量漂移。
+    aurora::testing::ensure_test_fonts();
 }
 
 }  // namespace aurora::test_cases::utest_freetype_library

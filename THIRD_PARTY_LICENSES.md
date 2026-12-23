@@ -133,20 +133,21 @@ PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
 
 ---
 
-## 5. Noto Sans — 内置默认字体
+## 5. Noto Sans Regular — 测试资产字体
 
-- **来源**：`src/aurora/text/noto_font_data.cpp` 中的字节数组（由 Noto Sans 字体文件导出）
-- **用途**：默认字体 `"sans-serif"` / `"Noto Sans"` / `"default"`，全平台确定性渲染
-- **许可**：SIL Open Font License (OFL)
+- **来源**：`tests/fixtures/fonts/NotoSans-Regular.ttf`（Noto Sans 项目 latin-greek-cyrillic 产物，https://github.com/notofonts/latin-greek-cyrillic）
+- **用途**：测试 runner 的确定性默认字体（默认链首，golden 基线字形来源）；许可全文随资产分发（`tests/fixtures/fonts/LICENSE-NotoSans.txt`）
+- **许可**：SIL Open Font License 1.1（OFL 允许再分发）
+- **备注**：库本体不内置任何字体字节——该文件仅服务测试确定性，生产二进制不携带
 
 ---
 
-## 5.1 Cascadia Code — 内置等宽字体
+## 5.1 Cascadia Code Regular — 测试资产字体
 
-- **来源**：`src/aurora/render/cascadia_font_data.cpp` 中的字节数组（AUTO-GENERATED，由 Cascadia Code 字体文件导出）
-- **用途**：内置**等宽**字体，族名 `"Cascadia Code"`；经 `render::list_font_families()` 可枚举、经 `render::resolve_faces("Cascadia Code")` 可解析
+- **来源**：`tests/fixtures/fonts/CascadiaCode-Regular.ttf`（上游 https://github.com/microsoft/cascadia-code）
+- **用途**：测试 runner 注册的等宽测试族（族名 `"Cascadia Code"`，只挂自己的族名、不挂默认链）；许可全文随资产分发（`tests/fixtures/fonts/LICENSE-CascadiaCode.txt`）
 - **许可**：SIL Open Font License 1.1（OFL 允许再分发；上游 https://github.com/microsoft/cascadia-code）
-- **备注**：只注册到它自己的族名下，**不挂默认链**——既有默认链行为不变，需要等宽的调用方按族名显式选择
+- **备注**：库本体不内置任何字体字节——需要等宽的调用方按族名显式选择或注册自己的字体
 
 ---
 
