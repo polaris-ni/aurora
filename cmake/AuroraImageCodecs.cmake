@@ -221,7 +221,9 @@ if (AURORA_ENABLE_IMAGE_WEBP)
             ${_WEBP_SRC}/src/utils
             ${_WEBP_SRC}/src/mux
             ${_WEBP_SRC}/src/demux)
-    target_compile_definitions(aurora_webp PRIVATE WEBP_HAVE_SSE2=0)
+    # 不得全局定义 WEBP_HAVE_SSE2（即便 =0）：dsp 调度用 `#if defined(WEBP_HAVE_SSE2)` 判断，
+    # 在 ARM 等无 SSE2 目标上会引用已被按架构剔除的 SSE2 初始化桩导致链接失败；由 cpu.h 按
+    # `__SSE2__` / `_MSC_VER` 自行判定即可。
     target_compile_options(aurora_webp PRIVATE -w)
     # libwebp 的 `src/dsp/cpu.h` 按 `_MSC_VER` 判定 SSE2 / SSE4.1 / AVX2 可用（MSVC 允许不带目标
     # 特性旗标直接用 intrinsics）。Windows 上的 clang（vanilla clang 与 clang-cl 都算）在 MSVC ABI

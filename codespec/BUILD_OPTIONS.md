@@ -814,7 +814,7 @@ FreeType 与 HarfBuzz 均从仓库内置源码（`third_party/freetype`、`third
 - **HarfBuzz**：关闭全部平台/外部后端后，从 `harfbuzz` 目标剔除 CMake 无条件列出的空壳源文件（`hb-coretext* / hb-directwrite* / hb-gdi / hb-uniscribe / hb-glib / hb-graphite2 / hb-wasm-*`，`69 → 57` TU）。
 - **zlib / libpng**：消费者不直接 include 其头文件；zlib 剔除 `gz*.c` 与 `compress.c` / `uncompr.c`（只留 inflate/deflate 内核与校验，`15 → 9` TU），libpng 维持完整读写路径（`png.c` 简化 API 引用写侧销毁符号，不拆写侧）。
 - **libjpeg-turbo**：仅编译库源（跳过工具/测试 shim），并剔除关闭特性对应的算术编码模块 `jaricom/jcarith/jdarith`；`jmorecfg.h` 无条件启用 lossless，8/12/16 精度与 lossless 源必须保留（`101 → 98` TU）。
-- **libwebp**：仅保留 `src/` 与 `sharpyuv/` 中实际链路（decode/encode/demux + SharpYUV），剔除 `src/mux/` 与 `demux/anim_decode.c`；按目标架构剔除 `_neon.c` / `_sse2|_sse41|_avx2` / `_mips*|_msa` 空桩（Apple 多架构按 `CMAKE_OSX_ARCHITECTURES` 保留全部切片，`123 → 86` TU，x86_64 口径）。
+- **libwebp**：仅保留 `src/` 与 `sharpyuv/` 中实际链路（decode/encode/demux + SharpYUV），剔除 `src/mux/` 与 `demux/anim_decode.c`；按目标架构剔除 `_neon.c` / `_sse2|_sse41|_avx2` / `_mips*|_msa` 空桩（Apple 多架构按 `CMAKE_OSX_ARCHITECTURES` 保留全部切片，`123 → 86` TU，x86_64 口径）。不全局定义 `WEBP_HAVE_SSE2`（即使是 `=0`）：dsp 调度按 `defined(WEBP_HAVE_SSE2)` 判断，在 ARM 等无 SSE2 目标会引用已剔除的 SSE2 初始化桩；由 `cpu.h` 按 `__SSE2__` / `_MSC_VER` 自行判定。
 
 GLFW 同口径自 `third_party/glfw` 源码构建，但仅在 `AURORA_BACKEND_GLFW=ON` 时经 `add_subdirectory(... EXCLUDE_FROM_ALL)` 引入并静态链接；默认 OFF 时链接产物不含 GLFW。
 
