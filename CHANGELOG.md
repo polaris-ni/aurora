@@ -49,6 +49,7 @@ freeze: minor-versions-are-additive
 
 ### Fixed
 
+- **鼠标打开模态弹层时首个可聚焦控件立刻套焦点环**：`Dialog::show()` / `Popup` / `Drawer` 经 `FocusManager::push_scope()` 把焦点自动移入子树首个可聚焦控件时，`set_focus` 未传到达方式而落默认 `Programmatic`，基类 `focus_ring_shown()` 判据「到达方式 ≠ `Pointer` 即画环」遂在鼠标开弹层时把蓝色焦点环套到首个控件上（设置对话框标题栏右上角关闭钮最先暴露；所有以关闭钮 / 次要控件为首个可聚焦项的弹层同病）。新增 `FocusArrival::ScopeEntry` 表达「作用域入口默认落点」：`push_scope` 的入口聚焦以此送达、不画环，首次 Tab / 方向键导航转 `Keyboard` 后才画环；`pop_scope` 改为按压入前快照的到达方式恢复（指针开关链路不因关闭弹层在触发控件上凭空留环，键盘链路环保持）。判据：`utest_focus` / `utest_focus_ring` / `utest_dialog` 新增作用域入口与恢复用例；口径回写 `specification/05-event-navigation.md` §4.1 / §4.4、`ARCHITECTURE.md` 焦点段与 `manual-test/09-event.md`。
 - **clang-tidy 并行 runner 增加结果缺失对账**：`run_clang_tidy.py` 除退出码崩溃判据（`crashed`）外，要求每个选中的 TU 必须产出完成记录；worker 抛异常或结果字典缺项记为 `missing`（`missing_tus`），不再按空输出静默归为 `ok`，整遍红灯并退出非零。`--self-test` 补结果缺失哨兵用例；`BUILD_OPTIONS.md` §4.5 同步六格 completeness 口径。
 - **交叉编译下构建期生成器改由宿主原生子配置产出**：`AuroraToolGenerators.cmake` 的 host-tools 模式从仅 `EMSCRIPTEN` 泛化到 `EMSCRIPTEN OR CMAKE_CROSSCOMPILING` 并以目标/宿主处理器不一致兜底（覆盖 MSVC `-A ARM64` 交叉编译）；子配置在 Visual Studio 下沿用生成器与工具集但把 `-A` 平台钉回宿主架构、逐配置输出目录钉平并选定构建配置，避免目标架构 `gen_error_codes.exe` 在 x64 构建机触发 incompatibility / MSB8066。
 - **剔除内置 HarfBuzz `test/` 目录（超 Windows MAX_PATH）**：删除 `third_party/harfbuzz/test/` 下含超长校验文件名的 subset/layout 测试数据（仅保留测试引用的 `test/api/fonts/NotoColorEmoji.subset.multiple_size_tables.ttf` 彩色字形夹具），避免未开启 `core.longpaths` 的 Windows 首次检出 / 同步失败；剩余随仓跟踪路径最长 129 字符。

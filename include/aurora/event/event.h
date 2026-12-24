@@ -175,9 +175,12 @@ inline constexpr std::uint8_t AURORA_MODIFIER_LOCK_MASK = static_cast<std::uint8
 ///   被知觉归组成「控件自带的边框」，故不画环——与浏览器 `:focus-visible`、WinUI 的 `FocusVisual`、
 ///   Qt 的 `TabFocusReason` vs `MouseFocusReason` 同口径。
 /// - `Keyboard`：经 Tab / Shift+Tab / 方向键移动而来。键盘可达性的可观测停点，必须画环。
-/// - `Programmatic`：显式聚焦（`set_focus` / `request_focus` / 焦点作用域进出恢复等），无从判断
-///   用户所处模态，保守按可见处理，因而既有调用点行为逐位不变。
-enum class FocusArrival : std::uint8_t { Pointer, Keyboard, Programmatic };
+/// - `Programmatic`：显式聚焦（`set_focus` / `request_focus` / 无障碍 `SetFocus` / Inspector 直改焦点），
+///   无从判断用户所处模态，保守按可见处理，因而既有调用点行为逐位不变。
+/// - `ScopeEntry`：焦点作用域入口（`FocusManager::push_scope` 把焦点自动移入弹层子树首个可聚焦控件）。
+///   该落点是打开弹层的默认落点、不是用户导航到达，故不画环——鼠标打开模态弹层时首个控件（常为关闭钮）
+///   不会立刻套环；首次 Tab / 方向键导航转 `Keyboard` 后才画环，与「指针不画环、键盘首导航才画环」一致。
+enum class FocusArrival : std::uint8_t { Pointer, Keyboard, Programmatic, ScopeEntry };
 
 /// @brief 输入事件基类。
 ///

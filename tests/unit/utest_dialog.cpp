@@ -319,6 +319,41 @@ AURORA_TEST_CASE(overlay_host_dialog_does_not_penetrate_to_base) {
     AURORA_TEST_CHECK_EQ(base_hits, 0);
 }
 
+AURORA_TEST_CASE(show_focus_lands_quietly_on_first_focusable_until_tab) {
+    // 鼠标打开对话框：内容树第一行标题 Text 不可聚焦 → 首个候选即关闭钮。入口落点按 ScopeEntry
+    // 送达（不画环），首次 Tab 转 Keyboard 才画环；关闭恢复打开前触发钮并沿用其 Pointer 到达方式。
+    auto opener = std::make_shared<Button>("Settings");
+    auto close_btn = std::make_shared<Button>("Close");
+    Text title("Title");
+    title.font_size(18).bold();
+    auto dialog = std::make_shared<Dialog>();
+    dialog->set_content(Node{Column({Node{std::move(title)}, Node{close_btn}})});
+
+    FocusManager fm;
+    fm.set_root(opener.get());
+    fm.set_focus(opener.get(), FocusDirection::Forward, FocusArrival::Pointer);
+    AURORA_TEST_REQUIRE_FALSE(opener->focus_ring_shown());
+
+    set_current_focus_manager(&fm);  // 模拟事件回调内 show()
+    dialog->show();
+    set_current_focus_manager(nullptr);
+    AURORA_TEST_REQUIRE_TRUE(fm.has_focus(close_btn.get()));
+    AURORA_TEST_CHECK(close_btn->focus_arrival() == FocusArrival::ScopeEntry);
+    AURORA_TEST_CHECK_FALSE(close_btn->focus_ring_shown());
+
+    AURORA_TEST_REQUIRE_TRUE(fm.move_focus(FocusDirection::Forward));
+    AURORA_TEST_CHECK_TRUE(fm.has_focus(close_btn.get()));
+    AURORA_TEST_CHECK(close_btn->focus_arrival() == FocusArrival::Keyboard);
+    AURORA_TEST_CHECK_TRUE(close_btn->focus_ring_shown());
+
+    set_current_focus_manager(&fm);
+    dialog->close();
+    set_current_focus_manager(nullptr);
+    AURORA_TEST_CHECK_TRUE(fm.has_focus(opener.get()));
+    AURORA_TEST_CHECK(opener->focus_arrival() == FocusArrival::Pointer);
+    AURORA_TEST_CHECK_FALSE(opener->focus_ring_shown());
+}
+
 AURORA_TEST_CASE(dialog_paint_draws_mask_and_content) {
     // 覆盖 on_paint：打开态铺半透明遮罩 + 按居中盒落笔内容；关闭态直接 return。
     int hits = 0;

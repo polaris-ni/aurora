@@ -20,8 +20,9 @@ enum class FocusDirection : std::uint8_t { Forward, Backward, Up, Down, Left, Ri
 /// - 记录并切换焦点 widget（`set_focus` / `request_focus` / `clear`）。
 /// - 沿 Tab 序移动焦点（`move_focus`，基于 widget 树的 `focusable` + `tabIndex` 顺序遍历）。
 /// - 焦点变更时通知相关 widget（`on_focus_change(true/false)`），便于控件重绘聚焦态。
-/// - 记录焦点**到达方式**（`FocusArrival`：指针 / 键盘 / 程序化）并写入控件，供基类判定统一焦点环
-///   的显隐——指针点击不出环、键盘停点必出环（specification/05-event-navigation.md §4.4）。
+/// - 记录焦点**到达方式**（`FocusArrival`：指针 / 键盘 / 程序化 / 作用域入口）并写入控件，供基类判定
+///   统一焦点环的显隐——指针点击与作用域入口默认落点不出环、键盘停点必出环
+///   （specification/05-event-navigation.md §4.4）。
 ///
 /// 键盘事件经 `EventDispatcher::dispatch(KeyEvent, FocusManager)` 派发到焦点 widget；
 /// Tab / Shift+Tab 由派发器识别并转交 `move_focus`。
@@ -54,7 +55,8 @@ class FocusManager {
     /// @param reason 移动方向（用于扩展；当前仅影响 Tab 序定位，不强制方向性）。
     /// @param arrival 焦点到达方式，随焦点一并写入控件并决定基类统一焦点环是否可见
     ///                （见 `FocusArrival` 与 specification/05-event-navigation.md §4.4）。默认
-    ///                `Programmatic` = 按可见处理，故既有调用点（显式聚焦 / 作用域恢复）行为不变。
+    ///                `Programmatic` = 按可见处理，故显式聚焦的既有调用点行为不变；作用域入口
+    ///                落点由 `push_scope` 传 `ScopeEntry`（不画环），弹栈恢复传快照的到达方式。
     /// @note 新焦点与当前焦点同一控件时不重发 `on_focus_change`，但**仍更新到达方式**并按需标脏：
     ///       键盘到达后紧接着鼠标点同一控件，环须按新模态消失，残留会成「点了却还有环」。
     auto set_focus(Widget *w, FocusDirection reason = FocusDirection::Forward,
@@ -78,13 +80,18 @@ class FocusManager {
 
     /// @brief 压入焦点作用域（焦点陷阱）：此后 `move_focus` 的候选集限定在 `subtree` 子树内，
     ///        Tab 循环不逃出（scope 内自然回卷）；同时自动把焦点移入子树内首个可聚焦控件
-    ///        （无候选则保持原焦点），并记录打开前焦点供 `pop_scope` 恢复。
+    ///        （无候选则保持原焦点），并记录打开前焦点及其到达方式供 `pop_scope` 恢复。
     /// 供模态弹层（Dialog/Popup/Drawer）打开时调用、关闭时配对 `pop_scope`；可嵌套
     /// （多层弹层各自 push/pop，恢复顺序与压栈相反）。`subtree` 为空指针时仅记录焦点快照。
+    /// 入口落点以 `FocusArrival::ScopeEntry` 送达（默认不画环，见 specification/05-event-navigation.md
+    /// §4.4）：弹层首个可聚焦控件只是默认落点，不是用户导航到达；首次 Tab / 方向键导航转 `Keyboard`
+    /// 后才画出焦点环，避免鼠标打开弹层时首个控件（常为关闭钮）立刻套环。
     /// @param subtree 候选限定的子树根（非拥有；nullptr 时仅记录焦点快照、不限定候选）。
     auto push_scope(Widget *subtree) -> void;
 
     /// @brief 弹出栈顶焦点作用域：恢复该作用域压入前的焦点（已回收则清除焦点）；空栈为 no-op。
+    /// @note 恢复时沿用压入前快照的到达方式（`ScopeEntry` 保存）：指针打开 / 关闭的链路恢复为
+    ///       `Pointer`（不因关闭弹层又在触发控件上留环），键盘链路恢复为 `Keyboard`（环保持）。
     auto pop_scope() -> void;
 
     /// @brief 当前焦点作用域深度（0 = 无作用域，Tab 遍历整棵根树）。
@@ -119,6 +126,7 @@ class FocusManager {
         Widget *saved_focus = nullptr;  ///< 压入前的焦点（裸指针视图）
         std::weak_ptr<Widget> saved_guard;  ///< 同 focused_guard_：shared_ptr 持有时判定存活
         bool saved_guarded = false;  ///< saved_guard 是否关联控制块（区分「空弱引用」与「已失效弱引用」）
+        FocusArrival saved_arrival = FocusArrival::Programmatic;  ///< 压入前焦点的到达方式，弹栈时原样恢复
     };
     std::vector<ScopeEntry> scopes_;  ///< 作用域栈；栈顶为当前生效作用域
 };

@@ -204,13 +204,17 @@ auto FocusManager::push_scope(Widget *subtree) -> void {
     entry.saved_focus = live_focused();
     entry.saved_guard = focused_guard_;
     entry.saved_guarded = focused_guarded_;
+    entry.saved_arrival =
+        (entry.saved_focus != nullptr) ? entry.saved_focus->focus_arrival() : FocusArrival::Programmatic;
     scopes_.push_back(entry);
 
     // 焦点移入子树内首个可聚焦控件（模态弹层打开的惯例；无候选则保持原焦点不动）。
+    // 入口落点以 ScopeEntry 送达：默认落点不是用户导航到达，不画焦点环（避免鼠标打开弹层时
+    // 首个控件——常为关闭钮——立刻套环）；首次 Tab / 方向键导航转 Keyboard 后才画环。
     if (subtree != nullptr) {
         const std::vector<Widget *> cands = collect_focusable(*subtree);
         if (!cands.empty()) {
-            set_focus(cands.front(), FocusDirection::Forward);
+            set_focus(cands.front(), FocusDirection::Forward, FocusArrival::ScopeEntry);
         }
     }
 }
@@ -224,8 +228,9 @@ auto FocusManager::pop_scope() -> void {
     const ScopeEntry entry = scopes_.back();
     scopes_.pop_back();
     // 恢复压入前焦点：快照控件可能已被回收（页面切换等），经守卫判活后安全恢复/清除。
+    // 到达方式沿用压入前快照：指针开 / 关弹层的链路不在触发控件上凭空留环，键盘链路的环保持。
     Widget *restore = entry.saved_guarded ? entry.saved_guard.lock().get() : entry.saved_focus;
-    set_focus(restore);
+    set_focus(restore, FocusDirection::Forward, entry.saved_arrival);
 }
 
 auto FocusManager::move_focus(FocusDirection dir) -> bool {

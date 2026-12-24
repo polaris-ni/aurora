@@ -1034,18 +1034,22 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     ///       焦点不是指针到达）。
     [[nodiscard]] virtual auto wants_focus_ring() const -> bool { return true; }
 
-    /// @brief 本帧基类是否会为本控件画出统一焦点环 = 持焦 ∧ 未关闭环 ∧ 焦点非指针到达。
+    /// @brief 本帧基类是否会为本控件画出统一焦点环 = 持焦 ∧ 未关闭环 ∧ 焦点既非指针到达也非作用域入口落点。
     ///
     /// 指针按下把焦点交给控件时不画环：此刻控件已有 pressed / hover 反馈，再补一圈会被知觉归组成
     /// 「控件自带的一圈边框」（用户报的「按钮点后变小、外侧多一圈边」的成因），与浏览器
     /// `:focus-visible`、WinUI `FocusVisual`、Qt `TabFocusReason` vs `MouseFocusReason` 同口径
-    /// （specification/05-event-navigation.md §4.4）。
+    /// （specification/05-event-navigation.md §4.4）。焦点作用域入口（弹层打开时 `push_scope` 自动移入
+    /// 子树首个可聚焦控件）同样不画环：那是弹层默认落点而非用户导航到达，鼠标打开弹层时首个控件
+    /// （常为关闭钮）不应立刻套环，首次 Tab / 方向键导航转 `Keyboard` 后才画。
     ///
     /// `Widget::paint_content` 的画环分支与 `dirty_bounds()` 的外扩判据**共用本谓词**，避免两处各写
     /// 一份条件而漂移：画了却不标脏 = 环被脏区裁剪吃掉；标脏却不画 = 白擦一圈。
-    /// @return 是否画环；等价 `is_focused() && wants_focus_ring() && focus_arrival() != Pointer`。
+    /// @return 是否画环；等价 `is_focused() && wants_focus_ring() && focus_arrival() != Pointer &&
+    ///         focus_arrival() != ScopeEntry`。
     [[nodiscard]] auto focus_ring_shown() const -> bool {
-        return is_focused_ && wants_focus_ring() && focus_arrival_ != FocusArrival::Pointer;
+        return is_focused_ && wants_focus_ring() && focus_arrival_ != FocusArrival::Pointer &&
+               focus_arrival_ != FocusArrival::ScopeEntry;
     }
 
     /// @brief 读取最近一次获焦的到达方式。

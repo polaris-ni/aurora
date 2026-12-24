@@ -271,6 +271,31 @@ AURORA_TEST_CASE(request_focus_keeps_the_pointer_arrival) {
     AURORA_TEST_CHECK_FALSE(btn.focus_ring_shown());
 }
 
+AURORA_TEST_CASE(scope_entry_paints_no_ring_until_keyboard_navigation) {
+    // 模态弹层打开时 push_scope 把焦点自动移入子树首个可聚焦控件（常为关闭钮）：该落点按
+    // ScopeEntry 送达，是默认落点而非用户导航到达，不得立刻套环；首次 Tab 转 Keyboard 才画环。
+    Button btn{"Close"};
+    BuildContext ctx;
+    prep(btn, ctx);
+    FocusManager fm;
+    fm.set_root(&btn);
+    fm.push_scope(&btn);
+    AURORA_TEST_REQUIRE_TRUE(fm.has_focus(&btn));
+    AURORA_TEST_CHECK(btn.focus_arrival() == FocusArrival::ScopeEntry);
+    AURORA_TEST_CHECK_FALSE(btn.focus_ring_shown());
+    Painter quiet;
+    const Rect box = paint_frame(btn, quiet, ctx);
+    AURORA_TEST_CHECK_EQ(ring_pixels_above(quiet, box), 0);
+
+    AURORA_TEST_REQUIRE_TRUE(fm.move_focus(FocusDirection::Forward));
+    AURORA_TEST_CHECK(btn.is_focused());
+    AURORA_TEST_CHECK(btn.focus_arrival() == FocusArrival::Keyboard);
+    AURORA_TEST_CHECK(btn.focus_ring_shown());
+    Painter ringed;
+    const Rect box2 = paint_frame(btn, ringed, ctx);
+    AURORA_TEST_CHECK(ring_pixels_above(ringed, box2) > 0);
+}
+
 AURORA_TEST_CASE(default_ring_metrics_match_the_existing_constant_band) {
     // 默认 2 / 2 与改动前常量逐位相同：环带仍在盒外 2–4 dp，标脏外扩仍为 4。
     Button btn{"Go"};
