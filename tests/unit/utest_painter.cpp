@@ -1005,7 +1005,10 @@ AURORA_TEST_CASE(composite_translucent_layers_follow_straight_over) {
     reference.begin(logical, logical);
     reference.fill_rect(rect_at(0.0F, 0.0F, static_cast<float>(logical), static_cast<float>(logical)), base);
     const auto inv_opt = m.inverse();
-    AURORA_TEST_REQUIRE(inv_opt.has_value());
+    if (!inv_opt.has_value()) {
+        AURORA_TEST_CHECK_MSG(false, "expected invertible matrix");
+        return;
+    }
     const Matrix2D inv = *inv_opt;
     for (int y = 0; y < logical; ++y) {
         for (int x = 0; x < logical; ++x) {
@@ -1956,7 +1959,10 @@ AURORA_TEST_CASE(composite_general_affine_matches_per_pixel_mapping) {
     reference.begin(logical, logical);
     reference.fill_rect(full, Color::white());
     const auto inv_opt = m.inverse();
-    AURORA_TEST_REQUIRE(inv_opt.has_value());
+    if (!inv_opt.has_value()) {
+        AURORA_TEST_CHECK_MSG(false, "expected invertible matrix");
+        return;
+    }
     const Matrix2D inv = *inv_opt;
     constexpr float k_src_side = 16.0F;
     for (int y = 0; y < logical; ++y) {
