@@ -79,7 +79,7 @@ class CoroTask {
 
         /// @brief 协程协议：以共享状态构造返回对象。
         /// @return 与本帧共享 `shared` 的 `CoroTask`。
-        auto get_return_object() -> CoroTask { return CoroTask{shared}; }
+        [[nodiscard]] auto get_return_object() const -> CoroTask { return CoroTask{shared}; }
         /// @brief 协程协议：帧创建后立即开始执行（不挂起）。
         ///
         /// 协程协议钩子由标准固定为「在 promise 对象上调用」，非本库设计自由度；
@@ -296,12 +296,18 @@ struct CoAwaitable {
     [[nodiscard]] auto await_ready() const -> bool { return false; }  // 始终挂起，交线程池执行
 
     /// @brief awaiter 协议：把 `fn` 投入线程池，完成后经进程级唯一队列恢复续体（携带发起世代）。
+    ///
+    /// 发起侧复用 `async()` 同一条三分闸门（`detail::initiate_or_epoch`）：在岗才排工并捕获本世世代；
+    /// 打烊窗口不排工（协程随循环终结）；其余无值班是编程错误，经 `on_contract_violation` 硬失败。
     /// @param handle 待恢复的协程句柄；`fn` 落值后按 `await_suspend` 时捕获的值班世代回主线程；
     ///               若续体晚于打烊落地（世代失配），resume 被「打烊取消」——协程随循环终结，
     ///               绝不在承接 worker 线程就地 resume（跨线程恢复帧正是要堵的形态）。
     auto await_suspend(std::coroutine_handle<> handle) -> void {
-        // `await_suspend` 跑在发起协程的（主）线程上：此刻捕获在岗世代，供 worker 完成时回投比对。
-        const auto epoch = MainQueue::current_epoch();
+        // `await_suspend` 跑在发起协程的（主）线程上：此刻过发起闸门并捕获在岗世代，供 worker 完成时回投比对。
+        const auto epoch = detail::initiate_or_epoch();
+        if (epoch == 0) {
+            return;  // 打烊窗口：不排工，协程随循环终结（与 async 的出生即取消同口径）
+        }
         ThreadPool::default_pool().execute([this, handle, epoch]() mutable -> void {
             value_ = detail::invoke_safe(std::move(f_));
             MainQueue::post([handle]() mutable -> void { handle.resume(); }, epoch);
@@ -333,15 +339,16 @@ auto co_async(F &&f) -> CoAwaitable<std::decay_t<F>> {
 }
 
 /// @brief 启动顶层协程（fire-and-forget）。返回句柄可查询 `is_done()` / `result()`。
-/// 协程已在调用 `coro()` 时开始执行（initial_suspend = never），`launch` 仅持有句柄保活。
+/// 协程已在调用 `coro()` 时开始执行（initial_suspend = never）；`launch` 仅转交持有**共享完成状态**
+/// 的句柄（供结果查询与 `on_done` 订阅），不保活协程帧——`final_suspend = suspend_never` 时帧自行销毁。
 /// @tparam T 协程任务值类型。
 /// @param task 已创建的协程任务句柄。
-/// @return 同一句柄（按值转交所有权/保活引用）。
+/// @return 同一句柄（按值转交共享完成状态的所有权）。
 template <typename T>
 auto launch(CoroTask<T> task) -> CoroTask<T> {
     return task;
 }
-/// @brief void 协程重载：语义同主模板，仅持有句柄保活。
+/// @brief void 协程重载：语义同主模板，仅转交持有共享完成状态的句柄（不保活协程帧）。
 /// @param task 已创建的 `CoroTask<void>` 句柄。
 /// @return 同一句柄（按值转交）。
 template <>

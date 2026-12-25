@@ -174,6 +174,7 @@
 #include "aurora/state/computed.h"
 #include "aurora/state/coroutine.h"
 #include "aurora/state/effect.h"
+#include "aurora/state/publish.h"
 #include "aurora/state/read_only_state.h"
 #include "aurora/state/resource.h"
 #include "aurora/state/state.h"

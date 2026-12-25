@@ -73,6 +73,36 @@ class State {
         requires(!std::same_as<std::remove_cvref_t<Eq>, AlwaysPublish>) && std::predicate<Eq &, const T &, const T &>
         : source_(detail::make_source<T>(std::move(initial), std::move(eq))) {}
 
+    /// @brief 拷贝构造：与源句柄共享同一来源（不新增来源节点）。
+    /// @param other 源句柄；复制后仍有效且来源身份不变。
+    State(const State &other) = default;
+
+    /// @brief 移动构造：按保源复制语义与源句柄共享同一来源，源句柄仍有效。
+    ///
+    /// 刻意不用 `shared_ptr` 的移动（会掏空源句柄，令其 `get()` 空指针解引用）：
+    /// 规范承诺右值交接不出现空来源。
+    /// @param other 源句柄；交接后仍指向原来源。
+    /// NOLINTNEXTLINE(performance-move-constructor-init): 保源复制语义刻意复制 shared_ptr，不掏空源句柄
+    State(State &&other) noexcept : source_(other.source_) {}
+
+    /// @brief 拷贝赋值：仅把本句柄重绑到源句柄的来源，不影响既有订阅与源句柄。
+    /// @param other 源句柄。
+    /// @return 引用 `*this`。
+    auto operator=(const State &other) -> State & = default;
+
+    /// @brief 移动赋值：语义同拷贝赋值（重绑到来源，源句柄保持有效）。
+    /// @param other 源句柄。
+    /// @return 引用 `*this`。
+    auto operator=(State &&other) noexcept -> State & {
+        if (this != &other) {
+            source_ = other.source_;
+        }
+        return *this;
+    }
+
+    /// @brief 析构：释放本句柄持有的来源引用（与其他持有者共享，计数归零才销毁来源）。
+    ~State() = default;
+
     /// @brief 读取当前值；在活跃依赖收集作用域内读取会自动登记依赖。
     /// @return 当前值的常引用（由来源持有）。
     [[nodiscard]] auto get() const -> const T & { return source_->read(); }

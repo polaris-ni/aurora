@@ -13,10 +13,14 @@
 /// @brief Aurora 根命名空间：库的公共 API 均声明在其下。
 namespace aurora {
 
+namespace detail {
+
 /// @brief `computed` 的结果类型：取计算体返回值的退化类型。
 /// @tparam F 计算体类型。
 template <typename F>
 using ComputedResult = std::remove_cvref_t<std::invoke_result_t<std::remove_cvref_t<F> &>>;
+
+}  // namespace detail
 
 /// @brief 派生来源工厂：由计算体创建按需重算的只读状态。
 ///
@@ -36,10 +40,11 @@ using ComputedResult = std::remove_cvref_t<std::invoke_result_t<std::remove_cvre
 /// @note Side-effects: none
 /// @note Rebuildable: no
 template <typename F>
-[[nodiscard]] auto computed(F &&fn) -> ReadOnlyState<ComputedResult<F>>
-    requires std::invocable<std::remove_cvref_t<F> &> && (!std::is_void_v<ComputedResult<F>>)
+[[nodiscard]] auto computed(F &&fn) -> ReadOnlyState<detail::ComputedResult<F>>
+    requires std::invocable<std::remove_cvref_t<F> &> && std::copy_constructible<std::remove_cvref_t<F>> &&
+             (!std::is_void_v<detail::ComputedResult<F>>)
 {
-    using T = ComputedResult<F>;
+    using T = detail::ComputedResult<F>;
     auto node = detail::make_derived<T>(std::function<T()>(std::forward<F>(fn)), detail::default_equivalence<T>());
     return detail::HandleAccess::read_only<T>(std::shared_ptr<detail::SourceOf<T>>(std::move(node)));
 }
@@ -54,12 +59,13 @@ template <typename F>
 /// @note Side-effects: none
 /// @note Rebuildable: no
 template <typename F, typename Eq>
-[[nodiscard]] auto computed(F &&fn, Eq &&eq) -> ReadOnlyState<ComputedResult<F>>
-    requires std::invocable<std::remove_cvref_t<F> &> && (!std::is_void_v<ComputedResult<F>>) &&
-             (!std::same_as<std::remove_cvref_t<Eq>, AlwaysPublish>) &&
-             std::predicate<std::remove_cvref_t<Eq> &, const ComputedResult<F> &, const ComputedResult<F> &>
+[[nodiscard]] auto computed(F &&fn, Eq &&eq) -> ReadOnlyState<detail::ComputedResult<F>>
+    requires std::invocable<std::remove_cvref_t<F> &> && std::copy_constructible<std::remove_cvref_t<F>> &&
+             (!std::is_void_v<detail::ComputedResult<F>>) && (!std::same_as<std::remove_cvref_t<Eq>, AlwaysPublish>) &&
+             std::predicate<std::remove_cvref_t<Eq> &, const detail::ComputedResult<F> &,
+                            const detail::ComputedResult<F> &>
 {
-    using T = ComputedResult<F>;
+    using T = detail::ComputedResult<F>;
     auto node = detail::make_derived<T>(std::function<T()>(std::forward<F>(fn)),
                                         std::function<bool(const T &, const T &)>(std::forward<Eq>(eq)));
     return detail::HandleAccess::read_only<T>(std::shared_ptr<detail::SourceOf<T>>(std::move(node)));
@@ -74,10 +80,11 @@ template <typename F, typename Eq>
 /// @note Side-effects: none
 /// @note Rebuildable: no
 template <typename F>
-[[nodiscard]] auto computed(F &&fn, AlwaysPublish marker) -> ReadOnlyState<ComputedResult<F>>
-    requires std::invocable<std::remove_cvref_t<F> &> && (!std::is_void_v<ComputedResult<F>>)
+[[nodiscard]] auto computed(F &&fn, AlwaysPublish marker) -> ReadOnlyState<detail::ComputedResult<F>>
+    requires std::invocable<std::remove_cvref_t<F> &> && std::copy_constructible<std::remove_cvref_t<F>> &&
+             (!std::is_void_v<detail::ComputedResult<F>>)
 {
-    using T = ComputedResult<F>;
+    using T = detail::ComputedResult<F>;
     (void)marker;
     auto node =
         detail::make_derived<T>(std::function<T()>(std::forward<F>(fn)), std::function<bool(const T &, const T &)>{});

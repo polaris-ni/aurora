@@ -41,6 +41,7 @@ freeze: minor-versions-are-additive
 
 ### Changed
 
+- **`AlwaysPublish` / `always_publish` 升为公共头声明**：从 `state/detail/reactor.h` 移至新增公共头 `aurora/state/publish.h`（伞头与 `umbrella_manifest.txt` 同步），`detail/reactor.h` 反向包含；`computed.h` 中未登记的公共别名 `ComputedResult<F>` 收进 `detail::ComputedResult<F>`，公共面不再暴露该别名。`computed` 三个重载补 `std::copy_constructible` 约束，与 `effect` 对齐（move-only 计算体在重载求解期被明确拒绝）。
 - **三方库编译面收紧，减少空 TU 与未用模块编译**：`AuroraCompression.cmake` 为 Wuffs 启用 `WUFFS_CONFIG__MODULES` 模块化编译（仅 base + 校验 + deflate/gzip/zlib + GIF/PNG/LZW）；`AuroraThirdParty.cmake` 为 FreeType 生成裁剪模块表 `aurora_ftmodule.h`（`FT_CONFIG_MODULES_H`，仅 autofit/tt/cff/psaux/psnames/pshinter/sfnt/smooth/svg），剔除 BDF/PCF/PFR/Type1/Type42/CID/WinFNT/HVF/SDF/raster1 源文件与全部 WIN32 的 `ftver.rc`（44→33 TU），HarfBuzz 显式关闭全部平台/外部后端并剔除非目标空壳 TU（69→57 TU），zlib 剔除 `gz*` / `compress` / `uncompr`（15→9 TU）；`AuroraImageCodecs.cmake` 为 libjpeg-turbo 剔除关闭的算术编码模块（101→98 TU），为 libwebp 剔除 `mux/`、`anim_decode.c` 与非目标架构 SIMD 空桩（123→86 TU，x86_64 口径，Apple 多架构按 `CMAKE_OSX_ARCHITECTURES` 保留切片），并移除全局 `WEBP_HAVE_SSE2=0` 误定义（由 `cpu.h` 按目标架构自行判定，修复 ARM64 链接引用 SSE2 桩）。libpng 维持完整源（简化 API 的销毁路径引用写侧符号）。`BUILD_OPTIONS.md` §5 同步清单与缓存变量。
 - **GPU 后端（GL / wgpu）原生渲染彩色字形**：此前两个 GPU 后端把 `Mode::Color` 条目抽 alpha 当覆盖度、用文字色填成单色剪影；现各自承载灰度（R8）与彩色（RGBA8）两种字形图集页，彩色页走独立 `TextColor` 管线（GL 追加 `Pipeline::TextColor` / `AURORA_GLSL_TEXT_COLOR`，wgpu 追加 `PipeId::TextColor` / `fs_text_color`）。上传零重排：预乘 BGRA 字节原样写入 RGBA8 页，片元 `.bgra` swizzle 还原 RGBA（不依赖 `GL_BGRA` 外部格式）；片元忽略顶点色 rgb、仅取 `v_color.a` 承接全局 / 图层 alpha 并同乘裁剪 coverage，输出预乘色走 PMA 混合（`ONE / ONE_MINUS_SRC_ALPHA`），文字色不再影响彩色字形。两页池独立：灰度池维持 8 页上限，彩色池按总字节预算 16 MB LRU 淘汰至预算内（1024² 页 4 MB、2048² 超大专用页独占预算）；彩色条目 `pitch != width * 4` 时生产路径放弃该字形、pen 照常推进。公共 API、`RhiCapabilities`、`GlyphAtlas` 接口与软件路径零变化；软件与 GPU 的色彩空间差异及 > 2048 彩色字形 GPU 放弃 / 软件直绘的边界已记入规格。`utest_gpu_gl_rhi` / `utest_wgpu_rhi` 与 `itest_gl_golden` / `itest_wgpu_golden` 补 RGBA8 页格式、TextColor 管线、字节预算淘汰、色相 / 文字色不变 / alpha 与裁剪 / 换色合批断言（仓库夹具字体 Noto Color Emoji 子集，锁 U+2049）。
 
@@ -54,6 +55,10 @@ freeze: minor-versions-are-additive
 
 ### Fixed
 
+- **状态句柄右值交接保源有效**：`State<T>` / `ReadOnlyState<T>` / `Resource<T>` / `StreamResource<T>` 原先未自定义移动构造与移动赋值，隐式移动会掏空内部 `std::shared_ptr`，令源句柄 `get()` 等入口空指针解引用；现四类句柄显式声明移动构造与移动赋值按保源复制语义共享来源，与 `specification/02-state.md` §3.1 的承诺一致。判据：`utest_state.state_move_keeps_source_valid`、`utest_state_resource.handle_move_keeps_source_valid` / `stream_handle_move_keeps_source_valid`。
+- **`co_async` 无值班发起补齐发起闸门**：`CoAwaitable::await_suspend` 原先只取 `MainQueue::current_epoch()` 便排工，无值班时 epoch 为 0、完成后的 `resume` 被队列拒绝丢弃，协程永久挂起且协程帧泄漏；现复用 `detail::initiate_or_epoch()` 三分闸门——在岗照常排工并携带本世世代，打烊窗口不排工（协程随循环终结），其余无值班经 `on_contract_violation` 硬失败，与 `async()` 同构。判据：`utest_coroutine.co_async_without_duty_loop_hard_fails_through_the_handler`。
+- **`UndoStack::push` 的 redo 抛出时保留历史**：改为先执行 redo 再截断重做分支与入栈，redo 抛异常时历史与光标保持原状（旧序先截断导致重做分支已丢而命令未入栈）。判据：`utest_undo_stack.push_redo_exception_leaves_history_unchanged`。
+- **`Resource::from(Task)` 多次 `reload()` 不再重复挂超时看守**：同一作业只在首次发送时挂接 `with_timeout`，避免每次 reload 叠加看守直到到期。另同步 `Task::then` 二次调用覆盖旧回调的文档口径与 `launch` 不保活协程帧的注释。
 - **单轴无界布局误重置有限轴**：`Popup` / `Dialog` 及同族控件在仅一轴无界时曾用两轴 `is_finite()` 整体回退，把有限的宽 / 高一并重置（如 `max = {800, +inf}` 下 `Popup` 的宽被改成 4096、`Dialog` 被改成 400）；现逐轴判定，有限轴原样保留、仅无界轴套用回退值。NaN 宽度也不再被绕过 `!= +inf` 的比较误判为有限。
 - **奇异变换下的合成与命中错误**：`Painter::composite` 对 `scale(0, 0)` 等等退化矩阵求逆曾回落单位矩阵并把源图画原样，现按零面积内容不绘制、目标像素保持不变；`Widget::hit_test` / `hit_test_chain` 对奇异变换曾误命中，现直接不命中。`Matrix2D::inverse()` 不再产生 `matrix2d-degenerate` 降级诊断或严格模式终止。
 - **派生自 `Button` 等控件但覆写 `type_name()` 后角色掉为 `Generic`**：新角色继承语义下，派生控件未覆写 `accessibility_role()` 时稳定继承父控件角色（如 `NavItem` 继承 `ListTile` 的 `ListItem`）；需要不同角色或 `Generic` 时显式覆写。

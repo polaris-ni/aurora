@@ -71,6 +71,27 @@ AURORA_TEST_CASE(async_delivers_value_to_then) {
     AURORA_TEST_CHECK_EQ(r.value(), 42);
 }
 
+AURORA_TEST_CASE(then_second_registration_overwrites_the_first) {
+    AURORA_TEST_REQUIRE_THREADS();
+    // 结果尚未投递时再次 then：只保留最后登记的一枚回调，旧回调不会被调用。
+    DutyOnly duty;
+    AURORA_TEST_REQUIRE_TRUE(duty.duty.has_value());
+    std::promise<void> gate;
+    auto gate_future = gate.get_future().share();
+    auto task = async([gate_future]() -> int {
+        gate_future.wait();
+        return 5;
+    });
+    std::atomic<int> first{0};
+    std::atomic<int> second{0};
+    task.then([&first](const Result<int> &) -> void { first.fetch_add(1, std::memory_order_acq_rel); });
+    task.then([&second](const Result<int> &) -> void { second.fetch_add(1, std::memory_order_acq_rel); });
+
+    gate.set_value();
+    AURORA_TEST_REQUIRE(duty.pump_until([&second]() -> bool { return second.load(std::memory_order_acquire) == 1; }));
+    AURORA_TEST_CHECK_EQ(first.load(std::memory_order_acquire), 0);
+}
+
 AURORA_TEST_CASE(async_accepts_result_returning_fn) {
     AURORA_TEST_REQUIRE_THREADS();
     DutyPump duty;  // 发起需值班在岗；回投经后台排水落定，用例只等 future/原子量

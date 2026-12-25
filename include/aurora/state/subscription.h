@@ -25,7 +25,7 @@ class Subscription {
     /// @brief 默认构造：不持有任何订阅（`active() == false`），可由移动赋值接管。
     Subscription() = default;
 
-    /// @brief 由取消回调构造：仅供订阅/副作用工厂内部创建。
+    /// @brief 由取消回调构造：库内订阅/副作用工厂与库内桥接件的创建入口。
     /// @param cancel 取消回调：`reset()` 与析构时调用一次，须自行保证幂等。
     explicit Subscription(std::function<void()> cancel) : cancel_(std::move(cancel)) {}
 

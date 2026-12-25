@@ -1,6 +1,6 @@
 # 响应式状态与异步（state）
 
-> 覆盖 `include/aurora/state/`（10 个公共头 + 2 个内核细节头）。本文件是状态句柄、派生与订阅、依赖图与异步编程的**唯一权威**。
+> 覆盖 `include/aurora/state/`（11 个公共头 + 2 个内核细节头）。本文件是状态句柄、派生与订阅、依赖图与异步编程的**唯一权威**。
 > 线程模型与所有权不变量见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §组件树；错误与结果类型见 [`01-core.md`](01-core.md) §3。
 
 ---
@@ -11,6 +11,7 @@
 |:---|:---|
 | 可写状态与只读状态句柄、采集出口 | `state.h`、`read_only_state.h` |
 | 派生与副作用工厂 | `computed.h`、`effect.h` |
+| 发布语义标记（`AlwaysPublish` / `always_publish`） | `publish.h` |
 | 订阅凭证 | `subscription.h` |
 | 异步任务 | `async.h`、`coroutine.h` |
 | 三态资源绑定与公开快照 | `resource.h`（`Resource<T>` / `StreamResource<T>` / `ResourceSnapshot<T>` / `StreamSnapshot<T>`） |
@@ -135,7 +136,7 @@ State → ReadOnlyState 单向；写权限靠类型，不靠 const
 比较策略在**来源创建时**确定并由全部别名共享，不允许从读句柄修改：
 
 - `State<T>{initial}` 与 `computed(fn)` 默认在 T 满足 `std::equality_comparable<T>` 时调用相等比较，否则每次保守发布。
-- 关闭去重使用具名标记：`State<T>{initial, au::always_publish}` 与 `computed(fn, au::always_publish)`。不接受空函数对象充当开关。
+- 关闭去重使用具名标记（`publish.h`）：`State<T>{initial, au::always_publish}` 与 `computed(fn, au::always_publish)`。不接受空函数对象充当开关。
 - 自定义等价使用可调用体作第二参数：`State<T>{initial, eq}`、`computed(fn, eq)`，签名为 `(const T&, const T&) -> bool`，返回 true 表示可观察等价。
 - 比较器不进入 `State` 的模板参数。`State<T, Eq>` 无法绑定 `State<T>` 形参，`Checkbox(State<bool>)`、`Provider<State<T>>` 一类入口会静默拒绝自定义比较的来源；实现可为无捕获比较体保留快速路径，不作为公开契约。
 - computed 的结果 T 取 callable 返回值去除 cv/ref 后的类型；需要指定结果类型时使用 lambda 的显式返回类型，不再另设 `computed<T>` 入口。比较器参数不参与 T 的推导。
