@@ -18,7 +18,7 @@ namespace aurora::render {
 struct FontFace {
     FT_Face face = nullptr;  ///< 底层 FreeType face 句柄；生命周期由 FontFace::mem（内存字体）或平台字体管理器持有
     int id = 0;  ///< 图集缓存键所用的稳定序号
-    int weight = 400;  ///< CSS 字重 100..900；FT style_flags 判定（bold→700，否则 400）；供 resolve_faces 按字重选面
+    int weight = 400;  ///< 选面实际字重（CSS 100..900 数值；含平台非标准字重与变轴派生值）；供选面与合成粗体判定使用
     std::shared_ptr<std::vector<std::uint8_t>> mem;  ///< 内存字体字节（须保持存活至 face 释放）
     std::string path;  ///< 文件字体的路径（内存字体为空）；派生变轴字面时据此重开 face
 };
@@ -48,12 +48,14 @@ auto set_default_font_file(const std::string &path) -> void;
 
 /// @brief 解析逻辑 family 为有序候选 FT_Face 列表（含默认链兜底，供缺字回退）。
 /// @param family 逻辑字体族名；空串走默认链。
-/// @param weight 请求字重 100..900；精确匹配的面排最前，其余按字重距离升序稳定排列。
+/// @param weight 请求字重（九档 `FontWeight`，默认
+/// `FontWeight::Normal`）；精确匹配的面排最前，其余按字重距离升序稳定排列。
 /// @return 该 (family, weight) 的候选 FontFace 指针列表引用（内部缓存常驻，勿持久化裸指针跨 shutdown）。
 /// @note `find_glyph` 取首个含该字形的面：有粗体面时粗体优先命中；缺字回退到其他字重/回退面
 ///       （脚本回退语义不变）。
 /// @note 本重载**不含**按族回退链，等价于回退链为空；见下个重载。
-[[nodiscard]] auto resolve_faces(const std::string &family, int weight = 400) -> const std::vector<FontFace *> &;
+[[nodiscard]] auto resolve_faces(const std::string &family, FontWeight weight = FontWeight::Normal)
+    -> const std::vector<FontFace *> &;
 
 /// @brief 解析逻辑 family 为有序候选 FT_Face 列表，缺字回退链**按族可配**（顺序由调用方给定）。
 ///
@@ -74,12 +76,12 @@ auto set_default_font_file(const std::string &path) -> void;
 ///    走同一条代码路径、返回同一份缓存，输出逐字节一致（既有消费者不受影响）。
 ///
 /// @param family 主族名（链首）；语义与 `resolve_faces(family, weight)` 完全一致。
-/// @param weight 请求字重 100..900；作用于主族与链上**每个**族。
+/// @param weight 请求字重（九档 `FontWeight`，默认 `FontWeight::Normal`）；作用于主族与链上**每个**族。
 /// @param fallback_families 按族的回退链（可为空；空串与重复项按「未解析到面」跳过并去重）。
 /// @return 该 (family, weight, 链) 的候选 FontFace 指针列表引用（内部缓存常驻，
 ///         勿持久化裸指针跨 shutdown）。
-[[nodiscard]] auto resolve_faces(const std::string &family, int weight, std::span<const std::string> fallback_families)
-    -> const std::vector<FontFace *> &;
+[[nodiscard]] auto resolve_faces(const std::string &family, FontWeight weight,
+                                 std::span<const std::string> fallback_families) -> const std::vector<FontFace *> &;
 
 /// @brief 解析逻辑 family 的**族自身**候选面：不含默认链兜底尾段。
 ///
@@ -94,9 +96,10 @@ auto set_default_font_file(const std::string &path) -> void;
 /// `""` / `"sans-serif"` / `"default"` 的「族自身」为对应注册键里用户显式注册的面。
 ///
 /// @param family 逻辑字体族名（同 `resolve_faces` 的键）。
-/// @param weight 请求字重 100..900（段内字重排序口径同 `resolve_faces`）。
+/// @param weight 请求字重（九档 `FontWeight`，段内字重排序口径同 `resolve_faces`）。
 /// @return 族自身候选 FontFace 指针列表引用（内部缓存常驻，勿持久化裸指针跨 shutdown）。
-[[nodiscard]] auto resolve_family_faces(const std::string &family, int weight = 400) -> const std::vector<FontFace *> &;
+[[nodiscard]] auto resolve_family_faces(const std::string &family, FontWeight weight = FontWeight::Normal)
+    -> const std::vector<FontFace *> &;
 
 /// @brief 按设计轴取值派生字面：返回与 `base` 等长、同序的候选面列表。
 ///
@@ -121,9 +124,10 @@ auto set_default_font_file(const std::string &path) -> void;
 /// 轴名与范围原样取自字体（设计坐标，非归一化坐标），后端不做推断或本地化。
 ///
 /// @param family 逻辑字体族名（同 `resolve_faces` 的键）。
-/// @param weight 请求字重（同 `resolve_faces`，用于选出读轴表的主面）。
+/// @param weight 请求字重（`FontWeight`，同 `resolve_faces`，用于选出读轴表的主面）。
 /// @return 轴列表（顺序同字体内部顺序）；非可变字体为空。
-[[nodiscard]] auto font_variation_axes(const std::string &family, int weight = 400) -> std::vector<FontAxisInfo>;
+[[nodiscard]] auto font_variation_axes(const std::string &family, FontWeight weight = FontWeight::Normal)
+    -> std::vector<FontAxisInfo>;
 
 /// @brief 内部：向默认链追加候选 FT_Face（应用在发现层之外补充兜底候选时使用）。
 /// @param ff 待加入 `""`/`sans-serif` 默认链的字体面共享指针；空指针被忽略。

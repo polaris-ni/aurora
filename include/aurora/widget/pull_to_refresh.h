@@ -411,9 +411,12 @@ class PullToRefresh : public SingleChild, public PullToRefreshProps {
     /// @param ctx 构建上下文（透传给子树）。
     /// @return 夹取后的容器尺寸（子树占满）。
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
-        Size self = c.max;  // 默认吃满父约束上限（视口透传）
-        if (!c.max.is_finite()) {
-            self = Size{.width = 320.0F, .height = 480.0F};
+        Size self = c.max;  // 默认吃满父约束上限（视口透传），逐轴判定有界性
+        if (!c.max.has_finite_width()) {
+            self.width = 320.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 480.0F;
         }
         if (child_) {
             const Constraints inner{.min = Size{.width = 0.0F, .height = 0.0F}, .max = self};

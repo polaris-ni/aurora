@@ -222,6 +222,10 @@ class ImageView : public Widget, public ImageViewProps {
     /// @return 字面量 `"Image"`。
     [[nodiscard]] auto type_name() const -> const char * override { return "Image"; }
 
+    /// @brief 无障碍语义角色：图像。
+    /// @return 恒为 `AccessibilityRole::Image`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Image; }
+
     /// @brief 运行时自描述（规格附录 B）：属性项按权威表发射，控件只补自己的事实。
     /// @return 名为 "Image" 的描述表：`source` 一行 + 两枚派生只读键（`image_width` / `image_height`），
     ///         子节点策略 "none"。

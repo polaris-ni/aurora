@@ -50,6 +50,10 @@ class DataTable : public Widget {
     /// @return 静态字符串字面量 "DataTable"，生命周期同程序。
     [[nodiscard]] auto type_name() const -> const char * override { return "DataTable"; }
 
+    /// @brief 无障碍语义角色：数据表按列表处理。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
+
     /// @brief 静态自描述表（定义在 data_widgets.cpp）。
     /// @return WidgetDescriptor（属性/事件/不变量/示例）。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor;
@@ -229,6 +233,10 @@ class TreeView : public Widget {
     /// @brief 控件类型名（Inspector / 序列化路由用）。
     /// @return 静态字符串字面量 "TreeView"，生命周期同程序。
     [[nodiscard]] auto type_name() const -> const char * override { return "TreeView"; }
+
+    /// @brief 无障碍语义角色：树视图按列表处理。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 静态自描述表（定义在 data_widgets.cpp）。
     /// @return WidgetDescriptor（属性/事件/不变量/示例）。
@@ -441,6 +449,10 @@ class ListView : public Widget {
     /// @brief 控件类型名（Inspector / 序列化路由用）。
     /// @return 静态字符串字面量 "ListView"，生命周期同程序。
     [[nodiscard]] auto type_name() const -> const char * override { return "ListView"; }
+
+    /// @brief 无障碍语义角色：列表视图按列表处理。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 静态自描述表（定义在 data_widgets.cpp）。
     /// @return WidgetDescriptor（属性/事件/不变量/示例）。

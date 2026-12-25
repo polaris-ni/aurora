@@ -414,7 +414,8 @@ auto validate_or_default(const Json &j, const PropDescriptor &desc, T fallback) 
     if (r) {
         return r.value();
     }
-    Diagnostics::degraded("Property '" + desc.name + "' is invalid: " + r.error().message, desc.name, r.error().code());
+    Diagnostics::degraded("Property '" + desc.name + "' is invalid: " + r.error().message,
+                          {.where = desc.name, .code = r.error().code()});
     return fallback;
 }
 

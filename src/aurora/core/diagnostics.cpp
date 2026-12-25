@@ -27,38 +27,40 @@ void Diagnostics::record(Diagnostic &&diagnostic, bool is_degraded) {
     self.recent_.push_back(self.log_.back());
 }
 
-void Diagnostics::report(std::string_view message, std::string_view where, std::string_view code, bool is_degraded) {
+void Diagnostics::report_string(std::string_view message, DiagnosticContext context, bool is_degraded) {
     Error error;
     error.message = std::string(message);
-    if (!where.empty()) {
-        error.set_where_override(std::string(where));
+    if (!context.where.empty()) {
+        error.set_where_override(std::string(context.where));
     }
-    if (!code.empty()) {
-        if (const ErrorMeta *meta = find_error_by_slug(code)) {
+    if (!context.code.empty()) {
+        if (const ErrorMeta *meta = find_error_by_slug(context.code)) {
             error.code_enum = meta->code;
             error.severity = meta->severity;
             error.has_code_ = true;
         } else {
-            error.set_code_override(std::string(code));
+            error.set_code_override(std::string(context.code));
         }
     }
     record(Diagnostic(std::move(error)), is_degraded);
 }
 
+void Diagnostics::report(std::string_view message, DiagnosticContext context) {
+    report_string(message, context, false);
+}
+
 void Diagnostics::report(const Error &error, bool is_degraded) { record(Diagnostic(error), is_degraded); }
 
-void Diagnostics::warn(std::string_view message, std::string_view where, std::string_view code) {
-    report(message, where, code, false);
-}
+void Diagnostics::warn(std::string_view message, DiagnosticContext context) { report_string(message, context, false); }
 
 void Diagnostics::warn(const Error &error) { report(error, false); }
 
-void Diagnostics::degraded(std::string_view message, std::string_view where, std::string_view code) {
-    report(message, where, code, true);
+void Diagnostics::degraded(std::string_view message, DiagnosticContext context) {
+    report_string(message, context, true);
     // 严格模式：降级即硬失败。不依赖 AURORA_ASSERT（NDEBUG 下会被剥离），
     // 改为 on_strict_failure 保证 Release/CI 构建也能被阻断（默认 std::terminate）。
     if (strict_mode() == StrictMode::On) {
-        on_strict_failure("[strict] degraded diagnostic: " + std::string(code) + ": " + std::string(message));
+        on_strict_failure("[strict] degraded diagnostic: " + std::string(context.code) + ": " + std::string(message));
     }
 }
 

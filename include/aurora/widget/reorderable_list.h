@@ -76,8 +76,10 @@ class ReorderableList : public Container {
     /// @param gap 项间距（dp，负值降级为 0 并记录 degraded 诊断）。
     ReorderableList(State<std::vector<T>> items, ItemBuilder builder, float gap = 0.0F)
         : items_(std::move(items)), builder_(std::move(builder)),
-          gap_(gap < 0.0F ? (Diagnostics::degraded("ReorderableList gap is negative, degraded to 0", "layout"), 0.0F)
-                          : gap) {
+          gap_(
+              gap < 0.0F
+                  ? (Diagnostics::degraded("ReorderableList gap is negative, degraded to 0", {.where = "layout"}), 0.0F)
+                  : gap) {
         // 落位动画与近边缘 auto-scroll 均由每帧 tick 驱动（同 Dismissible/ToastHost 模式）。
         // 基类 Widget 成员不能进派生类初始化列表，只能在构造体内置位。
         // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer)
@@ -725,9 +727,12 @@ class ReorderableList : public Container {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         rebuild_if_needed();  // 布局前按当前数据量补实例化
-        Size self = c.max;  // 默认吃满最大约束，有限性待检
-        if (!c.max.is_finite()) {
-            self = Size{.width = 320.0F, .height = 480.0F};
+        Size self = c.max;  // 默认吃满最大约束，逐轴判定有限性
+        if (!c.max.has_finite_width()) {
+            self.width = 320.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 480.0F;
         }
         viewport_w_ = self.width;
         viewport_h_ = self.height;

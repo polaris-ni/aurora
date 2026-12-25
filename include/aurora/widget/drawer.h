@@ -48,6 +48,10 @@ class Drawer : public Widget {
     /// @return 字面量 `"Drawer"`。
     [[nodiscard]] auto type_name() const -> const char * override { return "Drawer"; }
 
+    /// @brief 无障碍语义角色：抽屉按对话框处理。
+    /// @return 恒为 `AccessibilityRole::Dialog`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Dialog; }
+
     /// @brief 运行时自描述：open/side/panel_width/permanent 属性键、`on_toggle` 事件、多子节点策略。
     /// @return Drawer 的控件描述符（实现见 `src/aurora/widget/drawer.cpp`）。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor;

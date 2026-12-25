@@ -106,8 +106,8 @@ auto WebView::evaluate_script(const std::string &js, std::function<void(std::str
 
 auto WebView::request_snapshot(std::function<void(const Image &)> done) -> void {
     if (!current_capabilities().snapshot) {
-        Diagnostics::warn("webview snapshot requested but no engine provides it; degrading to empty", "WebView",
-                          "webview-snapshot-unsupported");
+        Diagnostics::warn("webview snapshot requested but no engine provides it; degrading to empty",
+                          {.where = "WebView", .code = "webview-snapshot-unsupported"});
         if (done) {
             done(Image{});
         }
@@ -117,8 +117,8 @@ auto WebView::request_snapshot(std::function<void(const Image &)> done) -> void 
     if (sink == nullptr) {
         // 能力说得出、视图却没登记上：宿主未绑定或挂载尚未发生。同样回空图并留一次诊断，
         // 不得让调用方的回调悬着——「没收到回调」与「收到空图」是两种状态，只有后者可读。
-        Diagnostics::warn("webview snapshot requested without a registered native view", "WebView",
-                          "webview-host-unbound");
+        Diagnostics::warn("webview snapshot requested without a registered native view",
+                          {.where = "WebView", .code = "webview-host-unbound"});
         if (done) {
             done(Image{});
         }
@@ -244,7 +244,7 @@ auto WebView::enter_degraded(std::string_view code, std::string_view detail) -> 
         return;  // 幂等：同一次挂载只报一条
     }
     degraded_reported_ = true;
-    Diagnostics::warn(std::string{"webview degraded: "}.append(detail), "WebView", code);
+    Diagnostics::warn(std::string{"webview degraded: "}.append(detail), {.where = "WebView", .code = code});
 }
 
 auto WebView::paint_placeholder(Painter &p, const Rect &bounds) -> void {

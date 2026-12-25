@@ -241,8 +241,11 @@ class Splitter : public Widget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 400.0F, .height = 300.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 400.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 300.0F;
         }
         total_size_ = self;
 

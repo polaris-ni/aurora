@@ -119,8 +119,11 @@ class Dismissible : public SingleChild {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 200.0F, .height = 64.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 200.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 64.0F;
         }
         if (child_) {
             const Constraints inner{.min = Size{.width = 0.0F, .height = 0.0F}, .max = self};

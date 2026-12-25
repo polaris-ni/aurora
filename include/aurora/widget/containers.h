@@ -332,7 +332,7 @@ class Column : public Container, public ColumnProps {
             Diagnostics::degraded(
                 "The cross axis of Column is horizontal, CrossAxisAlignment::Baseline has no "
                 "baseline semantics, handled as Start",
-                "layout");
+                {.where = "layout"});
         }
         std::vector<ContainerLayoutCtx> ctxs(children_.size());  // 每个子项一个布局上下文槽（与 children_ 等长）
         std::vector<FlexItem> items;  // 传给 FlexLayouter 的子项度量视图

@@ -480,8 +480,11 @@ class TabBar : public Widget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 480.0F, .height = 320.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 480.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 320.0F;
         }
         // 当前内容区布局
         const int sel = selected_.get();

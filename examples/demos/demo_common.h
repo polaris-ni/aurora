@@ -142,10 +142,10 @@ class GradientTitle : public au::LeafWidget {
         //   - 高度 == 文字真实行高（text_height()）：on_paint 里渐变背景用 bounds.size.height、
         //     文字用 text_height() 居中绘制，二者必须同源才严格同高。
         //   - 宽度：窗口/Column 下 c.max.width 有限 → 撑满整行；Row 等场景下无限 → 回退 520。
-        // 注意：绝不能用 c.max.is_finite() 判定宽度——它检查整个 Size 的宽+高，
-        // 而 Column 传给子节点的 max.height 本就是 infinity，会误判为无限而回退上限。
+        // 单轴有界性一律走 has_finite_width()（避免两轴 is_finite() 被无界高度连带，也避免手写
+        // != inf 漏判 NaN）。
         const float th = text_height();
-        const float w = c.max.width != std::numeric_limits<float>::infinity() ? c.max.width : 520.0F;
+        const float w = c.max.has_finite_width() ? c.max.width : 520.0F;
         return c.constrain(au::Size{.width = w, .height = th});
     }
 

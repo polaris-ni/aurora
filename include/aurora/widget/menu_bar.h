@@ -303,7 +303,7 @@ class MenuBar : public Widget {
             refresh_menu_texts(m, ctx);
         }
         // 菜单栏占满宽度、固定高度（下拉为覆盖绘制，不占布局）
-        const float w = c.max.is_finite() ? c.max.width : 640.0F;
+        const float w = c.max.has_finite_width() ? c.max.width : 640.0F;
         return c.constrain(Size{.width = w, .height = bar_height_});
     }
 

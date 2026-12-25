@@ -499,20 +499,21 @@ auto generic_table_for(const std::string &family) -> std::span<const char *const
 
 }  // namespace
 
-auto resolve_faces(const std::string &family, int weight) -> const std::vector<FontFace *> & {
+auto resolve_faces(const std::string &family, FontWeight weight) -> const std::vector<FontFace *> & {
     // 空链与显式链共用同一条分段实现：主族 → 链族 → 默认链，段内按字重、段间严格保序。
     // 缓存键仍按「空链不带链编码」区分，与既有消费者观察到的缓存行为保持一致。
     return resolve_faces(family, weight, std::span<const std::string>{});
 }
 
-auto resolve_faces(const std::string &family, int weight, std::span<const std::string> fallback_families)
+auto resolve_faces(const std::string &family, FontWeight weight, std::span<const std::string> fallback_families)
     -> const std::vector<FontFace *> & {
     init_font_discovery();
+    const int weight_value = static_cast<int>(weight);
     const bool has_chain = !fallback_families.empty();
     // 缓存键 = family + 请求字重（不同字重的排序结果不同，须分别缓存）+ 回退链。
     // 空链时键**恰为** `family#weight`（不带任何链编码），与分段化之前的键逐字节相同 ⇒ 复用
     // 同一份缓存条目，既有消费者的缓存行为不变。
-    std::string cache_key = family + "#" + std::to_string(weight);
+    std::string cache_key = family + "#" + std::to_string(weight_value);
     if (has_chain) {
         // 链编码用 U+001F（UNIT SEPARATOR）作分隔：它不是任何真实字体族名的字符，故不同的
         // 链组合不会撞出同一个键（族名含分隔符的病态情形除外，代价只是退化成一次多余解析）。
@@ -544,7 +545,7 @@ auto resolve_faces(const std::string &family, int weight, std::span<const std::s
         ensure_family_loaded(f);
     }
 
-    SegmentBuilder builder{.weight = weight, .seen = &g_resolve_ptr_cache[cache_key]};
+    SegmentBuilder builder{.weight = weight_value, .seen = &g_resolve_ptr_cache[cache_key]};
 
     // 分段排序的段序：主族 → generic 表 → 链族1 → … → 用户默认键（""/"sans-serif"/"default"）
     // → sans 表 → CJK 表。默认链只作尾部回落；「用户默认键优先于平台偏好族」是 `set_default_font`
@@ -578,10 +579,11 @@ auto resolve_faces(const std::string &family, int weight, std::span<const std::s
     return *builder.seen;
 }
 
-auto resolve_family_faces(const std::string &family, int weight) -> const std::vector<FontFace *> & {
+auto resolve_family_faces(const std::string &family, FontWeight weight) -> const std::vector<FontFace *> & {
     init_font_discovery();
+    const int weight_value = static_cast<int>(weight);
     // 缓存键带 "#own" 后缀：与完整链解析（默认链兜底尾段参与）区分开。
-    std::string cache_key = family + "#" + std::to_string(weight) + "#own";
+    std::string cache_key = family + "#" + std::to_string(weight_value) + "#own";
     if (const auto *hit = probe_resolve_cache(cache_key)) {
         return *hit;
     }
@@ -593,7 +595,7 @@ auto resolve_family_faces(const std::string &family, int weight) -> const std::v
         ensure_family_loaded(f);
     }
 
-    SegmentBuilder builder{.weight = weight, .seen = &g_resolve_ptr_cache[cache_key]};
+    SegmentBuilder builder{.weight = weight_value, .seen = &g_resolve_ptr_cache[cache_key]};
     // 伪族名（"" / "sans-serif" / "default"）的「族自身」= 对应注册键里用户显式注册的面
     // （emit_segment 对空键同样生效）；generic 族名再接偏好表展开——与完整链解析的主族段
     // 同构，仅去掉默认链兜底尾段。
@@ -750,7 +752,7 @@ auto resolve_variable_faces(const std::vector<FontFace *> &base, std::span<const
     return slot;
 }
 
-auto font_variation_axes(const std::string &family, int weight) -> std::vector<FontAxisInfo> {
+auto font_variation_axes(const std::string &family, FontWeight weight) -> std::vector<FontAxisInfo> {
     // 族自身面（不含默认链兜底尾段）：默认链的 sans / CJK 偏好族可含可变字体（如 Segoe UI
     // Variable），若走完整链解析，静态族的轴查询会被链尾可变面污染、返回错误的轴集合。
     const auto &faces = resolve_family_faces(family, weight);

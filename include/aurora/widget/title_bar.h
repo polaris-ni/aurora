@@ -316,7 +316,7 @@ class TitleBar : public Widget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         env_ = ctx.env;  // 事件阶段读取 chrome 用（树存活期内环境链稳定）
-        const float w = c.max.is_finite() ? c.max.width : 640.0F;
+        const float w = c.max.has_finite_width() ? c.max.width : 640.0F;
         const float h = style_.height;
 
         // 控制钮几何：复用纯函数（热区=绘制，杜绝错位）。resizable 恒 true（控件层无此约束源）。
@@ -373,7 +373,7 @@ class TitleBar : public Widget {
         Font tf;
         tf.family = inherit_font_family(ctx);
         tf.size_pt = 13.0F;
-        tf.weight = 500;
+        tf.weight = FontWeight::Medium;
         Font sf;
         sf.family = inherit_font_family(ctx);
         sf.size_pt = 11.0F;

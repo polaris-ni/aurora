@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "aurora/core/enums.h"
+
 namespace aurora {
 
 /// @brief 可变字体的一根设计轴取值（OpenType `fvar` 轴 + 选择的设计坐标）。
@@ -40,7 +42,7 @@ struct FontAxisInfo {
 struct Font {
     std::string family = "sans-serif";  ///< 字体族名；后端找不到时回退平台默认族。
     float size_pt = 14.0F;  ///< 字号（单位：磅 pt）。
-    int weight = 400;  ///< 100..900，遵循 CSS 字重约定
+    FontWeight weight = FontWeight::Normal;  ///< 九档枚举字重（默认 Normal=400）；连续可变字重经 variations 的 wght 轴
 
     /// @brief 显式设计轴取值（空 = 不干预）。仅对真正带对应轴的可变字体生效；同一族在多处用不同
     ///        取值时，后端为每组取值各持一个独立字面，故「一份文档里两种字重」不会互相串扰。
@@ -48,7 +50,7 @@ struct Font {
 
     /// @brief 相等比较：族名、字号、字重、设计轴取值四者全等。
     /// @param o 右操作数。
-    /// @return 四者均相等时为 true。
+    /// @return 四者均相等时为 true；字重按 `FontWeight` 枚举直接比较。
     [[nodiscard]] auto operator==(const Font &o) const noexcept -> bool {
         if (family != o.family || size_pt != o.size_pt || weight != o.weight) {
             return false;

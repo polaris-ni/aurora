@@ -28,7 +28,7 @@ auto main() -> int {
         au::Text{au::TextProps()
                      .set_content(au::LocalizedString{"Aurora TUI backend"})
                      .set_font_size(22.0F)
-                     .set_font_weight(700)
+                     .set_font_weight(au::FontWeight::Bold)
                      .set_color(pal::AURORA_PRIMARY)},
         gap(12),
         au::Text{au::TextProps()

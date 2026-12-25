@@ -4,8 +4,11 @@
 /// Error 严重级、strict_mode 关闭下的 degraded 记录、explain 兜底与修复指引单一来源（hint）、
 /// Diagnostic 继承 Error 的载荷/序列化与 Error 直传重载、未知 slug 保留、recent 环形缓冲
 
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "aurora/core/diagnostics.h"
@@ -16,6 +19,24 @@
 namespace aurora::test_cases::utest_diagnostics {
 
 namespace m = aurora::testing::matchers;
+
+template <typename... Args>
+concept CanReport = requires(Args... args) { aurora::Diagnostics::report(args...); };
+template <typename... Args>
+concept CanWarn = requires(Args... args) { aurora::Diagnostics::warn(args...); };
+template <typename... Args>
+concept CanDegraded = requires(Args... args) { aurora::Diagnostics::degraded(args...); };
+
+static_assert(std::is_aggregate_v<aurora::DiagnosticContext>);
+static_assert(CanReport<std::string_view, aurora::DiagnosticContext>);
+static_assert(!CanReport<std::string_view, std::string_view, std::string_view, bool>);
+static_assert(!CanReport<std::string_view, std::string_view, std::string_view>);
+static_assert(CanWarn<std::string_view, aurora::DiagnosticContext>);
+static_assert(!CanWarn<std::string_view, std::string_view>);
+static_assert(!CanWarn<std::string_view, std::string_view, std::string_view>);
+static_assert(CanDegraded<std::string_view, aurora::DiagnosticContext>);
+static_assert(!CanDegraded<std::string_view, std::string_view>);
+static_assert(!CanDegraded<std::string_view, std::string_view, std::string_view>);
 
 namespace {
 /// @brief RAII：用例期间吞掉 Diagnostics 桥接的 Logger 输出，析构时恢复级别/开关/默认 sink，
@@ -68,7 +89,7 @@ AURORA_TEST_CASE(report_accumulates_take_clears_and_counts) {
     AURORA_TEST_REQUIRE_EQ(Diagnostics::count(), std::size_t{0});
 
     Diagnostics::warn("first warning");
-    Diagnostics::warn("second warning", "where-x");
+    Diagnostics::warn("second warning", {.where = "where-x"});
     AURORA_TEST_CHECK_EQ(Diagnostics::count(), std::size_t{2});
 
     const auto taken = Diagnostics::take();
@@ -83,7 +104,7 @@ AURORA_TEST_CASE(report_maps_frozen_slug_to_table_metadata) {
     (void)Diagnostics::take();
 
     // code 为冻结 slug 时：severity/domain/kind/code_enum 由 errors.toml 表驱动注入。
-    Diagnostics::warn("depth problem", "widget-x", "nav-depth-exceeded");
+    Diagnostics::warn("depth problem", {.where = "widget-x", .code = "nav-depth-exceeded"});
     const auto taken = Diagnostics::take();
     AURORA_TEST_REQUIRE_EQ(taken.size(), std::size_t{1});
     const auto &d = taken[0];
@@ -114,7 +135,7 @@ AURORA_TEST_CASE(report_without_code_falls_back_to_general_severity) {
     AURORA_TEST_CHECK(taken[0].hint().empty());
 
     // report(is_degraded=true) 且无 slug：降级路径升为 Error。
-    Diagnostics::report("silent degrade", "", "", true);
+    Diagnostics::degraded("silent degrade");
     taken = Diagnostics::take();
     AURORA_TEST_REQUIRE_EQ(taken.size(), std::size_t{1});
     AURORA_TEST_CHECK(taken[0].severity == ErrorSeverity::Error);
@@ -124,7 +145,7 @@ AURORA_TEST_CASE(report_unknown_slug_preserves_code_and_degrades) {
     const QuietLogger quiet;
     (void)Diagnostics::take();
 
-    Diagnostics::warn("custom warning", "custom.cpp:1", "custom-unknown-slug");
+    Diagnostics::warn("custom warning", {.where = "custom.cpp:1", .code = "custom-unknown-slug"});
     const auto taken = Diagnostics::take();
     AURORA_TEST_REQUIRE_EQ(taken.size(), std::size_t{1});
     AURORA_TEST_CHECK_STREQ(taken[0].code(), "custom-unknown-slug");
@@ -137,6 +158,28 @@ AURORA_TEST_CASE(report_unknown_slug_preserves_code_and_degrades) {
     AURORA_TEST_CHECK_THAT(taken[0].to_json(), m::has_substr(R"("code":"custom-unknown-slug")"));
 }
 
+AURORA_TEST_CASE(degraded_string_and_error_intercept_strict_mode) {
+    const QuietLogger quiet;
+    const auto original_strict = strict_mode();
+    set_strict_mode(StrictMode::On);
+    set_strict_failure_handler([](std::string_view) -> void { throw std::runtime_error("strict-failure"); });
+    (void)Diagnostics::take();
+
+    AURORA_TEST_CHECK_THROW(
+        Diagnostics::degraded("string degrade", {.where = "strict-probe", .code = "render-degraded"}),
+        std::runtime_error);
+    Error error;
+    error.message = "error degrade";
+    AURORA_TEST_CHECK_THROW(Diagnostics::degraded(error), std::runtime_error);
+
+    set_strict_failure_handler(nullptr);
+    set_strict_mode(original_strict);
+    const auto taken = Diagnostics::take();
+    AURORA_TEST_REQUIRE_EQ(taken.size(), std::size_t{2});
+    AURORA_TEST_CHECK_STREQ(taken[0].where(), "strict-probe");
+    AURORA_TEST_CHECK_STREQ(taken[1].message, "error degrade");
+}
+
 AURORA_TEST_CASE(degraded_respects_table_slug_and_strict_mode_off) {
     const QuietLogger quiet;
     // strict_mode 为线程级全局态：先读原值，Off 下验证记录行为，用后恢复（On 时 degraded 会硬失败）。
@@ -145,7 +188,7 @@ AURORA_TEST_CASE(degraded_respects_table_slug_and_strict_mode_off) {
     (void)Diagnostics::take();
 
     // 表内 slug 元数据优先于 is_degraded：render-degraded 的表严重级为 Warning。
-    Diagnostics::degraded("font fallback", "text-widget", "render-degraded");
+    Diagnostics::degraded("font fallback", {.where = "text-widget", .code = "render-degraded"});
     auto taken = Diagnostics::take();
     AURORA_TEST_REQUIRE_EQ(taken.size(), std::size_t{1});
     AURORA_TEST_CHECK(taken[0].severity == ErrorSeverity::Warning);
@@ -155,7 +198,7 @@ AURORA_TEST_CASE(degraded_respects_table_slug_and_strict_mode_off) {
     AURORA_TEST_CHECK(taken[0].kind() == ErrorKind::Unavailable);
 
     // 无 slug 的 degraded：is_degraded=true → Error。
-    Diagnostics::degraded("unknown degrade", "", "");
+    Diagnostics::degraded("unknown degrade");
     taken = Diagnostics::take();
     AURORA_TEST_REQUIRE_EQ(taken.size(), std::size_t{1});
     AURORA_TEST_CHECK(taken[0].severity == ErrorSeverity::Error);
@@ -229,7 +272,7 @@ AURORA_TEST_CASE(remediation_advice_has_a_single_source) {
     (void)Diagnostics::take();
 
     // 修复指引只有 errors.toml 的 hint 一处：诊断经同一 Error 访问器派生，不携带独立建议载荷。
-    Diagnostics::report("tree too deep", "root", "nav-depth-exceeded", false);
+    Diagnostics::report("tree too deep", {.where = "root", .code = "nav-depth-exceeded"});
     const auto taken = Diagnostics::take();
     AURORA_TEST_REQUIRE_EQ(taken.size(), std::size_t{1});
     AURORA_TEST_CHECK_STREQ(taken[0].hint(), aurora::hint_of(ErrorCode::NavDepthExceeded));
@@ -262,6 +305,43 @@ AURORA_TEST_CASE(diagnostic_json_shape_matches_error_schema) {
     AURORA_TEST_CHECK_THAT(line, m::negated(m::has_substr(R"("category")")));
     AURORA_TEST_CHECK_THAT(line, m::negated(m::has_substr(R"("suggestion")")));
     AURORA_TEST_CHECK_THAT(line, m::negated(m::has_substr(R"("docs")")));
+}
+
+AURORA_TEST_CASE(diagnostic_context_is_aggregate_and_copies_views) {
+    const aurora::DiagnosticContext empty{};
+    AURORA_TEST_CHECK_TRUE(empty.where.empty());
+    AURORA_TEST_CHECK_TRUE(empty.code.empty());
+    const aurora::DiagnosticContext partial{.where = "layout"};
+    AURORA_TEST_CHECK_STREQ(partial.where, "layout");
+    AURORA_TEST_CHECK_TRUE(partial.code.empty());
+    const aurora::DiagnosticContext full{.where = "widget", .code = "render-degraded"};
+    AURORA_TEST_CHECK_STREQ(full.where, "widget");
+    AURORA_TEST_CHECK_STREQ(full.code, "render-degraded");
+
+    const QuietLogger quiet;
+    const auto original_strict = strict_mode();
+    set_strict_mode(StrictMode::Off);
+    (void)Diagnostics::take();
+
+    std::string temp_where = "temp-where";
+    std::string temp_code = "nav-depth-exceeded";
+    Diagnostics::degraded("temporary views", {.where = temp_where, .code = temp_code});
+    temp_where.assign("mutated");
+    temp_code.assign("mutated");
+    const auto taken = Diagnostics::take();
+    AURORA_TEST_REQUIRE_EQ(taken.size(), std::size_t{1});
+    AURORA_TEST_CHECK_STREQ(taken[0].message, "temporary views");
+    AURORA_TEST_CHECK_STREQ(taken[0].where(), "temp-where");
+    AURORA_TEST_CHECK_STREQ(taken[0].code(), "nav-depth-exceeded");
+    AURORA_TEST_CHECK(taken[0].severity == ErrorSeverity::Error);
+
+    Diagnostics::report("plain report", {.where = "plain"});
+    const auto plain_taken = Diagnostics::take();
+    AURORA_TEST_REQUIRE_EQ(plain_taken.size(), std::size_t{1});
+    AURORA_TEST_CHECK_STREQ(plain_taken[0].where(), "plain");
+    AURORA_TEST_CHECK(plain_taken[0].severity == ErrorSeverity::Warning);
+
+    set_strict_mode(original_strict);
 }
 
 AURORA_TEST_CASE(get_last_diagnostics_ring_buffer_keeps_recent) {

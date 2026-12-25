@@ -59,6 +59,37 @@ AURORA_TEST_CASE(size_infinity_and_finiteness) {
     AURORA_TEST_CHECK_FALSE(aurora::Size{.width = 4.0F, .height = nan}.is_finite());
 }
 
+// Size 单轴有限性谓词：逐轴判定与 is_finite 委托关系，NaN 不可被 `!= +inf` 绕行漏判。
+AURORA_TEST_CASE(size_axis_finiteness_predicates) {
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr aurora::Size tall_unbounded{.width = 800.0F, .height = inf};
+    static_assert(tall_unbounded.has_finite_width());
+    static_assert(!tall_unbounded.has_finite_height());
+    static_assert(!tall_unbounded.is_finite());
+    constexpr aurora::Size wide_unbounded{.width = -inf, .height = 600.0F};
+    static_assert(!wide_unbounded.has_finite_width());
+    static_assert(wide_unbounded.has_finite_height());
+    static_assert(!wide_unbounded.is_finite());
+    constexpr aurora::Size nan_width{.width = nan, .height = 600.0F};
+    static_assert(!nan_width.has_finite_width());
+    static_assert(nan_width.has_finite_height());
+    static_assert(!nan_width.is_finite());
+    constexpr aurora::Size nan_height{.width = 800.0F, .height = nan};
+    static_assert(nan_height.has_finite_width());
+    static_assert(!nan_height.has_finite_height());
+    static_assert(!nan_height.is_finite());
+    constexpr aurora::Size finite{.width = 800.0F, .height = 600.0F};
+    static_assert(finite.has_finite_width());
+    static_assert(finite.has_finite_height());
+    static_assert(finite.is_finite());
+    AURORA_TEST_CHECK_TRUE(tall_unbounded.has_finite_width());
+    AURORA_TEST_CHECK_FALSE(tall_unbounded.has_finite_height());
+    AURORA_TEST_CHECK_FALSE(nan_width.has_finite_width());
+    AURORA_TEST_CHECK_TRUE(nan_height.has_finite_width());
+    AURORA_TEST_CHECK_FALSE(nan_height.has_finite_height());
+}
+
 // Rect 的 right/bottom 推导与 contains 命中判定（边界含端点）。
 AURORA_TEST_CASE(rect_boundaries_and_contains_hit_testing) {
     constexpr aurora::Rect rect{.origin = {.x = 0.0F, .y = 0.0F}, .size = {.width = 10.0F, .height = 10.0F}};

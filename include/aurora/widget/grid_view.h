@@ -51,20 +51,26 @@ class GridView : public Widget {
     /// @param cell_extent 单元格基准边长（像素），非正数降级为 96。
     GridView(int count, int columns, ItemBuilder builder, float cell_extent = 96.0F)
         : count_(count < 0 ? 0 : count),
-          columns_(columns > 0
-                       ? columns
-                       : (Diagnostics::degraded("GridView columns is not positive, degraded to 1", "layout"), 1)),
+          columns_(
+              columns > 0
+                  ? columns
+                  : (Diagnostics::degraded("GridView columns is not positive, degraded to 1", {.where = "layout"}), 1)),
           builder_(std::move(builder)),
           cell_extent_(
               cell_extent > 0.0F
                   ? cell_extent
-                  : (Diagnostics::degraded("GridView cell_extent is not positive, degraded to 96", "layout"), 96.0F)) {
+                  : (Diagnostics::degraded("GridView cell_extent is not positive, degraded to 96", {.where = "layout"}),
+                     96.0F)) {
         set_relayout_boundary(true);  // 视口尺寸由父约束决定、不依赖子节点（虚拟化）
     }
 
     /// @brief 类型名字符串 "GridView"。
     /// @return 静态字符串常量，指向类型名。
     [[nodiscard]] auto type_name() const -> const char * override { return "GridView"; }
+
+    /// @brief 无障碍语义角色：网格按列表处理。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 静态属性描述符：count/columns/cell_extent/滚动与吸附等标量属性声明。
     /// @return 名为 "GridView"、子策略为 none 的完整描述符。
@@ -420,16 +426,19 @@ class GridView : public Widget {
         }
         if (props.contains("columns")) {
             const int declared = props.at("columns")->as_or<std::int32_t>(0);
-            columns_ = declared > 0
-                           ? declared
-                           : (Diagnostics::degraded("GridView columns is not positive, degraded to 1", "layout"), 1);
+            columns_ =
+                declared > 0
+                    ? declared
+                    : (Diagnostics::degraded("GridView columns is not positive, degraded to 1", {.where = "layout"}),
+                       1);
         }
         if (props.contains("cell_extent")) {
             const auto declared = props.at("cell_extent")->as_or<float>(0.0F);
-            cell_extent_ =
-                declared > 0.0F
-                    ? declared
-                    : (Diagnostics::degraded("GridView cell_extent is not positive, degraded to 96", "layout"), 96.0F);
+            cell_extent_ = declared > 0.0F
+                               ? declared
+                               : (Diagnostics::degraded("GridView cell_extent is not positive, degraded to 96",
+                                                        {.where = "layout"}),
+                                  96.0F);
         }
         if (props.contains("cache_extent")) {
             set_cache_extent(props.at("cache_extent")->as_or<float>(0.0F));
@@ -464,8 +473,11 @@ class GridView : public Widget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 320.0F, .height = 480.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 320.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 480.0F;
         }
         viewport_height_ = self.height;
         const Theme &theme = inherit_theme(ctx);

@@ -2,8 +2,8 @@
 
 #include <cmath>
 #include <numbers>
+#include <optional>
 
-#include "aurora/core/diagnostics.h"
 #include "aurora/core/types.h"
 
 namespace aurora {
@@ -15,8 +15,8 @@ namespace aurora {
 /// y' = m21 * x + m22 * y + ty
 /// 仅表达平移 / 旋转 / 缩放（不含投影），求逆稳定、零堆分配，适合每帧热路径。
 ///
-/// 退化（行列式≈0，如缩放为 0）时 `inverse()` 返回单位矩阵并上报
-/// `Diagnostics::degraded`，避免崩溃（需求 SPEC.QUALITY.CORE.GRACEFUL-DEGRADATION.001 错误恢复与降级渲染）。
+/// 退化（行列式≈0，如缩放为 0）时 `inverse()` 返回空 `std::optional`：本类型不读全局诊断状态、
+/// 不产生日志、不触发严格模式终止，是否跳过绘制或判定未命中由调用方按语境决定。
 struct Matrix2D {
     float m11 = 1;  ///< 线性部分第 1 行第 1 列（x' = m11·x + m12·y + tx 的 x 系数），默认单位阵。
     float m12 = 0;  ///< 线性部分第 1 行第 2 列（y 对 x' 的贡献系数），默认单位阵。
@@ -87,14 +87,12 @@ struct Matrix2D {
         };
     }
 
-    /// @brief 求逆；退化时返回单位矩阵并上报降级诊断。
-    /// @return 本矩阵的逆；行列式 |det| < 1e-6 时为默认单位矩阵（伴 `matrix2d-degenerate` 降级记录）。
-    [[nodiscard]] auto inverse() const -> Matrix2D {
+    /// @brief 求逆；退化时返回空 optional（纯值计算，无全局副作用）。
+    /// @return 可逆时为本矩阵的逆；行列式 |det| < 1e-6 时为 `std::nullopt`。
+    [[nodiscard]] auto inverse() const -> std::optional<Matrix2D> {
         const float det = (m11 * m22) - (m12 * m21);
         if (std::fabs(det) < 1e-6F) {
-            Diagnostics::degraded("Matrix2D determinant is near 0, degraded to identity matrix", "Matrix2D::inverse",
-                                  "matrix2d-degenerate");
-            return Matrix2D{};
+            return std::nullopt;
         }
         const float ia = m22 / det;
         const float ib = -m12 / det;

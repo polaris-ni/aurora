@@ -59,7 +59,7 @@ AURORA_TEST_CASE(variation_request_on_static_font_is_a_passthrough) {
     // 族名用具名 string：传字面量会让 GCC 的 -Wdangling-reference 误判返回引用指向参数。
     render::register_font_memory("utest-var-static-pass", aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
     const std::string static_family{"utest-var-static-pass"};
-    const auto &base = resolve_family_faces(static_family, 400);
+    const auto &base = resolve_family_faces(static_family, FontWeight::Normal);
     AURORA_TEST_REQUIRE_TRUE(!base.empty());
     const std::vector<FontVariation> wanted{{.tag = "wght", .value = 700.0F}};
     const auto &resolved = resolve_variable_faces(base, wanted);
@@ -94,7 +94,7 @@ AURORA_TEST_CASE(variable_face_derivation_creates_distinct_faces) {
     if (family.empty()) {
         AURORA_TEST_SKIP("no variable font installed on this machine");
     }
-    const auto &base = resolve_faces(family, 400);
+    const auto &base = resolve_faces(family, FontWeight::Normal);
     AURORA_TEST_REQUIRE_TRUE(!base.empty());
     const std::vector<FontVariation> wanted{{.tag = "wght", .value = 700.0F}};
     const auto &light = resolve_variable_faces(base, wanted);
@@ -110,7 +110,7 @@ AURORA_TEST_CASE(variable_face_derivation_is_cached_per_coordinates) {
     if (family.empty()) {
         AURORA_TEST_SKIP("no variable font installed on this machine");
     }
-    const auto &base = resolve_faces(family, 400);
+    const auto &base = resolve_faces(family, FontWeight::Normal);
     AURORA_TEST_REQUIRE_TRUE(!base.empty());
     const std::vector<FontVariation> bold{{.tag = "wght", .value = 700.0F}};
     const std::vector<FontVariation> light{{.tag = "wght", .value = 300.0F}};
@@ -122,6 +122,60 @@ AURORA_TEST_CASE(variable_face_derivation_is_cached_per_coordinates) {
     AURORA_TEST_CHECK_EQ(a[0]->id, b[0]->id);
     // 不同坐标是不同字面：id 必须不同，否则图集与 shaping 缓存会串成同一份字形。
     AURORA_TEST_CHECK_TRUE(c[0]->id != a[0]->id);
+}
+
+AURORA_TEST_CASE(font_weight_queries_accept_enum_and_match_numeric_equivalents) {
+    static_assert(static_cast<int>(FontWeight::Normal) == 400);
+    static_assert(static_cast<int>(FontWeight::Bold) == 700);
+    const std::string family{"sans-serif"};
+    const auto &normal_a = resolve_faces(family, FontWeight::Normal);
+    const auto &normal_b = resolve_faces(family, static_cast<FontWeight>(400));
+    AURORA_TEST_REQUIRE_EQ(normal_a.size(), normal_b.size());
+    AURORA_TEST_REQUIRE_TRUE(!normal_a.empty());
+    for (std::size_t i = 0; i < normal_a.size(); ++i) {
+        AURORA_TEST_CHECK_EQ(normal_a[i], normal_b[i]);
+    }
+    const auto &bold_a = resolve_family_faces(family, FontWeight::Bold);
+    const auto &bold_b = resolve_family_faces(family, static_cast<FontWeight>(700));
+    AURORA_TEST_REQUIRE_EQ(bold_a.size(), bold_b.size());
+    for (std::size_t i = 0; i < bold_a.size(); ++i) {
+        AURORA_TEST_CHECK_EQ(bold_a[i], bold_b[i]);
+    }
+    const auto axes_a = font_variation_axes(family, FontWeight::Bold);
+    const auto axes_b = font_variation_axes(family, static_cast<FontWeight>(700));
+    AURORA_TEST_REQUIRE_EQ(axes_a.size(), axes_b.size());
+    for (std::size_t i = 0; i < axes_a.size(); ++i) {
+        AURORA_TEST_CHECK_EQ(axes_a[i].tag, axes_b[i].tag);
+        AURORA_TEST_CHECK_EQ(axes_a[i].min_value, axes_b[i].min_value);
+        AURORA_TEST_CHECK_EQ(axes_a[i].max_value, axes_b[i].max_value);
+    }
+    const auto engine_axes_a = FontEngine::variation_axes(family, FontWeight::Normal);
+    const auto engine_axes_b = FontEngine::variation_axes(family, static_cast<FontWeight>(400));
+    AURORA_TEST_REQUIRE_EQ(engine_axes_a.size(), engine_axes_b.size());
+    for (std::size_t i = 0; i < engine_axes_a.size(); ++i) {
+        AURORA_TEST_CHECK_EQ(engine_axes_a[i].tag, engine_axes_b[i].tag);
+        AURORA_TEST_CHECK_EQ(engine_axes_a[i].min_value, engine_axes_b[i].min_value);
+        AURORA_TEST_CHECK_EQ(engine_axes_a[i].max_value, engine_axes_b[i].max_value);
+    }
+}
+
+AURORA_TEST_CASE(font_with_variations_resolves_derived_weight) {
+    const std::string family = find_variable_family();
+    if (family.empty()) {
+        AURORA_TEST_SKIP("no variable font installed on this machine");
+    }
+    const Font weighted{.family = family,
+                        .size_pt = 24.0F,
+                        .weight = FontWeight::Normal,
+                        .variations = {{.tag = "wght", .value = 700.0F}}};
+    const auto &base = resolve_faces(weighted.family, weighted.weight);
+    AURORA_TEST_REQUIRE_TRUE(!base.empty());
+    const auto &derived = resolve_variable_faces(base, weighted.variations);
+    AURORA_TEST_REQUIRE_TRUE(!derived.empty());
+    AURORA_TEST_CHECK_EQ(derived[0]->weight, 700);
+    AURORA_TEST_CHECK_TRUE(derived[0]->id != base[0]->id);
+    const Font plain{.family = family, .size_pt = 24.0F, .weight = FontWeight::Normal};
+    AURORA_TEST_CHECK_TRUE(weighted != plain);
 }
 
 AURORA_TEST_CASE(font_equality_includes_variations) {

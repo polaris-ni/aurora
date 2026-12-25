@@ -32,7 +32,7 @@ struct TODO {
         std::string const desc = what;
         using Ret = std::function<Signature>::result_type;
         return std::function<Signature>{[desc](auto &&...) -> Ret {
-            Diagnostics::warn("TODO", desc);
+            Diagnostics::warn("TODO", {.where = desc});
             if constexpr (!std::is_void_v<Ret>) {
                 return Ret{};
             } else {

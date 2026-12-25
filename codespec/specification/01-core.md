@@ -37,7 +37,7 @@
 | 结构 | 字段 / 方法 |
 |:---|:---|
 | `Point` | `x`、`y`（`types.h`） |
-| `Size` | `width`、`height`；`Size::infinity()` 表示不限制；`is_finite()` 仅在两轴均为有限值（非 NaN、非 ±inf）时为真（`types.h`） |
+| `Size` | `width`、`height`；`Size::infinity()` 表示不限制；`has_finite_width()` / `has_finite_height()` 逐轴判定有限性（非 NaN、非 ±inf），`is_finite()` 委托二者（两轴均有限才为真）；单轴布局判定一律用对应轴谓词，不得拿 `is_finite()` 代替（`types.h`） |
 | `Rect` | `origin: Point`、`size: Size`；`right() = x + w`，`bottom() = y + h`（`types.h`） |
 | `EdgeInsets` | `left` / `top` / `right` / `bottom`；`horizontal()` = 左右之和，`vertical()` = 上下之和（`types.h`） |
 
@@ -174,12 +174,14 @@ auto widget = restored.value();
 
 `Diagnostics`（`core/diagnostics.h`）是全局诊断收集器，单线程 UI 无需加锁。
 
+`DiagnosticContext`（`core/diagnostics.h`）是字符串上报的具名上下文聚合：`where`（位置或控件类型名，空为未指定）与 `code`（冻结错误码 slug），经指定初始化 `{.where = "layout", .code = "render-degraded"}` 传入。视图不拥有：上报调用同步把内容复制进 `Error` / `Diagnostic` 字段，不跨调用持有视图。字符串重载不再接受按位排列的多个 `string_view` 与 `is_degraded` 布尔。
+
 | 方法 | 说明 |
 |:---|:---|
-| `report(message, where, code, is_degraded)` | 字符串路径：上报一条诊断。元数据由 `code` 经 `find_error_by_slug()` 表驱动注入，未知 slug 保留原文；`code` 为空或未知且无表项时退化为 `Warning` / `General` / `Internal`，并由 `is_degraded` 决定日志级别（`degraded` → `Error`，否则 `Warn`） |
-| `report(error, is_degraded)` | 结构化路径：保留 `Error` 的 `message` / `code` / `where` / `hint` / `severity` 与派生元数据；仅当 `code_enum == GeneralUnknown` 时按 `is_degraded` 退化 severity。与字符串路径共用内部收尾入口 `record()` |
-| `warn(message, where, code)` / `warn(error)` | 便捷：普通警告（字符串或结构化 `Error` 重载） |
-| `degraded(message, where, code)` / `degraded(error)` | 便捷：降级渲染（字符串或结构化 `Error` 重载）。严格模式下升级为硬失败 |
+| `report(message, context = {})` | 字符串普通上报路径（等价 `warn(message, context)`）：元数据由 `context.code` 经 `find_error_by_slug()` 表驱动注入，未知 slug 保留原文；`code` 为空或未知且无表项时退化为 `Warning` / `General` / `Internal`，日志走 Warn。降级路径须显式调用 `degraded` |
+| `report(error, is_degraded = false)` | 结构化路径：保留 `Error` 的 `message` / `code` / `where` / `hint` / `severity` 与派生元数据；仅当 `code_enum == GeneralUnknown` 时按 `is_degraded` 退化 severity。与字符串路径共用内部收尾入口 `record()` |
+| `warn(message, context = {})` / `warn(error)` | 便捷：普通警告（字符串或结构化 `Error` 重载） |
+| `degraded(message, context = {})` / `degraded(error)` | 便捷：降级渲染（字符串或结构化 `Error` 重载）。严格模式下升级为硬失败；字符串入口无数值布尔参数 |
 | `take()` | 取出并清空累计诊断（测试 / 工具用） |
 | `count()` | 当前累计诊断数 |
 | `get_last_diagnostics()` | 最近诊断环形缓冲（上限 `AURORA_RECENT_CAP` = 64） |
@@ -303,7 +305,7 @@ auto widget = restored.value();
 
 ### 7.1 au::TODO
 
-`au::TODO`（根级 `todo.h`）是占位回调，用于标记尚未实现的事件处理——编译通过，运行时触发时经 `Diagnostics::warn("TODO", what)` 输出警告。它是占位回调而非错误码。
+`au::TODO`（根级 `todo.h`）是占位回调，用于标记尚未实现的事件处理——编译通过，运行时触发时经 `Diagnostics::warn("TODO", {.where = what})` 输出警告。它是占位回调而非错误码。
 
 ```cpp
 auto btn = au::Button(au::ButtonProps().set_label("OK"));
@@ -316,7 +318,7 @@ btn.set_on_click(au::TODO("handle_click"));   // 编译通过，运行时留可�
 
 | 头文件 | 内容 |
 |:---|:---|
-| `accessibility.h` | 角色（`AccessibilityRole`）、动作（`AccessibilityAction` / `AccessibilityActionRequest`）、节点（`AccessibilityNode`）、事件（`AccessibilityEvent` / `AccessibilityEventKind`）、设置（`AccessibilitySettings`）、语义裁剪（`apply_semantic_pruning`）、角色推断与默认动作（`infer_accessibility_role` / `default_actions`）。**只以指针持有 `Widget`**（前置声明），树遍历入口见 `widget/a11y_tree.h` |
+| `accessibility.h` | 角色（`AccessibilityRole`）、动作（`AccessibilityAction` / `AccessibilityActionRequest`）、节点（`AccessibilityNode`）、事件（`AccessibilityEvent` / `AccessibilityEventKind`）、设置（`AccessibilitySettings`）、语义裁剪（`apply_semantic_pruning`）、默认动作（`default_actions`）。角色类型与默认动作在 core，角色值由 `Widget::accessibility_role()` 自声明（基类默认 `Generic`），core 不按 `type_name()` 推断。**只以指针持有 `Widget`**（前置声明），树遍历入口见 `widget/a11y_tree.h` |
 | `a11y_types.h` | 纯值类型：`AccessibilityState`（13 位状态集）、`AccessibilityRange`（min/max/step/value）、`AccessibilityTextSelection`（UTF-8 字节半开区间）、`AccessibilityScrollRange`（min/max/position + `viewport`/`content` 两量，供 UIA `get_VerticalViewSize` 算「可见内容占全部内容的百分比」）。另含平台中立纯函数 `compute_vertical_view_size(range) -> double`（`viewport/content×100` 夹到 `[0,100]`；无跨度/不支持滚动报 100）——UIA provider 与三桥共用的唯一真源，便于脱离 COM 做三桥单测 |
 | `a11y_provider.h` | 桥抽象 `a11y::Provider` + 进程级 `a11y::detail::ProviderRegistry`（注册 / 广播 / 注销） |
 | `a11y_text.h` | `UtfOffsetMap`（UTF-8 ↔ UTF-16 偏移换算，代理对按码点起点夹取）、`utf8_to_utf16` / `utf16_to_utf8`、`TextUnit` / `expand_to_unit` |

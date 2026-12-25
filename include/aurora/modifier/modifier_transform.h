@@ -35,8 +35,9 @@ class AlignNode : public ModifierNode {
         const Size child = measure_child(c);
         child_size_ = child;
         // 逐轴判定（对标 Flutter RenderPositionedBox 的 shrinkWrapWidth/Height）：
-        // 整块 is_finite() 判据会让「该轴其实有既定槽位」被另一轴的无限上限连带取消，交叉轴居中静默失效。
-        // loose_* 标记的轴是 Flex 主轴的「按需剩余空间」而非既定槽位，在此轴展开会吞掉兄弟控件的空间。
+        // 逐轴有限性判据（has_finite_width /
+        // has_finite_height）避免一轴无界连带取消另一轴既定槽位，交叉轴居中静默失效。 loose_* 标记的轴是 Flex
+        // 主轴的「按需剩余空间」而非既定槽位，在此轴展开会吞掉兄弟控件的空间。
         Size self = child;
         if (bounded(c.max.width) && !c.loose_width) {
             self.width = c.max.width;  // 该轴占满父级既定槽位（Align 默认填满可用空间）

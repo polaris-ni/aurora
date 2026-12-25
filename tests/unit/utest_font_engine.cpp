@@ -275,8 +275,8 @@ AURORA_TEST_CASE(synthetic_bold_adds_ink_when_no_bold_face_registered) {
     // 请求 700 会选中真粗体而非合成，前提即不成立。
     render::register_font_memory("utest-synth-bold", aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
     const std::string text = "Aurora bold";
-    const Font regular{.family = "utest-synth-bold", .size_pt = 24.0F, .weight = 400};
-    const Font bold{.family = "utest-synth-bold", .size_pt = 24.0F, .weight = 700};
+    const Font regular{.family = "utest-synth-bold", .size_pt = 24.0F, .weight = FontWeight::Normal};
+    const Font bold{.family = "utest-synth-bold", .size_pt = 24.0F, .weight = FontWeight::Bold};
 
     Painter p_reg;
     p_reg.begin(160, 40);
@@ -440,7 +440,7 @@ AURORA_TEST_CASE(monospace_cell_metrics_are_positive_and_monotonic) {
     int prev_width = 0;
     int prev_height = 0;
     for (const float pt : {10.0F, 14.0F, 24.0F}) {
-        const Font font{.family = "sans-serif", .size_pt = pt, .weight = 400};
+        const Font font{.family = "sans-serif", .size_pt = pt, .weight = FontWeight::Normal};
         const auto cell = render::FontEngine::monospace_cell(font, 1.0F);
         AURORA_TEST_CHECK_GT(cell.cell_width_px, 0);
         AURORA_TEST_CHECK_GT(cell.cell_height_px, 0);
@@ -456,7 +456,7 @@ AURORA_TEST_CASE(monospace_cell_metrics_are_positive_and_monotonic) {
 AURORA_TEST_CASE(monospace_cell_ascent_and_height_snap_the_draw_side_baseline) {
     // 单格的基线与行高必须等于绘制侧的 snap 值：按 `y = row * cell_height_px` 摆放的行，
     // 其首行 pen_y 与直接调 draw_text 逐位相同，否则网格行会与实绘墨迹错开半行。
-    const Font font{.family = "sans-serif", .size_pt = 16.0F, .weight = 400};
+    const Font font{.family = "sans-serif", .size_pt = 16.0F, .weight = FontWeight::Normal};
     const auto cell = render::FontEngine::monospace_cell(font, 1.0F);
     AURORA_TEST_CHECK_EQ(cell.ascent_px, static_cast<int>(std::floor(render::FontEngine::measure_ascent(font) + 0.5F)));
     AURORA_TEST_CHECK_EQ(cell.cell_height_px,
@@ -466,7 +466,7 @@ AURORA_TEST_CASE(monospace_cell_ascent_and_height_snap_the_draw_side_baseline) {
 AURORA_TEST_CASE(monospace_cell_width_covers_reference_glyph_advances) {
     // 格宽取「ASCII 数字」与「制表符 U+2500」两个参考字形实绘 advance 的较大者：只按数字定
     // 格宽会让部分字体的边框压进相邻格；富余一整格则是把网格画稀。
-    const Font font{.family = "sans-serif", .size_pt = 16.0F, .weight = 400};
+    const Font font{.family = "sans-serif", .size_pt = 16.0F, .weight = FontWeight::Normal};
     const auto opts = render::TextLayoutOpts{};
     for (const float sc : {1.0F, 1.25F, 1.5F}) {
         const auto cell = render::FontEngine::monospace_cell(font, sc);
@@ -481,7 +481,7 @@ AURORA_TEST_CASE(monospace_cell_width_covers_reference_glyph_advances) {
 AURORA_TEST_CASE(monospace_cell_grid_keeps_ink_columns_drift_free) {
     // 整格网格的核心验收：同一字符摆在第 k 格，其左缘相对格起点的偏移必须逐格恒定。
     // 列宽一旦是小数（把 dp 度量直接当列宽用的典型结果），偏移就会逐格累积成半格错位。
-    const Font font{.family = "sans-serif", .size_pt = 16.0F, .weight = 400};
+    const Font font{.family = "sans-serif", .size_pt = 16.0F, .weight = FontWeight::Normal};
     const auto cell = render::FontEngine::monospace_cell(font, 1.0F);
     constexpr int cells = 10;
 
@@ -638,7 +638,7 @@ AURORA_TEST_CASE(fixed_cell_advance_absent_is_pixel_identical_to_nullopt) {
     pb.begin(240, 40);
     pb.fill_rect(rect_at(0.0F, 0.0F, 240.0F, 40.0F), Color{0, 0, 0, 255});
 
-    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const std::string text = "AVWA ii11";
     // 帧缓冲哈希式对拍：逐像素比较，任何一列错位都会被抓到。
     pa.draw_text(rect_at(2.0F, 4.0F, 200.0F, 20.0F), text, f, Color{255, 255, 255, 255});
@@ -665,7 +665,7 @@ AURORA_TEST_CASE(fixed_cell_advance_absent_is_pixel_identical_to_nullopt) {
 }
 
 AURORA_TEST_CASE(fixed_cell_advance_makes_advance_independent_of_face) {
-    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const render::CellMetrics cell = render::FontEngine::monospace_cell(f, 1.0F);
     AURORA_TEST_REQUIRE_GT(cell.cell_width_px, 0);
 
@@ -729,7 +729,7 @@ AURORA_TEST_CASE(fixed_cell_advance_places_every_glyph_inside_its_own_cell) {
     // 判据为何用「右边界」而非「逐字形起点」：汉字位图宽可超过格宽（实测 Cascadia 14pt
     // 格宽 11px、汉字 19px），相邻字形的墨迹会相连、空格也分隔不开，无法可靠分簇归属。
     // 右边界不受此影响，且随推进量单调变化，是这一档位最直接的可观察量。
-    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const render::CellMetrics cell = render::FontEngine::monospace_cell(f, 1.0F);
     AURORA_TEST_REQUIRE_GT(cell.cell_width_px, 0);
     const int cw = cell.cell_width_px;
@@ -801,7 +801,7 @@ AURORA_TEST_CASE(fixed_cell_advance_keeps_glyph_fallback_active) {
     //
     // 判据用**墨迹存在性 + 宽度口径**：开档后该码点必须落墨（回退面被选中），
     // 且整串宽度仍恰为「码点数 × 格宽」（证明只换了面、没换推进量）。
-    const Font f{.family = "Cascadia Code", .size_pt = 16.0F, .weight = 400};
+    const Font f{.family = "Cascadia Code", .size_pt = 16.0F, .weight = FontWeight::Normal};
     const render::CellMetrics cell = render::FontEngine::monospace_cell(f, 1.0F);
     AURORA_TEST_REQUIRE_GT(cell.cell_width_px, 0);
 
@@ -821,7 +821,7 @@ AURORA_TEST_CASE(fixed_cell_advance_keeps_glyph_fallback_active) {
             continue;  // 编码自检：须能解码回原码点，否则挑中的是伪码点（见 utf8_of 注释）
         }
         // 链上族能量到该码点（宽度 > 0）且主族量不到 ⇒ 确属缺字回退场景。
-        const Font chain_font{.family = "utest-fb-mono-cjk-fallback", .size_pt = 16.0F, .weight = 400};
+        const Font chain_font{.family = "utest-fb-mono-cjk-fallback", .size_pt = 16.0F, .weight = FontWeight::Normal};
         if (render::FontEngine::measure_width(utf8, chain_font) <= 0.0F) {
             continue;
         }
@@ -855,7 +855,7 @@ AURORA_TEST_CASE(fixed_cell_advance_keeps_hit_test_consistent_with_pixels) {
     // 用 `hit_test_char_inclusive`（含头含尾，点谁中谁）而非 `hit_test_char`（caret 语义、
     // 按中点返回**下一个**光标位）：网格选区关心的是「点中了哪一格」，inclusive 的语义与格
     // 边界直接对应，判据不需要再套一层中点换算。caret 语义另由下一段单独钉。
-    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const render::CellMetrics cell = render::FontEngine::monospace_cell(f, 1.0F);
     render::TextLayoutOpts fixed{};
     fixed.fixed_cell_advance_px = static_cast<float>(cell.cell_width_px);
@@ -883,7 +883,7 @@ AURORA_TEST_CASE(fixed_cell_advance_keeps_hit_test_consistent_with_pixels) {
 
 AURORA_TEST_CASE(fixed_cell_advance_and_fallback_chain_compose) {
     // 两个新字段同时打开时互不干扰：链决定选面，档位决定推进。
-    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "Cascadia Code", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const render::CellMetrics cell = render::FontEngine::monospace_cell(f, 1.0F);
     // 先按链构造（该工厂会把其余排版属性置默认），再打开固定格档位。
     auto both = render::TextLayoutOpts::with_fallback_chain(std::vector<std::string>{"Noto Sans"});

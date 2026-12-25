@@ -150,6 +150,10 @@ class Slider : public LeafWidget {
     /// @return 静态字符串 "Slider"。
     [[nodiscard]] auto type_name() const -> const char * override { return "Slider"; }
 
+    /// @brief 无障碍语义角色：滑块。
+    /// @return 恒为 `AccessibilityRole::Slider`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Slider; }
+
     /// @brief 无障碍值：当前取值的十进制串（`std::to_string` 的 6 位小数格式）。
     /// @return 当前 value() 的字符串形式。
     /// @note Side-effects: reads state
@@ -369,7 +373,7 @@ class Slider : public LeafWidget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
         constexpr float h = 24.0F;
-        const float w = c.max.is_finite() ? c.max.width : 160.0F;
+        const float w = c.max.has_finite_width() ? c.max.width : 160.0F;
         return c.constrain(Size{.width = w, .height = h});
     }
 

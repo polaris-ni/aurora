@@ -374,11 +374,6 @@ class TextProps : public AbstractProps<TextProps> {
     /// @return 引用本属性对象，便于链式续写。
     auto set_font_weight(FontWeight value) -> TextProps & { return assign(font_weight_row(), value); }
 
-    /// @brief 装入字重（CSS 数值口径通道：代码生成器按数值字面量发射）。
-    /// @param value CSS 字重数值（100..900），转为对应档位。
-    /// @return 引用本属性对象，便于链式续写。
-    auto set_font_weight(int value) -> TextProps & { return set_font_weight(static_cast<FontWeight>(value)); }
-
     /// @brief 装入字形风格。
     /// @param value 风格枚举。
     /// @return 引用本属性对象，便于链式续写。
@@ -575,7 +570,7 @@ class Text : public LeafWidget, public TextProps {
     /// @return 自身引用，便于链式调用。
     auto font_size(float pt) -> Text & {
         if (pt <= 0.0F) {
-            Diagnostics::degraded("Text font size is <= 0, degraded to 14pt", "widget");
+            Diagnostics::degraded("Text font size is <= 0, degraded to 14pt", {.where = "widget"});
             set_font_size(14.0F);
         } else {
             set_font_size(pt);
@@ -655,6 +650,10 @@ class Text : public LeafWidget, public TextProps {
     /// @brief widget 类型名（结构快照 JSON 用）。
     /// @return 字面量 `"Text"`。
     [[nodiscard]] auto type_name() const -> const char * override { return "Text"; }
+
+    /// @brief 无障碍语义角色：静态文本。
+    /// @return 恒为 `AccessibilityRole::Text`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Text; }
 
     /// @brief 首行基线（内容盒顶 → 基线）：Text 的首行就从内容盒顶起排（`on_paint` 的 `y = bounds.origin.y`），
     ///        故即有效字体的 ascent，与 `draw_text` 的 pen_y 同源（`FontEngine::measure_ascent`）。
@@ -759,7 +758,7 @@ class Text : public LeafWidget, public TextProps {
     [[nodiscard]] auto current_font(const BuildContext &ctx) const -> Font {
         return Font{.family = font_family_.value_or(inherit_font_family(ctx)),
                     .size_pt = font_size(ctx),
-                    .weight = static_cast<int>(font_weight())};
+                    .weight = font_weight()};
     }
 
   private:

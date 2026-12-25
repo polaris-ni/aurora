@@ -120,6 +120,10 @@ class ProgressIndicator : public LeafWidget {
     /// @return 静态字符串 "ProgressIndicator"。
     [[nodiscard]] auto type_name() const -> const char * override { return "ProgressIndicator"; }
 
+    /// @brief 无障碍语义角色：进度指示器。
+    /// @return 恒为 `AccessibilityRole::Progress`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Progress; }
+
     /// @brief 无障碍值：当前进度的十进制串（值域 [0,1]，`std::to_string` 格式）。
     /// @return `std::to_string(value())` 的结果（小数点后 6 位定长）。
     /// @note Side-effects: reads state

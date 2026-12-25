@@ -1545,6 +1545,8 @@ class Rating : public au::LeafWidget {
 
 `perform_accessibility_action` 的**基类默认实现**把动作路由到真实事件路径（聚焦 / 点击 / 调用 / 滚动经 `EventDispatcher`），所以「读屏按下按钮」与「鼠标按下按钮」走同一条码路——不覆写即正确。
 
+未覆写 `accessibility_role()` 的自定义控件恒为 `AccessibilityRole::Generic`（不按 `type_name()` 推断）；具按钮 / 滑块 / 列表等语义的自定义控件必须显式覆写返回对应角色（上面 `Rating` 即覆写为 `Slider`），派生控件未覆写时沿虚继承链继承父控件角色。
+
 ### 37.4 动态播报（toast / 异步结果）
 
 焦点不变、取值不变的临时文本只会被忽略。用 `announce` 显式请求朗读：

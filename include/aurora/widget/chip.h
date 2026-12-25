@@ -621,7 +621,7 @@ class Badge : public SingleChild {
             const Rect badge_rect{.origin = Point{.x = bounds.origin.x + bounds.size.width - bw, .y = bounds.origin.y},
                                   .size = Size{.width = bw, .height = bh}};
             p.fill_rounded_rect(badge_rect, bh * 0.5F, resolve_badge_color(ctx));  // 胶囊徽章（对标 Material Badge）
-            const Font f{.family = inherit_font_family(ctx), .size_pt = 11.0F, .weight = 700};
+            const Font f{.family = inherit_font_family(ctx), .size_pt = 11.0F, .weight = FontWeight::Bold};
             const std::string txt = (count_ > 99) ? "99+" : std::to_string(count_);
             p.draw_text(badge_rect, txt, f, resolve_text_color(ctx));
         }

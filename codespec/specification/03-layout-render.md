@@ -27,7 +27,7 @@
 
 协议覆盖 **Flex 与 Grid** 两类布局的确定性几何求解；`Stack` 等绝对与叠放布局不在本协议的心算范围内。
 
-**约束传递不变量**：父约束逐轴满足 `min ≤ max`；子节点返回的尺寸必须落在 `[min, max]` 内。
+**约束传递不变量**：父约束逐轴满足 `min ≤ max`；子节点返回的尺寸必须落在 `[min, max]` 内。布局与控件测量判断单轴是否有界时，一律用 `Size::has_finite_width()` / `Size::has_finite_height()` 判对应轴，禁止拿两轴 `is_finite()` 做单轴回退——一轴有限（如宽 800）、另一轴无界或 NaN 时，有限轴必须原样保留，只对无界轴套用回退值。
 
 `padding` / `margin` 由 `Modifier` 层在测量前后施加，**不在本协议约束传递的求解范围内**；容器主轴尺寸 = Σ子尺寸 + gap，**无隐式边距合并**。
 
@@ -381,7 +381,7 @@ au::Column{}
 |:---|:---|:---|
 | `TextAlign` | `Left` `Right` `Center` `Start` `End` `Justify` | `Text` / `RichText` 文本对齐。`Justify` 仅对多行文本的非末行按词均分铺满整行宽度；单行等同 `Left` |
 | `TextOverflow` | `Clip` `Ellipsis` `Fade` | 超出 `max_lines` 时的处理。`Fade` 在 `Painter` 不支持时降级为 `Clip` |
-| `FontWeight` | `Thin(100)` `ExtraLight(200)` `Light(300)` `Normal(400)` `Medium(500)` `SemiBold(600)` `Bold(700)` `ExtraBold(800)` `Black(900)` | 字重，数值即 Flutter 同名词重 |
+| `FontWeight` | `Thin(100)` `ExtraLight(200)` `Light(300)` `Normal(400)` `Medium(500)` `SemiBold(600)` `Bold(700)` `ExtraBold(800)` `Black(900)` | 字重，数值即 Flutter 同名词重；`Font::weight`、`TextProps::set_font_weight`、`ButtonProps::set_font_weight` 与公共字体查询的 `weight` 参数一律使用本枚举（默认 `Normal`） |
 | `FontStyle` | `Normal` `Italic` | 字形风格。`Italic` 经 FreeType `FT_Set_Transform` 仿斜（跨平台一致，见 §8.2） |
 | `TextDecoration` | `None` `Underline` `Overline` `LineThrough`（可按位 `\|` 组合） | 文本装饰线 |
 | `MainAxisSize` | 语义见 §3.1 / §3.5 | `Column` / `Row` 主轴尺寸策略 |
@@ -713,17 +713,19 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 **不变量**：`Painter::fill_rect` 必须乘 `global_alpha_`；`set_alpha(double)` 须在 `on_paint` 结束前复位为 `1.0`。全局透明度的整数化走 `aurora::detail::quantize_global_alpha`（`render/detail/gamma_lut.h`）**唯一口径**（四舍五入 + 夹取）：`set_pixel` 与梯度批量路径共用同一助手，`global_alpha_ == 1.0` 时两路径逐位一致；此前「`set_pixel` 截断 vs 梯度 `lround`」的口径差已收敛，禁止再引入第二处整数化点。裁剪覆盖度（`coverage × alpha`）是空间抗锯齿语义，不属于本口径。
 
+**仿射求逆与奇异变换**：`Matrix2D::inverse()` 返回 `std::optional<Matrix2D>`——行列式绝对值 `< 1e-6F` 的退化矩阵返回 `std::nullopt`；它是纯数值运算，不读不改全局诊断状态、不触发 `Diagnostics::degraded`、不产生 `StrictMode` 终止，也不以单位矩阵回落。`composite` / `composite_pixels` 遇奇异变换按零面积内容不绘制（目标画布保持原像素、不上报降级诊断）；命中测试取 `inverse()` 可逆时的逆矩阵映射本地坐标，变换奇异时自身与变换内子树均不命中。
+
 ### 8.2 FontEngine
 
 `FontEngine`（`render/font_engine.h`）是文本引擎单例，以 **FreeType** 做栅格化、**HarfBuzz** 做 shaping（经仓库 `third_party/` 源码编入静态库，跨平台一致、确定性）。`draw_text_impl` / `measure_width` / `caret_x` 统一按文本 run 调 `hb_shape` 经 `hb_ft_font` 桥接 FreeType，度量、光标、命中三者逐位一致。
 
 **字体注入**：`set_default_font(ttf_path)` / `register_font(family, ttf_path)` / `register_font_from_memory(family, ttf_bytes)`（`family` 为空表示默认 sans-serif）。
 
-**设计轴（可变字体）**：`Font::variations` 携一组 `FontVariation{tag, value}`（`core/font.h`，`tag` 为四字符 OpenType 轴标签如 `wght` / `wdth` / `opsz`）；`FontEngine::variation_axes(family, weight)` 返回 `vector<FontAxisInfo{tag, name, min_value, default_value, max_value}>`，取值与范围原样来自字体的 `fvar` 表（设计坐标，非归一化坐标），非可变字体与解析不到面的族返回**空列表**（不是错误——「没有轴」就是查询结果，调用方据此决定是否显示滑杆）。
+**设计轴（可变字体）**：`Font::variations` 携一组 `FontVariation{tag, value}`（`core/font.h`，`tag` 为四字符 OpenType 轴标签如 `wght` / `wdth` / `opsz`）；`FontEngine::variation_axes(family, weight)` 返回 `vector<FontAxisInfo{tag, name, min_value, default_value, max_value}>`，取值与范围原样来自字体的 `fvar` 表（设计坐标，非归一化坐标），非可变字体与解析不到面的族返回**空列表**（不是错误——「没有轴」就是查询结果，调用方据此决定是否显示滑杆）。公共查询 `resolve_faces` / `resolve_family_faces` / `font_variation_axes` 与 `FontEngine::variation_axes` 的 `weight` 形参统一为九档 `FontWeight` 枚举（默认 `FontWeight::Normal`）；`FontFace::weight` 为 FreeType 选面实际字重保留 `int`，在查询入口边界一次 `static_cast<int>(weight)` 转换。
 
 - **按坐标派生独立字面，而不是在原 face 上设坐标**：`FT_Face` 的变轴坐标是**实例状态**，同一 face 被两处用不同取值必然互相覆盖；而字形图集与 shaping 缓存都以 `FontFace::id` 分键。故 `resolve_variable_faces(base, variations)` 为每组坐标各开一个同源 face（内存字体共享字节、文件字体按记录路径重开），**新 id** 使两张缓存自动分键——度量、绘制、命中三条路径一行都不用改。派生面按 `(基础面 id 序列 + 坐标摘要)` 缓存，随 `register_font_*` 与 `shutdown_font_discovery()` 一并释放：它们的 `FT_Face` 没有别的持有者，漏清就是每换一次轴泄漏一个 face。
 - **未指定的轴取字体默认值**（不是 0——0 对 `wght` 是越界值）；请求值越界**夹到该轴声明范围**；标签不在该字体上、或字体根本不是可变字体时**静默直通**（不派生、不改任何输出、不产生缓存条目）。这条直通路径是「同一份 UI 代码要能同时跑在可变与静态字体上」的实现处。
-- **`wght` 轴与 `Font::weight` 的关系**：派生面的 `weight` 记为轴取值，上层据此判「已有粗体面」而**不再叠合成粗体**——否则请求字重 700 的可变字体会被「真实字重 + 合成加粗」双重加粗。`Font::weight` 本身走「按字重选面 + 低字重面上 `FT_Outline_Embolden` 合成」路径，且**按实际选面字重逐字形裁决**：某个字形从真粗体面（`weight >= 600`）取得时不叠合成粗体，从低字重面取得时才合成——默认链尾段的平台真粗体面（如 Segoe UI Bold）因此不会让私有静态族的 700 请求误判「已有粗体面」而漏合成。
+- **`wght` 轴与 `Font::weight` 的关系**：`Font::weight` 是九档 `FontWeight` 枚举（默认 `Normal`），承载离散字重选面；连续字重经 `Font::variations` 的 `wght` 轴表达。派生面的 `FontFace::weight` 记为轴取值，上层据此判「已有粗体面」而**不再叠合成粗体**——否则请求字重 700 的可变字体会被「真实字重 + 合成加粗」双重加粗。`Font::weight` 本身走「按字重选面 + 低字重面上 `FT_Outline_Embolden` 合成」路径，且**按实际选面字重逐字形裁决**：某个字形从真粗体面（`FontFace::weight >= 600`）取得时不叠合成粗体，从低字重面取得时才合成——默认链尾段的平台真粗体面（如 Segoe UI Bold）因此不会让私有静态族的 `FontWeight::Bold` 请求误判「已有粗体面」而漏合成。
 - **`Font` 的相等比较含变轴**：漏掉它会让两段只有轴取值不同的文本共用同一份 shaping 结果。行高与 ascent 也与绘制走同一条选面入口（`resolve_faces_for`）——可变字体的字面框随轴变化，度量若只按族 / 字重取面就会与实绘的轴取值错开。
 
 **彩色字形（COLR v0/v1 与 CBDT/CBLC）**：判定统一为「以 `FT_LOAD_COLOR` 加载并渲染后，`bitmap.pixel_mode == BGRA`」——不逐表识别 COLR / CBDT / SVG，FreeType 已经把这几种彩色载体归一到同一个输出形状，逐表分支只会多出一组要维护的格式名。普通字形在该标志下行为不变（标志只是**允许**彩色输出）。

@@ -205,9 +205,10 @@ class FontEngine {
     /// 取自字体。非可变字体、或族解析不到面时返回空列表——**不是错误**，「没有轴」就是结果，
     /// 调用方据此决定是否显示滑杆（`Font::variations` 在无轴的字体上同样是静默无效果）。
     /// @param family 字体族名（与 `register_font` 的键同口径）。
-    /// @param weight 请求字重；用于选出读轴表的主面。
+    /// @param weight 请求字重（`FontWeight`）；用于选出读轴表的主面。
     /// @return 轴列表（顺序同字体内部顺序）；非可变字体为空。
-    [[nodiscard]] static auto variation_axes(const std::string &family, int weight = 400) -> std::vector<FontAxisInfo>;
+    [[nodiscard]] static auto variation_axes(const std::string &family, FontWeight weight = FontWeight::Normal)
+        -> std::vector<FontAxisInfo>;
 
     /// @brief 设置文本抗锯齿策略（影响 FreeType 渲染模式；默认 `TextAAMode::Supersample`）。
     ///

@@ -606,8 +606,11 @@ class CommandPalette : public Container {
             return Size{.width = 0.0F, .height = 0.0F};
         }
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = AURORA_MAX_CARD_WIDTH + (AURORA_MASK_MARGIN * 2.0F), .height = 480.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = AURORA_MAX_CARD_WIDTH + (AURORA_MASK_MARGIN * 2.0F);
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 480.0F;
         }
         const float card_w =
             std::clamp(self.width - (AURORA_MASK_MARGIN * 2.0F), AURORA_MIN_CARD_WIDTH, AURORA_MAX_CARD_WIDTH);

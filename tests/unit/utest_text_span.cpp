@@ -36,7 +36,7 @@ AURORA_TEST_CASE(default_span_invariants) {
     AURORA_TEST_CHECK(span.text.id == AURORA_INVALID_MESSAGE_ID);
     AURORA_TEST_CHECK_TRUE(span.font == Font{});
     AURORA_TEST_CHECK_NEAR(span.font.size_pt, 14.0F, 1e-4F);
-    AURORA_TEST_CHECK_EQ(span.font.weight, 400);
+    AURORA_TEST_CHECK_EQ(span.font.weight, FontWeight::Normal);
     // 迁移批：默认色未显式设置（空 optional）→ 跟随主题 on_surface（ThemeScope 换肤即生效），
     // 不再是固定的黑 {0,0,0,255}。
     AURORA_TEST_CHECK_FALSE(span.color.has_value());
@@ -44,11 +44,12 @@ AURORA_TEST_CASE(default_span_invariants) {
 
 AURORA_TEST_CASE(styled_span_construction_keeps_fields) {
     // 聚合指定初始化：文本 + 字体 + 颜色逐字段保留；未指定字段取默认值。
-    const TextSpan styled{
-        .text = LocalizedString{"Hi"}, .font = Font{.size_pt = 18.0F, .weight = 700}, .color = Color::red()};
+    const TextSpan styled{.text = LocalizedString{"Hi"},
+                          .font = Font{.size_pt = 18.0F, .weight = FontWeight::Bold},
+                          .color = Color::red()};
     AURORA_TEST_CHECK_EQ(styled.text.text, std::string{"Hi"});
     AURORA_TEST_CHECK_NEAR(styled.font.size_pt, 18.0F, 1e-4F);
-    AURORA_TEST_CHECK_EQ(styled.font.weight, 700);
+    AURORA_TEST_CHECK_EQ(styled.font.weight, FontWeight::Bold);
     AURORA_TEST_CHECK_TRUE(styled.font.family == std::string{"sans-serif"});  // 未指定 → 默认字族
     AURORA_TEST_CHECK_TRUE(styled.color == Color::red());
 
@@ -101,10 +102,10 @@ AURORA_TEST_CASE(font_color_equality_supports_style_merging) {
     // Font 按 family/size/weight 三元组相等；Color 按四通道相等——
     // 这是「连续同样式字符合并为一个 span」类合并逻辑的比较前提。
     const Font a{.size_pt = 14.0F};
-    const Font b{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font b{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     AURORA_TEST_CHECK_TRUE(a == b);
     AURORA_TEST_CHECK_TRUE(a != Font{.size_pt = 15.0F});
-    AURORA_TEST_CHECK_TRUE(a != Font{.weight = 700});
+    AURORA_TEST_CHECK_TRUE(a != Font{.weight = FontWeight::Bold});
     AURORA_TEST_CHECK_TRUE(a != Font{.family = "serif"});
 
     AURORA_TEST_CHECK_TRUE(Color{1, 2, 3, 4} == Color{1, 2, 3, 4});

@@ -59,13 +59,18 @@ class LazyList : public Widget {
           item_extent_(
               item_extent > 0.0F
                   ? item_extent
-                  : (Diagnostics::degraded("LazyList item_extent is not positive, degraded to 48", "layout"), 48.0F)) {
+                  : (Diagnostics::degraded("LazyList item_extent is not positive, degraded to 48", {.where = "layout"}),
+                     48.0F)) {
         set_relayout_boundary(true);  // 视口尺寸由父约束决定、不依赖子节点（虚拟化）
     }
 
     /// @brief 类型名 "LazyList"。
     /// @return 类型名常量串。
     [[nodiscard]] auto type_name() const -> const char * override { return "LazyList"; }
+
+    /// @brief 无障碍语义角色：列表。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 静态描述符：count/item_extent/scroll_offset/cache_extent/restore_key 与吸附属性元数据。
     /// @return 本控件类型的 WidgetDescriptor。
@@ -531,10 +536,11 @@ class LazyList : public Widget {
         }
         if (props.contains("item_extent")) {
             const auto declared = props.at("item_extent")->as_or<float>(0.0F);
-            item_extent_ =
-                declared > 0.0F
-                    ? declared
-                    : (Diagnostics::degraded("LazyList item_extent is not positive, degraded to 48", "layout"), 48.0F);
+            item_extent_ = declared > 0.0F
+                               ? declared
+                               : (Diagnostics::degraded("LazyList item_extent is not positive, degraded to 48",
+                                                        {.where = "layout"}),
+                                  48.0F);
         }
         if (props.contains("cache_extent")) {
             set_cache_extent(props.at("cache_extent")->as_or<float>(0.0F));
@@ -569,8 +575,11 @@ class LazyList : public Widget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 320.0F, .height = 480.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 320.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 480.0F;
         }
         viewport_height_ = self.height;
         const Theme &theme = inherit_theme(ctx);

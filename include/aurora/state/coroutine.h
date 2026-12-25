@@ -55,7 +55,7 @@ struct CoroShared<void> {
 /// au::CoroTask<void> load() {
 /// au::Result<Data> r = co_await au::co_async([] { return fetch(); });
 /// if (r) store->dispatch(au::Action{"loaded", r.value()});
-/// else   Diagnostics::report(r.error().message, {}, r.error().code());
+/// else   Diagnostics::report(r.error());
 /// }
 /// au::launch(load());
 /// @endcode

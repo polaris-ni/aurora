@@ -234,7 +234,7 @@ auto TreeView::serialize_props(Json &props) const -> void {
 }
 
 auto TreeView::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size {
-    const float w = c.max.is_finite() ? c.max.width : 240.0F;
+    const float w = c.max.has_finite_width() ? c.max.width : 240.0F;
     return c.constrain(Size{.width = w, .height = static_cast<float>(visible_count()) * AURORA_ROW_HEIGHT});
 }
 
@@ -338,11 +338,12 @@ auto ListView::deserialize_props(const Json &props) -> void {
                 if (s.is_string()) {
                     items_.push_back(s.as_or<std::string>(""));
                 } else {
-                    Diagnostics::degraded("items array elements must be strings", type_name(), "invalid-prop-value");
+                    Diagnostics::degraded("items array elements must be strings",
+                                          {.where = type_name(), .code = "invalid-prop-value"});
                 }
             }
         } else {
-            Diagnostics::degraded("items expects array", type_name(), "invalid-prop-value");
+            Diagnostics::degraded("items expects array", {.where = type_name(), .code = "invalid-prop-value"});
         }
     }
     if (props.contains("multi_select")) {
@@ -354,13 +355,13 @@ auto ListView::deserialize_props(const Json &props) -> void {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
             multi_ = ms->as_or<bool>(false);
         } else {
-            Diagnostics::degraded("multi_select expects boolean", type_name(), "invalid-prop-value");
+            Diagnostics::degraded("multi_select expects boolean", {.where = type_name(), .code = "invalid-prop-value"});
         }
     }
 }
 
 auto ListView::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size {
-    const float w = c.max.is_finite() ? c.max.width : 200.0F;
+    const float w = c.max.has_finite_width() ? c.max.width : 200.0F;
     return c.constrain(Size{.width = w, .height = static_cast<float>(items_.size()) * AURORA_ROW_HEIGHT});
 }
 

@@ -11,7 +11,7 @@ auto Navigator::push(Route route) -> void {
     if (depth() + 1 > max_depth_) {
         Diagnostics::degraded("Navigator::push refused: route stack depth " + std::to_string(depth() + 1) +
                                   " would exceed max_depth " + std::to_string(max_depth_),
-                              "navigator.cpp:push");
+                              {.where = "navigator.cpp:push"});
         return;
     }
     stack_.push_back(std::move(route));
@@ -24,7 +24,7 @@ auto Navigator::push_replacement(Route route) -> void {
             Diagnostics::degraded("Navigator::push_replacement refused: route stack depth " +
                                       std::to_string(depth() + 1) + " would exceed max_depth " +
                                       std::to_string(max_depth_),
-                                  "navigator.cpp:push_replacement");
+                                  {.where = "navigator.cpp:push_replacement"});
             return;
         }
         stack_.push_back(std::move(route));
@@ -78,7 +78,7 @@ auto Navigator::restore(const std::vector<std::string> &names, const std::functi
     if (names.size() > max_depth_) {
         Diagnostics::degraded("Navigator::restore refused: route stack depth " + std::to_string(names.size()) +
                                   " exceeds max_depth " + std::to_string(max_depth_),
-                              "navigator.cpp:restore");
+                              {.where = "navigator.cpp:restore"});
         return;
     }
     stack_.clear();

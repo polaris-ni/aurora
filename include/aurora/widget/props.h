@@ -608,8 +608,8 @@ template <typename T>
         if (checked) {
             return checked.value();
         }
-        Diagnostics::degraded("Property '" + entry.name + "' is invalid: " + checked.error().message, entry.name,
-                              checked.error().code());
+        Diagnostics::degraded("Property '" + entry.name + "' is invalid: " + checked.error().message,
+                              {.where = entry.name, .code = checked.error().code()});
         return std::nullopt;
     } else {
         (void)entry;

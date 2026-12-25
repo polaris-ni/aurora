@@ -33,6 +33,7 @@
 #include <string>
 #include <vector>
 
+#include "aurora/core/diagnostics.h"
 #include "aurora/core/image.h"
 #include "aurora/render/detail/frame_base.h"
 #include "aurora/render/detail/gamma_lut.h"
@@ -1003,7 +1004,9 @@ AURORA_TEST_CASE(composite_translucent_layers_follow_straight_over) {
     Painter reference;
     reference.begin(logical, logical);
     reference.fill_rect(rect_at(0.0F, 0.0F, static_cast<float>(logical), static_cast<float>(logical)), base);
-    const Matrix2D inv = m.inverse();
+    const auto inv_opt = m.inverse();
+    AURORA_TEST_REQUIRE(inv_opt.has_value());
+    const Matrix2D inv = *inv_opt;
     for (int y = 0; y < logical; ++y) {
         for (int x = 0; x < logical; ++x) {
             const Point lp =
@@ -1017,6 +1020,28 @@ AURORA_TEST_CASE(composite_translucent_layers_follow_straight_over) {
         }
     }
     AURORA_TEST_CHECK_EQ(count_diff_pixels(subject, reference), 0);
+}
+
+AURORA_TEST_CASE(composite_with_singular_matrix_keeps_destination_unchanged) {
+    const Color base{10, 20, 30, 255};
+    Painter src;
+    src.begin(4, 4);
+    const Rect src_rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 4.0F, .height = 4.0F}};
+    src.fill_rect(src_rect, Color{200, 40, 50, 255});
+
+    Painter dst;
+    dst.begin(8, 8);
+    const Rect dst_rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 8.0F, .height = 8.0F}};
+    dst.fill_rect(dst_rect, base);
+
+    (void)Diagnostics::take();
+    dst.composite(src, Matrix2D::from_scale(0.0F, 0.0F));
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            AURORA_TEST_CHECK_EQ(dst.get_pixel(x, y), base);
+        }
+    }
+    AURORA_TEST_CHECK_EQ(Diagnostics::count(), std::size_t{0});
 }
 
 AURORA_TEST_CASE(blend_pixel_writes_single_pixel) {
@@ -1538,8 +1563,8 @@ AURORA_TEST_CASE(get_pixel_out_of_range_returns_transparent) {
 AURORA_TEST_CASE(draw_text_runs_matches_individual_draw_text_calls) {
     // 批量化只省每次调用的字体面解析与行高度量，不得改变任何落笔坐标：整屏逐位比对。
     // 第三段的字重与前后不同，覆盖「换 Font 即重建发射上下文」那条分支。
-    const Font regular{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
-    const Font bold{.family = "sans-serif", .size_pt = 14.0F, .weight = 700};
+    const Font regular{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
+    const Font bold{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Bold};
     const auto runs = {
         render::TextRun{
             .text = "alpha", .box = rect_at(4.0F, 6.0F, 60.0F, 20.0F), .font = regular, .color = Color::red()},
@@ -1563,7 +1588,7 @@ AURORA_TEST_CASE(draw_text_runs_matches_individual_draw_text_calls) {
 AURORA_TEST_CASE(draw_text_runs_paints_each_run_with_its_own_color) {
     Painter p;
     p.begin(140, 24);
-    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const auto runs = {
         render::TextRun{.text = "left", .box = rect_at(2.0F, 2.0F, 60.0F, 20.0F), .font = f, .color = Color::red()},
         render::TextRun{.text = "right", .box = rect_at(72.0F, 2.0F, 60.0F, 20.0F), .font = f, .color = Color::blue()}};
@@ -1593,7 +1618,7 @@ AURORA_TEST_CASE(empty_draw_text_runs_batch_is_a_no_op) {
 
 AURORA_TEST_CASE(draw_text_runs_with_opts_matches_individual_draw_text_calls) {
     // 带 opts 的批量入口必须与逐个 `draw_text(..., opts)` 逐位一致：字距/词距/斜体整批同值。
-    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const auto runs = {
         render::TextRun{.text = "spacing", .box = rect_at(4.0F, 6.0F, 130.0F, 20.0F), .font = f, .color = Color::red()},
         render::TextRun{
@@ -1614,7 +1639,7 @@ AURORA_TEST_CASE(draw_text_runs_with_opts_matches_individual_draw_text_calls) {
 
 AURORA_TEST_CASE(draw_text_runs_with_aa_mode_and_opts_matches_individual_calls) {
     // 显式 aa_mode 的批量入口同样逐位等价于逐个 `draw_text(..., aa_mode, opts)`。
-    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const auto runs = {
         render::TextRun{.text = "Aa", .box = rect_at(2.0F, 2.0F, 80.0F, 20.0F), .font = f, .color = Color::black()}};
     const render::TextLayoutOpts opts{.letter_spacing = 0.0F, .word_spacing = 0.0F, .italic = false};
@@ -1635,7 +1660,7 @@ AURORA_TEST_CASE(draw_text_runs_with_aa_mode_and_opts_matches_individual_calls) 
 AURORA_TEST_CASE(draw_text_runs_recording_matches_individual_draw_text_commands) {
     // 录制态：批量入口逐片段落 DrawText，命令条数与回放像素都须与逐个 draw_text 一致
     // （片段文本经复用缓冲入池不得丢失或多出内容）。
-    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const auto runs = {
         render::TextRun{.text = "first", .box = rect_at(4.0F, 4.0F, 90.0F, 20.0F), .font = f, .color = Color::red()},
         render::TextRun{
@@ -1675,7 +1700,7 @@ AURORA_TEST_CASE(draw_text_runs_recording_matches_individual_draw_text_commands)
 AURORA_TEST_CASE(draw_text_runs_italic_changes_pixels_but_keeps_layout) {
     // 斜体只改变字形倾角，不得改变排版盒/行高：非斜体批与斜体批在**整盒**上必有像素差，
     // 而段落盒高度（排版盒）由调用方给定、不受 italic 影响。
-    const Font f{.family = "sans-serif", .size_pt = 16.0F, .weight = 400};
+    const Font f{.family = "sans-serif", .size_pt = 16.0F, .weight = FontWeight::Normal};
     const auto runs = {render::TextRun{
         .text = "Italic", .box = rect_at(2.0F, 2.0F, 120.0F, 24.0F), .font = f, .color = Color::black()}};
 
@@ -1693,7 +1718,7 @@ AURORA_TEST_CASE(draw_text_runs_italic_changes_pixels_but_keeps_layout) {
 
 AURORA_TEST_CASE(draw_text_runs_letter_spacing_matches_single_fragment) {
     // 正/负字距的批量结果须分别等于同字距的逐个绘制：收紧不得被批量路径夹掉。
-    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font f{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const auto runs = {render::TextRun{
         .text = "tracking", .box = rect_at(2.0F, 2.0F, 160.0F, 20.0F), .font = f, .color = Color::black()}};
 
@@ -1930,7 +1955,9 @@ AURORA_TEST_CASE(composite_general_affine_matches_per_pixel_mapping) {
     Painter reference;
     reference.begin(logical, logical);
     reference.fill_rect(full, Color::white());
-    const Matrix2D inv = m.inverse();
+    const auto inv_opt = m.inverse();
+    AURORA_TEST_REQUIRE(inv_opt.has_value());
+    const Matrix2D inv = *inv_opt;
     constexpr float k_src_side = 16.0F;
     for (int y = 0; y < logical; ++y) {
         for (int x = 0; x < logical; ++x) {

@@ -126,7 +126,7 @@ auto LibDbus::instance() -> const LibDbus & {
             // 「库根本加载不了」原本是静默返回，宿主只看到 accessibility_provider() 恒 nullptr，
             // 分不清「缺运行库」与「没有读屏在线」。打一次就够（`instance()` 是进程级单例）。
             Diagnostics::warn("AtspiBridge: libdbus-1 not loadable (dlopen failed), accessibility bridge degraded",
-                              "aurora.atspi", {});
+                              {.where = "aurora.atspi"});
             return a;  // loaded=false，桥整体降级
         }
         bool ok = true;
@@ -426,7 +426,7 @@ auto a11y_bus_address(const LibDbus &dbus) -> const std::string & {
             const std::string why = (e.name() != nullptr) ? e.name() : "no error name";
             dbus.error_free(&e);
             Diagnostics::warn("AtspiBridge: session bus unavailable [" + why + "], no a11y bus lookup possible",
-                              "aurora.atspi", {});
+                              {.where = "aurora.atspi"});
             return std::string{};
         }
         dbus.error_free(&e);
@@ -442,7 +442,7 @@ auto a11y_bus_address(const LibDbus &dbus) -> const std::string & {
             const std::string why = (qe.name() != nullptr) ? qe.name() : "no reply";
             dbus.error_free(&qe);
             dbus.message_unref(c);
-            Diagnostics::warn("AtspiBridge: org.a11y.Bus.GetAddress failed [" + why + "]", "aurora.atspi", {});
+            Diagnostics::warn("AtspiBridge: org.a11y.Bus.GetAddress failed [" + why + "]", {.where = "aurora.atspi"});
             return std::string{};
         }
         dbus.error_free(&qe);
@@ -495,7 +495,7 @@ struct AtspiBridge::Impl {
                 text += e.name();
                 text += ']';
             }
-            Diagnostics::warn(text + ", bridge degraded", "aurora.atspi", {});
+            Diagnostics::warn(text + ", bridge degraded", {.where = "aurora.atspi"});
         };
         Err e{};
         dbus.error_init(&e);
@@ -1653,7 +1653,7 @@ auto AtspiBridge::create(AtspiEnv env) -> std::unique_ptr<AtspiBridge> {
     }
     const auto &dbus = LibDbus::instance();
     if (!dbus.loaded) {
-        Diagnostics::warn("AtspiBridge: libdbus-1 unavailable, AT-SPI2 bridge disabled", "aurora.atspi", {});
+        Diagnostics::warn("AtspiBridge: libdbus-1 unavailable, AT-SPI2 bridge disabled", {.where = "aurora.atspi"});
         return nullptr;
     }
     if (env.base_path.empty()) {

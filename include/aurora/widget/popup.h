@@ -49,6 +49,10 @@ class Popup : public SingleChild {
     /// @return 类型名字符串 "Popup"。
     [[nodiscard]] auto type_name() const -> const char * override { return "Popup"; }
 
+    /// @brief 无障碍语义角色：弹出层按对话框处理。
+    /// @return 恒为 `AccessibilityRole::Dialog`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Dialog; }
+
     /// @brief 静态描述符：open/anchor_x/anchor_y/dismiss_on_outside_click 属性与 on_close 事件。
     /// @return Popup 的组件描述符。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor {
@@ -290,8 +294,8 @@ class Popup : public SingleChild {
             // 弹出内容按无界约束测量（浮层不受常规流约束限制）
             Constraints free;
             free.min = Size{.width = 0.0F, .height = 0.0F};
-            free.max = Size{.width = c.max.is_finite() ? c.max.width : 4096.0F,
-                            .height = c.max.is_finite() ? c.max.height : 4096.0F};
+            free.max = Size{.width = c.max.has_finite_width() ? c.max.width : 4096.0F,
+                            .height = c.max.has_finite_height() ? c.max.height : 4096.0F};
             content_size_ = child_.widget().layout(free, ctx);
             child_.set_bounds(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = content_size_});
             if (anchored_) {
@@ -531,15 +535,21 @@ class OverlayHost : public Container {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 0.0F, .height = 0.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 0.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 0.0F;
         }
         // 基础内容占满可用空间
         if (!children_.empty()) {
             const Constraints base{.min = Size{.width = 0.0F, .height = 0.0F}, .max = self};
             const Size bs = children_[0].widget().layout(base, ctx);
-            if (!c.max.is_finite()) {
-                self = bs;
+            if (!c.max.has_finite_width()) {
+                self.width = bs.width;
+            }
+            if (!c.max.has_finite_height()) {
+                self.height = bs.height;
             }
             children_[0].set_bounds(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = bs});
         }

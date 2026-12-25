@@ -173,8 +173,8 @@ auto Text::on_key_event(KeyEvent &e) -> void {
         if (!t.empty()) {
             // 控件层拿不到 Result 的下游消费者，失败只能就地记诊断留痕。
             if (const auto copied = Clipboard::set_text(t); !copied) {
-                Diagnostics::warn("Text Ctrl+C copy failed: " + copied.error().message, "Text::on_key_event",
-                                  copied.error().code());
+                Diagnostics::warn("Text Ctrl+C copy failed: " + copied.error().message,
+                                  {.where = "Text::on_key_event", .code = copied.error().code()});
             }
             e.is_handled = true;
         }

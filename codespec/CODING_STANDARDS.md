@@ -20,6 +20,7 @@
 ## 2 命名
 
 - **名序一致**：属性 / 参数名序与 React / Flutter 对齐（回调用 `on_xxx` 如 `on_click`，非 `click_handler`；子节点用 `children`；尺寸用 `width` / `height`）。避免自创词序。
+- **函数名为动词或动词短语**：函数命名一律以动词起头（如 `set_*` / `get_*` / `make_*` / `find_*` / `resolve_*` / `has_*` / `is_*`），禁止以名词短语起头。布尔谓词按语义统一分族：性质状态用 `is_` + 形容词（如 `is_finite`），拥有 / 具备关系用 `has_` + 名词短语（如 `has_interactive_action`、`has_finite_width` / `has_finite_height`）；同组多轴或多对象函数的词序严格对称，不混用两套前缀与同义异序写法。
 - **默认参数友好**：高频构造提供默认参数 / 便捷工厂（如 `au::colors::AURORA_BLUE`、`dp(16)`），降低记忆负担。
 - **顺序容错**：多参数构造优先用具名写法而非位置参数，具体形态按目标类型选——属性对象一律用 `XxxProps().set_x(...)` 链式写件（`*Props` 已无公有字段，指定初始化器编译即红，见 §11.1）；子节点是构造首参的容器写 `Column({ 子项 }, ColumnProps()...)`；指定初始化器只留给 `Theme` / `ChartSeries` 这类纯数据聚合。三者的共同点是「每个实参都带名字」，避免位置参数顺序错误。
 - **强类型几何**：`Length` / `Color` / `Size` / `Point` 为强类型；禁止 `Length(int)` 隐式转换（裸整数编译失败）。已采纳用户字面量 `au::literals`（`100_dp`、`16_ms`、`0xRRGGBB_rgb`），`px(100)` 与 `100_dp` 互补；**禁止头文件全局 `using`**，字面量只在 TU 内按需引入（示例代码用 `using namespace au::literals;`，测试代码按 §3.1 用 using 声明 / 命名空间别名引入，不得用 using-directive）。

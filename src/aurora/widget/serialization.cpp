@@ -88,7 +88,8 @@ auto WidgetRegistry::make(const std::string &type, const Json &props) const -> R
     // 构建期约束校验：控件可在 validate_props() 中报告非法内部属性状态；
     // 失败以 degraded 上报（严格模式下由 Diagnostics 升级为硬失败，debug 下 AURORA_ASSERT 触发）。
     if (auto vr = w.value()->validate_props(); !vr) {
-        Diagnostics::degraded("Property validation failed: " + vr.error().message, type, vr.error().code());
+        Diagnostics::degraded("Property validation failed: " + vr.error().message,
+                              {.where = type, .code = vr.error().code()});
     }
     return w;
 }

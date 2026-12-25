@@ -321,7 +321,8 @@ class MainQueue {
     static auto reject_locked() -> void {
         state().dropped.fetch_add(1, std::memory_order_relaxed);
         AURORA_LOG_ERROR("main_queue", "posted task cancelled by loop closure (no on-duty main loop)");
-        Diagnostics::warn("MainQueue: task dropped — no on-duty main loop (cancelled by closure)", "main_queue");
+        Diagnostics::warn("MainQueue: task dropped — no on-duty main loop (cancelled by closure)",
+                          {.where = "main_queue"});
     }
 };
 

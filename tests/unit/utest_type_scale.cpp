@@ -22,9 +22,10 @@ AURORA_TEST_CASE(scale_is_monotonic_within_display) {
 
 AURORA_TEST_CASE(label_and_title_medium_are_medium_weight) {
     const TypeScale t;
-    AURORA_TEST_CHECK_EQ(t.label_large.weight, 500);
-    AURORA_TEST_CHECK_EQ(t.title_medium.weight, 500);
-    AURORA_TEST_CHECK_EQ(t.body_large.weight, 400);  // 正文 Regular
+    AURORA_TEST_CHECK_EQ(t.label_large.weight, FontWeight::Medium);
+    AURORA_TEST_CHECK_EQ(t.label_small.weight, FontWeight::Medium);
+    AURORA_TEST_CHECK_EQ(t.title_medium.weight, FontWeight::Medium);
+    AURORA_TEST_CHECK_EQ(t.body_large.weight, FontWeight::Normal);  // 正文 Regular
 }
 
 AURORA_TEST_CASE(type_scale_is_value_copyable) {

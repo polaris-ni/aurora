@@ -456,8 +456,8 @@ struct PropDescriptor {
             return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
         });
     };
-    // 取值名必须能当 C++ 标识符用：`FontWeight` 的快照取值是 `"400"` 这类 CSS 数值，
-    // 落点 `Font::weight` 本来就是 int，发 `au::FontWeight::400` 是语法错误——交回后续分支处理。
+    // 取值名必须能当 C++ 标识符用：数值型快照取值（如 `font_weight` 的 `"400"`）会发
+    // `au::FontWeight::400` 这类语法错误，交回后续按键分支做专用映射。
     const auto identifier_shaped = [](const std::string &s) {
         const char first = s.empty() ? '\0' : s.front();
         return std::isalpha(static_cast<unsigned char>(first)) != 0 || first == '_';
@@ -554,19 +554,31 @@ struct PropDescriptor {
     return "au::" + std::string{enum_type} + std::string{"::"} + std::string{json_val};
 }
 
-/// @brief FontWeight 特殊处理：JSON 存为数值字符串 "100".."900"，而落点 `Font::weight` 就是 int。
+/// @brief FontWeight 特殊处理：JSON 存为数值字符串 "100".."900"，发射合法枚举项表达式。
 /// @param value JSON 取值：数字字符串或数字。
-/// @return 解析后字重的十进制字符串，无法解析时为 400。
+/// @return `au::FontWeight::<枚举项>`；非九档或无法解析按 `json_to_font_weight` 规则回落 Normal。
 [[nodiscard]] inline auto emit_font_weight(const Json &value) -> std::string {
-    int w = 400;
-    if (value.is_string()) {
-        const auto s = value.as_or<std::string>("");
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) std::from_chars 需要首尾指针
-        std::from_chars(s.data(), s.data() + s.size(), w);
-    } else if (value.is_number()) {
-        w = value.as_or<std::int32_t>(0);
+    switch (json_to_font_weight(value)) {
+        case FontWeight::Thin:
+            return "au::FontWeight::Thin";
+        case FontWeight::ExtraLight:
+            return "au::FontWeight::ExtraLight";
+        case FontWeight::Light:
+            return "au::FontWeight::Light";
+        case FontWeight::Normal:
+            return "au::FontWeight::Normal";
+        case FontWeight::Medium:
+            return "au::FontWeight::Medium";
+        case FontWeight::SemiBold:
+            return "au::FontWeight::SemiBold";
+        case FontWeight::Bold:
+            return "au::FontWeight::Bold";
+        case FontWeight::ExtraBold:
+            return "au::FontWeight::ExtraBold";
+        case FontWeight::Black:
+            return "au::FontWeight::Black";
     }
-    return std::to_string(w);
+    return "au::FontWeight::Normal";
 }
 
 /// @brief float → C++ 字面量：带 `f` 后缀且**保证有小数点**。
@@ -673,7 +685,7 @@ struct PropDescriptor {
         if (!enum_type.empty()) {
             return emit_enum_value(enum_type, value.as_or<std::string>(""));
         }
-        // FontWeight: 数值字符串 → 数值字面量（落点 `Font::weight` 是 int）
+        // FontWeight: 数值字符串 → 合法枚举项表达式（落点 `Font::weight` 是 FontWeight）
         if (key == "font_weight") {
             return emit_font_weight(value);
         }

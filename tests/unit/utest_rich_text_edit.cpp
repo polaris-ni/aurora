@@ -122,7 +122,7 @@ AURORA_TEST_CASE(to_spans_merges_adjacent_same_style) {
 
 AURORA_TEST_CASE(current_style_setters_and_toggles) {
     RichTextEdit edit;
-    edit.set_current_font(Font{.size_pt = 18.0F, .weight = 400})
+    edit.set_current_font(Font{.size_pt = 18.0F, .weight = FontWeight::Normal})
         .set_current_color(Color::red())
         .set_current_underline(false);
     AURORA_TEST_CHECK_TRUE(edit.current_font() == Font{.size_pt = 18.0F});
@@ -131,9 +131,9 @@ AURORA_TEST_CASE(current_style_setters_and_toggles) {
 
     // toggle_bold：weight 400 ↔ 700。
     edit.toggle_bold();
-    AURORA_TEST_CHECK_EQ(edit.current_font().weight, 700);
+    AURORA_TEST_CHECK_EQ(edit.current_font().weight, FontWeight::Bold);
     edit.toggle_bold();
-    AURORA_TEST_CHECK_EQ(edit.current_font().weight, 400);
+    AURORA_TEST_CHECK_EQ(edit.current_font().weight, FontWeight::Normal);
 
     // toggle_italic：family 尾部 "/I" 标记可逆。
     edit.toggle_italic();
@@ -548,10 +548,10 @@ AURORA_TEST_CASE(keyboard_shortcuts_style_undo_and_select_all) {
     KeyEvent b = press(KeyCode::B, ModifierKey::Control);
     edit.on_key_event(b);
     AURORA_TEST_CHECK_TRUE(b.is_handled);
-    AURORA_TEST_CHECK_TRUE(edit.current_font().weight >= 700);
+    AURORA_TEST_CHECK_TRUE(edit.current_font().weight >= FontWeight::Bold);
     KeyEvent b2 = press(KeyCode::B, ModifierKey::Control);
     edit.on_key_event(b2);
-    AURORA_TEST_CHECK_TRUE(edit.current_font().weight < 700);
+    AURORA_TEST_CHECK_TRUE(edit.current_font().weight < FontWeight::Bold);
     KeyEvent i = press(KeyCode::I, ModifierKey::Control);
     edit.on_key_event(i);
     AURORA_TEST_CHECK_TRUE(edit.current_font().family.size() >= 2 &&
@@ -888,7 +888,7 @@ AURORA_TEST_CASE(primary_modifier_drives_editing_and_document_home_end) {
     KeyEvent bold = press(KeyCode::B, platform_primary_bit());
     edit.on_key_event(bold);
     AURORA_TEST_CHECK_TRUE(bold.is_handled);
-    AURORA_TEST_CHECK_TRUE(edit.current_font().weight >= 700);
+    AURORA_TEST_CHECK_TRUE(edit.current_font().weight >= FontWeight::Bold);
 
     // 主修饰键 + A 全选整篇。
     KeyEvent all = press(KeyCode::A, platform_primary_bit());

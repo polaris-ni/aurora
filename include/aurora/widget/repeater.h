@@ -134,7 +134,7 @@ class Repeater : public Container {
             // 形参序是 (message, where, code)：人读的句子进 message，控件类型进 where。
             Diagnostics::degraded("Repeater subtree depth " + std::to_string(d) + " exceeds max_depth " +
                                       std::to_string(max_depth_) + "; truncating expansion",
-                                  "Repeater");
+                                  {.where = "Repeater"});
             children_.clear();
         }
     }

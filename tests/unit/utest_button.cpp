@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -56,6 +57,11 @@ using aurora::testing::require_field;
 using aurora::testing::require_value;
 
 namespace {
+
+using ButtonWeightSetter = ButtonProps &(ButtonProps::*)(FontWeight);
+static_assert(std::is_same_v<decltype(&ButtonProps::set_font_weight), ButtonWeightSetter>);
+static_assert(std::is_invocable_v<ButtonWeightSetter, ButtonProps &, FontWeight>);
+static_assert(!std::is_invocable_v<ButtonWeightSetter, ButtonProps &, int>);
 
 auto bounded(float w, float h) -> Constraints {
     return Constraints{.min = Size{.width = 0.0F, .height = 0.0F}, .max = Size{.width = w, .height = h}};
@@ -1230,11 +1236,11 @@ AURORA_TEST_CASE(button_font_weight_feeds_the_measured_font) {
     b.set_label("W");
     AURORA_TEST_CHECK(b.font_weight() == FontWeight::Normal);
     LayoutEngine::layout(b, bounded(200.0F, 60.0F));
-    AURORA_TEST_CHECK_EQ(b.layout_font_.weight, static_cast<int>(FontWeight::Normal));
+    AURORA_TEST_CHECK_EQ(b.layout_font_.weight, FontWeight::Normal);
 
     b.set_font_weight(FontWeight::Medium);
     LayoutEngine::layout(b, bounded(200.0F, 60.0F));
-    AURORA_TEST_CHECK_EQ(b.layout_font_.weight, static_cast<int>(FontWeight::Medium));
+    AURORA_TEST_CHECK_EQ(b.layout_font_.weight, FontWeight::Medium);
 }
 
 // ---- 文字色换源 ----

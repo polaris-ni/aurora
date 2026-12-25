@@ -64,10 +64,22 @@ struct Size {
     [[nodiscard]] constexpr auto operator-(const Size &o) const noexcept -> Size {
         return Size{.width = width - o.width, .height = height - o.height};
     }
+    /// @brief 宽度轴是否为有限值。
+    /// @return width 非 NaN、非 ±inf 时为 true。
+    [[nodiscard]] constexpr auto has_finite_width() const noexcept -> bool {
+        return width > -std::numeric_limits<float>::infinity() && width < std::numeric_limits<float>::infinity();
+    }
+
+    /// @brief 高度轴是否为有限值。
+    /// @return height 非 NaN、非 ±inf 时为 true。
+    [[nodiscard]] constexpr auto has_finite_height() const noexcept -> bool {
+        return height > -std::numeric_limits<float>::infinity() && height < std::numeric_limits<float>::infinity();
+    }
+
     /// @brief 两轴是否均为有限值。
     /// @return width 与 height 均非 NaN、非 ±inf 时为 true。
     [[nodiscard]] constexpr auto is_finite() const noexcept -> bool {
-        return std::isfinite(width) && std::isfinite(height);
+        return has_finite_width() && has_finite_height();
     }
 };
 

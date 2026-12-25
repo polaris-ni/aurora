@@ -317,7 +317,7 @@ class ToolBar : public Container, public ToolBarProps {
 
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
-        const float w = c.max.is_finite() ? c.max.width : 640.0F;
+        const float w = c.max.has_finite_width() ? c.max.width : 640.0F;
         const float bar_h = bar_height();
         // 有界测宽 + flex 分配：`Spacer` / expand 子项吃掉剩余宽度，右端分组不会被推出可视区。
         detail::layout_bar_row(children_, w, bar_h, padding(), gap(), ctx, false);
@@ -575,7 +575,7 @@ class StatusBar : public Container, public StatusBarProps {
 
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
-        const float w = c.max.is_finite() ? c.max.width : 640.0F;
+        const float w = c.max.has_finite_width() ? c.max.width : 640.0F;
         const float bar_h = bar_height();
         // 与工具栏同一条有界测宽 + flex 通道；无弹性子项时保留尾项右对齐。
         detail::layout_bar_row(children_, w, bar_h, padding(), gap(), ctx, true);

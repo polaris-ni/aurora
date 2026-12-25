@@ -1083,7 +1083,8 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     auto request_focus() -> void;
 
     /// @brief widget 类型名（结构快照 JSON 用）。
-    /// @return 类型名字符串字面量（静态存储期，如 "Button"）：结构快照 `type` 字段与角色推断表的键。
+    /// @return 类型名字符串字面量（静态存储期，如 "Button"）：结构快照 `type` 字段与代码生成类型表的键；角色不由
+    /// `type_name()` 推断。
     /// @note Side-effects: pure
     [[nodiscard]] virtual auto type_name() const -> const char * = 0;
 
@@ -1098,7 +1099,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     ///
     /// 默认返回 `explicit_label_`（未显式设置即空串）；需要自带语义的控件覆写返回可读文本
     /// （Button 取 label、Text 取显示文本…）。
-    /// 覆写返回值**优先于**任何按角色推断的默认取值，但**低于**宿主经
+    /// 覆写返回值**优先于**任何按默认规则推断的取值，但**低于**宿主经
     /// `set_accessibility_label()` 显式声明的名字（回退链的「显式声明」一级，引用式关联优先级更高；
     /// 见 `a11y_tree.h`）。
     /// @return 播报名（UTF-8）：未显式设置且控件无自带语义时为空串（由语义树按回退链继续推断）。
@@ -1207,10 +1208,11 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
 
     // ---- 无障碍语义钩子 ----
 
-    /// @brief 无障碍语义角色：默认走既有 `infer_accessibility_role(type_name())` 推断表（零改动兼容）。
+    /// @brief 无障碍语义角色：基类默认返回 `AccessibilityRole::Generic`。
     ///
-    /// 控件可覆写声明语义（图表族覆写为 `Image`），宿主自定义控件亦可覆写而不必改推断表。
-    /// @return 语义角色：默认由 `infer_accessibility_role(type_name())` 推断表给出。
+    /// 具非通用语义的控件须覆写本方法自声明角色（图表族覆写为 `Image` 等）；派生控件未覆写时
+    /// 沿虚继承链继承父控件角色，不读取 `type_name()` 做字符串推断。
+    /// @return 语义角色：默认 `Generic`，控件覆写时为自声明角色。
     /// @note 定义见 `src/aurora/widget/widget.cpp`（需完整 `AccessibilityRole`）。
     /// @note Side-effects: pure
     [[nodiscard]] virtual auto accessibility_role() const -> AccessibilityRole;

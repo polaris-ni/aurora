@@ -220,7 +220,7 @@ au::Text("Welcome").font_size(24).bold();
 
 ### 2.6 无障碍虚钩子
 
-控件通过一组**虚钩子**自述无障碍语义；语义树构建（`a11y_tree.h`，见 §1）与平台桥只读这些钩子，不探控件内部。全部为虚函数且**基类默认值即合法**——自定义控件零改动仍可被推断（`infer_accessibility_role(type_name())` 兜底）。
+控件通过一组**虚钩子**自述无障碍语义；语义树构建（`a11y_tree.h`，见 §1）与平台桥只读这些钩子，不探控件内部。全部为虚函数且**基类默认值即合法**：基类 `accessibility_role()` 恒返回 `AccessibilityRole::Generic`（不按 `type_name()` 推断），具非通用语义的控件覆写自声明，派生控件未覆写时沿虚继承链继承父控件角色；注册表全部类型的角色由测试内冻结表全量对账（新增注册类型未表态即红灯）。
 
 **身份与角色**
 
@@ -229,7 +229,7 @@ au::Text("Welcome").font_size(24).bold();
 | `runtime_id() const -> std::uint64_t` | 基类构造时分配的进程级原子自增值（从 1 起） | 节点稳定身份；**非虚**，生命周期内恒定，直接进入 `AccessibilityNode::id` |
 | `stable_key()` / `set_stable_key(std::string)` | 空串（未设） | **非虚**，宿主命名的跨重建稳定键（对标 HTML `id`），入 `AccessibilityNode::stable_key`；`set_labelled_by` 只认它，不认 `runtime_id`。不动名字故不上报事件 |
 | `labelled_by_key()` / `set_labelled_by(std::string)` | 空串（未声明） | **非虚**，引用式标签关联（对标 `aria-labelledby`）：名字取同树内该键控件之名，Name 回退链最高优先级；变化上报 `NameChanged`。解析与降级判据见 [`01-core.md`](01-core.md) §7.2 |
-| `accessibility_role() const -> AccessibilityRole` | 走 `infer_accessibility_role(type_name())` 表 | 控件可覆写（如图表族五控件统一返回 `Image`） |
+| `accessibility_role() const -> AccessibilityRole` | `AccessibilityRole::Generic` | 控件覆写自声明（如图表族五控件统一返回 `Image`，`Button` 返回 `Button`）；派生未覆写继承父角色 |
 | `accessibility_label() const -> std::string` | 空串 | 可访问名首选来源 |
 | `accessibility_value() const -> std::string` | 空串 | 平台 Value 属性来源 |
 | `accessibility_hint() const -> std::string` | 空串 | HelpText 来源 |
@@ -274,7 +274,7 @@ au::Text("Welcome").font_size(24).bold();
 
 | 控件 | 关键属性 |
 |:---|:---|
-| `Text` | `content`、`font_size`（未表态即取主题正文档 `type_scale.body_medium`，见 §4.1）、`color`、`bold()`、`family()`（未表态时随主题 `type_scale.body_medium.family`，显式设值压过主题；斜体经 `font_style=Italic` 设置，由 FontEngine 施加合成斜体实现，见 `text.h`）。支持指针拖选、键盘扩选与复制 |
+| `Text` | `content`、`font_size`（未表态即取主题正文档 `type_scale.body_medium`，见 §4.1）、`color`、`bold()`、`set_font_weight(FontWeight)`（字重写件只收 `FontWeight` 枚举，无 `int` 重载）、`family()`（未表态时随主题 `type_scale.body_medium.family`，显式设值压过主题；斜体经 `font_style=Italic` 设置，由 FontEngine 施加合成斜体实现，见 `text.h`）。支持指针拖选、键盘扩选与复制 |
 | `RichText` / `TextSpan` | 富文本片段组合。片段来源是只读句柄 `ReadOnlyState<std::vector<TextSpan>>`（可由 `State<std::vector<TextSpan>>` 隐式降级或字面量自有来源承载） |
 | `RichTextEdit` | 富文本编辑器（`widget/rich_text_edit.h`）；序列化键 `text`（纯文本内容），回调 `on_text_input` |
 | `TextInput` | 全部 20 枚序列化键进 `TextInputProps` 权威表（`text_input.h`）：`value`（**必填可写来源行**，字段形状 `State<std::string>`）、`placeholder`、`font_size`、`corner_radius`、`padding`、`box_height`、`cursor_color`、`enabled`、`text_color`、`placeholder_color`、`background`、`focused_background`、`border_color`、`focused_border_color`、`border_width`、`selection_color`、`max_length`、`read_only`、`obscure_text`、`direction`。八枚色行与 `border_width` / `box_height` 未表态时回落主题令牌（`roles.on_surface` / `on_surface_variant` / `surface_container` / `surface_bright` / `outline` / `primary` 与 `controls.border_thickness` / `controls.control_height`），`selection_color` 走派生档（`roles.primary` 加 90 透明度）。回调 `on_changed`（每次编辑）/`on_submit`（Enter） |
@@ -289,7 +289,7 @@ au::Text("Welcome").font_size(24).bold();
 
 | 控件 | 关键属性 |
 |:---|:---|
-| `Button` | `variant`（`Filled` / `Tonal` / `Outlined` / `Text`，缺省 `Filled`：底色 / 文字色 / 描边按档取回落点）、`size_tier`（`Small` / `Medium`，缺省 `Medium`：内边距与字号按档取主题规则）、`label`、`leading_icon` / `trailing_icon`（图标槽 `{name,size,gap}`，`data` 为代码侧字面不入 JSON）、`on_click`、`color` / `on_color`（两行都是来源行，可 `set_color(ReadOnlyState<Color>)` / `set_on_color(ReadOnlyState<Color>)` 换源）、`font_size`（未表态取字阶）、`font_weight`、`corner_radius`（未表态取 `theme.shapes.small`）、`padding`（未表态取 `theme.spacing`）、`enabled`；状态样式 `hover_color` / `pressed_color`（缺省取主题 `roles.hover` / `roles.pressed` 的半透明叠层）、`border_color` + `border_width`（表态优先；`Outlined` 档两行都未表态时取 `roles.outline_variant` 与 1dp）、`disabled_color` / `disabled_text_color`、`min_width` / `min_height`。写件一律 `set_<键>()`（`set_variant` / `set_size_tier` / `set_leading_icon` / `set_font_weight` …） |
+| `Button` | `variant`（`Filled` / `Tonal` / `Outlined` / `Text`，缺省 `Filled`：底色 / 文字色 / 描边按档取回落点）、`size_tier`（`Small` / `Medium`，缺省 `Medium`：内边距与字号按档取主题规则）、`label`、`leading_icon` / `trailing_icon`（图标槽 `{name,size,gap}`，`data` 为代码侧字面不入 JSON）、`on_click`、`color` / `on_color`（两行都是来源行，可 `set_color(ReadOnlyState<Color>)` / `set_on_color(ReadOnlyState<Color>)` 换源）、`font_size`（未表态取字阶）、`font_weight`（`set_font_weight(FontWeight)`，无 `int` 重载）、`corner_radius`（未表态取 `theme.shapes.small`）、`padding`（未表态取 `theme.spacing`）、`enabled`；状态样式 `hover_color` / `pressed_color`（缺省取主题 `roles.hover` / `roles.pressed` 的半透明叠层）、`border_color` + `border_width`（表态优先；`Outlined` 档两行都未表态时取 `roles.outline_variant` 与 1dp）、`disabled_color` / `disabled_text_color`、`min_width` / `min_height`。写件一律 `set_<键>()`（`set_variant` / `set_size_tier` / `set_leading_icon` / `set_font_weight` …） |
 | `Checkbox` | `checked`、`on_changed`、`active_color`（缺省跟随主题 primary）、`border_color`、`check_color`、`size`、`corner_radius`（<0 自动 = 边长 ×0.2）、`border_width`、`enabled` |
 | `Switch` | `checked`、`on_changed`、`active_color`（缺省 = primary）、`inactive_color`、`thumb_color`、`track_width`、`track_height`、`thumb_inset`、`enabled` |
 | `Slider` | `value`、`min`、`max`、`on_changed`、`active_color`（缺省 = primary）、`inactive_color`、`thumb_color`、`track_height`、`thumb_size`（<0 自动）、`step`（>0 步进吸附）、`enabled` |
@@ -497,6 +497,8 @@ au::Text("Welcome").font_size(24).bold();
 | `Checkbox` | `size` | `theme.controls.indicator_size` | `resolve_size(ctx)` |
 | `Dialog` 工厂 | 动作按钮排布、标题对齐、行距 | `theme.conventions.dialog_button_order` / `dialog_title_alignment`、`theme.spacing.medium` / `large` | `detail::dialog_actions` / `dialog_title_text` / `dialog_stretches_children`；两个工厂的末位形参是 `const Theme & = Theme::defaults()` |
 | `Text` | `font_size` | `type_scale.body_medium`（字阶档，`theme_tokens` 表外的**非注册组**，故 `default_expr` 登记为 `type_scale.body_medium` 而非 `theme.*` 前缀） | `font_size(ctx)`（派生档回落点 `TextProps::font_size_default(self, ctx)`；主题被写成非正字号时兜底取 `TypeScale{}` 的声明默认值，不另立第二份 14pt 常量） |
+
+字重写件统一只收 `FontWeight` 枚举（`TextProps::set_font_weight(FontWeight)` / `ButtonProps::set_font_weight(FontWeight)`，无 `int` 重载）；`font_weight` 序列化键在 JSON 线协议中保持 `"100"`…`"900"` 数值字符串，由 `json_to_font_weight` / `font_weight_to_json` 在反序列化与序列化边界转换，非法取值按既有规则回落 `FontWeight::Normal`。连续字重经 `Font::variations` 的 `wght` 轴表达。
 | 滚动容器（`Scroll` / `LazyList` / `GridView` / `LazyRow`） | 内容盒收缩带宽 | `theme.controls.scrollbar_thickness` | 布局期消费：`Classic` 档按 `thickness + 2×inset` 收缩内容盒、预留右侧 / 底侧带宽；`Overlay` 档不收缩，悬停 / 滚动后按同带宽浮层绘制（`widget/detail/scrollbar.h::reserve_band()` 两档共用） |
 | `Widget` | 焦点环环宽 / 环距 | `theme.controls.focus_ring_width` / `theme.controls.focus_ring_inset` | `paint_content` 取两值画环、`dirty_bounds()` 取两帧外扩并集（环宽由小变大不裁新环带、由大变小不留残影）；窗口脏区收集与 `Scroll` 离屏缓冲两读取方调同一入口、天然同源 |
 
@@ -613,6 +615,7 @@ Aurora 的「真值来源」仍是声明式 `Node` 树加 `XxxProps` 聚合属�
 
 - 序列化格式（JSON）是 **canonical form**，不含代码风格信息；风格由调用方通过 `CodeStyle` 选择。
 - 部分控件的序列化 `type` 名与 C++ 类名不同（`Image` → `ImageView` / `ImageViewProps`）。
+- 字重属性在 `to_code` 中发射 `set_font_weight(au::FontWeight::<枚举项>)`（如 `Bold` / `Normal`），不发射裸整数 `set_font_weight(700)`；数值 JSON 快照经 `json_to_font_weight` 同口径规范化，非九档值回落 `Normal`。
 
 > 工具链侧入口（`to_code`、MCP 工具、CLI 子命令、Inspector 导出）见 [`08-tooling.md`](08-tooling.md)。
 

@@ -40,7 +40,7 @@ auto notify_accessibility_announcement(const std::string &text, const Widget *ta
 
 // ---- 无障碍语义钩子：默认实现（需完整 AccessibilityRole / AccessibilityActionRequest，故在此定义）----
 
-auto Widget::accessibility_role() const -> AccessibilityRole { return infer_accessibility_role(type_name()); }
+auto Widget::accessibility_role() const -> AccessibilityRole { return AccessibilityRole::Generic; }
 
 auto Widget::announce(const std::string &text) const -> void { notify_accessibility_announcement(text, this); }
 
@@ -51,7 +51,7 @@ auto Widget::perform_accessibility_action(const AccessibilityActionRequest &req)
             FocusManager *fm = resolve_focus_manager(*this);
             if (fm == nullptr) {
                 Diagnostics::warn("perform_accessibility_action(Focus): no focus manager available",
-                                  "Widget::perform_accessibility_action", "a11y-no-focus-manager");
+                                  {.where = "Widget::perform_accessibility_action", .code = "a11y-no-focus-manager"});
                 return false;
             }
             fm->set_focus(this);
@@ -64,7 +64,7 @@ auto Widget::perform_accessibility_action(const AccessibilityActionRequest &req)
             FocusManager *fm = resolve_focus_manager(*this);
             if (fm == nullptr) {
                 Diagnostics::warn("perform_accessibility_action(Click): no focus manager available",
-                                  "Widget::perform_accessibility_action", "a11y-no-focus-manager");
+                                  {.where = "Widget::perform_accessibility_action", .code = "a11y-no-focus-manager"});
                 return false;
             }
             // 零尺寸（未布局 / 已折叠 / 完全被裁）不可命中：零盒的 contains(0,0) 恒真，
@@ -266,13 +266,17 @@ thread_local Widget *t_layout_parent = nullptr;  // NOLINT(cppcoreguidelines-avo
 }
 }  // namespace
 
-static auto adjust_for_transform(const Modifier::TransformInfo &tf, Point local) -> Point {
+static auto adjust_for_transform(const Modifier::TransformInfo &tf, Point local) -> std::optional<Point> {
     // tf.matrix 已绕「内容盒中心」构造（TransformNode::matrix），只需再平移到 widget
     // 局部原点（content 位于 tf.translation）。注意：不可再次叠加内容中心，否则双重居中。
     const Point t = tf.translation;
     const Matrix2D local_mat =
         Matrix2D::from_translate(t.x, t.y).compose(tf.matrix).compose(Matrix2D::from_translate(-t.x, -t.y));
-    return local_mat.inverse().apply_to_point(local) - tf.translation;
+    const auto inv = local_mat.inverse();
+    if (!inv.has_value()) {
+        return std::nullopt;  // 变换奇异（如缩放到 0）：零面积内容不可见也不命中
+    }
+    return inv->apply_to_point(local) - tf.translation;
 }
 
 auto Widget::layout(const Constraints &c, const BuildContext &ctx) -> Size {
@@ -910,7 +914,11 @@ auto Widget::hit_test(const Point &local, const Rect &bounds, const BuildContext
     const Modifier &mod = modifier();
     // Transform 切片：命中区随内容盒平移/仿射变换（与绘制一致）。
     const Modifier::TransformInfo tf = mod.transform(bounds.size);
-    const Point local_adj = adjust_for_transform(tf, local);
+    const std::optional<Point> local_adj_opt = adjust_for_transform(tf, local);
+    if (!local_adj_opt.has_value()) {
+        return nullptr;
+    }
+    const Point &local_adj = *local_adj_opt;
     const Rect content_box{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = tf.content_size};
     // 自身盒尺寸按 hit_size 交给子类判定：链上没有 Align 时 hit_size == bounds.size，
     // 与历史行为逐位一致；有外侧 Align 时命中盒收缩到对齐后的子盒，与绘制盒同源。
@@ -944,7 +952,11 @@ auto Widget::hit_test_chain(const Point &local, const Rect &bounds, const BuildC
     const Modifier &mod = modifier();
     // Transform 切片：命中区随内容盒平移/仿射变换（与 hit_test / paint 一致）。
     const Modifier::TransformInfo tf = mod.transform(bounds.size);
-    const Point local_adj = adjust_for_transform(tf, local);
+    const std::optional<Point> local_adj_opt = adjust_for_transform(tf, local);
+    if (!local_adj_opt.has_value()) {
+        return {};
+    }
+    const Point &local_adj = *local_adj_opt;
     const Rect content_box{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = tf.content_size};
     // 命中盒尺寸按 hit_size 判定：链上无 Align 时等于布局盒（与历史行为逐位一致）；
     // 有外侧 Align 时收缩到对齐后的子盒，使「什么都没画的展开区」不再吞点击。

@@ -287,7 +287,7 @@ auto RichTextEdit::handle_editing_shortcut(KeyEvent &e, bool shift, std::size_t 
             if (!t.empty()) {
                 if (const auto copied = Clipboard::set_text(t); !copied) {
                     Diagnostics::warn("RichTextEdit Ctrl+C copy failed: " + copied.error().message,
-                                      "RichTextEdit::on_key_event", copied.error().code());
+                                      {.where = "RichTextEdit::on_key_event", .code = copied.error().code()});
                 }
             }
             return true;
@@ -298,7 +298,7 @@ auto RichTextEdit::handle_editing_shortcut(KeyEvent &e, bool shift, std::size_t 
                 const auto copied = Clipboard::set_text(t);
                 if (!copied) {
                     Diagnostics::warn("RichTextEdit Ctrl+X copy failed: " + copied.error().message,
-                                      "RichTextEdit::on_key_event", copied.error().code());
+                                      {.where = "RichTextEdit::on_key_event", .code = copied.error().code()});
                 }
                 // 复制没成就不删：剪切删了便无处可粘，宁可让选区留在原地等用户重试。
                 if (copied) {
@@ -315,7 +315,7 @@ auto RichTextEdit::handle_editing_shortcut(KeyEvent &e, bool shift, std::size_t 
                 clip = fetched.value();
             } else {
                 Diagnostics::warn("RichTextEdit Ctrl+V read failed: " + fetched.error().message,
-                                  "RichTextEdit::on_key_event", fetched.error().code());
+                                  {.where = "RichTextEdit::on_key_event", .code = fetched.error().code()});
             }
             if (!clip.empty()) {
                 do_insert(clip);
@@ -454,7 +454,7 @@ auto RichTextEdit::deserialize_props(const Json &props) -> void {
             caret_ = 0;
             sel_start_ = sel_end_ = 0;
         } else {
-            Diagnostics::degraded("text expects string", type_name(), "invalid-prop-value");
+            Diagnostics::degraded("text expects string", {.where = type_name(), .code = "invalid-prop-value"});
         }
     }
     // 书写方向反序列化（仅当显式提供）。auto/继承环境由运行期 Directionality 注入决定。

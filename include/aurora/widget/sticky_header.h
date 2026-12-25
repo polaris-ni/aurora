@@ -62,8 +62,11 @@ class StickyHeader : public SingleChild {
     /// @return 夹取后的自身尺寸（高度为子项自然高）。
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 320.0F, .height = 48.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 320.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 48.0F;
         }
         if (child_) {
             const Constraints inner{.min = Size{.width = self.width, .height = 0.0F},

@@ -623,11 +623,6 @@ class ButtonProps : public AbstractProps<ButtonProps> {
     /// @return 引用本属性对象，便于链式续写。
     auto set_font_weight(FontWeight value) -> ButtonProps & { return assign(font_weight_row(), value); }
 
-    /// @brief 装入字重档（整型便捷通道，与 `Text::set_font_weight(int)` 同口径）。
-    /// @param value 字重数值（100..900）；非枚举档按强转取档。
-    /// @return 引用本属性对象，便于链式续写。
-    auto set_font_weight(int value) -> ButtonProps & { return set_font_weight(static_cast<FontWeight>(value)); }
-
     /// @brief 装入圆角半径（dp）；表态即脱离主题形状档。
     /// @param value 新半径；0 是「显式要直角」，与「未表态」不是同一件事。
     /// @return 引用本属性对象，便于链式续写。
@@ -931,6 +926,10 @@ class Button : public LeafWidget, public ButtonProps {
     /// @return 静态字符串 `"Button"`
     [[nodiscard]] auto type_name() const -> const char * override { return "Button"; }
 
+    /// @brief 无障碍语义角色：按钮。
+    /// @return 恒为 `AccessibilityRole::Button`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Button; }
+
     /// @brief 首行基线（内容盒顶 → 基线）：与 `paint_label` 同源——标签在内容盒内垂直居中
     ///        （`ty = top + (h - th) / 2`），故基线 = 居中偏移 + 有效字体 ascent。
     /// @param ctx 构建上下文：有效字体经它解作用域主题的正文档（与 `paint_label` 同一份回落口径）
@@ -1156,7 +1155,7 @@ class Button : public LeafWidget, public ButtonProps {
         const float fs = font_size(ctx);
         return Font{.family = inherit_font_family(ctx),
                     .size_pt = fs > 0.0F ? fs : TypeScale{}.body_medium.size_pt,
-                    .weight = static_cast<int>(font_weight())};
+                    .weight = font_weight()};
     }
 
     /// @brief 显示串度量缓存的唯一刷新点：串变（或尚未测过）即按 `layout_font_` 重测。

@@ -77,7 +77,7 @@ struct AccessibilityActionRequest {
 /// @note Thread: main-thread only
 /// @note Side-effects: pure
 struct AccessibilityNode {
-    AccessibilityRole role = AccessibilityRole::Generic;  ///< 无障碍角色（由 type_name 推断或控件覆写）
+    AccessibilityRole role = AccessibilityRole::Generic;  ///< 无障碍角色（由控件覆写 accessibility_role() 自声明）
     std::string name;  ///< 可读标签（按 §4 Name 回退链求值；声明了 `labelled_by` 时为目标节点的名字，优先级最高）
     std::string value;  ///< 当前值（如文本内容、复选状态）
     std::string hint;  ///< 用途补充提示（控件可选覆写 `accessibility_hint()`）
@@ -126,48 +126,7 @@ struct AccessibilityNode {
     }
 };
 
-/// @brief 由控件 `type_name()` 推断无障碍角色。
-/// @param type_name 控件的 `type_name()` 输出（UTF-8 类型名）。
-/// @return 匹配到的角色；未匹配任何已知类型时回落 Generic。
-[[nodiscard]] inline auto infer_accessibility_role(const std::string_view type_name) -> AccessibilityRole {
-    if (type_name == "Button") {
-        return AccessibilityRole::Button;
-    }
-    if (type_name == "Text" || type_name == "RichText" || type_name == "Label") {
-        return AccessibilityRole::Text;
-    }
-    if (type_name == "TextInput" || type_name == "RichTextEdit") {
-        return AccessibilityRole::TextInput;
-    }
-    if (type_name == "Checkbox") {
-        return AccessibilityRole::Checkbox;
-    }
-    if (type_name == "Switch") {
-        return AccessibilityRole::Switch;
-    }
-    if (type_name == "Slider") {
-        return AccessibilityRole::Slider;
-    }
-    if (type_name == "Image" || type_name == "ImageView" || type_name == "SvgImage") {
-        return AccessibilityRole::Image;
-    }
-    if (type_name == "LazyList" || type_name == "GridView" || type_name == "ListView" || type_name == "DataTable" ||
-        type_name == "TreeView") {
-        return AccessibilityRole::List;
-    }
-    if (type_name == "ProgressIndicator") {
-        return AccessibilityRole::Progress;
-    }
-    if (type_name == "Dialog" || type_name == "Popup" || type_name == "Drawer") {
-        return AccessibilityRole::Dialog;
-    }
-    if (type_name == "Header" || type_name == "AppBar") {
-        return AccessibilityRole::Header;
-    }
-    return AccessibilityRole::Generic;
-}
-
-/// @brief 由角色推断默认动作集。
+/// @brief 按角色给出默认动作集。
 /// @param r 无障碍角色。
 /// @return 该角色的缺省动作掩码（Image/Header/Progress 等非交互角色为 None）。
 [[nodiscard]] inline auto default_actions(const AccessibilityRole r) -> AccessibilityAction {

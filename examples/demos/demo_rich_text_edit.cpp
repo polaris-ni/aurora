@@ -15,7 +15,7 @@ auto main() -> int {
     au::TextSpan title;
     title.text.text = "Aurora RichTextEdit";
     title.font.size_pt = 20.0F;
-    title.font.weight = 700;
+    title.font.weight = au::FontWeight::Bold;
     title.color = au::Color::blue();
     initial.push_back(title);
 

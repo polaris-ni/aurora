@@ -74,6 +74,19 @@ class CoverProbe final : public Widget {
     }
 };
 
+/// 固定 100×40 的命中探针（叶控件），用于验证奇异变换下命中与命中链同时失效。
+class HitProbe final : public aurora::LeafWidget {
+  public:
+    [[nodiscard]] auto type_name() const -> const char * override { return "HitProbe"; }
+
+  protected:
+    auto on_layout(const Constraints & /*c*/, const BuildContext & /*ctx*/) -> Size override {
+        return Size{.width = 100.0F, .height = 40.0F};
+    }
+
+    auto on_paint(Painter & /*p*/, const Rect & /*bounds*/, const BuildContext & /*ctx*/) -> void override {}
+};
+
 /// 造一个注入了指定主题的构建上下文（根级环境，无父指针）。
 /// 返回 holder + ctx：`ctx.env` 指向 holder 内的 Environment，二者须在同作用域内使用。
 auto themed_ctx(const Theme &t) -> std::pair<std::shared_ptr<Environment>, BuildContext> {
@@ -565,6 +578,25 @@ AURORA_TEST_CASE(default_extra_hit_box_equals_own_layout_box) {
             AURORA_TEST_CHECK_EQ(actual, reference(probe));
         }
     }
+}
+
+AURORA_TEST_CASE(singular_transform_excludes_widget_from_hit_test) {
+    // 缩放坍缩为零面积：内容不可见也不应响应指针，hit_test 与 hit_test_chain 同时不命中。
+    auto probe = std::make_shared<HitProbe>();
+    LayoutEngine::layout(*probe, bounded(100.0F, 40.0F));
+    const Rect host{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = probe->size()};
+    const Point center{.x = 50.0F, .y = 20.0F};
+    constexpr BuildContext ctx;
+
+    AURORA_TEST_CHECK_EQ(probe->hit_test(center, host, ctx), probe.get());
+    AURORA_TEST_CHECK_FALSE(probe->hit_test_chain(center, host, ctx).empty());
+
+    probe->set_modifier(Modifier{}.scale(0.0F));
+    AURORA_TEST_CHECK_NULL(probe->hit_test(center, host, ctx));
+    AURORA_TEST_CHECK_TRUE(probe->hit_test_chain(center, host, ctx).empty());
+
+    probe->set_modifier(Modifier{}.scale(0.5F));
+    AURORA_TEST_CHECK_EQ(probe->hit_test(center, host, ctx), probe.get());
 }
 
 // ===========================================================================

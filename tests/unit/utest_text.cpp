@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,11 @@ using aurora::testing::require_field;
 using aurora::testing::require_value;
 
 namespace {
+
+using TextWeightSetter = TextProps &(TextProps::*)(FontWeight);
+static_assert(std::is_same_v<decltype(&TextProps::set_font_weight), TextWeightSetter>);
+static_assert(std::is_invocable_v<TextWeightSetter, TextProps &, FontWeight>);
+static_assert(!std::is_invocable_v<TextWeightSetter, TextProps &, int>);
 
 auto bounded(float w, float h) -> Constraints {
     return Constraints{.min = Size{.width = 0.0F, .height = 0.0F}, .max = Size{.width = w, .height = h}};
@@ -191,7 +197,7 @@ AURORA_TEST_CASE(serialize_deserialize_roundtrip) {
     AURORA_TEST_CHECK_EQ(dst.max_lines(), 2);
     AURORA_TEST_CHECK_FALSE(dst.soft_wrap());
     AURORA_TEST_CHECK_NEAR(dst.line_height(), 1.25F, 1e-4F);
-    AURORA_TEST_CHECK_EQ(static_cast<int>(dst.font_weight()), 700);  // bold() 经 JSON 往返
+    AURORA_TEST_CHECK_EQ(dst.font_weight(), FontWeight::Bold);  // bold() 经 JSON 往返
 
     // 再序列化比对枚举/颜色字段（不硬编码枚举拼写）。
     Json out = Json::object();

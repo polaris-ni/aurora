@@ -670,6 +670,10 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @return "TextInput"。
     [[nodiscard]] auto type_name() const -> const char * override { return "TextInput"; }
 
+    /// @brief 无障碍语义角色：文本输入。
+    /// @return 恒为 `AccessibilityRole::TextInput`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::TextInput; }
+
     /// @brief 首行基线（内容盒顶 → 基线）：与 `on_paint` 的文本原点 `ty` 同源——
     ///        上内边距 + 文本在左右内边距之内的垂直居中偏移 + 有效字体 ascent。
     /// @param ctx 构建上下文：字号未表态时据此解主题正文档。
@@ -965,8 +969,8 @@ class TextInput : public LeafWidget, public TextInputProps {
             // 复制失败是「用户按了复制却没复制上」，控件层无法补救，但必须留痕：Result 只到调用方，
             // 而这条路径的调用方就是控件自己。
             if (const auto copied = Clipboard::set_text(t.empty() ? v : t); !copied) {
-                Diagnostics::warn("TextInput Ctrl+C copy failed: " + copied.error().message, "TextInput::on_key_event",
-                                  copied.error().code());
+                Diagnostics::warn("TextInput Ctrl+C copy failed: " + copied.error().message,
+                                  {.where = "TextInput::on_key_event", .code = copied.error().code()});
             }
             e.is_handled = true;
             return;
@@ -978,7 +982,7 @@ class TextInput : public LeafWidget, public TextInputProps {
                 const auto copied = Clipboard::set_text(t);
                 if (!copied) {
                     Diagnostics::warn("TextInput Ctrl+X copy failed: " + copied.error().message,
-                                      "TextInput::on_key_event", copied.error().code());
+                                      {.where = "TextInput::on_key_event", .code = copied.error().code()});
                 }
                 // 复制没成就不删：剪切删了便无处可粘，宁可让选区留在原地等用户重试。
                 if (!read_only() && copied) {
@@ -1001,8 +1005,8 @@ class TextInput : public LeafWidget, public TextInputProps {
             if (const auto fetched = Clipboard::get_text(); fetched) {
                 clip = fetched.value();
             } else {
-                Diagnostics::warn("TextInput Ctrl+V read failed: " + fetched.error().message, "TextInput::on_key_event",
-                                  fetched.error().code());
+                Diagnostics::warn("TextInput Ctrl+V read failed: " + fetched.error().message,
+                                  {.where = "TextInput::on_key_event", .code = fetched.error().code()});
             }
             if (!clip.empty()) {
                 if (sel_end_ != AURORA_NO_SEL) {

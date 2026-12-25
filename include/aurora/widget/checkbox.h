@@ -134,6 +134,10 @@ class Checkbox : public LeafWidget {
     /// @return 字面量 `"Checkbox"`。
     [[nodiscard]] auto type_name() const -> const char * override { return "Checkbox"; }
 
+    /// @brief 无障碍语义角色：复选框。
+    /// @return 恒为 `AccessibilityRole::Checkbox`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Checkbox; }
+
     /// @brief 无障碍值：勾选态的字面布尔串（`true` / `false`）。
     /// @return 当前勾选态对应的字面量字符串 "true" 或 "false"。
     /// @note 取字面值而非本地化文案：屏幕阅读器/自动化均可稳定解析，不受 locale 影响。

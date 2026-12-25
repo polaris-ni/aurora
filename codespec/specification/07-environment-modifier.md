@@ -647,7 +647,7 @@ save_btn.modifier = au::Modifier{}
 | `Input` | `Clickable` / `Draggable` / `LongPress` / `TouchListener` / `TooltipNode` / `ContextMenuNode` / `CursorNode` | `modifier/modifier_input.h` |
 | `Transform` | `AlignNode` / `OffsetNode` / `TransformNode`（`.rotate()` / `.scale()` / `.transform()` 共用，按构造参数区分） | `modifier/modifier_transform.h` |
 
-`Transform` 切片累积为单个 `Matrix2D`（绕内容中心构造），绘制时累积的 `Matrix2D` 非恒等才走离屏合成（恒等走零离屏快速路径直接 paint_content）、命中测试用逆矩阵映射本地坐标；`Opacity` 复用 `Painter::set_alpha`。
+`Transform` 切片累积为单个 `Matrix2D`（绕内容中心构造），绘制时累积的 `Matrix2D` 非恒等才走离屏合成（恒等走零离屏快速路径直接 paint_content）、命中测试用 `inverse()` 可逆时的逆矩阵映射本地坐标；`Opacity` 复用 `Painter::set_alpha`。变换矩阵奇异（不可求逆，如 `.scale(0.0F)` 坍缩为零面积）时内容零面积不可见，自身与变换内子树均不命中，且不产生诊断、不触发严格模式终止；`Matrix2D::inverse()` 返回 `std::optional<Matrix2D>`，退化时为空。
 
 **分派缓存在链内维护**：`transform()` / `paint_boxes()` 不逐节点 `dynamic_cast`，改读 `Modifier` 的私有分派缓存——按链序记录「语义类型 + 节点指针」，以链长与逐项指针校验，经 `.then()` 就地追加节点后自动重建。缓存只改变解释方式，不改 `TransformInfo` 的累加次序、`hit_size` 仅被 `AlignNode` 收缩、`Padding` / `PaddingEdges` 不收缩等语义；`paint_boxes()` 在链上无 `AlignNode` / `OffsetNode` 时直接返回空表，不分配临时向量。
 

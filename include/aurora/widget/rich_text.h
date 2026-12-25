@@ -212,6 +212,10 @@ class RichText : public LeafWidget {
     /// @return 静态字符串 `"RichText"`
     [[nodiscard]] auto type_name() const -> const char * override { return "RichText"; }
 
+    /// @brief 无障碍语义角色：富文本按文本处理。
+    /// @return 恒为 `AccessibilityRole::Text`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Text; }
+
     /// @brief 无障碍名称：拼接全部 span 的解析文本（无障碍视图不区分富文本样式）。
     /// @note Side-effects: reads i18n table
     /// @return 各片段按默认表与缺省 Locale 解析后的顺序拼接串

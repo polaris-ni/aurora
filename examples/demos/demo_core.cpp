@@ -123,10 +123,10 @@ auto demo_diagnostics() -> void {
     emit("\n--- Diagnostic collection and degradation (bridged to stderr, one JSON per line)---");
 
     // 无 code → 退化为 Warning / General / Internal，桥接 WRN 级。
-    au::Diagnostics::warn("Font family lacks the requested weight, fell back to Regular", "demo_core.cpp");
+    au::Diagnostics::warn("Font family lacks the requested weight, fell back to Regular", {.where = "demo_core.cpp"});
     // code 命中 errors.toml（severity=error）→ 桥接 ERR 级；降级语义 = 非法输入替换为安全默认值。
-    au::Diagnostics::degraded("Layout constraint width is negative, clamped to 0", "demo_core.cpp",
-                              "general-invalid-argument");
+    au::Diagnostics::degraded("Layout constraint width is negative, clamped to 0",
+                              {.where = "demo_core.cpp", .code = "general-invalid-argument"});
 
     const auto recent = au::Diagnostics::get_last_diagnostics();
     emit("Diagnostics in the ring buffer: ", recent.size());
@@ -174,8 +174,8 @@ auto demo_strict_mode() -> void {
     au::set_strict_mode(au::StrictMode::On);
 
     try {
-        au::Diagnostics::degraded("Degradation under strict mode should trigger a hard failure", "demo_core.cpp",
-                                  "general-invalid-argument");
+        au::Diagnostics::degraded("Degradation under strict mode should trigger a hard failure",
+                                  {.where = "demo_core.cpp", .code = "general-invalid-argument"});
         emit("Result: no hard failure triggered - unexpected");
     } catch (const StrictFailureSignal &signal) {
         emit("Result: hard failure signal captured -> ", signal.message);

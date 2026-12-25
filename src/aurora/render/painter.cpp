@@ -2653,7 +2653,10 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
         return;
     }
 
-    const Matrix2D inv = matrix.inverse();
+    const std::optional<Matrix2D> inv = matrix.inverse();
+    if (!inv.has_value()) {
+        return;  // 奇异矩阵把源图压成零面积：不绘制，也不用单位矩阵替代
+    }
 
     // ---- 可分离仿射 + 同 scale 快路径（纯平移 / 非均匀缩放 / 翻转及其复合）----
     // 输入矩阵的 m12、m21 恰为 0 时逆变换同样可分离（逆矩阵同名分量为 0），故 lp.x 只依赖
@@ -2671,12 +2674,12 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
         sx_map.resize(static_cast<std::size_t>(maxx) - static_cast<std::size_t>(minx) + 1U);
         sy_map.resize(static_cast<std::size_t>(maxy) - static_cast<std::size_t>(miny) + 1U);
         for (int x = minx; x <= maxx; ++x) {
-            const Point lp = inv.apply_to_point(Point{.x = (x + 0.5F) / scale_, .y = 0.0F});
+            const Point lp = inv->apply_to_point(Point{.x = (x + 0.5F) / scale_, .y = 0.0F});
             sx_map[static_cast<std::size_t>(x - minx)] =
                 (lp.x >= 0.0F && lp.x < lw) ? static_cast<int>(std::floor(lp.x * sscale)) : -1;
         }
         for (int y = miny; y <= maxy; ++y) {
-            const Point lp = inv.apply_to_point(Point{.x = 0.0F, .y = (y + 0.5F) / scale_});
+            const Point lp = inv->apply_to_point(Point{.x = 0.0F, .y = (y + 0.5F) / scale_});
             sy_map[static_cast<std::size_t>(y - miny)] =
                 (lp.y >= 0.0F && lp.y < lh) ? static_cast<int>(std::floor(lp.y * sscale)) : -1;
         }
@@ -2728,7 +2731,7 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
     // 与旧实现逐位一致：坐标表达式与 `apply_to_point` / `set_pixel` 的分支次序逐字相同，
     // 只把可安全提升的量提出循环——列中心 x 及其两个线性乘项每次调用算一遍（旧实现每行每像素
     // 一次除法 + 两次乘法），行中心 y 与它的两个乘项每行一遍。不改成增量累加：浮点结合律差异会
-    // 让边缘像素跳 1 格。暂存布局：[0, cols) 为 `inv.m11 * xc`，[cols, 2·cols) 为 `inv.m21 * xc`。
+    // 让边缘像素跳 1 格。暂存布局：[0, cols) 为 `inv->m11 * xc`，[cols, 2·cols) 为 `inv->m21 * xc`。
     const std::size_t cols = static_cast<std::size_t>(maxx) - static_cast<std::size_t>(minx) + 1U;
     composite_x_.resize(cols * 2U);
     float *const prod_x = composite_x_.data();
@@ -2736,8 +2739,8 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
     for (int x = minx; x <= maxx; ++x) {
         const float xc = (x + 0.5F) / scale_;
         const std::size_t i = static_cast<std::size_t>(x - minx);
-        prod_x[i] = inv.m11 * xc;
-        prod_y[i] = inv.m21 * xc;
+        prod_x[i] = inv->m11 * xc;
+        prod_y[i] = inv->m21 * xc;
     }
     const bool inline_write = !has_rounded_clip_;  // 有圆角裁剪时仍由 set_pixel 施加 SDF 覆盖度
     // `global_alpha == 1` 时 `quantize_global_alpha` 是恒等（lround(a) 夹取后仍是 a），
@@ -2746,13 +2749,13 @@ auto Painter::composite_pixels(const std::uint8_t *spix, int sw, int sh, float s
     const std::size_t dst_stride = static_cast<std::size_t>(width_) * 4U;
     for (int y = miny; y <= maxy; ++y) {
         const float yc = (y + 0.5F) / scale_;
-        const float row_x = inv.m12 * yc;
-        const float row_y = inv.m22 * yc;
+        const float row_x = inv->m12 * yc;
+        const float row_y = inv->m22 * yc;
         std::uint8_t *drow = pixels_.data() + (static_cast<std::size_t>(y) * dst_stride);
         for (int x = minx; x <= maxx; ++x) {
             const std::size_t i = static_cast<std::size_t>(x - minx);
-            const float lpx = prod_x[i] + row_x + inv.tx;
-            const float lpy = prod_y[i] + row_y + inv.ty;
+            const float lpx = prod_x[i] + row_x + inv->tx;
+            const float lpy = prod_y[i] + row_y + inv->ty;
             // 与旧实现同序：先判界（NaN 落到「不写」一侧）再取样。
             if (lpx >= 0.0F && lpx < lw && lpy >= 0.0F && lpy < lh) {
                 const int sx = floor_to_int(lpx * sscale);

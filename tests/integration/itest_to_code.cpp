@@ -352,10 +352,12 @@ AURORA_TEST_CASE(codegen_key_without_public_write_path_is_dropped_not_invented) 
 }
 
 AURORA_TEST_CASE(codegen_font_weight_and_text_decoration) {
-    // 落点 `Font::weight` 是 int（CSS 100..900），故发射数值字面量而非枚举名。
+    // 落点 `Font::weight` 是 FontWeight，故把数值字符串规范化为合法枚举项表达式。
     const std::string bold = to_code(make_text(testing::json_obj({{"font_weight", "700"}})), CodeStyle::StepByStep);
-    AURORA_TEST_CHECK_MSG(bold.find("__w0.set_font_weight(700);") != std::string::npos,
-                          "emit_props: FontWeight 700 → set_font_weight int");
+    AURORA_TEST_CHECK_MSG(bold.find("__w0.set_font_weight(au::FontWeight::Bold);") != std::string::npos,
+                          "emit_props: FontWeight 700 -> au::FontWeight::Bold");
+    AURORA_TEST_CHECK_MSG(bold.find("set_font_weight(700)") == std::string::npos,
+                          "emit_props: no numeric font_weight literal");
 
     const std::string single =
         to_code(make_text(testing::json_obj({{"decoration", testing::json_arr({"Underline"})}})));
@@ -563,7 +565,8 @@ AURORA_TEST_CASE(codegen_multi_prop_mixed_emission) {
     const std::string step = to_code(make_text(props), CodeStyle::StepByStep);
     AURORA_TEST_CHECK_MSG(step.find("__w0.set_content(\"Hello\");") != std::string::npos, "mixed step: content");
     AURORA_TEST_CHECK_MSG(step.find("__w0.set_show(true);") != std::string::npos, "mixed step: show setter");
-    AURORA_TEST_CHECK_MSG(step.find("__w0.set_font_weight(700);") != std::string::npos, "mixed step: font weight");
+    AURORA_TEST_CHECK_MSG(step.find("__w0.set_font_weight(au::FontWeight::Bold);") != std::string::npos,
+                          "mixed step: font weight");
     AURORA_TEST_CHECK_MSG(step.find("__w0.width(au::px(200.0f));") != std::string::npos, "mixed step: width setter");
 }
 
@@ -621,14 +624,25 @@ AURORA_TEST_CASE(codegen_enum_values_canonicalized_from_self_description) {
 }
 
 AURORA_TEST_CASE(codegen_font_weight_and_enum_numeric_forms) {
-    // `font_weight` 的落点 `Font::weight` 是 int（CSS 100..900），自描述给的枚举名列表是 `Thin`..`Black`：
-    // 数字取值必须留在 int 形态，不能拼成 `au::FontWeight::400`（那不是合法标识符）。
+    // `font_weight` 的 JSON 快照存数值字符串 "100".."900"，发射时规范化为合法枚举项表达式，
+    // 不能直接拼成 `au::FontWeight::400`（那不是合法标识符）。
     const std::string weight =
         to_code(make_text(testing::json_obj({{"content", "Hi"}, {"font_weight", "400"}})), CodeStyle::StepByStep);
-    AURORA_TEST_CHECK_MSG(weight.find("__w0.set_font_weight(400);") != std::string::npos,
-                          "font_weight: CSS numeric string -> int literal");
-    AURORA_TEST_CHECK_MSG(weight.find("au::FontWeight::") == std::string::npos,
-                          "font_weight: does not assemble an enum member name");
+    AURORA_TEST_CHECK_MSG(weight.find("__w0.set_font_weight(au::FontWeight::Normal);") != std::string::npos,
+                          "font_weight: CSS numeric string -> au::FontWeight enum expression");
+    AURORA_TEST_CHECK_MSG(weight.find("au::FontWeight::400") == std::string::npos,
+                          "font_weight: does not assemble a numeric enum member name");
+    const auto expect_weight = [](const char *json_value, const char *expected) -> void {
+        const std::string code = to_code(make_text(testing::json_obj({{"content", "Hi"}, {"font_weight", json_value}})),
+                                         CodeStyle::StepByStep);
+        const std::string call = std::string{"__w0.set_font_weight(au::FontWeight::"} + expected + ");";
+        AURORA_TEST_CHECK_MSG(code.find(call) != std::string::npos,
+                              std::string{"font_weight "} + json_value + " -> " + expected);
+    };
+    expect_weight("400", "Normal");
+    expect_weight("500", "Medium");
+    expect_weight("700", "Bold");
+    expect_weight("900", "Black");
 
     // 枚举属性（`Stack.fit` 是 `StackFit`）遇数字取值：自描述没给「序号 → 取值名」，
     // 按序号猜枚举项等于臆造 API，故省略整条属性。

@@ -85,7 +85,7 @@ constexpr const char *AURORA_UTEST_SENTINEL_FAMILY = "utest-no-such-family-senti
 /// @brief 默认链的面集合（哨兵族解析到的就是它）。
 /// @return 哨兵族的解析结果（按 FontFace 裸指针）。
 [[nodiscard]] auto default_chain_faces() -> const std::vector<render::FontFace *> & {
-    return render::resolve_faces(AURORA_UTEST_SENTINEL_FAMILY, 400);
+    return render::resolve_faces(AURORA_UTEST_SENTINEL_FAMILY, FontWeight::Normal);
 }
 
 /// @brief 该族的解析结果是否**不同于**纯默认链（即它真的贡献了自己的面）。
@@ -102,7 +102,7 @@ constexpr const char *AURORA_UTEST_SENTINEL_FAMILY = "utest-no-such-family-senti
 /// 故只在「首面的 FT family_name 就等于族名」时才接受：目录扫描出来的族名本就取自
 /// `FT_Face::family_name`，它一旦没能物化出自己的面，首面就会是默认链的 Noto Sans，名字对不上。
 [[nodiscard]] auto family_contributes_real_faces(const std::string &family) -> bool {
-    const auto &own = render::resolve_faces(family, 400);
+    const auto &own = render::resolve_faces(family, FontWeight::Normal);
     const auto &fallback = default_chain_faces();
     if (own != fallback) {
         return true;
@@ -126,7 +126,7 @@ AURORA_TEST_CASE(every_enumerated_family_resolves_to_its_own_faces) {
     for (const auto &info : families) {
         // 任何族都不得「解析不到面」：face_count 恒 >= 1 是枚举入口的自身契约。
         AURORA_TEST_CHECK(info.face_count >= 1);
-        const auto &faces = render::resolve_faces(info.family, 400);
+        const auto &faces = render::resolve_faces(info.family, FontWeight::Normal);
         AURORA_TEST_CHECK_FALSE(faces.empty());
         AURORA_TEST_CHECK_NOT_NULL(faces.front()->face);
         AURORA_TEST_CHECK(family_contributes_real_faces(info.family));
@@ -212,12 +212,12 @@ AURORA_TEST_CASE(registered_test_fonts_are_enumerated_with_metric_based_flags) {
 // 既有面不破坏（A-7）：枚举不得改变 `resolve_faces` 对默认链与已注册族的行为。
 AURORA_TEST_CASE(enumerating_does_not_disturb_existing_resolution) {
     render::init_font_discovery();
-    const auto before = render::resolve_faces("", 400);
+    const auto before = render::resolve_faces("", FontWeight::Normal);
     const auto before_size = before.size();
     const auto *const before_front = before.front();
     const auto all = render::list_font_families();
     AURORA_TEST_CHECK_FALSE(all.empty());
-    const auto after = render::resolve_faces("", 400);
+    const auto after = render::resolve_faces("", FontWeight::Normal);
     AURORA_TEST_CHECK_EQ(after.size(), before_size);
     AURORA_TEST_CHECK_EQ(after.front(), before_front);
 }
@@ -246,7 +246,7 @@ auto register_probe_family(const std::string &family, bool monospace) -> void {
 
 /// @brief 取某族自身的首个面（用于「这一段里应当只含该族」的对拍）。
 auto first_face_of(const std::string &family) -> const render::FontFace * {
-    const auto &faces = render::resolve_faces(family, 400);
+    const auto &faces = render::resolve_faces(family, FontWeight::Normal);
     return faces.empty() ? nullptr : faces.front();
 }
 
@@ -258,7 +258,7 @@ AURORA_TEST_CASE(fallback_chain_places_family_between_main_and_default) {
     register_probe_family("utest-chain-mono", true);
 
     const std::vector<std::string> chain{"utest-chain-mono"};
-    const auto with_chain = render::resolve_faces("utest-main-family", 400, chain);
+    const auto with_chain = render::resolve_faces("utest-main-family", FontWeight::Normal, chain);
 
     // 主族自身必须仍在首位（链是「本族缺字之后」的追加段，不是替换）。
     AURORA_TEST_REQUIRE_FALSE(with_chain.empty());
@@ -290,7 +290,7 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
     std::string bold_family;
     const render::FontFace *bold_face = nullptr;
     for (const auto &info : render::list_font_families()) {
-        const auto &faces = render::resolve_faces(info.family, 400);
+        const auto &faces = render::resolve_faces(info.family, FontWeight::Normal);
         const auto &defaults = default_chain_faces();
         for (const auto *fc : faces) {
             if ((fc != nullptr) && (fc->weight >= 600) && std::ranges::find(defaults, fc) == defaults.end()) {
@@ -326,7 +326,7 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
     AURORA_TEST_REQUIRE_EQ(mono_face->weight, 400);
 
     const std::vector<std::string> chain{"utest-mix-mono", bold_family};
-    const auto faces = render::resolve_faces("utest-mix-main", 400, chain);
+    const auto faces = render::resolve_faces("utest-mix-main", FontWeight::Normal, chain);
     AURORA_TEST_REQUIRE(faces.size() >= 4U);
 
     // 段序断言用**相对位置**而非硬编码下标：粗体族通常同时有 400 与 700 的面，段内按请求
@@ -335,7 +335,7 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
     //
     // 取默认链首面（Noto Sans）作基准 —— 跨族 weight 重排会把 700 面（距离 300）推到所有
     // 400 面之后，也就是挪到默认链**后面** ⇒ 下标关系反转 ⇒ 转红。
-    const auto *default_front = render::resolve_faces("", 400).front();
+    const auto *default_front = render::resolve_faces("", FontWeight::Normal).front();
     AURORA_TEST_REQUIRE_NOT_NULL(default_front);
     const auto idx_of = [&faces](const render::FontFace *needle) -> std::size_t {
         const auto it = std::ranges::find(faces, needle);
@@ -352,7 +352,7 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
     // 反向链序：粗体族在前、常规族在后。**同一个 700 面**的下标必须整体前移，
     // 否则「顺序即语义」这条承诺在实现里并不成立。
     const std::vector<std::string> reversed{bold_family, "utest-mix-mono"};
-    const auto rev = render::resolve_faces("utest-mix-main", 400, reversed);
+    const auto rev = render::resolve_faces("utest-mix-main", FontWeight::Normal, reversed);
     AURORA_TEST_REQUIRE(rev.size() >= 4U);
     const auto rev_idx_of = [&rev](const render::FontFace *needle) -> std::size_t {
         const auto it = std::ranges::find(rev, needle);
@@ -374,12 +374,12 @@ AURORA_TEST_CASE(fallback_chain_unknown_family_falls_through_to_default) {
     // 链首是**不存在的族名**：必须跳过并继续，且整条链不得因此解析为空 ——
     // 尾部默认链仍须兜底（缺字回退依赖这一点）。
     const std::vector<std::string> chain{"utest-no-such-family-aaa", "utest-also-missing-bbb"};
-    const auto faces = render::resolve_faces("utest-fallthrough-main", 400, chain);
+    const auto faces = render::resolve_faces("utest-fallthrough-main", FontWeight::Normal, chain);
     AURORA_TEST_REQUIRE_FALSE(faces.empty());
     AURORA_TEST_CHECK_NOT_NULL(faces.front()->face);
 
     // 不可解析的链必须与「无链」给出同一结果：既然两族都没解析到面，追加它们就是空操作。
-    const auto plain = render::resolve_faces("utest-fallthrough-main", 400);
+    const auto plain = render::resolve_faces("utest-fallthrough-main", FontWeight::Normal);
     AURORA_TEST_CHECK_EQ(faces.size(), plain.size());
     AURORA_TEST_CHECK_EQ(faces.front(), plain.front());
 }
@@ -391,7 +391,7 @@ AURORA_TEST_CASE(fallback_chain_entry_skips_pseudo_family_and_empty_names) {
     // 伪族名（空串 / sans-serif / default）是默认链的键而非族名：链上出现它们若被接受，等于
     // 把尾部回落提前到首位，与「链在默认链之前」的语义相悖。此处只验「不抛且结果合法」。
     const std::vector<std::string> chain{"", "sans-serif"};
-    const auto faces = render::resolve_faces("utest-pseudo-main", 400, chain);
+    const auto faces = render::resolve_faces("utest-pseudo-main", FontWeight::Normal, chain);
     AURORA_TEST_REQUIRE_FALSE(faces.empty());
     AURORA_TEST_CHECK_NOT_NULL(faces.front()->face);
 }
@@ -403,15 +403,15 @@ AURORA_TEST_CASE(empty_chain_is_byte_identical_to_no_chain_overload) {
     // 「不指定时与现状逐字节一致」：空链重载须与无链重载给出**完全相同**的指针序列
     // （逐元素对拍，而非只比 size —— 只比 size 时「换了顺序」会漏判）。
     const std::vector<std::string> empty_chain{};  // NOLINT: MSVC下STL非常量表达式
-    const auto with_empty = render::resolve_faces("utest-equiv-main", 400, empty_chain);
-    const auto plain = render::resolve_faces("utest-equiv-main", 400);
+    const auto with_empty = render::resolve_faces("utest-equiv-main", FontWeight::Normal, empty_chain);
+    const auto plain = render::resolve_faces("utest-equiv-main", FontWeight::Normal);
     AURORA_TEST_REQUIRE_EQ(with_empty.size(), plain.size());
     for (std::size_t i = 0; i < plain.size(); ++i) {
         AURORA_TEST_CHECK_EQ(with_empty.at(i), plain.at(i));
     }
     // 默认链路径同样验一遍（既有消费者最关心的那条）。
-    const auto def_with_empty = render::resolve_faces("", 400, empty_chain);
-    const auto def_plain = render::resolve_faces("", 400);
+    const auto def_with_empty = render::resolve_faces("", FontWeight::Normal, empty_chain);
+    const auto def_plain = render::resolve_faces("", FontWeight::Normal);
     AURORA_TEST_REQUIRE_EQ(def_with_empty.size(), def_plain.size());
     for (std::size_t i = 0; i < def_plain.size(); ++i) {
         AURORA_TEST_CHECK_EQ(def_with_empty.at(i), def_plain.at(i));
@@ -431,12 +431,12 @@ AURORA_TEST_CASE(fallback_chain_names_are_resolvable_like_listed_families) {
     for (const auto &info : listed) {
         chain.push_back(info.family);
     }
-    const auto faces = render::resolve_faces("utest-source-main", 400, chain);
+    const auto faces = render::resolve_faces("utest-source-main", FontWeight::Normal, chain);
     AURORA_TEST_REQUIRE_FALSE(faces.empty());
     // 枚举出的族至少有一个能在链里解析到面：否则「同源」承诺落空。
     bool any_listed_family_resolved = false;
     for (const auto &info : listed) {
-        const auto &f2 = render::resolve_faces(info.family, 400);
+        const auto &f2 = render::resolve_faces(info.family, FontWeight::Normal);
         if (!f2.empty() && f2.front()->mem != nullptr) {
             any_listed_family_resolved = true;
             break;

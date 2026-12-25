@@ -48,8 +48,11 @@ auto Drawer::describe_static() -> WidgetDescriptor {
 
 auto Drawer::on_layout(const Constraints &c, const BuildContext &ctx) -> Size {
     Size self = c.max;
-    if (!c.max.is_finite()) {
-        self = Size{.width = 480.0F, .height = 320.0F};
+    if (!c.max.has_finite_width()) {
+        self.width = 480.0F;
+    }
+    if (!c.max.has_finite_height()) {
+        self.height = 320.0F;
     }
     const float pw = std::min(panel_width_, self.width);
 
@@ -174,8 +177,11 @@ auto ProgressDialog::describe_static() -> WidgetDescriptor {
 
 auto ProgressDialog::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size {
     Size self = c.max;
-    if (!c.max.is_finite()) {
-        self = Size{.width = 400.0F, .height = 300.0F};
+    if (!c.max.has_finite_width()) {
+        self.width = 400.0F;
+    }
+    if (!c.max.has_finite_height()) {
+        self.height = 300.0F;
     }
     if (!open_) {
         return c.constrain(Size{.width = 0.0F, .height = 0.0F});
@@ -278,8 +284,11 @@ auto PageView::describe_static() -> WidgetDescriptor {
 
 auto PageView::on_layout(const Constraints &c, const BuildContext &ctx) -> Size {
     Size self = c.max;
-    if (!c.max.is_finite()) {
-        self = Size{.width = 320.0F, .height = 240.0F};
+    if (!c.max.has_finite_width()) {
+        self.width = 320.0F;
+    }
+    if (!c.max.has_finite_height()) {
+        self.height = 240.0F;
     }
     // 仅布局当前页
     const int cur = current_.get();

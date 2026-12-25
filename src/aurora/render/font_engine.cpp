@@ -1006,7 +1006,7 @@ struct EmitContext {
     // 裁决**（见 emit_glyphs_with_context 内 glyph_bold 的判定）。embolden_px 同时叠加到 pen
     // 推进与图集 advance，避免字形相互重叠（度量/命中走常规 advance，粗体文本选区宽度差约
     // 1px，可接受）。
-    const bool want_bold = f.weight >= 600;
+    const bool want_bold = f.weight >= FontWeight::SemiBold;
     const FT_Pos embolden_strength =
         want_bold ? static_cast<FT_Pos>(std::lround(static_cast<float>(px) * 0.045F * 64.0F)) : 0;
     EmitContext ctx;
@@ -1333,7 +1333,7 @@ auto FontEngine::register_font_from_memory(const std::string &family, const std:
     register_font_memory(family, std::vector<std::uint8_t>(ttf_bytes));
 }
 
-auto FontEngine::variation_axes(const std::string &family, int weight) -> std::vector<FontAxisInfo> {
+auto FontEngine::variation_axes(const std::string &family, FontWeight weight) -> std::vector<FontAxisInfo> {
     return font_variation_axes(family, weight);
 }
 
