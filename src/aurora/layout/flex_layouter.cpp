@@ -73,6 +73,12 @@ class ScratchLease {
     std::size_t slot_;  ///< 本租约占用的层下标（析构时只回退游标）
 };
 
+/// @brief 单轴夹取：畸形约束（min > max）时把有效上界抬到 min，与 `Constraints::constrain` 同口径。
+///        避免 `std::clamp` 要求 `lo <= hi` 的前置条件违例（UB）。
+[[nodiscard]] auto clamp_constraint_axis(float v, float lo, float hi) noexcept -> float {
+    return std::clamp(v, lo, hi < lo ? lo : hi);
+}
+
 struct FlexLayoutContext {
     Flex config;
     Constraints parent;
@@ -253,12 +259,12 @@ struct FlexLayoutContext {
         if (config.main_axis_size == MainAxisSize::Max && main_finite) {
             container_main = parent_max_main;
         } else {
-            container_main = std::clamp(used_main, parent_min_main, parent_max_main);
+            container_main = clamp_constraint_axis(used_main, parent_min_main, parent_max_main);
         }
         free_space = container_main - used_main;
         free_space = std::max(free_space, 0.0F);
 
-        container_cross = std::clamp(max_cross, parent_min_cross, parent_max_cross);
+        container_cross = clamp_constraint_axis(max_cross, parent_min_cross, parent_max_cross);
     }
 
     // 交叉轴基线 pass：仅 Baseline 模式做事。

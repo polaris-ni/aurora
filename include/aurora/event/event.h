@@ -70,11 +70,11 @@ enum class KeyAction : std::uint8_t { Down, Up };
 ///       应用内组合键申报的「平台主修饰键」（Windows / Linux 的 Ctrl、macOS 的 ⌘）由本头文件末尾的
 ///       `fold_primary_modifier` / `has_primary_modifier` 折算，不往本枚举新增语义位。
 enum class ModifierKey : std::uint8_t {
-    None = 0,
-    Shift = 1U << 0U,
-    Control = 1U << 1U,
-    Alt = 1U << 2U,
-    Meta = 1U << 3U,
+    None = 0,  ///< 无修饰键
+    Shift = 1U << 0U,  ///< Shift
+    Control = 1U << 1U,  ///< Ctrl / Control
+    Alt = 1U << 2U,  ///< Alt / Option
+    Meta = 1U << 3U,  ///< Meta / Command（macOS 的 Command 在采集层折成本位）
     // 数字小键盘锁（NumLock）当前状态；建模为修饰位而非键码（切换键无发送意义），消费方据此
     // 自行决定 KP_Prior 的语义——框架不做这层二次翻译，详见 keycode.h 的小键盘口径。
     NumLock = 1U << 4U

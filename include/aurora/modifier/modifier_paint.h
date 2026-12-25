@@ -56,6 +56,7 @@ class Background : public ModifierNode {
 /// @brief 渐变背景修饰（Paint 切片）：不影响尺寸，绘制时以线性/径向渐变填充矩形。
 class GradientBackground : public ModifierNode {
   public:
+    /// @brief 渐变类型（线性 / 径向）。
     enum class Type : std::uint8_t { Linear, Radial };
 
     /// @brief 线性渐变背景构造：沿角度决定的渐变轴按色标插值填充矩形。

@@ -17,8 +17,8 @@ namespace aurora {
 /// 而非「控件摆放方向」，二者不可互换。
 enum class DragAxis : std::uint8_t {
     None,  ///< 未起拖（未超 slop）
-    Horizontal,
-    Vertical,
+    Horizontal,  ///< 水平拖动
+    Vertical,  ///< 垂直拖动
 };
 
 /// @brief 捏合（Pinch）手势识别器：追踪双指距离变化，输出缩放比例。

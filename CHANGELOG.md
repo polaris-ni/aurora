@@ -32,6 +32,7 @@ freeze: minor-versions-are-additive
 
 ### Added
 
+- **`LayoutEngine` 入口形态统一与 `[[nodiscard]]`**：`LayoutEngine::layout` 增 `Node&` 重载，`layout_to_box` / `build_box` 增 `Widget&` 重载（Widget 根盒 `rect` 原点固定 `(0,0)`、尺寸取布局后/当前 `size()`）；三入口现同时接受 `Node` 与 `Widget` 两种根形态，既有调用点无需迁移。`FlexLayouter::layout`、`LayoutEngine::layout_to_box`、`LayoutEngine::build_box` 补 `[[nodiscard]]`。判据：`utest_layout_engine.node_root_layout_matches_widget_root_layout` / `widget_root_box_entries_match_node_root_box_entries`。
 - **`Size::has_finite_width()` / `Size::has_finite_height()`**（`core/types.h`）：逐轴有限性谓词（非 NaN、非 ±inf），`is_finite()` 委托二者（两轴均有限才为真）。单轴布局判定改走对应轴谓词，修复有限轴被另一轴无界连带重置的问题。
 - **`Painter::fill_polygon(const std::vector<Point>&, Color)`**：抗锯齿简单多边形填充公共图元（偶奇规则，凸 / 凹皆可；扫描线 + 逐行 8 子扫描线、行内解析覆盖，写口走 `set_pixel` 故吃裁剪栈与 `global_alpha`）。点数 < 3 或全透明色为无操作；DisplayList 录制为 `CmdKind::PolygonFill`（点集经 point pool 引用），`SoftwareRhi` 逐条转发，GL / wgpu 后端按耳切三角化首版降级（结构正确优先，与 `Polyline` 的 GPU 降级先例同口径）。
 - **`SvgShape` / `SvgShapeDoc` 与 `detail::parse_svg_shapes`**（`aurora/core/image.h`）：内置 SVG 子集解析产物公共描述符（viewBox + 用户坐标形状表：rect / ellipse / line / polygon 四形态，各带 fill / stroke / stroke_width）与解析入口（白名单校验 + path 展平，形状数 ≤ 4096）；`load_image_svg` 改为复用同一解析段，光栅化逐字节行为不变。
@@ -55,6 +56,9 @@ freeze: minor-versions-are-additive
 
 ### Fixed
 
+- **Flex 布局畸形约束（min > max）稳定夹取**：`FlexLayouter` 主轴 / 交叉轴容器尺寸原先直接 `std::clamp`，父约束 `min > max` 时触发标准库前置条件违例（UB）；现经与 `Constraints::constrain` 同口径的单轴夹取（有效上界抬到 `min`）。判据：`utest_flex_layouter.malformed_constraints_clamp_into_min_stably`。
+- **文档门禁枚举项注释检查不再被底层类型误跳过**：`tools/check/check_doc_comments.py` 的 `is_qualified_definition` 将 `enum class E : std::uint8_t {` 误判为类外限定定义，导致 `DOC-R5` 枚举项注释检查整段跳过；现排除枚举声明，并补齐跨模块 20 处枚举项 / 嵌套枚举声明注释（`FlexDirection`、`PlatformKind`、`DeviceKind`、`ModifierKey`、`DragAxis` 等）。
+- **`FlexItem` 契约加固**：`do_measure` 补 `measure != nullptr` 前置条件断言与文档；`FlexItem::make` 补 `std::is_base_of_v<LayoutCtxBase, Ctx>` 编译期约束；`LayoutCtxBase` 注释改为事实描述（类型标签，不提供对齐保证）。
 - **状态句柄右值交接保源有效**：`State<T>` / `ReadOnlyState<T>` / `Resource<T>` / `StreamResource<T>` 原先未自定义移动构造与移动赋值，隐式移动会掏空内部 `std::shared_ptr`，令源句柄 `get()` 等入口空指针解引用；现四类句柄显式声明移动构造与移动赋值按保源复制语义共享来源，与 `specification/02-state.md` §3.1 的承诺一致。判据：`utest_state.state_move_keeps_source_valid`、`utest_state_resource.handle_move_keeps_source_valid` / `stream_handle_move_keeps_source_valid`。
 - **`co_async` 无值班发起补齐发起闸门**：`CoAwaitable::await_suspend` 原先只取 `MainQueue::current_epoch()` 便排工，无值班时 epoch 为 0、完成后的 `resume` 被队列拒绝丢弃，协程永久挂起且协程帧泄漏；现复用 `detail::initiate_or_epoch()` 三分闸门——在岗照常排工并携带本世世代，打烊窗口不排工（协程随循环终结），其余无值班经 `on_contract_violation` 硬失败，与 `async()` 同构。判据：`utest_coroutine.co_async_without_duty_loop_hard_fails_through_the_handler`。
 - **`UndoStack::push` 的 redo 抛出时保留历史**：改为先执行 redo 再截断重做分支与入栈，redo 抛异常时历史与光标保持原状（旧序先截断导致重做分支已丢而命令未入栈）。判据：`utest_undo_stack.push_redo_exception_leaves_history_unchanged`。

@@ -24,9 +24,9 @@ enum class ScreenOrientation : std::uint8_t {
 enum class PlatformKind : std::uint8_t {
     Unknown,  ///< 未知 / 非 Windows 后端（Headless/GLFW）
     Windows,  ///< Win32/GDI 后端
-    MacOs,
-    Linux,
-    Web,
+    MacOs,  ///< macOS 后端
+    Linux,  ///< Linux 后端（X11 / Wayland）
+    Web,  ///< Web（Wasm）后端
 };
 
 /// @brief 设备形态（编译期常量为主）。
@@ -35,8 +35,8 @@ enum class PlatformKind : std::uint8_t {
 enum class DeviceKind : std::uint8_t {
     Unknown,  ///< 未知 / 非桌面后端
     Desktop,  ///< 桌面（Win32）
-    Mobile,
-    Tablet,
+    Mobile,  ///< 移动端设备
+    Tablet,  ///< 平板设备
 };
 
 /// @brief 媒体查询：当前子树可见的响应式环境上下文（specification/07-environment-modifier.md §3.1 MediaQuery）。

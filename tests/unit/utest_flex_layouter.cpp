@@ -6,7 +6,8 @@
 /// 含无基线子项的合成基线、全无基线退化为 End、Column 回退 Start、RTL 正交性、父约束夹取）
 /// 与子项约束的供给性质打标（非加权子项主轴 loose、flex 槽位不 loose、嵌套容器交叉轴继承）、
 /// 中间量缓冲复用的等价性与收益（重复布局逐位稳定、测量内嵌套布局不污染外层缓冲、
-/// 层容量跨调用保留）
+/// 层容量跨调用保留），以及反向与 RTL 叠加、主轴无限时 flex 子项回退测量、负 gap 钳 0、
+/// 畸形约束（min > max）稳定夹取
 
 #include <optional>
 #include <vector>
@@ -493,8 +494,8 @@ AURORA_TEST_CASE(non_flex_children_get_loose_main_axis_supply) {
     RecordCtx weighted;
     Flex cfg;
     cfg.direction = FlexDirection::Column;
-    FlexLayouter::layout(cfg, parent_constraints(),
-                         {record_item(30.0F, 10.0F, 0.0F, plain), record_item(30.0F, 10.0F, 1.0F, weighted)});
+    (void)FlexLayouter::layout(cfg, parent_constraints(),
+                               {record_item(30.0F, 10.0F, 0.0F, plain), record_item(30.0F, 10.0F, 1.0F, weighted)});
 
     // Column 的非加权子项：主轴（高）上限只是剩余空间 ⇒ 标 loose；交叉轴（宽）是既定槽位 ⇒ 不标。
     AURORA_TEST_CHECK_TRUE(plain.seen.loose_height);
@@ -510,7 +511,7 @@ AURORA_TEST_CASE(loose_supply_propagates_across_nested_flex_axes) {
     const Constraints row_cc{.min = Size{.width = 0.0F, .height = 0.0F},
                              .max = Size{.width = 300.0F, .height = 100.0F},
                              .loose_height = true};
-    FlexLayouter::layout(Flex{}, row_cc, {record_item(30.0F, 10.0F, 0.0F, kid)});
+    (void)FlexLayouter::layout(Flex{}, row_cc, {record_item(30.0F, 10.0F, 0.0F, kid)});
 
     AURORA_TEST_CHECK_TRUE(kid.seen.loose_width);  // Row 自己的主轴（宽）= 剩余空间
     AURORA_TEST_CHECK_TRUE(kid.seen.loose_height);  // 交叉轴继承父级 loose
@@ -654,6 +655,83 @@ AURORA_TEST_CASE(column_flex_slot_fills_so_tail_sits_at_bottom) {
     AURORA_TEST_CHECK_EQ(res.children[1].size.height, 70.0F);  // 100 - 20 - 10
     AURORA_TEST_CHECK_EQ(res.children[2].origin.y, 90.0F);
     AURORA_TEST_CHECK_EQ(res.size.height, 100.0F);
+}
+
+AURORA_TEST_CASE(reverse_composed_with_rtl_mirrors_on_orthogonal_axes) {
+    // RowReverse 主轴镜像 + RTL 整体水平镜像：水平轴上两镜像复合为恒等（子项回到 LTR 原序）。
+    FixedCtx ra;
+    FixedCtx rb;
+    Flex row_cfg;
+    row_cfg.direction = FlexDirection::RowReverse;
+    row_cfg.rtl = true;
+    const auto row = FlexLayouter::layout(row_cfg, parent_constraints(),
+                                          {fixed_item2(30.0F, 10.0F, ra), fixed_item2(20.0F, 10.0F, rb)});
+    AURORA_TEST_REQUIRE_EQ(row.children.size(), 2U);
+    AURORA_TEST_CHECK_NEAR(row.size.width, 50.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(row.children[0].origin.x, 0.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(row.children[1].origin.x, 30.0F, 1e-4F);
+
+    // ColumnReverse 镜像主轴 y（两个子项纵向位置对调）；RTL 只镜像交叉轴 x，两者正交叠加。
+    FixedCtx ca;
+    FixedCtx cb;
+    Flex col_cfg;
+    col_cfg.direction = FlexDirection::ColumnReverse;
+    col_cfg.rtl = true;
+    const auto col = FlexLayouter::layout(col_cfg, parent_constraints(),
+                                          {fixed_item2(30.0F, 10.0F, ca), fixed_item2(20.0F, 15.0F, cb)});
+    AURORA_TEST_REQUIRE_EQ(col.children.size(), 2U);
+    AURORA_TEST_CHECK_NEAR(col.size.width, 30.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(col.size.height, 25.0F, 1e-4F);
+    // 子项 0 高 10：反转后 y = 25 - (0 + 10) = 15；子项 1 高 15：y = 25 - (10 + 15) = 0。
+    AURORA_TEST_CHECK_NEAR(col.children[0].origin.y, 15.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(col.children[1].origin.y, 0.0F, 1e-4F);
+    // 交叉轴（宽）：容器 30；子项 0 宽 30 → x=0；子项 1 宽 20 → RTL 镜像到 x = 30 - 0 - 20 = 10。
+    AURORA_TEST_CHECK_NEAR(col.children[0].origin.x, 0.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(col.children[1].origin.x, 10.0F, 1e-4F);
+}
+
+AURORA_TEST_CASE(flex_item_falls_back_to_content_measure_when_main_axis_is_infinite) {
+    // 主轴无限（如 Scroll 内容轴）：阶段一 B 不执行，flex 子项按普通子项测量（取内容尺寸），
+    // 不会因「算不出剩余空间」被丢掉或返回 0。
+    FixedCtx w1;
+    Flex cfg;
+    const Constraints unbounded{.min = Size{.width = 0.0F, .height = 0.0F},
+                                .max = Size{.width = Size::infinity().width, .height = 100.0F}};
+    const auto res = FlexLayouter::layout(cfg, unbounded, {flex_item(1.0F, 40.0F, 10.0F, w1)});
+
+    AURORA_TEST_REQUIRE_EQ(res.children.size(), 1U);
+    AURORA_TEST_CHECK_NEAR(res.size.width, 40.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(res.size.height, 10.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(res.children[0].size.width, 40.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(res.children[0].origin.x, 0.0F, 1e-4F);
+}
+
+AURORA_TEST_CASE(negative_gap_is_clamped_to_zero) {
+    // gap 负值静默钳 0：不产生重叠（相邻间距不为负），容器尺寸不含负 gap。
+    FixedCtx a;
+    FixedCtx b;
+    Flex cfg;
+    cfg.gap = -10.0F;
+    const auto res =
+        FlexLayouter::layout(cfg, parent_constraints(), {fixed_item2(30.0F, 10.0F, a), fixed_item2(30.0F, 10.0F, b)});
+
+    AURORA_TEST_REQUIRE_EQ(res.children.size(), 2U);
+    AURORA_TEST_CHECK_NEAR(res.size.width, 60.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(res.children[0].origin.x, 0.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(res.children[1].origin.x, 30.0F, 1e-4F);
+}
+
+AURORA_TEST_CASE(malformed_constraints_clamp_into_min_stably) {
+    // 畸形约束（min > max，反序列化 / 派生构造可能产生）：与 Constraints::constrain 同口径，
+    // 有效上界抬到 min，容器两轴稳定取 min（避免 std::clamp 前置条件违例 UB）。
+    FixedCtx a;
+    const Constraints malformed{.min = Size{.width = 100.0F, .height = 50.0F},
+                                .max = Size{.width = 30.0F, .height = 20.0F}};
+    const auto res = FlexLayouter::layout(Flex{}, malformed, {fixed_item2(30.0F, 10.0F, a)});
+
+    AURORA_TEST_REQUIRE_EQ(res.children.size(), 1U);
+    AURORA_TEST_CHECK_NEAR(res.size.width, 100.0F, 1e-4F);
+    AURORA_TEST_CHECK_NEAR(res.size.height, 50.0F, 1e-4F);
 }
 
 }  // namespace aurora::test_cases::utest_flex_layouter

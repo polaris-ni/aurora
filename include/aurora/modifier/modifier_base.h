@@ -30,6 +30,7 @@ class Painter;  // 前向声明；实际绘制在 widget 模块按节点种类�
 /// 聚合入口 `modifier.h` 包含全部切片并提供 `Modifier` 工厂链。
 class ModifierNode {
   public:
+    /// @brief 节点所属切片类别（决定测量 / 绘制 / 输入 / 变换分派路径）。
     enum class Kind : std::uint8_t {
         Layout,  ///< 影响测量（如 Padding）
         Paint,  ///< 影响绘制（如 Background）

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 #include "aurora/core/types.h"
@@ -8,13 +9,11 @@
 
 namespace aurora {
 
-/// @brief 布局上下文基类：提供对齐存储，确保 void* 安全 reinterpret_cast 回派生类型。
+/// @brief 布局上下文类型标签：约束 FlexItem::make 的上下文类型（trampoline 上下文形态）。
 /// 容器在 on_layout 中将派生结构体存入 std::vector，再把指针经 void* 传给 FlexItem::make，
 /// 布局器回调时由 trampoline 函数 reinterpret_cast 回具体类型——零堆分配、类型安全。
-struct LayoutCtxBase {
-    // 派生结构体经 void* 存放于 std::vector，布局器回调时 reinterpret_cast 回具体类型。
-    // alignas 已保证自然对齐，无需额外存储字段。
-};
+/// 该基类不提供对齐保证（对齐来自 std::vector<Derived> 的元素布局），仅作契约标记与类型约束。
+struct LayoutCtxBase {};
 
 /// @brief 单个 flex 子项：权重 + 测量回调（给定约束返回自身尺寸）+ 可选基线回调。
 ///
@@ -41,7 +40,11 @@ struct FlexItem {
     /// @brief 调用 `measure` 回调测量本子项尺寸。
     /// @param c 父级下发的测量约束。
     /// @return 回调返回的子项测量尺寸。
-    [[nodiscard]] auto do_measure(const Constraints &c) const -> Size { return measure(measure_ctx, c); }
+    /// @pre `measure != nullptr`（未提供测量回调属调用方缺陷；debug 构建下 AURORA_ASSERT 触发）。
+    [[nodiscard]] auto do_measure(const Constraints &c) const -> Size {
+        AURORA_ASSERT(measure != nullptr, "FlexItem::do_measure requires a measure callback");
+        return measure(measure_ctx, c);
+    }
 
     /// @brief 调用 `baseline` 回调取首行基线（未提供回调时返回 `nullopt`）。
     /// @param measured 该项已测量的尺寸（回调据此换算内容盒纵向偏移）。
@@ -58,6 +61,7 @@ struct FlexItem {
     /// @return 仅带测量通道（基线通道为 `nullptr`）的 FlexItem。
     template <typename Ctx>
     static auto make(float w, Ctx *ctx, MeasureFn fn) -> FlexItem {
+        static_assert(std::is_base_of_v<LayoutCtxBase, Ctx>, "FlexItem::make requires Ctx derived from LayoutCtxBase");
         return FlexItem{.flex = w, .measure = fn, .measure_ctx = ctx, .baseline = nullptr, .baseline_ctx = nullptr};
     }
 
@@ -71,6 +75,7 @@ struct FlexItem {
     /// @return 同时带测量与基线通道的 FlexItem。
     template <typename Ctx>
     static auto make(float w, Ctx *ctx, MeasureFn fn, BaselineFn bfn, Ctx *bctx) -> FlexItem {
+        static_assert(std::is_base_of_v<LayoutCtxBase, Ctx>, "FlexItem::make requires Ctx derived from LayoutCtxBase");
         return FlexItem{.flex = w, .measure = fn, .measure_ctx = ctx, .baseline = bfn, .baseline_ctx = bctx};
     }
 };
@@ -86,7 +91,7 @@ struct FlexLayout {
 /// 覆盖：
 /// - 方向：`Row`/`Column`/`RowReverse`/`ColumnReverse`（反向沿主轴镜像）。
 /// - 主轴对齐：`Start`/`Center`/`End`/`SpaceBetween`/`SpaceAround`/`SpaceEvenly`。
-/// - 交叉轴对齐：`Start`/`Center`/`End`/`Stretch`（拉伸填满容器交叉轴）。
+/// - 交叉轴对齐：`Start`/`Center`/`End`/`Stretch`（拉伸填满容器交叉轴）/ `Baseline`（仅水平主轴，按首行基线对齐）。
 /// - 弹性分配：权重 > 0 的子项按权重瓜分"父约束剩余空间"；权重 0 仅占内容尺寸。
 ///
 /// 对应 specification/03-layout-render.md §2.3 两阶段布局。与 widget 解耦，可独立单测。
@@ -101,7 +106,8 @@ class FlexLayouter {
     /// @param parent 父级约束（决定主轴可用空间与容器尺寸夹取）。
     /// @param items 待布局子项（各自携带测量/基线回调）。
     /// @return 各子项相对容器原点的 Rect 序列（与 `items` 同序）与容器自身尺寸（已夹入父约束）。
-    static auto layout(const Flex &config, const Constraints &parent, const std::vector<FlexItem> &items) -> FlexLayout;
+    [[nodiscard]] static auto layout(const Flex &config, const Constraints &parent, const std::vector<FlexItem> &items)
+        -> FlexLayout;
 };
 
 }  // namespace aurora

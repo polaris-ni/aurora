@@ -106,6 +106,7 @@ class OffsetNode : public ModifierNode {
 /// 不改变布局尺寸，仅影响绘制期几何与命中测试（命中测试用逆矩阵映射指针）。
 class TransformNode : public ModifierNode {
   public:
+    /// @brief 变换操作类型（旋转 / 非均匀缩放 / 原始矩阵）。
     enum class Operation : std::uint8_t {
         Rotate,  ///< 绕内容中心旋转（角度）
         ScaleXY,  ///< 绕内容中心非均匀缩放

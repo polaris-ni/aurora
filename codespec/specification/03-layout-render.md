@@ -71,12 +71,14 @@ cc.loose.cross = parent.loose.cross       // 交叉轴继承父级供给性质
 struct Flex {
     FlexDirection direction;         // Row | Column | RowReverse | ColumnReverse
     MainAxisAlignment main_axis;     // Start | Center | End | SpaceBetween | SpaceAround | SpaceEvenly
-    CrossAxisAlignment cross_axis;   // Start | Center | End | Stretch
-    float gap;                       // 相邻子项间距（像素），默认 0
+    CrossAxisAlignment cross_axis;   // Start（默认）| Center | End | Stretch | Baseline
+    float gap;                       // 相邻子项间距（像素），默认 0；负值静默钳为 0
     MainAxisSize main_axis_size;     // Min（默认）| Max
     bool rtl = false;                // 书写方向镜像（RTL）；由 Row/Column 按 Directionality 注入，见 §3.7
 };
 ```
+
+> 默认值差异：`cross_axis` 默认 `Start`（Flutter `CrossAxisAlignment` 默认 `Center`）。这是刻意 divergence，头文件已明示默认值。
 
 ### 3.2 符号定义
 
@@ -94,7 +96,7 @@ struct Flex {
 
 ### 3.3 阶段一 A：测量非 flex 子项
 
-对每个 `flex_i == 0` 的子项：
+对每个 `!(flex_i > 0 && P_main < ∞)` 的子项（`flex_i == 0`，或主轴无限时的全部子项——权重分配需有限主轴）：
 
 ```text
 cc.main.min  = 0
@@ -119,7 +121,7 @@ cc.main.max  = alloc_i
 cc.cross.min = P_min_cross
 cc.cross.max = P_cross
 size_i = measure(cc)
-used_main += alloc_i
+used_main += size_i.main   // 取实测尺寸：内容溢出槽位时（回压 max 不做）以实现为准
 max_cross = max(max_cross, size_i.cross)
 ```
 
@@ -312,7 +314,7 @@ for col in 0..cols:
 给定父约束 + Flex/Grid 参数 + 子项列表：
 
 1. 确定方向：Row → 主轴水平，Column → 主轴垂直。
-2. 测量非 flex 子项：在剩余空间约束下获取内容尺寸。
+2. 测量非 flex 子项（主轴无限时包含 flex 子项）：在剩余空间约束下获取内容尺寸。
 3. 计算 flex 剩余：`free = P_main - used - total_gap`。
 4. 分配 flex：`alloc_i = free × flex_i / Σ_flex`。
 5. 容器主轴：`Min → clamp(used, P_min, P_max)`；`Max → P_main`。
@@ -346,7 +348,7 @@ for col in 0..cols:
 - `EdgeInsets`：边距与内边距。
 - `Alignment`：`TopLeft` `TopCenter` `TopRight` `CenterLeft` `Center` `CenterRight` `BottomLeft` `BottomCenter` `BottomRight`（`widget/alignment.h`）。
 - `Flex` / `FlexLayouter`：两遍求解（先宽后高），方向与对齐语义见 §3。
-- `LayoutEngine` / `LayoutBox`（`layout/layout_engine.h`、`layout/layout_box.h`）：静态布局入口。`LayoutEngine::layout(Widget& root, const Constraints&, const BuildContext& = {})` 驱动 `Widget::layout` 两阶段布局，结果写入各 widget 的 `bounds` / `size`；`LayoutEngine::layout_to_box(Node& root, const Constraints&, ...)` 布局后一次性产出 `LayoutBox` 树（每盒含 `rect` + `children`；`constraints` 字段预留，当前不入盒），供命中测试、调试快照与无头渲染复用；`LayoutEngine::build_box(const Node&)` 仅从已布局的 `Node` 树收集几何，不施加约束。
+- `LayoutEngine` / `LayoutBox`（`layout/layout_engine.h`、`layout/layout_box.h`）：静态布局入口，三入口均同时接受 `Node&` 与 `Widget&` 两种根形态（统一入口形态、不破坏既有调用点）。`LayoutEngine::layout(root, const Constraints&, const BuildContext& = {})` 驱动 `Widget::layout` 两阶段布局，结果写入各 widget 的 `bounds` / `size`；`LayoutEngine::layout_to_box(root, const Constraints&, ...)` 布局后一次性产出 `LayoutBox` 树（每盒含 `rect` + `children`；`Node` 根的 `rect` 取 `bounds()`，`Widget` 根的 `rect` 原点固定 `(0,0)`、尺寸取布局后的 `size()`；`constraints` 字段预留，当前不入盒），供命中测试、调试快照与无头渲染复用；`LayoutEngine::build_box(root)` 仅从已布局的树收集几何，不施加约束（`Widget` 根同口径取原点 `(0,0)` + 当前 `size()`）。`FlexLayouter::layout`、`layout_to_box`、`build_box` 返回值均为 `[[nodiscard]]`。
 
 ```cpp
 au::Text a{ au::TextProps().set_content("A") };
@@ -387,6 +389,7 @@ au::Column{}
 | `MainAxisSize` | 语义见 §3.1 / §3.5 | `Column` / `Row` 主轴尺寸策略 |
 | `MainAxisAlignment` | 取值见 §3.1，公式见 §3.6 | `Column` / `Row` 主轴对齐 |
 | `CrossAxisAlignment` | 取值见 §3.1，公式见 §3.8 | `Column` / `Row` 交叉轴对齐 |
+| `FlexDirection` | `Row` `Column` `RowReverse` `ColumnReverse` | 仅 `Flex` / `FlexLayouter` 内部使用：轴向由 `Column` / `Row` 控件类型固定，反向由控件级 `set_reverse` 开关表达（§3.4.1），不序列化、不进 `known_enums` / `aurora_api.json` |
 | `StackFit` | `Loose` `Expand` `Passthrough` | `Stack` 子项尺寸拟合 |
 | `BoxFit` | `Fill` `Contain` `Cover` `FitWidth` `FitHeight` `None` `ScaleDown` | `ImageView` 图片缩放拟合 |
 

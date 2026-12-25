@@ -6,13 +6,14 @@ namespace aurora {
 
 /// @brief 弹性布局方向（对应架构 §4.2 / Flutter Flex）。
 enum class FlexDirection : std::uint8_t {
-    Row,
-    Column,
-    RowReverse,
-    ColumnReverse,
+    Row,  ///< 水平主轴，子项从左到右
+    Column,  ///< 垂直主轴，子项从上到下
+    RowReverse,  ///< 水平主轴反向，子项从右到左
+    ColumnReverse,  ///< 垂直主轴反向，子项从下到上
 };
 
-/// @brief 弹性布局参数：挂载在 Row/Column 上即可启用 Flutter 式 flex 布局。
+/// @brief 弹性布局参数：由 Row/Column 布局规则按控件类型组装并传入 FlexLayouter
+/// （见 specification/03-layout-render.md §3.4.1），消费者经 Row/Column 属性配置，不直接挂载本结构。
 ///
 /// 与 widget 的 modifier 正交：本结构描述"子项如何排布"，modifier 描述"自身如何修饰"。
 struct Flex {
@@ -21,7 +22,7 @@ struct Flex {
     CrossAxisAlignment cross_axis = CrossAxisAlignment::Start;  ///< 子项沿交叉轴的对齐策略，默认 Start
     /// @brief 相邻子项间的固定间距（像素）。等价于 Flutter 的 `spacing`：
     /// 无论主轴对齐方式如何，相邻子项间至少插入 `gap`；剩余空间仍由 `main_axis` 分配。
-    /// 默认 0（不插入额外间距）。
+    /// 默认 0（不插入额外间距）；负值静默钳为 0（与 Grid 反序列化拒收负间距的口径不同）。
     float gap = 0.0F;
     /// @brief 主轴尺寸策略（对应 Flutter `MainAxisSize`）。
     /// - `Min`（默认）：容器主轴取"内容所需尺寸"，主轴对齐仅当父约束强制更大尺寸时才有可见自由空间。
