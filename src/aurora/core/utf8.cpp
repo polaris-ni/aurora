@@ -1,5 +1,6 @@
 #include "aurora/core/utf8.h"
 
+#include "aurora/core/log.h"
 #include "aurora/core/platform.h"
 
 #ifdef AURORA_PLATFORM_WINDOWS
@@ -14,6 +15,7 @@ auto utf8_to_wstr(const std::string &s) -> std::wstring {
     }
     const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
     if (n <= 0) {
+        AURORA_LOG_WARN("utf8", "utf8_to_wstr: MultiByteToWideChar failed; returning empty");
         return {};
     }
     std::wstring w(static_cast<size_t>(n), L'\0');
@@ -28,6 +30,7 @@ auto wstr_to_utf8(const wchar_t *ws) -> std::string {
     }
     const int n = WideCharToMultiByte(CP_UTF8, 0, ws, -1, nullptr, 0, nullptr, nullptr);
     if (n <= 0) {
+        AURORA_LOG_WARN("utf8", "wstr_to_utf8: WideCharToMultiByte failed; returning empty");
         return {};
     }
     std::string s(static_cast<size_t>(n), '\0');

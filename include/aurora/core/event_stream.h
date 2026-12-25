@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 #include <utility>
+#include <vector>
 
 namespace aurora {
 
@@ -74,10 +75,23 @@ class EventStream {
     }
 
     /// @brief 发射一个事件值给所有订阅者。
+    ///
+    /// 派发前快照订阅 id，逐项取当前回调副本后调用：回调内退订自身/他人不会使迭代器失效，
+    /// 尚未轮到的订阅被退订则本轮跳过；回调内新增的订阅留到下一次 `emit` 生效。
     /// @param v 事件值（按 const 引用转发给各回调）。
     auto emit(const T &v) -> void {
-        for (auto &kv : map_) {
-            kv.second(v);
+        std::vector<std::size_t> ids;
+        ids.reserve(map_.size());
+        for (const auto &kv : map_) {
+            ids.push_back(kv.first);
+        }
+        for (const std::size_t id : ids) {
+            const auto it = map_.find(id);
+            if (it == map_.end()) {
+                continue;
+            }
+            Fn cb = it->second;  // 副本：调用期间回调可能退订自身并销毁 map 内原函数对象
+            cb(v);
         }
     }
 

@@ -44,9 +44,10 @@ enum class LogLevel : std::uint8_t {
 }
 
 /// @brief 格式化时间戳为 `YYYY-MM-DD HH:MM:SS`（本地时间）。
-/// @note 单线程 UI 假设；内部用 `std::chrono` + `std::localtime`，无锁。
+/// @note 线程安全：时间换算使用平台线程安全变体（Windows `localtime_s` / POSIX `localtime_r`），可并发调用。
+/// @note 返回 `std::string` 需要堆分配，因此不标 `noexcept`（分配失败按标准语义抛出而非 `std::terminate`）。
 /// @return 形如 `2026-09-29 12:34:56` 的本地时间字符串。
-[[nodiscard]] inline auto log_timestamp() noexcept -> std::string {
+[[nodiscard]] inline auto log_timestamp() -> std::string {
     const auto now = std::chrono::system_clock::now();
     const auto t = std::chrono::system_clock::to_time_t(now);
     std::tm tm{};
@@ -78,11 +79,13 @@ auto init_console() noexcept -> void;
 /// - 级别阈值过滤（默认 Info）。
 /// - 可重定向 sink（默认 stderr），便于测试捕获或文件落盘。
 /// - 统一格式：`[YYYY-MM-DD HH:MM:SS][LEVEL][module@threadId filename:line] > content`。
-/// - 单线程 UI 假设：内部状态无锁（仅 sink 调用为外部回调，由调用方保证线程安全）。
+/// - 线程模型：日志输出（`log` / `raw`）可从多线程并发调用，行内以 threadId 区分来源；
+///   配置面（`set_level` / `set_sink` / `set_enabled` / `set_raw_sink`）仅限启动期（首次并发日志前）
+///   调用，与并发日志同时调用为数据竞争。外部 sink 回调的线程安全由调用方保证。
 /// - 类型安全的可变参数消息：经 `AURORA_LOG_*` 宏传入任意数量参数，按 `operator<<` 折叠拼接。
 ///
 /// 推荐用法：通过 `AURORA_LOG_*` 宏记录，自动填入 file:line。
-/// @note Thread: main-thread only
+/// @note Thread: thread-safe (log/raw 可多线程并发；set_* 配置须在启动期完成)
 /// @note Side-effects: none
 class Logger {
   public:
@@ -92,6 +95,7 @@ class Logger {
 
     /// @brief 设置最低输出级别（低于此级别的日志被丢弃）。
     /// @param level 新的级别阈值。
+    /// @note 仅限启动期（首次并发日志前）调用；与并发 `log()` 同时调用为数据竞争。
     auto set_level(LogLevel level) noexcept -> void;
 
     /// @brief 当前最低输出级别。
@@ -100,10 +104,12 @@ class Logger {
 
     /// @brief 设置输出目标；传 nullptr 恢复默认 stderr。
     /// @param sink 新的 sink；空 `std::function` 表示恢复默认。
+    /// @note 仅限启动期（首次并发日志前）调用；与并发 `log()` 同时调用为数据竞争。
     auto set_sink(LogSink sink) -> void;
 
     /// @brief 启用/禁用日志（禁用后所有日志静默丢弃）。
     /// @param enabled true 启用，false 禁用。
+    /// @note 仅限启动期（首次并发日志前）调用；与并发 `log()` 同时调用为数据竞争。
     auto set_enabled(bool enabled) noexcept -> void;
 
     /// @brief 是否启用。
@@ -131,6 +137,7 @@ class Logger {
 
     /// @brief 设置 raw 通道（功能输出）目标；传 nullptr 恢复默认 stdout。
     /// @param sink 新的 raw sink；空 `std::function` 表示恢复默认。
+    /// @note 仅限启动期（首次并发日志前）调用；与并发 `raw()` 同时调用为数据竞争。
     auto set_raw_sink(LogSink sink) -> void;
 
   private:

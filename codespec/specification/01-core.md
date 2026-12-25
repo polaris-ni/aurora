@@ -37,7 +37,7 @@
 | 结构 | 字段 / 方法 |
 |:---|:---|
 | `Point` | `x`、`y`（`types.h`） |
-| `Size` | `width`、`height`；`Size::infinity()` 表示不限制（`types.h`） |
+| `Size` | `width`、`height`；`Size::infinity()` 表示不限制；`is_finite()` 仅在两轴均为有限值（非 NaN、非 ±inf）时为真（`types.h`） |
 | `Rect` | `origin: Point`、`size: Size`；`right() = x + w`，`bottom() = y + h`（`types.h`） |
 | `EdgeInsets` | `left` / `top` / `right` / `bottom`；`horizontal()` = 左右之和，`vertical()` = 上下之和（`types.h`） |
 
@@ -89,7 +89,7 @@ struct Constraints {
 };
 ```
 
-`operator==` 逐字段比较（含 `loose_*`），用作布局缓存键。`min ≤ max` 逐轴成立是布局求解的前提不变量。
+`operator==` 逐字段比较（含 `loose_*`），用作布局缓存键。`min ≤ max` 逐轴成立是布局求解的前提不变量；畸形区间（`min > max`，可由反序列化 / 派生构造产生）在 `constrain()` 中按该轴有效上界抬到 `min` 降级处理（结果稳定为 `min`），不走 `std::clamp` 的前置条件违例路径。
 
 `loose_width` / `loose_height` 是上限的**供给性质**标注，由 `FlexLayouter` 在给孩子施加约束时写入（语义与 Flutter 对照见 [`03-layout-render.md`](03-layout-render.md) §2.3）：`true` 轴的 `max` 只表示「还能给你这么多」，因此「展开自身占满父级」的修饰（`Modifier::align`）必须跳过该轴，否则会吞掉同轴兄弟的空间；纯几何 clamp（`constrain`）与 `fill_max_*` 不看该标记。
 
@@ -214,7 +214,7 @@ auto widget = restored.value();
 
 ### 5.2 Logger
 
-`Logger`（`core/log.h`）是单例，默认级别 `Info`，默认输出到 stderr，内部状态无锁（单线程 UI 假设）。
+`Logger`（`core/log.h`）是单例，默认级别 `Info`，默认输出到 stderr。日志输出（`log` / `raw`）可从多线程并发调用：时间戳经平台线程安全变体（`localtime_s` / `localtime_r`）换算，行内以 threadId 区分来源；配置面（`set_level` / `set_sink` / `set_enabled` / `set_raw_sink`）仅限启动期（首次并发日志前）调用，与并发日志同时调用为数据竞争，外部 sink 回调的线程安全由调用方保证。
 
 | 方法 | 说明 |
 |:---|:---|
@@ -296,6 +296,10 @@ auto widget = restored.value();
 | `accessibility.h` | 无障碍基础（语义树 / 事件 / 设置；详见 §7.2） |
 | `unicode_width.h` | Unicode 码点占位格数判定（详见 §7.3） |
 | `todo.h`（根级） | `au::TODO` 占位回调 |
+
+`EventStream<T>`（`event_stream.h`）的 `emit()` 在派发前快照订阅 id，逐项取当前回调副本调用：回调内退订自身或他人不会使迭代器失效，尚未轮到的订阅被退订则本轮跳过，回调内新增的订阅留到下一次 `emit` 生效。
+
+`UtfOffsetMap`（`a11y_text.h`）的 `advance_utf8()` 起点一律向下夹紧到所属码点起点（含 `count == 0`），越过串尾返回文本字节长度；映射只保存文本视图，调用方须保证文本在其生命周期内存活不变。`expand_to_unit(Word)` 采用零分配双指针扫描，不构造临时 `UtfOffsetMap`。
 
 ### 7.1 au::TODO
 

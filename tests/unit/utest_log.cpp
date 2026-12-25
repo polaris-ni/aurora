@@ -56,7 +56,8 @@ AURORA_TEST_CASE(log_level_label_covers_all_levels) {
 }
 
 AURORA_TEST_CASE(log_timestamp_has_fixed_shape) {
-    // log_timestamp() 固定输出 YYYY-MM-DD HH:MM:SS（本地时间）。
+    // log_timestamp() 固定输出 YYYY-MM-DD HH:MM:SS（本地时间）；返回堆分配字符串，不标 noexcept。
+    static_assert(!noexcept(aurora::log_timestamp()));
     const auto ts = log_timestamp();
     AURORA_TEST_REQUIRE_THAT(ts, m::size_is(19));
     AURORA_TEST_CHECK_EQ(ts[4], '-');

@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/utf8.h"
+
 namespace aurora::a11y {
 
 /// @brief 文本单位（UIA `TextUnit` / AT-SPI2 文本边界的共享语义）。
@@ -23,16 +25,8 @@ namespace detail {
 /// @param c 序列首字节。
 /// @return 该字节起始序列的预期长度 1~4；无法识别的首字节按 1。
 [[nodiscard]] inline auto seq_len(unsigned char c) -> std::size_t {
-    if ((c & 0xE0U) == 0xC0U) {
-        return 2;
-    }
-    if ((c & 0xF0U) == 0xE0U) {
-        return 3;
-    }
-    if ((c & 0xF8U) == 0xF0U) {
-        return 4;
-    }
-    return 1;
+    // 复用 core/utf8.h 的权威首字节分类，避免同层两份分支表漂移。
+    return static_cast<std::size_t>(aurora::utf8_cp_len(c));
 }
 
 /// @brief 解码 `text[i]` 起的单个码点（非法序列按单字节返回，永不越界）。
@@ -80,6 +74,8 @@ namespace detail {
 /// 一律**向下夹紧到码点起点**（高代理处），绝不产生指向码点中部的偏移。
 /// @note Thread: main-thread only
 /// @note Side-effects: pure
+/// @warning 本表只保存传入文本的视图（`std::string_view`），不持有副本；调用方必须保证该文本在
+///          映射使用期间存活且内容不变，文本变更后须重新 `build()`。
 class UtfOffsetMap {
   public:
     /// @brief 默认构造：空映射（长度为 0 的文本）。
@@ -146,22 +142,34 @@ class UtfOffsetMap {
     }
 
     /// @brief 从 `utf8_index` 起按码点前进/后退 `count` 个（夹紧到 [0, size]）。
-    /// @param utf8_index 起始 UTF-8 字节下标（先夹紧到码点起点）。
-    /// @param count 正数前进、负数后退的码点个数。
+    /// @param utf8_index 起始 UTF-8 字节下标（先向下夹紧到所属码点起点）。
+    /// @param count 正数前进、负数后退的码点个数；0 返回夹紧后的码点起点。
     /// @return 目标码点的 UTF-8 字节偏移；越过串尾返回文本字节长度，越过串头返回 0。
     [[nodiscard]] auto advance_utf8(std::size_t utf8_index, int count) const -> std::size_t {
-        if (count == 0 || starts_.empty()) {
-            return utf8_index;
+        if (starts_.empty() || text_.empty()) {
+            return 0;
         }
-        std::size_t idx = 0;
-        const auto it = std::ranges::lower_bound(starts_, utf8_index);
-        idx = static_cast<std::size_t>(it - starts_.begin());
-        if (count > 0) {
-            idx += static_cast<std::size_t>(count);
-            if (idx >= starts_.size()) {
+        if (utf8_index >= text_.size()) {
+            if (count >= 0) {
                 return text_.size();
             }
+            // 文末 = 哨兵索引，回退 count 个码点。
+            const auto end_idx = starts_.size() - 1;
+            const auto back = static_cast<std::size_t>(-count);
+            return (end_idx <= back) ? 0 : starts_.at(end_idx - back);
+        }
+        // upper_bound 取第一个起点 > 目标者的前一位 ⇒ 目标所属码点的起点（代码点中部也夹紧）。
+        const auto it = std::ranges::upper_bound(starts_, utf8_index);
+        const auto idx = static_cast<std::size_t>(it - starts_.begin()) - 1;
+        if (count == 0) {
             return starts_.at(idx);
+        }
+        if (count > 0) {
+            const auto target = idx + static_cast<std::size_t>(count);
+            if (target >= starts_.size()) {
+                return text_.size();
+            }
+            return starts_.at(target);
         }
         const auto back = static_cast<std::size_t>(-count);
         if (idx <= back) {
@@ -306,21 +314,28 @@ class UtfOffsetMap {
             return {start, end};
         }
         case TextUnit::Word: {
-            // 先夹紧到码点起点，再向两侧扫同类字符。
-            const UtfOffsetMap map{text};
-            const std::size_t at = map.advance_utf8(index, 0);
+            // 起点向下夹紧到码点起点，再以双指针向两侧扫同类字符（零分配，不建 UtfOffsetMap）。
+            std::size_t at = index;
+            while (at > 0 && at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0U) == 0x80U) {
+                --at;
+            }
             std::size_t start = at;
             while (start > 0) {
-                const std::size_t prev = map.advance_utf8(start, -1);
+                std::size_t prev = start - 1;
+                while (prev > 0 && (static_cast<unsigned char>(text[prev]) & 0xC0U) == 0x80U) {
+                    --prev;
+                }
                 if (!is_word_char(detail::decode_cp(text, prev).first)) {
                     break;
                 }
                 start = prev;
             }
             std::size_t end = at;
-            while (end < text.size() && is_word_char(detail::decode_cp(text, end).first)) {
-                const auto [cp_unused, len] = detail::decode_cp(text, end);
-                (void)cp_unused;
+            while (end < text.size()) {
+                const auto [cp, len] = detail::decode_cp(text, end);
+                if (!is_word_char(cp)) {
+                    break;
+                }
                 end += (len == 0) ? 1 : len;
             }
             return {start, end};

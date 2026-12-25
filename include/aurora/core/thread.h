@@ -1,7 +1,9 @@
 #pragma once
 
-#include <cassert>
 #include <thread>
+#include <utility>
+
+#include "aurora/core/aurora_assert.h"
 
 namespace aurora {
 
@@ -43,8 +45,8 @@ class MainThreadOnly {
   private:
     auto assert_owner() const -> void {
         if constexpr (Check) {
-            assert(std::this_thread::get_id() == owner_ &&
-                   "MainThreadOnly: accessed from a thread other than the owning (main) thread");
+            AURORA_ASSERT(std::this_thread::get_id() == owner_,
+                          "MainThreadOnly: accessed from a thread other than the owning (main) thread");
         }
     }
 

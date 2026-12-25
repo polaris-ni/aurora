@@ -12,10 +12,12 @@ void Diagnostics::record(Diagnostic &&diagnostic, bool is_degraded) {
         diagnostic.severity = is_degraded ? ErrorSeverity::Error : ErrorSeverity::Warning;
     }
 
-    const std::string line = diagnostic.to_json();
     const bool severe = diagnostic.severity == ErrorSeverity::Error || diagnostic.severity == ErrorSeverity::Fatal;
     const LogLevel level = severe ? LogLevel::Error : LogLevel::Warn;
-    Logger::instance().log(AURORA_FILE_NAME, __LINE__, level, "diagnostics", line);
+    Logger &logger = Logger::instance();
+    if (logger.is_enabled() && level >= logger.level()) {
+        logger.log(AURORA_FILE_NAME, __LINE__, level, "diagnostics", diagnostic.to_json());
+    }
 
     Diagnostics &self = instance();
     self.log_.push_back(std::move(diagnostic));

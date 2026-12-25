@@ -119,4 +119,62 @@ AURORA_TEST_CASE(independent_streams_and_empty_emit) {
     AURORA_TEST_CHECK_NO_THROW(empty.emit(1));
 }
 
+AURORA_TEST_CASE(callback_can_unsubscribe_self_during_emit) {
+    aurora::EventStream<int> stream;
+    int self_calls = 0;
+    int other_calls = 0;
+    aurora::EventStream<int>::Subscription self;
+    const auto other = stream.subscribe([&other_calls](const int &) -> void { ++other_calls; });
+    self = stream.subscribe([&self, &self_calls](const int &) -> void {
+        ++self_calls;
+        self.reset();  // 回调内退订自身：不得使 emit 迭代器失效或析构正在执行的函数对象
+    });
+    stream.emit(1);
+    AURORA_TEST_CHECK_EQ(self_calls, 1);
+    AURORA_TEST_CHECK_EQ(other_calls, 1);
+    AURORA_TEST_CHECK_FALSE(static_cast<bool>(self));
+    stream.emit(2);
+    AURORA_TEST_CHECK_EQ(self_calls, 1);  // 已退订：后续发射不再回调
+    AURORA_TEST_CHECK_EQ(other_calls, 2);
+    AURORA_TEST_CHECK(static_cast<bool>(other));
+}
+
+AURORA_TEST_CASE(callback_can_unsubscribe_other_during_emit) {
+    aurora::EventStream<int> stream;
+    int first_calls = 0;
+    int second_calls = 0;
+    aurora::EventStream<int>::Subscription second;
+    const auto first = stream.subscribe([&](const int &) -> void {
+        ++first_calls;
+        second.reset();  // 退订尚未轮到的订阅者：本轮即跳过
+    });
+    second = stream.subscribe([&second_calls](const int &) -> void { ++second_calls; });
+    stream.emit(1);
+    AURORA_TEST_CHECK_EQ(first_calls, 1);
+    AURORA_TEST_CHECK_EQ(second_calls, 0);
+    stream.emit(2);
+    AURORA_TEST_CHECK_EQ(first_calls, 2);
+    AURORA_TEST_CHECK_EQ(second_calls, 0);
+    AURORA_TEST_CHECK(static_cast<bool>(first));
+    AURORA_TEST_CHECK_FALSE(static_cast<bool>(second));
+}
+
+AURORA_TEST_CASE(subscribe_during_emit_takes_effect_next_emit) {
+    aurora::EventStream<int> stream;
+    int late_calls = 0;
+    aurora::EventStream<int>::Subscription late;
+    const auto trigger = stream.subscribe([&](const int &v) -> void {
+        if (!late) {
+            late = stream.subscribe([&late_calls](const int &) -> void { ++late_calls; });
+            (void)v;
+        }
+    });
+    stream.emit(1);
+    AURORA_TEST_CHECK_EQ(late_calls, 0);  // 派发快照之外的订阅本轮不生效
+    stream.emit(2);
+    AURORA_TEST_CHECK_EQ(late_calls, 1);
+    AURORA_TEST_CHECK(static_cast<bool>(trigger));
+    AURORA_TEST_CHECK(static_cast<bool>(late));
+}
+
 }  // namespace aurora::test_cases::utest_event_stream

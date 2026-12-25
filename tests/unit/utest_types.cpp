@@ -40,7 +40,7 @@ AURORA_TEST_CASE(size_arithmetic_and_scaling) {
     AURORA_TEST_CHECK_NEAR(diff.width, 9.0F, 1e-6F);
 }
 
-// Size::infinity() 双轴无限；is_finite 按「任一轴为 inf 即非有限」判定。
+// Size::infinity() 双轴无限；is_finite 按「任一轴非有限（NaN/±inf）即非有限」判定。
 AURORA_TEST_CASE(size_infinity_and_finiteness) {
     constexpr auto unbounded = aurora::Size::infinity();
     static_assert(!unbounded.is_finite());
@@ -51,6 +51,12 @@ AURORA_TEST_CASE(size_infinity_and_finiteness) {
     // 仅一轴无限（如 wrap_content 的宽度约束）同样判为非有限。
     constexpr aurora::Size half_infinite{.width = 3.0F, .height = std::numeric_limits<float>::infinity()};
     AURORA_TEST_CHECK_FALSE(half_infinite.is_finite());
+    // -inf 与 NaN 也不属于有限值（旧判定只排 +inf，会误报为有限）。
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float neg_inf = -std::numeric_limits<float>::infinity();
+    AURORA_TEST_CHECK_FALSE(aurora::Size{.width = 3.0F, .height = neg_inf}.is_finite());
+    AURORA_TEST_CHECK_FALSE(aurora::Size{.width = nan, .height = 4.0F}.is_finite());
+    AURORA_TEST_CHECK_FALSE(aurora::Size{.width = 4.0F, .height = nan}.is_finite());
 }
 
 // Rect 的 right/bottom 推导与 contains 命中判定（边界含端点）。
@@ -118,6 +124,18 @@ AURORA_TEST_CASE(constraints_clamp_into_min_max) {
     AURORA_TEST_CHECK_NEAR(mixed.height, 100.0F, 1e-6F);  // 超上界被夹
     const auto low = bounded.constrain(aurora::Size{.width = 1.0F, .height = 1.0F});
     AURORA_TEST_CHECK_NEAR(low.width, 10.0F, 1e-6F);  // 低于下界被托
+}
+
+// Constraints::constrain 对畸形区间（min > max）不触发 std::clamp UB：该轴降级夹到 min。
+AURORA_TEST_CASE(constraints_constrain_degenerate_min_gt_max_is_defined) {
+    constexpr aurora::Constraints inverted{.min = aurora::Size{.width = 10.0F, .height = 20.0F},
+                                           .max = aurora::Size{.width = 1.0F, .height = 2.0F}};
+    const auto below = inverted.constrain(aurora::Size{.width = 0.0F, .height = 0.0F});
+    AURORA_TEST_CHECK_NEAR(below.width, 10.0F, 1e-6F);
+    AURORA_TEST_CHECK_NEAR(below.height, 20.0F, 1e-6F);
+    const auto above = inverted.constrain(aurora::Size{.width = 100.0F, .height = 200.0F});
+    AURORA_TEST_CHECK_NEAR(above.width, 10.0F, 1e-6F);
+    AURORA_TEST_CHECK_NEAR(above.height, 20.0F, 1e-6F);
 }
 
 // Constraints 相等比较为逐字段（布局缓存键契约）。

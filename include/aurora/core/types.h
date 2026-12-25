@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -64,9 +65,9 @@ struct Size {
         return Size{.width = width - o.width, .height = height - o.height};
     }
     /// @brief 两轴是否均为有限值。
-    /// @return width 与 height 都不等于 +inf 时为 true。
+    /// @return width 与 height 均非 NaN、非 ±inf 时为 true。
     [[nodiscard]] constexpr auto is_finite() const noexcept -> bool {
-        return width != std::numeric_limits<float>::infinity() && height != std::numeric_limits<float>::infinity();
+        return std::isfinite(width) && std::isfinite(height);
     }
 };
 
@@ -195,13 +196,24 @@ struct Constraints {
     bool loose_height = false;  ///< 高度供给性质，含义同 loose_width
 
     /// @brief 将给定尺寸夹入 [min, max] 区间。
+    ///
+    /// 逐轴 clamp；若畸形区间出现 `min > max`（反序列化 / 派生构造可能产生），该轴有效上界抬到
+    /// `min`（结果稳定为 `min`），避免 `std::clamp` 要求 `lo <= hi` 的前置条件违例（UB）。
     /// @param s 待夹取的尺寸。
     /// @return 两轴分别 clamp 后的新尺寸。
     [[nodiscard]] auto constrain(const Size &s) const noexcept -> Size {
-        Size r;
-        r.width = std::clamp(s.width, min.width, max.width);
-        r.height = std::clamp(s.height, min.height, max.height);
-        return r;
+        const auto clamp_axis = [](float v, float lo, float hi) noexcept -> float {
+            const float upper = (hi < lo) ? lo : hi;
+            if (v < lo) {
+                return lo;
+            }
+            if (v > upper) {
+                return upper;
+            }
+            return v;
+        };
+        return Size{.width = clamp_axis(s.width, min.width, max.width),
+                    .height = clamp_axis(s.height, min.height, max.height)};
     }
 
     /// @brief 约束相等比较（布局缓存键，逐字段比较；供给性质改变展开类修饰的取值，故同属缓存键）。
