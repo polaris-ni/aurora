@@ -1,10 +1,9 @@
-#include "aurora/window/surface.h"
-
 #include <algorithm>
 #include <chrono>
 #include <thread>
 
 #include "aurora/render/png.h"
+#include "aurora/window/surface.h"
 
 namespace aurora {
 

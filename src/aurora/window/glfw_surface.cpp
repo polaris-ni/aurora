@@ -55,6 +55,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 #include "aurora/core/log.h"
@@ -864,7 +865,7 @@ GlfwSurface::~GlfwSurface() = default;
 
 auto GlfwSurface::is_available() const -> bool { return pimpl_ != nullptr && pimpl_->window != nullptr; }
 
-auto GlfwSurface::set_event_handler(const EventHandler &h) -> void { pimpl_->handler = h; }
+auto GlfwSurface::set_event_handler(EventHandler h) -> void { pimpl_->handler = std::move(h); }
 auto GlfwSurface::set_window_state_handler(WindowStateHandler h) -> void {
     pimpl_->window_state_handler = std::move(h);
 }

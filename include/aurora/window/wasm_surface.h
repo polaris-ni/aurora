@@ -137,7 +137,7 @@ class WasmSurface : public Surface {
 
     /// @brief 注册事件处理器：后端把原生事件翻译为 aurora::Event 后经此回调上抛。
     /// @param h 事件接收器；document/window 级分发器路由到本窗口后同步调用。
-    auto set_event_handler(const EventHandler &h) -> void override;
+    auto set_event_handler(EventHandler h) -> void override;
 
     /// @brief 内部拖放桥回投系统拖放事件（经本 Surface 的宿主处理器派发）。
     /// @param e 已折算好的事件；桥在 `system_drag::ingress::dispatch` 的槽里调用本入口。

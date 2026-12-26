@@ -66,35 +66,35 @@ class Win32Host {
 
     /// @brief 注册事件处理器：WndProc 翻译后的 aurora Event 经此上抛。
     /// @param h 事件接收器；为空时仅做窗口状态维护、不上抛事件。
-    auto set_event_handler(EventHandler h) const -> void;
+    auto set_event_handler(EventHandler h) -> void;
     /// @brief 注册可见性状态上报句柄。
     /// @param h 状态回调；由 ShowWindow/焦点/遮挡探测触发。
-    auto set_window_state_handler(WindowStateHandler h) const -> void;
+    auto set_window_state_handler(WindowStateHandler h) -> void;
     /// @brief 注册窗口几何态上报句柄。
     /// @param h 几何态回调；由 SIZE/MOVE/最小化等消息翻译产生。
-    auto set_window_mode_handler(WindowModeHandler h) const -> void;
+    auto set_window_mode_handler(WindowModeHandler h) -> void;
     /// @brief 注册同步重渲染请求句柄：WM_SIZE/WM_PAINT 内调用以消除白闪窗口期。
     /// @param h 请求回调；为空时仅 invalidate，不主动重呈现。
-    auto set_present_request(PresentRequest h) const -> void;
+    auto set_present_request(PresentRequest h) -> void;
 
     /// @brief 运行时更新窗口标题（SetWindowText + UTF-8→ACP，支持非 ASCII 字符）。
     /// @param title 新标题（UTF-8）。
-    auto set_title(const std::string &title) const -> void;
+    auto set_title(const std::string &title) -> void;
 
     // ---- 自绘装饰（CSD：`WindowStyleOptions::decoration` 的真实语义）----
 
     /// @brief 运行期更新自绘标题栏样式（转发给宿主；下一帧重绘装饰带）。
     /// @param style 新标题栏样式（栏高/配色/按钮语言/显隐开关）。
-    auto set_title_bar_style(const TitleBarStyle &style) const -> void;
+    auto set_title_bar_style(const TitleBarStyle &style) -> void;
     /// @brief 运行期更新自绘窗框样式（投影厚度/基色/模糊）。
     ///
     /// 投影厚度即缩放热区带宽：变化后热区判定同步更新。Win32 客户区恒为整窗
     /// （无外延 margin 带），故不涉及表面尺寸口径变化，只重算热区。
     /// @param style 新窗框样式；探测不到 DWM 合成能力时投影厚度自行降为 0。
-    auto set_window_frame_style(const WindowFrameStyle &style) const -> void;
+    auto set_window_frame_style(const WindowFrameStyle &style) -> void;
     /// @brief 运行期更新标题栏图标（nullptr = 留白，几何位保留）。
     /// @param icon 图标像素（共享指针，避免深拷贝像素缓冲）。
-    auto set_title_bar_icon(const std::shared_ptr<Image> &icon) const -> void;
+    auto set_title_bar_icon(const std::shared_ptr<Image> &icon) -> void;
     /// @brief 自绘装饰为应用内容预留的安全区（逻辑 dp）。
     ///
     /// 只报标题栏带高度（`top = 栏高`，其余 0；口径与 X11 逐值一致）；Auto/ServerSide
@@ -169,10 +169,10 @@ class Win32Host {
     /// @brief 设置 owner 窗口（HWND，以 `void*` 传入；nullptr = 解除从属）。
     /// 走 `GWLP_HWNDPARENT`：子窗恒浮于 owner 之上、随 owner 最小化，且不产生独立任务栏条目。
     /// @param owner_hwnd owner 窗口原生句柄（HWND 的 void* 形态）；nullptr 解除从属关系。
-    auto set_owner(void *owner_hwnd) const -> void;
+    auto set_owner(void *owner_hwnd) -> void;
     /// @brief 启用/禁用窗口输入（`EnableWindow`）——模态窗口屏蔽其 owner 时使用。
     /// @param on true 启用输入，false 禁用（置灰）。
-    auto set_enabled(bool on) const -> void;
+    auto set_enabled(bool on) -> void;
 
     // ---- z 序、显示器与 DPI（多窗口）----
 
@@ -189,10 +189,10 @@ class Win32Host {
     [[nodiscard]] auto position() const -> Point;
     /// @brief 程序化移动窗口（`SetWindowPos`，物理像素）。
     /// @param p 目标左上角位置（物理像素）。
-    auto set_position(Point p) const -> void;
+    auto set_position(Point p) -> void;
     /// @brief 程序化设置窗口尺寸（**逻辑 dp**，语义为请求的**客户区**尺寸；`Surface::set_size` 同口径）。
     /// @param s 目标客户区尺寸（逻辑 dp；外框由本类按装饰 / 菜单 / CSD 补偿自行算出）。
-    auto set_size(Size s) const -> void;
+    auto set_size(Size s) -> void;
     /// @brief 运行期显隐：`ShowWindow(hwnd, on ? SW_SHOWNA : SW_HIDE)`。
     ///
     /// 显示档取 `SW_SHOWNA`（显示但不激活），与建窗期 `WindowVisibility::NoActivate` 同口径——
@@ -200,23 +200,23 @@ class Win32Host {
     /// 同值重复调用幂等（不发第二次 OS 调用）；状态上报经 `update_window_state` 走
     /// 「不在屏 ⇒ Hidden」的推导，故隐藏期间即使 OS 送来失焦消息也不会报成 `Occluded`。
     /// @param on true 显示、false 隐藏。
-    auto set_visible(bool on) const -> void;
+    auto set_visible(bool on) -> void;
     /// @brief 当前是否在用户视野内（`IsWindowVisible` 实值回读，非应用意图缓存）。
     /// @return 在屏上为 true；句柄失效时按不可见处理返回 false。
     [[nodiscard]] auto is_visible() const -> bool;
     /// @brief 运行期置顶：`SetWindowPos(HWND_TOPMOST / HWND_NOTOPMOST, ..., SWP_NOMOVE |
     /// SWP_NOSIZE | SWP_NOACTIVATE)`——切换不产生移动、尺寸变化或激活。同值幂等。
     /// @param on true 置顶、false 取消置顶。
-    auto set_always_on_top(bool on) const -> void;
+    auto set_always_on_top(bool on) -> void;
     /// @brief 当前是否置顶（`GWL_EXSTYLE & WS_EX_TOPMOST` 实值回读）。
     /// @return 置顶为 true。
     [[nodiscard]] auto is_always_on_top() const -> bool;
     /// @brief 注册 DPI 缩放变化回调：`WM_DPICHANGED` 处理后上报新的 `scale_factor`。
     /// @param h 缩放变化处理器，参数为新的缩放因子。
-    auto set_scale_change_handler(std::function<void(float)> h) const -> void;
+    auto set_scale_change_handler(std::function<void(float)> h) -> void;
     /// @brief 注册 OS 明暗偏好变化回调：`WM_SETTINGCHANGE` 探测到系统深浅色切换后上报新档位。
     /// @param h 档位处理器，参数为新的 OS 档位（`Unspecified` = 探测不到偏好）。
-    auto set_os_color_scheme_handler(Surface::OsColorSchemeHandler h) const -> void;
+    auto set_os_color_scheme_handler(Surface::OsColorSchemeHandler h) -> void;
 
     // ---- 无障碍桥 ----
 
@@ -230,7 +230,7 @@ class Win32Host {
 
     /// @brief 注入语义树根（每帧调用；桥尚未构造时由宿主记下，构造后补喂）。
     /// @param root 当前窗口语义树根 Widget；nullptr 表示清除。
-    auto set_accessibility_root(Widget *root) const -> void;
+    auto set_accessibility_root(Widget *root) -> void;
 
     /// @brief 覆盖 `WM_GETOBJECT` 处理（宿主可抢先接管；默认空 → 走内置 UIA 桥）。
     ///
@@ -238,8 +238,7 @@ class Win32Host {
     /// 宿主侧（`.cpp`）在调用前 `static_cast` 回原生类型。hook 注册即生效，本设置器无返回值。
     /// @param h WM_GETOBJECT 覆盖钩子：入参为指针宽度整数的 `WPARAM`/`LPARAM`，返回 optional `LRESULT`；
     /// 返回 `std::nullopt` 表示「未处理，交内置桥 / DefWindowProc」。
-    auto set_accessibility_hook(std::function<std::optional<std::intptr_t>(std::uintptr_t, std::intptr_t)> h) const
-        -> void;
+    auto set_accessibility_hook(std::function<std::optional<std::intptr_t>(std::uintptr_t, std::intptr_t)> h) -> void;
 
     // ---- 输入法桥（IMM32 组合输入）----
 
@@ -249,7 +248,7 @@ class Win32Host {
     /// `D3D11Surface`(GPU) 共用本宿主，宿主在 `WM_IME_STARTCOMPOSITION`/`WM_IME_COMPOSITION`
     /// 时调用它取当前焦点控件的插入点，再 `× scale` + `ClientToScreen` 喂 `ImmSetCandidateWindow`。
     /// @param provider 候选窗定位查询（返回逻辑坐标零宽竖盒）；默认空 → 系统默认位置。
-    auto set_composition_caret_provider(std::function<Rect()> provider) const -> void;
+    auto set_composition_caret_provider(std::function<Rect()> provider) -> void;
 
     /// @brief 是否处于 IME 组合中（真机验收探针 / 自检观测器用）。
     /// @return 组合输入进行中时 true。

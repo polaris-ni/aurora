@@ -182,7 +182,7 @@ class X11Surface final : public Surface {
 
     /// @brief 事件处理器：Xlib 事件翻译为 aurora `Event` 后上抛，由 Application 统一派发。
     /// @param h 事件回调，接收翻译后的归一化事件。
-    auto set_event_handler(const EventHandler &h) -> void override;
+    auto set_event_handler(EventHandler h) -> void override;
     /// @brief 运行时更新窗口标题（XStoreName + _NET_WM_NAME，UTF-8）。
     /// @param title 新窗口标题（UTF-8）。
     auto set_title(const std::string &title) -> void override;

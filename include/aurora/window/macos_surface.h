@@ -2,8 +2,8 @@
 #include "aurora/core/platform.h"
 
 /// @brief macOS AppKit/CoreGraphics Surface（ARCHITECTURE.md §8.4）：仅在 defined(AURORA_PLATFORM_MACOS) 时提供。
-/// 其他平台降级为 HeadlessSurface。
 /// @file macos_surface.h
+/// 其他平台降级为 HeadlessSurface。
 
 #if defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
 
@@ -107,7 +107,7 @@ class MacOSSurface final : public Surface {
 
     /// @brief 事件处理器：AppKit 事件（含系统拖放四态）翻译为 aurora `Event` 后上抛。
     /// @param h 事件接收器；为空时事件仅更新内部状态、不上抛。
-    auto set_event_handler(const EventHandler &h) -> void override;
+    auto set_event_handler(EventHandler h) -> void override;
 
     /// @brief 运行时更新窗口标题。
     /// @param title UTF-8 标题。

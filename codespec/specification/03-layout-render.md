@@ -827,7 +827,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 |:---|:---|
 | `begin_frame(int width, int height) -> Result<bool>` | 纯虚；按设备像素宽高分配 / 重置一帧画布。实现者若在分配后立即以不透明底色铺满整块缓冲，可经内部通道跳过整缓冲清零（见 §8.1「帧基底契约」）；脏区补绘路径不经过本方法，仍用 `clear_rect` + 裁剪保留上帧基线 |
 | `painter() -> Painter&` / `present() -> Result<bool>` | 取当前帧绘制器 / 呈现当前帧（刷新到窗口或落盘） |
-| `set_event_handler(EventHandler)` | 后端只「采集原生事件并翻译为 `aurora::Event` 上抛」；事件派发集中到 `Application` 经 `EventDispatcher` + `FocusManager` |
+| `set_event_handler(EventHandler)` | 按值接收并移动入后端槽（与其余 handler 写入口同口径）；后端只「采集原生事件并翻译为 `aurora::Event` 上抛」；事件派发集中到 `Application` 经 `EventDispatcher` + `FocusManager` |
 | `scale_factor()` | 默认 `1.0`；`Win32Surface` / `D3D11Surface` 返回 `dpi/96`，启用 Per-Monitor DPI 感知，按物理像素创建窗口与帧缓冲，事件坐标除以 scale 还原为 dp |
 | `set_present_dirty(const std::vector<Rect>&)` | `Window::present_root` 在清脏前把本帧脏矩形（逻辑→设备坐标）交给后端；支持增量上屏的后端仅更新变化区，空向量表示全量上传 |
 | `set_title(const std::string&)` | 虚方法，默认空实现；`Win32Host` 经 `SetWindowTextA` + `utf8_to_acp` 生效，`Headless` / `Glfw` 忽略。`Window::set_title` 写 `title_` 后同步下发 |

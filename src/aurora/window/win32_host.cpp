@@ -982,19 +982,19 @@ auto Win32Host::Impl::handle_ime(UINT msg, WPARAM wp, LPARAM lp) const -> LRESUL
 
 auto Win32Host::accessibility_provider() const -> a11y::Provider * { return pimpl_->a11y.get(); }
 
-auto Win32Host::set_accessibility_hook(
-    std::function<std::optional<std::intptr_t>(std::uintptr_t, std::intptr_t)> h) const -> void {
+auto Win32Host::set_accessibility_hook(std::function<std::optional<std::intptr_t>(std::uintptr_t, std::intptr_t)> h)
+    -> void {
     pimpl_->a11y_hook = std::move(h);
 }
 
-auto Win32Host::set_accessibility_root(Widget *root) const -> void {
+auto Win32Host::set_accessibility_root(Widget *root) -> void {
     pimpl_->a11y_root = root;
     if (pimpl_->a11y != nullptr) {
         pimpl_->a11y->set_root(root);
     }
 }
 
-auto Win32Host::set_composition_caret_provider(std::function<Rect()> provider) const -> void {
+auto Win32Host::set_composition_caret_provider(std::function<Rect()> provider) -> void {
     pimpl_->composition_caret_provider = std::move(provider);
 }
 
@@ -1362,16 +1362,12 @@ Win32Host::Win32Host(int w, int h, const std::string &title, const WindowStyleOp
 
 Win32Host::~Win32Host() = default;
 
-auto Win32Host::set_event_handler(EventHandler h) const -> void { pimpl_->handler = std::move(h); }
-auto Win32Host::set_window_state_handler(WindowStateHandler h) const -> void {
-    pimpl_->window_state_handler = std::move(h);
-}
-auto Win32Host::set_window_mode_handler(WindowModeHandler h) const -> void {
-    pimpl_->window_mode_handler = std::move(h);
-}
-auto Win32Host::set_present_request(PresentRequest h) const -> void { pimpl_->present_request = std::move(h); }
+auto Win32Host::set_event_handler(EventHandler h) -> void { pimpl_->handler = std::move(h); }
+auto Win32Host::set_window_state_handler(WindowStateHandler h) -> void { pimpl_->window_state_handler = std::move(h); }
+auto Win32Host::set_window_mode_handler(WindowModeHandler h) -> void { pimpl_->window_mode_handler = std::move(h); }
+auto Win32Host::set_present_request(PresentRequest h) -> void { pimpl_->present_request = std::move(h); }
 
-auto Win32Host::set_title(const std::string &title) const -> void {
+auto Win32Host::set_title(const std::string &title) -> void {
     if (pimpl_->hwnd != nullptr) {
         SetWindowTextA(pimpl_->hwnd, utf8_to_acp(title).c_str());
     }
@@ -1380,7 +1376,7 @@ auto Win32Host::set_title(const std::string &title) const -> void {
 
 // ---- 自绘装饰（CSD）公共 API：全部委托给 pimpl_ ----
 
-auto Win32Host::set_title_bar_style(const TitleBarStyle &style) const -> void {
+auto Win32Host::set_title_bar_style(const TitleBarStyle &style) -> void {
     pimpl_->tb_style = style;
     // 标脏 → 下一帧重绘装饰带（经 Window 的同步重渲染通道；非自绘档无装饰可绘，
     // present_request 仍安全——surface 的 paint_decoration 对未激活档零开销直返）。
@@ -1389,7 +1385,7 @@ auto Win32Host::set_title_bar_style(const TitleBarStyle &style) const -> void {
     }
 }
 
-auto Win32Host::set_window_frame_style(const WindowFrameStyle &style) const -> void {
+auto Win32Host::set_window_frame_style(const WindowFrameStyle &style) -> void {
     pimpl_->frame_style = style;
     // 投影厚度 = 缩放热区带宽：样式变化只重算热区（Win32 无外延 margin 带，
     // 表面尺寸口径不随 margin 变化，故不触发整幅重排）。
@@ -1399,7 +1395,7 @@ auto Win32Host::set_window_frame_style(const WindowFrameStyle &style) const -> v
     }
 }
 
-auto Win32Host::set_title_bar_icon(const std::shared_ptr<Image> &icon) const -> void {
+auto Win32Host::set_title_bar_icon(const std::shared_ptr<Image> &icon) -> void {
     pimpl_->tb_icon = icon;
     if (pimpl_->present_request) {
         pimpl_->present_request();
@@ -1572,7 +1568,7 @@ auto Win32Host::request_wake() const -> void {
 
 // ---- 父子窗口与模态 ----
 
-auto Win32Host::set_owner(void *owner_hwnd) const -> void {
+auto Win32Host::set_owner(void *owner_hwnd) -> void {
     if (pimpl_->hwnd == nullptr) {
         return;
     }
@@ -1582,7 +1578,7 @@ auto Win32Host::set_owner(void *owner_hwnd) const -> void {
     SetWindowLongPtrA(pimpl_->hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner_hwnd));
 }
 
-auto Win32Host::set_enabled(bool on) const -> void {
+auto Win32Host::set_enabled(bool on) -> void {
     if (pimpl_->hwnd == nullptr) {
         return;
     }
@@ -1620,11 +1616,9 @@ auto Win32Host::display_id() const -> int {
     return static_cast<int>(reinterpret_cast<std::intptr_t>(hmon));
 }
 
-auto Win32Host::set_scale_change_handler(std::function<void(float)> h) const -> void {
-    pimpl_->scale_handler = std::move(h);
-}
+auto Win32Host::set_scale_change_handler(std::function<void(float)> h) -> void { pimpl_->scale_handler = std::move(h); }
 
-auto Win32Host::set_os_color_scheme_handler(Surface::OsColorSchemeHandler h) const -> void {
+auto Win32Host::set_os_color_scheme_handler(Surface::OsColorSchemeHandler h) -> void {
     pimpl_->os_scheme_handler = std::move(h);
 }
 
@@ -1641,7 +1635,7 @@ auto Win32Host::position() const -> Point {
     return Point{.x = static_cast<float>(r.left), .y = static_cast<float>(r.top)};
 }
 
-auto Win32Host::set_position(Point p) const -> void {
+auto Win32Host::set_position(Point p) -> void {
     if (pimpl_->hwnd == nullptr) {
         return;
     }
@@ -1649,7 +1643,7 @@ auto Win32Host::set_position(Point p) const -> void {
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-auto Win32Host::set_size(Size s) const -> void {
+auto Win32Host::set_size(Size s) -> void {
     if (pimpl_->hwnd == nullptr) {
         return;
     }
@@ -1666,7 +1660,7 @@ auto Win32Host::set_size(Size s) const -> void {
                  static_cast<int>(std::lround(win_size.height)), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-auto Win32Host::set_visible(bool on) const -> void {
+auto Win32Host::set_visible(bool on) -> void {
     if (pimpl_->hwnd == nullptr) {
         return;
     }
@@ -1684,7 +1678,7 @@ auto Win32Host::set_visible(bool on) const -> void {
 
 auto Win32Host::is_visible() const -> bool { return pimpl_->hwnd != nullptr && IsWindowVisible(pimpl_->hwnd) != FALSE; }
 
-auto Win32Host::set_always_on_top(bool on) const -> void {
+auto Win32Host::set_always_on_top(bool on) -> void {
     if (pimpl_->hwnd == nullptr) {
         return;
     }

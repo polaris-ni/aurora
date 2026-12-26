@@ -1300,7 +1300,7 @@ auto X11Surface::set_present_dirty(const std::vector<Rect> &device_rects) -> voi
     impl_->present_dirty = device_rects;
 }
 
-auto X11Surface::set_event_handler(const EventHandler &h) -> void { impl_->handler = h; }
+auto X11Surface::set_event_handler(EventHandler h) -> void { impl_->handler = std::move(h); }
 
 auto X11Surface::set_composition_caret_provider(std::function<Rect()> provider) -> void {
     impl_->composition_caret_provider = std::move(provider);

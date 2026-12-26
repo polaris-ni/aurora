@@ -619,7 +619,7 @@ class Window {
 
     /// @brief 设置 HUD 叠加层（分层 HUDA）。
     ///
-    /// 叠加层（典型为 `PerfOverlay`）独立于 widget 树渲染到离屏缓冲，仅按 `AURORA_HUD_REFRESH_MS`
+    /// 叠加层（典型为 `PerfOverlay`）独立于 widget 树渲染到离屏缓冲，仅按 `HUD_REFRESH_MS`
     /// 重绘自身，不再触发整树重绘；每帧在 tree paint 之后、present 之前合成到主缓冲。app 树仅在
     /// 其自身脏时重绘，叠加层的刷新开销被隔离在离屏缓冲内（~1–2ms）。传入 `nullptr` 关闭叠加层。
     ///
@@ -641,7 +641,7 @@ class Window {
     ///
     /// 该周期同时决定**空闲期的唤醒节奏**：整树无脏时帧循环只为此周期醒来一次，
     /// 见 `hud_refresh_due_ms()`。
-    static constexpr double AURORA_HUD_REFRESH_MS = 500.0;
+    static constexpr double HUD_REFRESH_MS = 500.0;
 
     /// @brief 叠加层是否已到期需重绘（无叠加层恒 false）。
     /// @return 到期需要离屏重绘时 true。
@@ -790,13 +790,12 @@ class Window {
     std::unique_ptr<Painter> hud_painter_;  ///< 叠加层离屏缓冲（逻辑窗口尺寸 × 窗口 scale）。
     float hud_scale_ = 0.0F;  ///< 离屏缓冲的 scale（与窗口不一致时重建）。
     bool hud_rendered_ = false;  ///< 离屏缓冲是否已渲染过（首帧/开关变更须重建）。
-    std::chrono::steady_clock::time_point
-        hud_last_refresh_;  ///< 上次 HUD 离屏重绘时刻（按 AURORA_HUD_REFRESH_MS 节流）。
+    std::chrono::steady_clock::time_point hud_last_refresh_;  ///< 上次 HUD 离屏重绘时刻（按 HUD_REFRESH_MS 节流）。
 
     /// @brief 距上次 HUD 离屏重绘的毫秒数（`hud_rendered_` 为 false 时该值无意义，勿单独使用）。
     [[nodiscard]] auto elapsed_since_hud_refresh_ms() const -> double;
 
-    /// @brief 重绘 HUD 离屏缓冲（仅按 AURORA_HUD_REFRESH_MS 调用，隔离叠加层刷新开销于树重绘之外）。
+    /// @brief 重绘 HUD 离屏缓冲（仅按 HUD_REFRESH_MS 调用，隔离叠加层刷新开销于树重绘之外）。
     /// 缓冲尺寸 = 逻辑窗口尺寸（scale 同窗口）；每帧 composite 前若已到期才调用。
     auto render_hud(const BuildContext &ctx) -> void;
 

@@ -96,7 +96,7 @@ class TuiSurface final : public Surface {
 
     /// @brief 注册事件处理器（基类默认空实现，本后端必须覆写以承接事件）。
     /// @param h 事件接收器。
-    auto set_event_handler(const EventHandler &h) -> void override;
+    auto set_event_handler(EventHandler h) -> void override;
 
     /// @brief 帧级命令汇：返回内部 `TuiRhi`（同时实现 `RhiFrameSink`）。
     /// @return 内部 sink 裸指针（所有权归本表面）。

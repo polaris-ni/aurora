@@ -268,8 +268,8 @@ class Surface {
     /// 所有真实后端 override 本方法；由 Application 经 EventDispatcher + FocusManager 统一派发。
     using EventHandler = std::function<void(Event &)>;
     /// @brief 注册事件处理器（默认空实现；所有真实后端覆写以承接翻译后的原生事件）。
-    /// @param h 事件接收器；后端事件循环在翻译出 aurora::Event 后同步回调。
-    virtual auto set_event_handler([[maybe_unused]] const EventHandler &h) -> void {}
+    /// @param h 事件接收器；按值接收并移动入后端槽，后端事件循环在翻译出 aurora::Event 后同步回调。
+    virtual auto set_event_handler([[maybe_unused]] EventHandler h) -> void {}
 
     /// @brief 窗口可见性状态上报句柄（最小化/被遮挡/前台激活，见 `WindowState`）。
     /// 与 widget `Event` 管道正交：窗口级可见性不进入 `Application::dispatch` 命中冒泡，

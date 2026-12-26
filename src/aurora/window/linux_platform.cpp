@@ -47,9 +47,8 @@ auto linux_os_color_scheme() -> ColorScheme {
         if (content.empty()) {
             continue;
         }
-        const bool prefer_dark =
-            content.find("gtk-application-prefer-dark-theme") != std::string::npos &&
-            content.find("true") != std::string::npos;
+        const bool prefer_dark = content.find("gtk-application-prefer-dark-theme") != std::string::npos &&
+                                 content.find("true") != std::string::npos;
         const bool dark_theme =
             content.find("gtk-theme") != std::string::npos && content.find("-dark") != std::string::npos;
         return (prefer_dark || dark_theme) ? ColorScheme::Dark : ColorScheme::Light;
@@ -68,8 +67,7 @@ auto linux_os_accessibility_settings() -> AccessibilitySettings {
         if (content.empty()) {
             continue;
         }
-        if (content.find("gtk-enable-animations") != std::string::npos &&
-            content.find("false") != std::string::npos) {
+        if (content.find("gtk-enable-animations") != std::string::npos && content.find("false") != std::string::npos) {
             settings.reduce_motion = true;
         }
         if (content.find("gtk-theme") != std::string::npos && content.find("HighContrast") != std::string::npos) {

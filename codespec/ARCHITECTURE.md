@@ -411,7 +411,7 @@ Aurora 内置轻量级运行时性能检测体系，提供帧级指标采集、�
 
 **分层 HUD 叠加层（推荐用法）**：`PerfOverlay` 既可作普通 `SingleChild` 包裹内容，也推荐作为**独立 HUD 叠加层**使用——经 `Application::set_overlay(...)` / `Window::set_overlay(...)` / `App::overlay(...)` 注入后，它**脱离 widget 树**，由 `Window::present_root` 在 tree paint 之后、present 之前合成到主缓冲：
 
-- 叠加层渲染到独立离屏 `Painter` 缓冲，仅按 `Window::AURORA_HUD_REFRESH_MS`（500ms）重绘自身（面板背景不透明，确保叠在保留自上一帧的主缓冲之上不产生重影）；
+- 叠加层渲染到独立离屏 `Painter` 缓冲，仅按 `Window::HUD_REFRESH_MS`（500ms）重绘自身（面板背景不透明，确保叠在保留自上一帧的主缓冲之上不产生重影）；
 - 每帧把缓存的 HUD 缓冲 `composite` 到主缓冲；app 树仅在**其自身脏**时重绘，叠加层刷新开销被隔离在离屏缓冲内，不再触发整树重绘；
 - 叠加层内容发生重绘的帧强制全量上屏（HUD 像素可能落在 app 脏区之外，避免滞后 1 帧）；
 - **空闲期不会深睡**：整树无脏但叠加层到期时，脏决策仍放行一帧——软件路径下只把新 HUD 合成到保留的主缓冲再全量上屏（不重排、不重绘树），且该帧仍记 idle（避免 HUD 用自己的刷新抬高它自己显示的帧率）；GPU 路径因软件缓冲只有底色而标全脏、退回完整重渲染。同时 `WindowHost::decide_wait` 把 `hud_refresh_due_ms()` 并入「非渲染唤醒」截止时间，否则空闲分支会睡到下一个定时器（无定时器即无限等待）。缺少这两处，脏决策会在 HUD 合成段之前直接 `return`，读数永久停在最后活跃帧上；

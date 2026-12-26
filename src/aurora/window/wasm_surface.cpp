@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "aurora/event/keycode.h"
@@ -33,16 +34,16 @@ auto wasm_drag_uninstall(std::intptr_t surface, const char *canvas_selector) -> 
 }  // namespace detail
 
 struct WasmSurface::Impl {
-    std::string canvas_id_;  ///< 裸 DOM id（getElementById 上屏用）。
-    std::string canvas_selector_;  ///< CSS 选择器形态（Emscripten 事件注册/querySelector 用）。
-    std::string title_;  ///< 本窗口标题缓存（页面标题由焦点窗口的这份代表）。
-    bool title_declared_ = false;  ///< 宿主是否声明过标题（决定易主时要不要重播 DOM）。
-    std::unique_ptr<WasmAriaBridge> aria_bridge_;  ///< ARIA 镜像桥（首帧根注入时构造；见 wasm_aria.h）
-    Painter painter_;
-    int w_ = 0;
-    int h_ = 0;
-    int frame_ = 0;
-    EventHandler event_handler_;
+    std::string canvas_id;  ///< 裸 DOM id（getElementById 上屏用）。
+    std::string canvas_selector;  ///< CSS 选择器形态（Emscripten 事件注册/querySelector 用）。
+    std::string title;  ///< 本窗口标题缓存（页面标题由焦点窗口的这份代表）。
+    bool title_declared = false;  ///< 宿主是否声明过标题（决定易主时要不要重播 DOM）。
+    std::unique_ptr<WasmAriaBridge> aria_bridge;  ///< ARIA 镜像桥（首帧根注入时构造；见 wasm_aria.h）
+    Painter painter;
+    int w = 0;
+    int h = 0;
+    int frame = 0;
+    EventHandler event_handler;
 
     // 多窗口事件路由支撑（document/window 级单一分发器）：全局仅注册一次回调，
     // 键盘按 focused_surface_ 路由、resize 按实例集合广播。Wasm 为单线程 JS 环境，
@@ -71,19 +72,19 @@ struct WasmSurface::Impl {
     /// @note 无焦点窗口、或它从未声明标题 ⇒ **不动** DOM：页面标题可能是宿主自己写的，
     ///       库无权清空；`set_title("")` 属显式声明，会如实写空串。
     static auto publish_focused_title() -> void {
-        if (focused_surface_ == nullptr || !focused_surface_->impl_->title_declared_) {
+        if (focused_surface_ == nullptr || !focused_surface_->impl_->title_declared) {
             return;
         }
         // EM_JS/EM_ASM 体是 JavaScript：clang-format 按 C++ 解析会拆坏 === / => / 实参括号，故整块不排版。
         // clang-format off
-        EM_ASM({ document.title = UTF8ToString($0); }, focused_surface_->impl_->title_.c_str());
+        EM_ASM({ document.title = UTF8ToString($0); }, focused_surface_->impl_->title.c_str());
         // clang-format on
     }
 
     // ---- Emscripten 事件回调 ----
     static EM_BOOL on_mouse(int type, const EmscriptenMouseEvent *e, void *user_data) {
         auto *self = static_cast<WasmSurface *>(user_data);
-        if (!self->impl_->event_handler_) {
+        if (!self->impl_->event_handler) {
             return EM_FALSE;
         }
         MouseEvent ev;
@@ -112,7 +113,7 @@ struct WasmSurface::Impl {
         if (ev.action == MouseAction::Press) {
             take_focus(self);
         }
-        self->impl_->event_handler_(ev);
+        self->impl_->event_handler(ev);
         return EM_TRUE;
     }
 
@@ -229,7 +230,7 @@ struct WasmSurface::Impl {
     // 给出该字符，控制键给出 "Enter"/"ArrowLeft" 等名字）时**另发** TextInputEvent 落字——
     // 缺这一步则 WASM 上任何文本框都打不进字符（旧实现只发 KeyEvent）。
     static EM_BOOL dispatch_key_to(WasmSurface *target, int type, const EmscriptenKeyboardEvent *e) {
-        if (target == nullptr || !target->impl_->event_handler_) {
+        if (target == nullptr || !target->impl_->event_handler) {
             return EM_FALSE;
         }
         KeyEvent ev;
@@ -247,13 +248,13 @@ struct WasmSurface::Impl {
         if (e->metaKey) {
             ev.modifiers = ev.modifiers | ModifierKey::Meta;
         }
-        target->impl_->event_handler_(ev);
+        target->impl_->event_handler(ev);
         if (type == EMSCRIPTEN_EVENT_KEYDOWN) {
             const char c = e->key[0];
             if (c != '\0' && e->key[1] == '\0' && static_cast<unsigned char>(c) >= 0x20 && c != 0x7F) {
                 TextInputEvent te;
                 te.text.assign(1, c);
-                target->impl_->event_handler_(te);
+                target->impl_->event_handler(te);
             }
         }
         return EM_TRUE;
@@ -268,10 +269,10 @@ struct WasmSurface::Impl {
     auto update_css_size() -> void {
         double css_w = 0.0;
         double css_h = 0.0;
-        emscripten_get_element_css_size(canvas_selector_.c_str(), &css_w, &css_h);
+        emscripten_get_element_css_size(canvas_selector.c_str(), &css_w, &css_h);
         if (css_w > 0 && css_h > 0) {
-            w_ = static_cast<int>(css_w);
-            h_ = static_cast<int>(css_h);
+            w = static_cast<int>(css_w);
+            h = static_cast<int>(css_h);
         }
     }
 
@@ -293,8 +294,8 @@ struct WasmSurface::Impl {
 
 WasmSurface::WasmSurface(int w, int h, const char *canvas_id) : impl_(std::make_unique<Impl>()) {
     Impl &d = *impl_;
-    d.w_ = w;
-    d.h_ = h;
+    d.w = w;
+    d.h = h;
     // 入参统一按 DOM id 理解（可带 '#' 前缀，两种写法等价）。派生两种形态分开使用：
     // `present()` 上屏走 getElementById（须裸 id），事件注册/尺寸查询走 Emscripten 的
     // querySelector（须 CSS 选择器）——同一字符串两用必坏一边（裸 id 不是合法选择器，
@@ -303,16 +304,16 @@ WasmSurface::WasmSurface(int w, int h, const char *canvas_id) : impl_(std::make_
     if (!id.empty() && id.front() == '#') {
         id.erase(0, 1);
     }
-    d.canvas_id_ = id;
-    d.canvas_selector_ = "#" + id;
+    d.canvas_id = id;
+    d.canvas_selector = "#" + id;
     // 鼠标事件按 canvas 元素注册（多窗口各 canvas 独立，天然可用）。
-    emscripten_set_mousedown_callback(d.canvas_selector_.c_str(), this, true, &Impl::on_mouse);
-    emscripten_set_mouseup_callback(d.canvas_selector_.c_str(), this, true, &Impl::on_mouse);
-    emscripten_set_mousemove_callback(d.canvas_selector_.c_str(), this, true, &Impl::on_mouse);
+    emscripten_set_mousedown_callback(d.canvas_selector.c_str(), this, true, &Impl::on_mouse);
+    emscripten_set_mouseup_callback(d.canvas_selector.c_str(), this, true, &Impl::on_mouse);
+    emscripten_set_mousemove_callback(d.canvas_selector.c_str(), this, true, &Impl::on_mouse);
     // HTML5 DnD 没有 Emscripten html5.h 回调（拖放事件族未纳入该头文件），由内部桥用
     // EM_JS 在同一 canvas 上挂原生监听器；按 canvas 选择器隔离，多窗口互不串台。
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    detail::wasm_drag_install(reinterpret_cast<std::intptr_t>(this), d.canvas_selector_.c_str());
+    detail::wasm_drag_install(reinterpret_cast<std::intptr_t>(this), d.canvas_selector.c_str());
     // 键盘 / resize 注册在 document / window 级：多窗口下必须「单一分发器 + 按焦点路由」，
     // 否则各 Surface 各自注册 document 级键盘回调会被后者覆盖，仅最后创建的窗口能收到。
     // 故全局仅注册一次，由全局回调按 focused_surface_ 路由键盘、按实例集合广播 resize。
@@ -336,13 +337,13 @@ WasmSurface::~WasmSurface() {
     Impl &d = *impl_;
     // 仅注销本 canvas 的鼠标回调；document/window 级全局分发器常驻（进程生命周期内
     // 有效，实例清空后遍历自然跳过，无副作用）。
-    emscripten_set_mousedown_callback(d.canvas_selector_.c_str(), nullptr, true, nullptr);
-    emscripten_set_mouseup_callback(d.canvas_selector_.c_str(), nullptr, true, nullptr);
-    emscripten_set_mousemove_callback(d.canvas_selector_.c_str(), nullptr, true, nullptr);
+    emscripten_set_mousedown_callback(d.canvas_selector.c_str(), nullptr, true, nullptr);
+    emscripten_set_mouseup_callback(d.canvas_selector.c_str(), nullptr, true, nullptr);
+    emscripten_set_mousemove_callback(d.canvas_selector.c_str(), nullptr, true, nullptr);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    detail::wasm_drag_uninstall(reinterpret_cast<std::intptr_t>(this), d.canvas_selector_.c_str());
+    detail::wasm_drag_uninstall(reinterpret_cast<std::intptr_t>(this), d.canvas_selector.c_str());
     // 桥先于实例表清算：析构内 deactivate 会注销广播表并移除本页镜像容器（防孤儿树）。
-    d.aria_bridge_.reset();
+    d.aria_bridge.reset();
     std::erase(Impl::instances_, this);
     if (Impl::focused_surface_ == this) {
         // 焦点窗口销毁：路由指针回落到任一存活实例（浏览器无「下一个激活窗口」概念，
@@ -354,23 +355,21 @@ WasmSurface::~WasmSurface() {
 }
 
 auto WasmSurface::begin_frame(int w, int h) -> Result<bool> {
-    impl_->painter_.begin(w, h);
-    impl_->w_ = w;
-    impl_->h_ = h;
+    impl_->painter.begin(w, h);
+    impl_->w = w;
+    impl_->h = h;
     return true;
 }
 
-auto WasmSurface::painter() -> Painter & {
-    return impl_->painter_;
-}
+auto WasmSurface::painter() -> Painter & { return impl_->painter; }
 
 auto WasmSurface::present() -> Result<bool> {
-    const int w = impl_->painter_.width();
-    const int h = impl_->painter_.height();
+    const int w = impl_->painter.width();
+    const int h = impl_->painter.height();
     if (w <= 0 || h <= 0) {
         return true;
     }
-    const std::uint8_t *src = impl_->painter_.data();
+    const std::uint8_t *src = impl_->painter.data();
     // 通过 EM_ASM 将 WASM 线性内存中的 RGBA 帧缓冲拷贝到 Canvas 2D：
     // 1. 获取 canvas 元素与 2D 上下文
     // 2. 创建 ImageData(w, h)
@@ -401,31 +400,23 @@ auto WasmSurface::present() -> Result<bool> {
             }
             ctx.putImageData(img, 0, 0);
         },
-        src, w, h, impl_->canvas_id_.c_str());
+        src, w, h, impl_->canvas_id.c_str());
     // clang-format on
-    ++impl_->frame_;
+    ++impl_->frame;
     return true;
 }
 
 auto WasmSurface::size() const -> Size {
-    return Size{.width = static_cast<float>(impl_->w_), .height = static_cast<float>(impl_->h_)};
+    return Size{.width = static_cast<float>(impl_->w), .height = static_cast<float>(impl_->h)};
 }
 
-auto WasmSurface::should_close() const -> bool {
-    return Impl::close_requested_;
-}
+auto WasmSurface::should_close() const -> bool { return Impl::close_requested_; }
 
-auto WasmSurface::cancel_close() -> void {
-    Impl::close_requested_ = false;
-}
+auto WasmSurface::cancel_close() -> void { Impl::close_requested_ = false; }
 
-auto WasmSurface::close() -> void {
-    Impl::close_requested_ = true;
-}
+auto WasmSurface::close() -> void { Impl::close_requested_ = true; }
 
-auto WasmSurface::focus_window() -> void {
-    Impl::take_focus(this);
-}
+auto WasmSurface::focus_window() -> void { Impl::take_focus(this); }
 
 auto WasmSurface::raise() -> void {
     // EM_JS/EM_ASM 体是 JavaScript：clang-format 按 C++ 解析会拆坏 === / => / 实参括号，故整块不排版。
@@ -438,59 +429,47 @@ auto WasmSurface::raise() -> void {
                 canvas.parentNode.appendChild(canvas);
             }
         },
-        impl_->canvas_id_.c_str());
+        impl_->canvas_id.c_str());
     // clang-format on
 }
 
 auto WasmSurface::focused_canvas_id() -> std::string {
-    return Impl::focused_surface_ != nullptr ? Impl::focused_surface_->impl_->canvas_id_ : std::string{};
+    return Impl::focused_surface_ != nullptr ? Impl::focused_surface_->impl_->canvas_id : std::string{};
 }
 
-auto WasmSurface::data() const -> const std::uint8_t * {
-    return impl_->painter_.data();
-}
+auto WasmSurface::data() const -> const std::uint8_t * { return impl_->painter.data(); }
 
-auto WasmSurface::frame_count() const -> int {
-    return impl_->frame_;
-}
+auto WasmSurface::frame_count() const -> int { return impl_->frame; }
 
-auto WasmSurface::clear_color() const -> Color {
-    return Color{245, 245, 247, 255};
-}
+auto WasmSurface::clear_color() const -> Color { return Color{245, 245, 247, 255}; }
 
-auto WasmSurface::set_event_handler(const EventHandler &h) -> void {
-    impl_->event_handler_ = h;
-}
+auto WasmSurface::set_event_handler(EventHandler h) -> void { impl_->event_handler = std::move(h); }
 
 auto WasmSurface::dispatch_wasm_drop(SystemDropEvent &e) -> void {
-    if (impl_->event_handler_) {
-        impl_->event_handler_(e);
+    if (impl_->event_handler) {
+        impl_->event_handler(e);
     }
 }
 
 auto WasmSurface::set_title(const std::string &title) -> void {
-    impl_->title_ = title;
-    impl_->title_declared_ = true;  // 「声明过」才是分水岭：空串也是宿主的显式要求
+    impl_->title = title;
+    impl_->title_declared = true;  // 「声明过」才是分水岭：空串也是宿主的显式要求
     if (Impl::focused_surface_ == this) {
         Impl::publish_focused_title();
     }
 }
 
-auto WasmSurface::title() const -> const std::string & {
-    return impl_->title_;
-}
+auto WasmSurface::title() const -> const std::string & { return impl_->title; }
 
 auto WasmSurface::wait_events(double /*timeout_ms*/) -> void {}
 
-auto WasmSurface::accessibility_provider() const -> a11y::Provider * {
-    return impl_->aria_bridge_.get();
-}
+auto WasmSurface::accessibility_provider() const -> a11y::Provider * { return impl_->aria_bridge.get(); }
 
 auto WasmSurface::set_accessibility_root(Widget *root) -> void {
-    if (impl_->aria_bridge_ == nullptr) {
-        impl_->aria_bridge_ = std::make_unique<WasmAriaBridge>("aurora-a11y-" + impl_->canvas_id_);
+    if (impl_->aria_bridge == nullptr) {
+        impl_->aria_bridge = std::make_unique<WasmAriaBridge>("aurora-a11y-" + impl_->canvas_id);
     }
-    impl_->aria_bridge_->set_root(root);
+    impl_->aria_bridge->set_root(root);
 }
 
 }  // namespace aurora

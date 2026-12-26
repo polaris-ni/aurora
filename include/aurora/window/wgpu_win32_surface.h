@@ -125,7 +125,7 @@ class WgpuWin32Surface final : public Surface {
     [[nodiscard]] auto waits_thread_queue() const -> bool override { return true; }
     /// @brief 事件处理器：Win32 消息翻译为 aurora `Event` 后上抛（转发共享宿主）。
     /// @param h 事件回调，接收翻译后的归一化事件。
-    auto set_event_handler(const EventHandler &h) -> void override { win_->set_event_handler(h); }
+    auto set_event_handler(EventHandler h) -> void override { win_->set_event_handler(std::move(h)); }
     /// @brief 注册窗口可见性状态上报句柄（最小化/被遮挡/前台激活；转发共享宿主）。
     /// @param h 可见性状态回调，参数为计算后的窗口可见态。
     auto set_window_state_handler(WindowStateHandler h) -> void override {

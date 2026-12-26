@@ -22,6 +22,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "aurora/app/detail/clipboard_backend.h"  // 富格式剪贴板后端单槽（变更回调经 fire_change 派发）
@@ -2080,7 +2081,7 @@ auto WaylandSurface::set_present_dirty(const std::vector<Rect> &device_rects) ->
     impl_->present_dirty = device_rects;
 }
 
-auto WaylandSurface::set_event_handler(const EventHandler &h) -> void { impl_->handler = h; }
+auto WaylandSurface::set_event_handler(EventHandler h) -> void { impl_->handler = std::move(h); }
 
 auto WaylandSurface::set_title(const std::string &title) -> void {
     Impl &d = *impl_;

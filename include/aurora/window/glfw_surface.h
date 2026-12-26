@@ -88,7 +88,7 @@ class GlfwSurface final : public Surface {
 
     /// @brief 事件处理器：GLFW 原生事件翻译为 aurora `Event` 后上抛（ARCHITECTURE.md §3.1），由 Application 统一派发。
     /// @param h 事件接收器；为空时回调仅更新窗口状态、不上抛事件。
-    auto set_event_handler(const EventHandler &h) -> void override;
+    auto set_event_handler(EventHandler h) -> void override;
     /// @brief 注册窗口可见性状态上报句柄（最小化/被遮挡/前台激活）。
     /// @param h 状态变化回调；平台无法探测时可能不触发。
     auto set_window_state_handler(WindowStateHandler h) -> void override;

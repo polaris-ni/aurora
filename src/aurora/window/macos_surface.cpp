@@ -1338,9 +1338,9 @@ auto MacOSSurface::pumps_thread_queue() const -> bool { return true; }
 
 auto MacOSSurface::waits_thread_queue() const -> bool { return true; }
 
-auto MacOSSurface::set_event_handler(const EventHandler &h) -> void {
+auto MacOSSurface::set_event_handler(EventHandler h) -> void {
     if (impl_ != nullptr) {
-        impl_->event_handler = h;
+        impl_->event_handler = std::move(h);
     }
 }
 

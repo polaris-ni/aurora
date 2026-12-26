@@ -133,7 +133,7 @@ class WgpuWaylandSurface final : public Surface {
     auto request_wake() -> void override { host_->request_wake(); }
     /// @brief 事件处理器（转发内嵌宿主；Wayland 事件翻译在其事件泵内完成）。
     /// @param h 事件回调，接收翻译后的归一化事件。
-    auto set_event_handler(const EventHandler &h) -> void override { host_->set_event_handler(h); }
+    auto set_event_handler(EventHandler h) -> void override { host_->set_event_handler(std::move(h)); }
     /// @brief 注册窗口可见性状态上报句柄（转发内嵌宿主）。
     /// @param h 可见性状态回调，参数为计算后的窗口可见态。
     auto set_window_state_handler(WindowStateHandler h) -> void override {

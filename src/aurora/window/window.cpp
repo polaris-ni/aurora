@@ -211,8 +211,8 @@ auto Window::present_root(Node &root) -> Result<bool> {
         inset_root_ready_ = true;
         app_root_changed = true;
     }
-    if (applied_inset_.left != inset.left || applied_inset_.top != inset.top ||
-        applied_inset_.right != inset.right || applied_inset_.bottom != inset.bottom) {
+    if (applied_inset_.left != inset.left || applied_inset_.top != inset.top || applied_inset_.right != inset.right ||
+        applied_inset_.bottom != inset.bottom) {
         applied_inset_ = inset;
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): inset_root_ 构造即 ContentInsetRoot
         static_cast<detail::ContentInsetRoot &>(inset_root_.widget())
@@ -309,7 +309,7 @@ auto Window::set_overlay(std::shared_ptr<Widget> overlay) -> void {
 }
 
 auto Window::hud_refresh_pending() const -> bool {
-    return overlay_ && (!hud_rendered_ || elapsed_since_hud_refresh_ms() >= AURORA_HUD_REFRESH_MS);
+    return overlay_ && (!hud_rendered_ || elapsed_since_hud_refresh_ms() >= HUD_REFRESH_MS);
 }
 
 auto Window::hud_refresh_due_ms() const -> double {
@@ -320,7 +320,7 @@ auto Window::hud_refresh_due_ms() const -> double {
         return 0.0;  // 尚未渲染过（首帧 / 刚 set_overlay）→ 立即到期
     }
     const double since_ms = elapsed_since_hud_refresh_ms();
-    return since_ms >= AURORA_HUD_REFRESH_MS ? 0.0 : AURORA_HUD_REFRESH_MS - since_ms;
+    return since_ms >= HUD_REFRESH_MS ? 0.0 : HUD_REFRESH_MS - since_ms;
 }
 
 auto Window::has_pending_dirty() const -> bool {
@@ -661,10 +661,9 @@ auto Window::relayout_boundary_widget(Widget &w, const BuildContext &ctx) -> voi
         // NDEBUG 下 AURORA_ASSERT 整体裁切，本行变量不再被读取——标注避免 -Wunused-variable。
         [[maybe_unused]] const bool size_unchanged =
             std::fabs(before.width - after.width) < 1e-3F && std::fabs(before.height - after.height) < 1e-3F;
-        AURORA_ASSERT(
-            size_unchanged,
-            "relayout boundary misjudged: the boundary size changes across relayouts, so it depends on its "
-            "children and cannot serve as a relayout boundary");
+        AURORA_ASSERT(size_unchanged,
+                      "relayout boundary misjudged: the boundary size changes across relayouts, so it depends on its "
+                      "children and cannot serve as a relayout boundary");
     }
 }
 
@@ -761,7 +760,7 @@ auto Window::run_paint(Painter &p, Node &root, const BuildContext &ctx, const Fr
 
 auto Window::compose_hud_maybe(Painter &p, const BuildContext &ctx) -> bool {
     // ---- 分层 HUD 叠加层 ----
-    // 叠加层独立于 widget 树，仅按 AURORA_HUD_REFRESH_MS 重绘离屏缓冲；每帧（full / partial 均）
+    // 叠加层独立于 widget 树，仅按 HUD_REFRESH_MS 重绘离屏缓冲；每帧（full / partial 均）
     // 合成到主缓冲。面板为不透明，故叠在「保留自上一帧」的主缓冲之上不会产生重影；app 树仅在
     // 自身脏时重绘，叠加层刷新开销被隔离在离屏缓冲内（~1–2ms），不触发整树重绘。
     bool hud_refreshed = false;

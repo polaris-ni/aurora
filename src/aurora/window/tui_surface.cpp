@@ -879,7 +879,7 @@ auto TuiSurface::request_wake() -> void {
 #endif
 }
 
-auto TuiSurface::set_event_handler(const EventHandler &h) -> void { impl_->handler = h; }
+auto TuiSurface::set_event_handler(EventHandler h) -> void { impl_->handler = std::move(h); }
 
 auto TuiSurface::gpu_backend() -> rhi::RhiFrameSink * { return &impl_->rhi; }
 

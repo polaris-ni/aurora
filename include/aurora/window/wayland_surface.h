@@ -153,7 +153,7 @@ class WaylandSurface final : public Surface {
 
     /// @brief 事件处理器：Wayland 事件翻译为 aurora `Event` 后上抛，由 Application 统一派发。
     /// @param h 事件接收器；为空时事件仅更新内部状态、不上抛。
-    auto set_event_handler(const EventHandler &h) -> void override;
+    auto set_event_handler(EventHandler h) -> void override;
     /// @brief 运行时更新窗口标题（xdg_toplevel_set_title，UTF-8）。
     /// @param title 新标题（UTF-8）。
     auto set_title(const std::string &title) -> void override;
