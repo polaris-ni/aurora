@@ -29,8 +29,8 @@ namespace aurora {
 
 class Painter;  // 前置声明：replay 实现（display_list.cpp）依赖 Painter 完整类型
 
-/// @brief 录制-回放绘制命令类型。覆盖 Painter 全部「上屏」原语（离屏合成 composite 不录制，
-///        由 Widget 的 cache_layer / 非恒等 Transform 离屏路径独立处理）。
+/// @brief 录制-回放绘制命令类型。覆盖 Painter 全部「上屏」原语（含离屏合成 composite：录制时捕获
+///        离屏像素缓冲为 `Composite` 命令；`shift_pixels` 等直绘离屏缓冲维护原语不进命令集，录制态为 no-op）。
 enum class CmdKind : std::uint8_t {
     FillRect,  ///< 用当前颜色填充 bounds 实心矩形
     ClearRect,  ///< 清空 bounds 区域（写回透明）

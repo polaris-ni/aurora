@@ -51,7 +51,7 @@ namespace detail {
 [[nodiscard]] inline auto write_png_to_memory(const std::uint8_t *rgba, int width, int height)
     -> Result<std::vector<std::uint8_t>> {
     if (width <= 0 || height <= 0 || rgba == nullptr) {
-        return make_error_raw(ErrorCode::LayoutInvalidConstraints, "writePNG: invalid dimensions");
+        return make_error_raw(ErrorCode::IOImageInvalidDimensions, "writePNG: invalid dimensions");
     }
 
     // ---- CRC32 ----
@@ -188,7 +188,7 @@ namespace detail {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     f.write(reinterpret_cast<const char *>(bytes.value().data()), static_cast<std::streamsize>(bytes.value().size()));
     if (!f.good()) {
-        return make_error_raw(ErrorCode::IOFileNotFound, "writePNG: write incomplete");
+        return make_error_raw(ErrorCode::IOImageEncodeFailed, "writePNG: write incomplete");
     }
     return Result{true};
 }

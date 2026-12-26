@@ -98,7 +98,7 @@ Aurora 是一个 C++20 跨平台 GUI 库，以**声明式 + 响应式**为核心
 | 布局引擎 | `layout/` | `flex.h` `flex_layouter.h` `layout_box.h` `layout_engine.h`（`Constraints` 在 `core/types.h`） |
 | 渲染核心 | `render/` | `painter.h` `font_engine.h` `bitmap_font.h` `png.h` `offscreen.h` `blend.h` `dirty_region.h` `display_list.h` `font_discovery.h` `glyph_atlas.h` `image_cache.h` `snapshot_diff.h` `text_aa_mode.h` `render/rhi/rhi_backend.h` `render/rhi/software_rhi.h` |
 
-> **RHI 抽象（command sink）**：`DisplayList` 回放的目标是 `rhi::RhiBackend`（`render/rhi/rhi_backend.h`：`name()` + 单一 `submit(const DrawCmd&, const CmdData&)`），`rhi::SoftwareRhi`（`render/rhi/software_rhi.h`）把每条命令逐条转发回 `Painter` 对应原语——即抽取前的 `DisplayList::replay(Painter&)` 语义，**像素输出逐位不变**。`DisplayList::replay` 的两个重载（`RhiBackend&` 为唯一实现、`Painter&` 为兼容薄壳）见 `specification/03-layout-render.md` §8.6。接口收成单一 `submit` 而非 18 个平铺虚函数：命令几何/标量已全在 `DrawCmd` 内，把「如何解释命令、如何合并批次」留给后端（GPU 后端正靠此做管线切换与批处理）。
+> **RHI 抽象（command sink）**：`DisplayList` 回放的目标是 `rhi::RhiBackend`（`render/rhi/rhi_backend.h`：`name()` + 单一 `submit(const DrawCmd&, const CmdData&)`），`rhi::SoftwareRhi`（`render/rhi/software_rhi.h`）把每条命令逐条转发回 `Painter` 对应原语——即抽取前的 `DisplayList::replay(Painter&)` 语义，**像素输出逐位不变**。`DisplayList::replay` 的两个重载（`RhiBackend&` 为唯一实现、`Painter&` 为兼容薄壳）见 `specification/03-layout-render.md` §8.6。接口收成单一 `submit` 而非 32 个平铺虚函数：命令几何/标量已全在 `DrawCmd` 内，把「如何解释命令、如何合并批次」留给后端（GPU 后端正靠此做管线切换与批处理）。
 
 ### 4.3 平台抽象
 

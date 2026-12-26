@@ -38,6 +38,7 @@
 #include "aurora/render/detail/frame_base.h"
 #include "aurora/render/detail/gamma_lut.h"
 #include "aurora/render/detail/glyph_blit.h"
+#include "aurora/render/detail/paint_timing.h"
 #include "aurora/render/display_list.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
@@ -2170,6 +2171,46 @@ AURORA_TEST_CASE(shadow_ring_matches_per_pixel_reference) {
         reference_shadow(reference, s);
         AURORA_TEST_REQUIRE_EQ(count_diff_pixels(subject, reference), 0);
     }
+}
+
+AURORA_TEST_CASE(blend_rect_is_alias_of_fill_rect) {
+    const Rect area = rect_at(1.0F, 1.0F, 6.0F, 4.0F);
+    const Color base{230, 220, 210, 255};
+    const Color paint{40, 120, 220, 128};
+
+    Painter via_fill;
+    via_fill.begin(8, 6);
+    via_fill.fill_rect(area, base);
+    via_fill.fill_rect(area, paint);
+
+    Painter via_blend;
+    via_blend.begin(8, 6);
+    via_blend.fill_rect(area, base);
+    via_blend.blend_rect(area, paint);
+
+    AURORA_TEST_CHECK_EQ(count_diff_pixels(via_fill, via_blend), 0);
+}
+
+AURORA_TEST_CASE(paint_timing_last_snapshot_tracks_committed_frame) {
+    aurora::detail::paint_timing() = aurora::detail::PaintTiming{};
+    aurora::detail::paint_timing().scene = 12.5;
+    aurora::detail::commit_paint_frame(true);
+    aurora::detail::paint_timing().scene = 3.0;
+
+    AURORA_TEST_CHECK_EQ(aurora::detail::paint_timing_scene_last(), 12.5);
+    AURORA_TEST_CHECK_EQ(aurora::detail::paint_timing_last().scene, 12.5);
+
+    // idle 帧不覆盖上一绘制帧快照。
+    aurora::detail::commit_paint_frame(false);
+    AURORA_TEST_CHECK_EQ(aurora::detail::paint_timing_scene_last(), 12.5);
+    aurora::detail::paint_timing().scene = 9.0;
+
+    const std::string last_json = aurora::detail::paint_primitive_timing_last_json();
+    AURORA_TEST_CHECK(last_json.find("\"scene\":12.5") != std::string::npos);
+    const std::string window_json = aurora::detail::paint_primitive_timing_json(1.0);
+    AURORA_TEST_CHECK(window_json.find("\"scene\":9") != std::string::npos);
+    AURORA_TEST_CHECK_EQ(aurora::detail::paint_timing_scene_last(), 12.5);
+    aurora::detail::paint_timing() = aurora::detail::PaintTiming{};
 }
 
 }  // namespace aurora::test_cases::utest_painter

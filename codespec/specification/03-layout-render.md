@@ -896,7 +896,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 ```
 
 - `render_to_png`：`root` 为 `Node&`，内部自行 `mount`，调用方无需预挂载；`width` / `height` 为画布逻辑尺寸。
-- `render_to_image`：与 `render_to_png` 同源同结果，但不落盘，直接返回 RGBA8 内存图 —— 供需要在进程内二次消费像素的路径使用（如快照比对、MCP `compare_snapshot`）。`render_to_png` 现为其薄壳（渲染 + 写出）。
+- `render_to_image`：与 `render_to_png` 同源同结果，但不落盘，直接返回 RGBA8 内存图 —— 供需要在进程内二次消费像素的路径使用（如快照比对、MCP `compare_snapshot`）。`render_to_png` 现为其薄壳（渲染 + 写出）。布局后根 `Node` 的几何统一落定为 `root->size()`（原点 `(0,0)`），与 `render_to_logical_snapshot` 同口径；画布尺寸只作布局约束上界与像素缓冲大小。
 - `render_to_logical_snapshot`：返回平台无关的**逻辑快照** JSON（结构树 + 盒模型），供 AI 在无头环境校验。
 - `background`（可选底色，默认不填 = 行为不变）：begin 后对全画布 `fill_rect` 铺底色，用于对齐真实后端的清屏口径——无头渲染的 Painter 画布零初始化为透明黑，而真实窗口 present 前由 `Surface::clear_color()` 清屏（默认 `{245,245,247,255}`），两条路径的像素比对必须同底色，否则控件未覆盖区域产生系统性假差异（E2E golden 基线即经此参数与窗口清屏对齐，见 [`specification/08-tooling.md`](08-tooling.md) §8.2）。
 
@@ -1031,7 +1031,7 @@ class RhiBackend {
 
 **首个后端 `SoftwareRhi`**（`render/rhi/software_rhi.h`）把 32 类 `CmdKind`（含图表原语 `Polyline` / `Sector` / `PolygonFill`、效果命令八枚与 GPU 层命令三件套，见 §8.1 / §11.3）逐条转发回 `Painter` 的对应原语，参数逐字段与抽取前的 `replay` 一致，故 **DC 像素输出逐位不变**（重构红线，由 `utest_rhi` 的 `SoftwareRhi` 与直接绘制逐字节比对锁定）。未绑定 `Painter` 时 `submit` 为 no-op（便于测试构造空后端）；GPU 后端 `GpuGlRhi`（§8.7）实现同一接口，成为**平级第二消费者**——新增后端不改动录制侧与 `DisplayList`。
 
-**设计取舍**：接口收成**单一 `submit`**，而非把 18 个绘制原语各设一个虚函数。命令的几何 / 标量已全在 `DrawCmd` 里，单入口既让回放循环保持一行，也把「如何解释命令、如何合并成批次」留给后端——GPU 后端正靠这一点做管线切换与批处理，而 18 个平铺虚函数会强迫它在原语之间重新推断管线状态。`Painter` 侧无需任何改动。
+**设计取舍**：接口收成**单一 `submit`**，而非把 32 类 `CmdKind` 命令各设一个虚函数。命令的几何 / 标量已全在 `DrawCmd` 里，单入口既让回放循环保持一行，也把「如何解释命令、如何合并成批次」留给后端——GPU 后端正靠这一点做管线切换与批处理，而 32 个平铺虚函数会强迫它在原语之间重新推断管线状态。`Painter` 侧无需任何改动。
 
 **GPU 层命令三件套（`BeginLayer` / `EndLayer` / `DrawLayer`）**：带 `cache_layer` 修饰的控件在 GPU / 录制路径不再逐帧走离屏 `Composite` 重栅，而是把子树绘制**重定向到常驻层纹理**——录制侧 `Painter::begin_layer(key, size)` / `end_layer()` / `draw_layer(key, matrix, src_scale)` 分别落为三命令（Direct 直绘模式 no-op，仍走 paint_cache 位图路径）。命令字段：`BeginLayer` 携 `aux_key`（层键：进程内唯一、0 保留、`next_gpu_layer_key()` 惰性取号且永不回收）与 `bounds`（层逻辑尺寸）；`DrawLayer` 携 `aux_key` + `matrix_idx`（放置矩阵）+ `composite_scale`（层录制缩放）。整体失效由**全局层代际（epoch）**承载：消费端层存储整体丢弃或 `DrawLayer` 未命中时 bump 一次，全部控件下帧整体重录 `BeginLayer`——单帧缺口自愈，不逐帧抖动。
 

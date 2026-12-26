@@ -29,6 +29,7 @@ freeze: minor-versions-are-additive
 - **`Diagnostics` 字符串入口改用 `DiagnosticContext`**：字符串上报改为 `report(message, context = {})` / `warn(message, context = {})` / `degraded(message, context = {})`，`context` 为 `DiagnosticContext{where, code}` 聚合（视图只在调用内复制）；删除旧按位 `(message, where, code[, is_degraded])` 重载。`report(message, context)` 固定为普通告警路径（等价 `warn`），降级须调用 `degraded`；结构化 `Error` 重载（`report(error, bool)` / `warn(error)` / `degraded(error)`）保留。
 - **无障碍角色改为控件覆写自声明**：删除 `aurora::infer_accessibility_role(std::string_view)`；`Widget::accessibility_role()` 基类默认返回 `AccessibilityRole::Generic`（不读 `type_name()`），原先依赖字符串推断的 18 个内置控件（`Button` / `Text` / `RichText` / `TextInput` / `RichTextEdit` / `Checkbox` / `Switch` / `Slider` / `Image` / `LazyList` / `GridView` / `ListView` / `DataTable` / `TreeView` / `ProgressIndicator` / `Dialog` / `Popup` / `Drawer`）补齐显式覆写，角色取值与旧映射逐项一致；派生控件未覆写时沿虚继承继承父角色，死键 `"ImageView"` / `"SvgImage"` / `"Label"` / `"Header"` / `"AppBar"` 不再隐式映射。
 - **库不再内置任何字体**：删除公共头 `aurora/render/noto_font_data.h` 与 `render::noto_sans_ttf()`，库内内置的 Noto Sans（~431 KB）与 Cascadia Code（~379 KB）字节数组一并移除——静态链入 aurora 的二进制体积随之减少约 800 KB。默认字体语义同步变更：默认链首不再恒为内置 Noto Sans，改由**统一跨平台字体发现**按平台偏好族表解析（Windows 桌面即 Segoe UI 系、CJK 落微软雅黑等覆盖族，详见 `specification/03-layout-render.md` §8.2「默认字体」）；`resolve_faces("Cascadia Code")` 在未注册该族名的环境下不再解析出内置面。WASM 等无文件系统可扫的平台默认链为空，文本回退内置 `BitmapFont`。测试与 golden 的确定性不受影响：测试框架把仓库随发的 `tests/fixtures/fonts/` 两份 OFL 字体注册进默认链首，与被删内置字节逐位等价，全部既有 golden 不重生成逐位通过。
+- **光栅耗时排查函数内收至 `aurora::detail`**：`paint_primitive_timing_json()` / `paint_timing_scene_last()` / `paint_primitive_timing_last_json()` 从 `aurora` 根命名空间移出，声明改置于 `aurora/render/detail/paint_timing.h`（命名空间 `aurora::detail`，不在伞头暴露）；三者在仓内均无调用，属 DEBUG 性能排查通道。迁移：显式包含 `aurora/render/detail/paint_timing.h` 并改调 `aurora::detail::` 下同名函数。
 
 ### Added
 
@@ -56,6 +57,11 @@ freeze: minor-versions-are-additive
 
 ### Fixed
 
+- **`ImageCache` 查询接口数据竞争**：`max_bytes()` / `hit_count()` 原先裸读成员，与持锁写路径并发构成数据竞争；现 `mutex_` 改为 `mutable`，两查询加 `std::scoped_lock` 读取，`hit_count()` 注释明确 `clear` 不重置。判据：`utest_image_cache.concurrent_gets_and_stats_are_consistent`。
+- **PNG 编码错误码语义错位**：`write_png_to_memory` 尺寸非法/空指针原返回布局域 `LayoutInvalidConstraints`，`write_png` 写盘不完整原返回 `IOFileNotFound`；现分别改返回 `IOImageInvalidDimensions` / `IOImageEncodeFailed`（打不开文件仍 `IOFileNotFound`）。判据：`utest_png.encode_rejects_invalid_dimensions` / `write_png_fails_on_unwritable_path`。
+- **`render_to_image` 根盒几何取画布尺寸**：布局后 `root.set_bounds` 原用画布 `width/height`，根控件小于画布时 Node 几何失真；现改取 `root->size()`，与 `render_to_logical_snapshot` 及「几何唯一权威在 Node」口径一致。判据：`utest_offscreen.render_to_image_keeps_root_bounds_at_laid_out_size`。
+- **`paint_timing_scene_last()` 读取当前帧而非上一帧**：该函数原返回提交后恒为 0 的当前帧累加器，与命名及「判断上一帧是否真实绘制」契约矛盾；现改读 `g_pt_last.scene`。判据：`utest_painter.paint_timing_last_snapshot_tracks_committed_frame`。
+- **`DisplayList` / `RhiBackend` 注释与实现漂移**：`display_list.h` 类头原称「离屏合成 composite 不录制」与 `CmdKind::Composite` 录制实现矛盾；`rhi_backend.h` 与规格 §8.6 的「18 个绘制原语」陈旧计数同步为 32 类 `CmdKind`；`software_rhi.h` 章节引用补仓库相对路径。
 - **Flex 布局畸形约束（min > max）稳定夹取**：`FlexLayouter` 主轴 / 交叉轴容器尺寸原先直接 `std::clamp`，父约束 `min > max` 时触发标准库前置条件违例（UB）；现经与 `Constraints::constrain` 同口径的单轴夹取（有效上界抬到 `min`）。判据：`utest_flex_layouter.malformed_constraints_clamp_into_min_stably`。
 - **文档门禁枚举项注释检查不再被底层类型误跳过**：`tools/check/check_doc_comments.py` 的 `is_qualified_definition` 将 `enum class E : std::uint8_t {` 误判为类外限定定义，导致 `DOC-R5` 枚举项注释检查整段跳过；现排除枚举声明，并补齐跨模块 20 处枚举项 / 嵌套枚举声明注释（`FlexDirection`、`PlatformKind`、`DeviceKind`、`ModifierKey`、`DragAxis` 等）。
 - **`FlexItem` 契约加固**：`do_measure` 补 `measure != nullptr` 前置条件断言与文档；`FlexItem::make` 补 `std::is_base_of_v<LayoutCtxBase, Ctx>` 编译期约束；`LayoutCtxBase` 注释改为事实描述（类型标签，不提供对齐保证）。

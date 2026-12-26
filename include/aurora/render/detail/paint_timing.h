@@ -4,6 +4,7 @@
 /// @file
 
 #include <chrono>
+#include <string>
 
 namespace aurora::detail {
 
@@ -89,5 +90,22 @@ auto paint_timing_last() -> const PaintTiming &;
 /// drew=false（idle 帧）时不覆盖快照，但仍清零当前帧（idle 帧不进 paint 域，累加器本就为空，清零下帧从零计）。
 /// @param drew 本帧是否发生过绘制；false 表示 idle 帧，仅清零不覆盖快照。
 auto commit_paint_frame(bool drew) -> void;
+
+/// @brief [性能排查] 返回各光栅原语耗时累加器（毫秒）的 JSON 串；读取后清零。
+/// `per_frame_divisor`（默认 1）用于把「累计窗口总量」折算为「每帧均值」（通常传 FPS）。
+/// 仅供 DEBUG 排查，不用于生产。
+/// @param per_frame_divisor 帧数折算除数（通常传 FPS）；默认 1 = 窗口总量原值。
+/// @return 各原语耗时（毫秒）的 JSON 串。
+auto paint_primitive_timing_json(double per_frame_divisor = 1.0) -> std::string;
+
+/// @brief [性能排查] 返回上一完成绘制帧「整段 widget 绘制」(scene) 的耗时（毫秒），不重置。
+/// 用于让调用方判断上一帧是否真实绘制（scene>~1ms 即非 idle），以便保留有代表性的帧分解。
+/// @return 上一完成绘制帧的 scene 耗时（毫秒）；尚无绘制帧时为 0。
+auto paint_timing_scene_last() -> double;
+
+/// @brief [性能排查] 返回「上一完成绘制帧」逐原语耗时（毫秒）的 JSON 串，不重置。
+/// divisor=1，即该帧真实耗时；用于每秒打印代表性绘制帧分解，避免 idle 帧零值污染与整秒/FPS 折算误差。
+/// @return 上一完成帧的逐原语耗时 JSON 串。
+auto paint_primitive_timing_last_json() -> std::string;
 
 }  // namespace aurora::detail

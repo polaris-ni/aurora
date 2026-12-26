@@ -414,7 +414,7 @@ static auto paint_timing_to_json(const detail::PaintTiming &t, double divisor) -
 
 // [性能排查] 整个累计窗口的逐原语耗时（按 per_frame_divisor 折算每帧均值），读取后清零。
 // 仅供 DEBUG 排查，不用于生产。
-auto paint_primitive_timing_json(double per_frame_divisor) -> std::string {
+auto detail::paint_primitive_timing_json(double per_frame_divisor) -> std::string {
     const std::string s = paint_timing_to_json(g_pt, per_frame_divisor);
     g_pt = detail::PaintTiming{};  // 读取后清零
     return s;
@@ -422,9 +422,9 @@ auto paint_primitive_timing_json(double per_frame_divisor) -> std::string {
 
 // [性能排查] 上一完成绘制帧的逐原语耗时（divisor=1，即该帧真实耗时），不重置。
 // 用于每秒打印「代表性绘制帧」分解，避免 idle 帧零值污染与整秒/FPS 折算误差。
-auto paint_primitive_timing_last_json() -> std::string { return paint_timing_to_json(g_pt_last, 1.0); }
+auto detail::paint_primitive_timing_last_json() -> std::string { return paint_timing_to_json(g_pt_last, 1.0); }
 
-auto paint_timing_scene_last() -> double { return g_pt.scene; }
+auto detail::paint_timing_scene_last() -> double { return g_pt_last.scene; }
 
 // 给定扫描线 y，计算圆角矩形 SDF ≤ t 的 x 范围（半开区间 [x0, x1)）。
 // 在此范围内 coverage 恒为 1.0（全覆写），可走快速路径跳过逐像素 sqrt。
