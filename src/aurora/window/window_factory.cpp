@@ -1,5 +1,4 @@
 #include <memory>
-#include <stdexcept>
 #include <string>
 
 #include "aurora/core/log.h"
@@ -248,15 +247,14 @@ auto create_window(const GlfwOptions &opts) -> Result<std::unique_ptr<Window>> {
     cfg.resizable = opts.resizable;
     cfg.render_mode = opts.gpu ? GlfwSurface::RenderMode::HardwareGL : GlfwSurface::RenderMode::SoftwareTexture;
     cfg.visibility = opts.visibility;
-    // 无显示环境 / GL 上下文不可用（无头 CI、Basic Render 仅 GL 1.1 等）：构造抛
-    // std::runtime_error，转为 PlatformUnavailable 错误，对齐 X11/Wayland 工厂的 Result 契约，
-    // 异常不跨公共 API 边界。
-    std::unique_ptr<GlfwSurface> surf;
-    try {
-        surf = std::make_unique<GlfwSurface>(cfg);
-    } catch (const std::runtime_error &e) {
+    // 无显示环境 / GL 上下文不可用（无头 CI、Basic Render 仅 GL 1.1 等）：构造不抛异常，
+    // 失败置不可用态，由 is_available() 判定并转为 PlatformUnavailable 错误，对齐
+    // X11/Wayland 工厂的 Result 契约。
+    auto surf = std::make_unique<GlfwSurface>(cfg);
+    if (!surf->is_available()) {
         return make_error_raw(ErrorCode::PlatformUnavailable,
-                              std::string("create_window(Glfw): ") + e.what() + " (no display or OpenGL context?).",
+                              "create_window(Glfw): GLFW initialization or window creation failed "
+                              "(no display or OpenGL context?).",
                               {.hint = "Run inside a desktop session with an OpenGL-capable display, or fall back to "
                                        "create_window(HeadlessOptions)."});
     }

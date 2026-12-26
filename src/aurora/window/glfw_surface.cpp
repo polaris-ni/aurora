@@ -133,14 +133,15 @@ auto glfw_live_surfaces() -> int & {
 }
 
 /// @brief 取得一个 GLFW 使用期：计数由 0 起跳时才真正 `glfwInit`。
-/// @throw std::runtime_error GLFW 初始化失败（无显示环境 / 无可用 GL 驱动）。
-auto glfw_acquire() -> void {
+/// @return 初始化成功 true；无显示环境 / 无可用 GL 驱动失败返回 false（不抛异常）。
+auto glfw_acquire() -> bool {
     if (glfw_live_surfaces() == 0) {
         if (!macos_display_session_available() || glfwInit() == 0) {
-            throw std::runtime_error("GlfwSurface: glfwInit failed");
+            return false;
         }
     }
     ++glfw_live_surfaces();
+    return true;
 }
 
 /// @brief 归还一个 GLFW 使用期：计数归零（进程内已无窗口）时才 `glfwTerminate`。
@@ -164,6 +165,7 @@ auto glfw_release() -> void {
 // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 struct GlfwSurface::Impl {
     GLFWwindow *window = nullptr;
+    bool glfw_acquired = false;  ///< 是否已持有 GLFW 使用期（初始化失败时 false，析构不误归还）。
     /// 逻辑尺寸（dp）——对外 `size()` 的值，由帧缓冲物理像素除以 `scale` 得。
     Size logical_size{.width = 800.0F, .height = 600.0F};
     /// 内容缩放因子（`glfwGetWindowContentScale`）：GLFW 屏幕坐标 → aurora 逻辑 dp 的换算因子。
@@ -231,7 +233,9 @@ struct GlfwSurface::Impl {
                     .height = static_cast<float>(painter_impl.height())};
     }
     [[nodiscard]] auto scale_factor() const -> float { return scale; }
-    [[nodiscard]] auto should_close() const -> bool { return glfwWindowShouldClose(window) == GLFW_TRUE; }
+    [[nodiscard]] auto should_close() const -> bool {
+        return window != nullptr && glfwWindowShouldClose(window) == GLFW_TRUE;
+    }
     /// @brief 撤销关闭请求：GLFW 侧旗标由 `glfwSetWindowShouldClose` 双向可控，清位后
     ///        `should_close()` 立即回到 false（后置条件成立，不走 fail-open）。
     auto cancel_close() const -> void {
@@ -239,9 +243,23 @@ struct GlfwSurface::Impl {
             glfwSetWindowShouldClose(window, GLFW_FALSE);
         }
     }
-    static auto poll_platform_events() -> void { glfwPollEvents(); }
+    /// @brief 程序化关闭请求：与 `cancel_close()` 对称置位 GLFW 关闭旗标。
+    auto close() const -> void {
+        if (window != nullptr) {
+            glfwSetWindowShouldClose(window, GLFW_TRUE);
+        }
+    }
+    static auto poll_platform_events() -> void {
+        if (glfw_live_surfaces() > 0) {
+            glfwPollEvents();
+        }
+    }
     auto wait_events(double timeout_ms) const -> void;
-    static auto request_wake() -> void { glfwPostEmptyEvent(); }
+    static auto request_wake() -> void {
+        if (glfw_live_surfaces() > 0) {
+            glfwPostEmptyEvent();
+        }
+    }
     [[nodiscard]] auto data() const -> const std::uint8_t * {
         if (gpu != nullptr) {
             // GPU 模式：像素在显存，经 DEBUG 抓帧缓存读回；懒读回——本帧首次访问才执行
@@ -306,8 +324,11 @@ struct GlfwSurface::Impl {
 };
 
 GlfwSurface::Impl::Impl(const Config &cfg) {
-    // 进程级引用计数：首个窗口初始化 GLFW（失败即抛，不计入存活数）。
-    glfw_acquire();
+    // 进程级引用计数：首个窗口初始化 GLFW（失败置不可用态、不抛异常，不计入存活数）。
+    if (!glfw_acquire()) {
+        return;
+    }
+    glfw_acquired = true;
     bool want_gpu = cfg.render_mode == RenderMode::HardwareGL;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, cfg.gl_major);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, cfg.gl_minor);
@@ -352,9 +373,10 @@ GlfwSurface::Impl::Impl(const Config &cfg) {
         window = glfwCreateWindow(create_w, create_h, cfg.title.c_str(), nullptr, nullptr);
     }
     if (window == nullptr) {
-        // 建窗失败：归还本窗口的使用期（归零则终止 GLFW），再交给调用方。
+        // 建窗失败：归还本窗口的使用期（归零则终止 GLFW），置不可用态交工厂判定。
         glfw_release();
-        throw std::runtime_error("GlfwSurface: glfwCreateWindow failed");
+        glfw_acquired = false;
+        return;
     }
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);  // 启用 VSync（帧循环调度，见 specification/06-app-platform.md §3.1）
@@ -413,7 +435,10 @@ GlfwSurface::Impl::~Impl() {
         glfwDestroyWindow(window);
     }
     // 引用计数归还：进程内还有别的 GLFW 窗口时**不**终止，避免连带摧毁它们。
-    glfw_release();
+    if (glfw_acquired) {
+        glfw_release();
+        glfw_acquired = false;
+    }
 }
 
 // ---- 光标形状：CursorShape → GLFW 标准光标常量 ----
@@ -669,7 +694,7 @@ auto GlfwSurface::Impl::upload_and_draw() -> void {
 }
 
 auto GlfwSurface::Impl::wait_events(double timeout_ms) const -> void {
-    if (timeout_ms == 0.0 || should_close()) {
+    if (window == nullptr || timeout_ms == 0.0 || should_close()) {
         return;
     }
     const double capped_s = (timeout_ms < 0.0 || timeout_ms > 1000.0) ? 1.0 : timeout_ms / 1000.0;
@@ -837,6 +862,8 @@ auto GlfwSurface::Impl::on_window_maximize(GLFWwindow *w, int maximized) -> void
 GlfwSurface::GlfwSurface(const Config &cfg) : pimpl_(std::make_unique<Impl>(cfg)) {}
 GlfwSurface::~GlfwSurface() = default;
 
+auto GlfwSurface::is_available() const -> bool { return pimpl_ != nullptr && pimpl_->window != nullptr; }
+
 auto GlfwSurface::set_event_handler(const EventHandler &h) -> void { pimpl_->handler = h; }
 auto GlfwSurface::set_window_state_handler(WindowStateHandler h) -> void {
     pimpl_->window_state_handler = std::move(h);
@@ -972,6 +999,11 @@ auto GlfwSurface::set_size(Size s) -> void {
 auto GlfwSurface::cancel_close() -> void {
     if (pimpl_ != nullptr) {
         pimpl_->cancel_close();
+    }
+}
+auto GlfwSurface::close() -> void {
+    if (pimpl_ != nullptr) {
+        pimpl_->close();
     }
 }
 auto GlfwSurface::poll_platform_events() -> void { Impl::poll_platform_events(); }

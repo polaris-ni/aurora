@@ -41,7 +41,7 @@ namespace aurora {
 /// @note Thread: main-thread only（AppKit 契约：窗口与事件 API 只在主线程调用）。
 /// @note Side-effects: 创建/销毁原生窗口，读写系统剪贴板类资源以外的窗口状态。
 /// @note Rebuildable: no
-class MacOSSurface : public Surface {
+class MacOSSurface final : public Surface {
   public:
     /// @brief 构造并创建原生窗口（立即 `makeKeyAndOrderFront:`；Hidden 档除外）。
     /// @param w     初始内容区宽（逻辑 dp / AppKit point）。

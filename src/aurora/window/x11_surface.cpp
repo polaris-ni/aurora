@@ -1159,6 +1159,24 @@ auto X11Surface::cancel_close() -> void {
     }
 }
 
+auto X11Surface::close() -> void {
+    Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone) {
+        return;
+    }
+    // 与 OS 关闭钮同路径：向本窗口投递 WM_DELETE_WINDOW，事件泵收到后置位 close_requested。
+    XClientMessageEvent m{};
+    m.type = ClientMessage;
+    m.window = d.win;
+    m.message_type = d.wm_delete;
+    m.format = 32;
+    m.data.l[0] = static_cast<long>(d.wm_delete);  // NOLINT(*-pro-type-union-access)
+    m.data.l[1] = CurrentTime;  // NOLINT(*-pro-type-union-access)
+    // NOLINTNEXTLINE(*-pro-type-reinterpret-cast)
+    XSendEvent(d.dpy, d.win, False, NoEventMask, reinterpret_cast<XEvent *>(&m));
+    XFlush(d.dpy);
+}
+
 auto X11Surface::set_visible(bool on) -> void {
     Impl &d = *impl_;
     if (d.dpy == nullptr || d.win == 0 || d.window_gone) {

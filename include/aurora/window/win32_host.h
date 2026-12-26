@@ -37,12 +37,10 @@ class Painter;  // 绘制目标（完整定义见 render/painter.h，已由 surf
 /// `present_request_` 触发 Window 的同步重渲染（消除最大化白闪）。
 class Win32Host {
   public:
-    using EventHandler =
-        std::function<void(Event &)>;  ///< 事件处理器：接收翻译后的 Event 引用，由 Application 统一派发
-    using WindowStateHandler = std::function<void(WindowState)>;  ///< 可见性状态上报句柄（最小化/遮挡/前台）
-    using WindowModeHandler =
-        std::function<void(WindowMode)>;  ///< 几何态上报句柄（Normal/Maximized/Minimized/FullScreen）
-    using PresentRequest = std::function<void()>;  ///< 同步重渲染请求：WM_SIZE/WM_PAINT 时触发 Window 立即重呈现
+    using EventHandler = Surface::EventHandler;  ///< 事件处理器：与 `Surface` 同型（接收翻译后的 Event 引用）
+    using WindowStateHandler = Surface::WindowStateHandler;  ///< 可见性状态上报句柄（与 `Surface` 同型）
+    using WindowModeHandler = Surface::WindowModeHandler;  ///< 几何态上报句柄（与 `Surface` 同型）
+    using PresentRequest = Surface::PresentRequest;  ///< 同步重渲染请求：WM_SIZE/WM_PAINT 时触发 Window 立即重呈现
 
     /// @brief 创建原生窗口（带高级样式与可见性策略）。
     /// @param w 窗口宽度（逻辑像素，内部按 DPI 换算物理尺寸）。
@@ -132,6 +130,10 @@ class Win32Host {
     /// @brief 撤销本窗口的关闭请求（关闭闸门否决时调用）：清 `should_close` 标志。
     ///        `WM_DESTROY`（窗口已销毁，含随 owner 自动销毁的 owned 子窗）置的位**拒绝清**。
     auto cancel_close() -> void;
+    /// @brief 程序化请求关闭：`PostMessage(hwnd, WM_CLOSE, 0, 0)`，走既有 `handle_close`
+    ///        置位路径（`should_close()` 为真，可由 `cancel_close()` 撤销）；等效于用户点 ×。
+    ///        窗口已销毁或句柄为空时忽略。
+    auto close() const -> void;
     /// @brief 程序化设定几何态（幂等）：Normal / Maximized / Minimized 经 SC_RESTORE /
     ///        SC_MAXIMIZE / SC_MINIMIZE 落到窗口过程，WM_SIZE 回来时定档并上报（与用户走
     ///        系统菜单同一路径，不在此另设判定）。FullScreen 经 `set_fullscreen` 落到 OS。

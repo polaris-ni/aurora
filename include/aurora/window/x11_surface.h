@@ -159,6 +159,9 @@ class X11Surface final : public Surface {
     ///        置的位可清（ICCCM 语义下客户端本就可以不销毁窗口）；`DestroyNotify` 置的位
     ///        **拒绝清**（XID 已失效，清位会造出收不掉的僵尸宿主并触发 BadWindow）。
     auto cancel_close() -> void override;
+    /// @brief 程序化请求关闭：向本窗口发送 `WM_DELETE_WINDOW` ClientMessage（与 OS 关闭钮同路径，
+    ///        由事件泵置位 `close_requested`，等效于用户点 ×）；未连接或窗口已销毁时忽略。
+    auto close() -> void override;
     /// @brief 非阻塞抽取并派发 X 队列中的全部事件（翻译为 aurora `Event` 后上抛）。
     auto poll_platform_events() -> void override;
     /// @brief 阻塞等待 X 事件/唤醒/超时：poll(2) 于 X 连接 fd + 自唤醒管道。

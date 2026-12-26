@@ -23,7 +23,7 @@ namespace aurora {
 /// 首帧/整帧脏全量上传。GPU 以全屏三角形 + 线性采样器做任意比例缩放。
 /// - device-lost 恢复桩预留（`on_device_lost`），单线程（UI 线程）使用 device/context。
 ///
-class D3D11Surface : public Surface {
+class D3D11Surface final : public Surface {
   public:
     /// @brief 构造：经共享 `Win32Host` 创建窗口并初始化 D3D11 device/交换链（失败不抛异常，见 `is_available()`）。
     /// @param width 窗口初始宽度（逻辑像素）。
@@ -69,19 +69,18 @@ class D3D11Surface : public Surface {
     [[nodiscard]] auto should_close() const -> bool override { return win_->should_close(); }
     /// @brief 撤销关闭请求：转发到共享宿主（与 `should_close()` 同源，不在此另设判定）。
     auto cancel_close() -> void override { win_->cancel_close(); }
+    /// @brief 程序化关闭窗口：转发共享宿主 `Win32Host::close()`（投递 `WM_CLOSE`，经既有
+    ///        `handle_close` 置位，等效于用户点 ×；可由 `cancel_close()` 撤销）。
+    auto close() -> void override { win_->close(); }
 
     /// @brief 运行时更新悬停光标形状：与 `Win32Surface` 共用 `Win32Host` 宿主模型，
     /// 故复用同一份 `detail::set_win32_cursor`（`src/aurora/window/win32_cursor.h`）下发系统预置光标。
     /// @param shape 光标语义形状，经共享映射表转为系统预置光标。
-    /// @note 未编译验证：须 Windows + `AURORA_BACKEND_D3D11=ON` 构建后复查（本仓库的无头
-    /// Linux 构建不含 D3D11 后端）。
     auto set_cursor(CursorShape shape) -> void override;
 
     /// @brief 真实窗口截图（含非客户区/标题栏/边框）：与 `Win32Surface` 共用 `Win32Host` 宿主，
     /// 故复用共享 `detail::capture_window_by_hwnd`（`src/aurora/window/win32_capture.h`）走 PrintWindow 路径。
     /// DEBUG 下生效；Release（未开 `AURORA_ENABLE_DEBUG`）回落 unsupported 错误（零截图代码）。
-    /// 未编译验证：须 Windows + `AURORA_BACKEND_D3D11=ON` 构建后复查（本仓库的无头
-    /// Linux 构建不含 D3D11 后端）。
     /// @param path 输出 PNG 文件路径。
     /// @return 抓取并写盘成功返回 true；失败或 Release 下返回错误 Result。
     [[nodiscard]] auto capture_window(const std::string &path) -> Result<bool> override;
@@ -216,11 +215,13 @@ class D3D11Surface : public Surface {
     /// @brief 增量裁剪帧底色：与 begin_frame 预填的背景色一致（不透明），
     /// 使脏区裁剪重绘时裁剪内零基底被重铺为同一底色，避免圆角按钮悬停时
     /// 裁剪矩形四角露出透明黑（视觉上表现为阴影与圆角不匹配）。
-    /// @return 底色 RGBA（245,245,245,255，不透明）。
-    [[nodiscard]] auto clear_color() const -> Color override { return Color{245, 245, 245, 255}; }
+    /// @return 底色 RGBA（245,245,247,255，不透明，与其余窗口后端一致）。
+    [[nodiscard]] auto clear_color() const -> Color override { return Color{245, 245, 247, 255}; }
 
     /// @brief 当前帧像素（设备像素缓冲，RGBA）：直接暴露 CPU Painter 缓冲供抓帧比对。
-    /// @return 帧缓冲 RGBA 首指针。
+    /// D3D11 的绘制仍由软件 Painter 完成、仅在 present 时上传纹理，故 CPU 缓冲恒含完整帧内容，
+    /// 读回无条件可用（不受 `AURORA_ENABLE_DEBUG` 门控）。
+    /// @return 当前帧 RGBA 像素首指针。
     [[nodiscard]] auto data() const -> const std::uint8_t * override { return painter_.data(); }
     /// @brief 帧缓冲物理像素尺寸：D3D11 painter 按 DPI 物理分辨率（dev_w_/dev_h_ = 逻辑×scale）分配，
     /// 故返回 painter 缓冲像素尺寸，而非逻辑 `size()`（缩放比≠1 时避免 PNG 宽高与像素数据错位）。
@@ -237,8 +238,7 @@ class D3D11Surface : public Surface {
     /// `native_handle()` 落到 `Surface` 基类默认实现（恒返回 `nullptr`），使
     /// `aurora::debug::surface_state()` 的 `has_native_window` 对 D3D11 后端**恒为 false**
     /// ——真实窗口后端却报「无原生窗口」。补齐后与 `Win32Surface` 一致。
-    /// @note 未编译验证：须 Windows + `AURORA_BACKEND_D3D11=ON` 构建后复查（本仓库的无头
-    /// Linux 构建不含 D3D11 后端）。实现与 `Win32Surface::native_handle()` 逐字同形（同一
+    /// @note 实现与 `Win32Surface::native_handle()` 逐字同形（同一
     /// `Win32Host::hwnd()`），故两路行为一致。
     [[nodiscard]] auto hwnd() const -> void * { return win_->hwnd(); }
     /// @brief 表层统一原生句柄：与 `hwnd()` 同源，返回窗口 HWND（以 `void *` 承载）。

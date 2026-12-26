@@ -148,7 +148,20 @@ drain_posted → pump_all_once → on_frame_ → poll_close_requests → tick_al
 | `Programmatic` | 程序化关闭：`Application::close_window()` / `Window::close()` / `WindowHost::request_close()` |
 | `PolicyCascade` | 策略连带：`MainWindowClosed` 的全窗连带与 Transient 从属连带 |
 
-判定式为 `src = close_requested_ ? close_source_ : OperatingSystem`。**不能**反过来用「后端旗标 ⇒ OS、宿主旗标 ⇒ 程序化」推导：各后端的程序化 `Surface::close()` 是否写后端旗标并不一致（Wayland 写、X11 / Win32 反之），只有宿主层的记账位是可信来源。推论：Win32 外部 `PostQuitMessage` 投递的 `WM_QUIT` 折算出的关闭请求**落 `OperatingSystem`**——该路径不经过宿主记账位，要标 `Programmatic` 须新增 `Surface` 侧的原因通道（本批不做）。
+判定式为 `src = close_requested_ ? close_source_ : OperatingSystem`。**不能**反过来用「后端旗标 ⇒ OS、宿主旗标 ⇒ 程序化」推导：各后端的程序化 `Surface::close()` 语义并不一致（见下表），且 Win32/X11 经 OS 关闭消息异步置位，只有宿主层的记账位是可信来源。推论：Win32 外部 `PostQuitMessage` 投递的 `WM_QUIT` 折算出的关闭请求**落 `OperatingSystem`**——该路径不经过宿主记账位，要标 `Programmatic` 须新增 `Surface` 侧的原因通道（本批不做）。
+
+**程序化 `Surface::close()` 后端覆写面**：
+
+| 后端 | 实现语义 |
+|:---|:---|
+| Win32 / D3D11 / WgpuWin32 | `Win32Host::close()` → `PostMessage(hwnd, WM_CLOSE)`，经既有 `handle_close` 置 `should_close`（不 `DestroyWindow`，可被 `cancel_close()` 撤销） |
+| X11 / WgpuX11 | 向本窗口发送 `WM_DELETE_WINDOW` ClientMessage（与 OS 关闭钮同路径，事件泵收到后置位 `close_requested`） |
+| Wayland / WgpuWayland | 置 `close_requested`（`xdg_toplevel` 关闭语义，等效用户点 ×） |
+| GLFW | `glfwSetWindowShouldClose(window, GLFW_TRUE)`（与 `cancel_close()` 对称） |
+| macOS / WgpuMacOS | 置 `should_close`（不销毁窗口，由宿主回收时析构） |
+| WASM | 置页面级 `close_requested`（与 `beforeunload` 同源；整页卸载即全部窗口关闭） |
+| TUI | 置关闭请求（与 Ctrl+C 同源） |
+| Headless | 保持空实现（无 OS 窗口语义；测试走 `set_should_close` / `WindowHost::request_close` 记账位） |
 
 **边沿闩口径（一次一问）**
 
@@ -325,6 +338,8 @@ drain_posted → pump_all_once → on_frame → 逐宿主 tick → 共享 anim/s
 
 帧循环由 **`Application::run()` 统一驱动**（多窗口语义见 §2.4）：每帧 pump 平台事件 → 集中排空异步结果（通知激活 / 热键命中 / 系统拖放终结与在途读取，见下）→ 集中派发 → `tick` → 逐窗口 `present_root`（脏区决策）→ `present()`。**`Window` 不再自带帧循环**：`Window::run`、其自带 `RunQueue`、`next_wait_ms_` / `set_next_wait(double)` 已随进程级唯一队列的引入而删除；单窗口低阶调用方（demo、集成与单测）同样迁移到 `Application` 驱动，不再存在两套帧序。所有构建、事件、重绘都在 UI 线程（单线程 UI，见 [`01-core.md`](01-core.md) §8.1）。
 
+**实现落位**：`window.h` 仅保留 `Window` 声明与文档，帧管线非模板成员（`present_root` / `evaluate_dirty_plan` / `run_layout` / `run_paint` / HUD 合成 / GPU 帧路径）与私有 `detail::ContentInsetRoot` 定义落在 `src/aurora/window/window.cpp`；`surface.h` 的 `HeadlessSurface` 成员落在 `src/aurora/window/headless_surface.cpp`，`Surface::wait_events` / `save_snapshot` 默认实现落在 `src/aurora/window/surface_defaults.cpp`（公共头不引入 `<thread>` 与 `render/png.h`）。
+
 > `Application` 的帧序是唯一驱动面：`Widget::tick`（长按阈值、甩动惯性、`VideoPlayer` 播放时钟等每帧计时）与 `system_drag::pump_reads()` 都在其中，迁移后的低阶调用方无需再自行补这两步。`examples/demos/demo_common.h` 的 `run_demo` 已按 `Application` 驱动接线。值班租约的领取 / 归还时序见 §3.3。
 
 **控件的每帧计时去留**：`Widget::tick_gestures` 经 `needs_gesture_tick_` 向帧循环申领「下一帧仍唤醒」，三条独立驱动任一在途即持续申领——收位滑动（`ScrollGlide`）、拖入滚边（`DragAutoScroll`）、Overlay 滚动条保持窗口（滚轮 / 程序化滚动后 1 秒保持，`LazyRow` 本次补齐该入口以承载）；三者都空闲才摘帧计时、回到 §3.3 的零开销 idle 口径。内核不自读时钟、时间戳由帧首 `now` 注入，故宿主可冻结 / 快进验证（见 [`05-event-navigation.md`](05-event-navigation.md) §5.2）。
@@ -427,6 +442,8 @@ compute_wait_timeout(has_dirty, anim_active, next_deadline_ms, frame_budget_ms, 
 | `GpuD3D11` | 强制 D3D11；未编译或设备创建失败返回 `make_error(ErrorCode::RendererUnavailable, ...)`（slug `renderer-unavailable`），**不静默降级** |
 
 `D3D11Surface` 支持 device-lost 恢复（present 报 `DXGI_ERROR_DEVICE_REMOVED` / `RESET` → 下次 `poll_platform_events` 重建 device / swapchain + 全量重渲染）、`set_vsync(bool)` 与 `paces_frames()`（`D3D11Options.vsync` 默认 `true`）。
+
+**窗口后端失败分层不变量**：全部内置真实窗口后端（`Win32Surface` / `D3D11Surface` / `GlfwSurface` / `X11Surface` / `WaylandSurface` / `MacOSSurface` / `WasmSurface` / Wgpu 四族）构造不抛异常——初始化或建窗失败置不可用态，经 `is_available()` 报告，由 `create_window(...)` 工厂转为 `PlatformUnavailable` 等 `Result` 错误返回，异常不跨公共 API 边界。`GlfwSurface` 的 GLFW 初始化 / `glfwCreateWindow` 失败亦按此口径处理（不再抛 `std::runtime_error`）。
 
 ### 3.6 窗口可见性策略
 
@@ -549,11 +566,11 @@ const au::Platform p = au::platform();
 if (p.is_mobile() && p.capabilities().multitouch) { /* 启用多指手势 */ }
 ```
 
-**OS 明暗偏好查询**：`Platform::color_scheme`（`ColorScheme{Unspecified, Light, Dark}`）承载 OS 档位快照，**须由调用方经 `os_color_scheme()`（`window/platform.h`）显式填充**——读偏好有文件 / 注册表访问副作用，`platform()` 不代做。各平台实现与局限见 `os_color_scheme()` 函数头：Linux 为 GTK 配置文件启发式；Win32（`AppsUseLightTheme`）为契约注记（未在本仓库真机验证）；macOS（`NSAppearance`）已在本仓库真机 AppKit 构建内编译验证——`os_color_scheme()` 对 Aqua / DarkAqua 双向跟随由 `aurora_verify_macos_surface` 探针实测，运行期切换经 `viewDidChangeEffectiveAppearance` 上报 `notify_os_color_scheme_change`。档位用于明暗三级优先链的最低层（见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）。
+**OS 明暗偏好查询**：`Platform::color_scheme`（`ColorScheme{Unspecified, Light, Dark}`）承载 OS 档位快照，**须由调用方经 `os_color_scheme()`（`window/platform.h`）显式填充**——读偏好有文件 / 注册表访问副作用，`platform()` 不代做。各平台实现与局限见 `os_color_scheme()` 函数头：Linux 为 GTK 配置文件启发式（实现在 `src/aurora/window/linux_platform.cpp`，公共头 `platform.h` 只留声明、不引入 `<fstream>`）；Win32（`AppsUseLightTheme`）为契约注记（未在本仓库真机验证）；macOS（`NSAppearance`）已在本仓库真机 AppKit 构建内编译验证——`os_color_scheme()` 对 Aqua / DarkAqua 双向跟随由 `aurora_verify_macos_surface` 探针实测，运行期切换经 `viewDidChangeEffectiveAppearance` 上报 `notify_os_color_scheme_change`。档位用于明暗三级优先链的最低层（见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）。
 
 本自由函数是**无缓存的现读**（每次一记注册表 / 文件访问），供启动期解算与显式探测；运行期跟随不要以轮询它实现——`Application` 聚合后端上报（Win32 = `WM_SETTINGCHANGE`）成应用级读点 `os_color_scheme_state()` / `set_on_os_color_scheme()`，口径与聚合范围见 §6.2。
 
-**OS 无障碍偏好查询**：`os_accessibility_settings()`（同为 `window/platform.h` 的自由函数）返回 `AccessibilitySettings` 的三枚可跟随位——`high_contrast` / `reduce_motion` / `font_scale`；`screen_reader_active` 不归它管（由无障碍桥在激活时回填，见 [`01-core.md`](01-core.md) §7.2）。与 `os_color_scheme()` 同款**无缓存现读**，各平台读点与局限：
+**OS 无障碍偏好查询**：`os_accessibility_settings()`（同为 `window/platform.h` 的自由函数）返回 `AccessibilitySettings` 的三枚可跟随位——`high_contrast` / `reduce_motion` / `font_scale`；`screen_reader_active` 不归它管（由无障碍桥在激活时回填，见 [`01-core.md`](01-core.md) §7.2）。与 `os_color_scheme()` 同款**无缓存现读**（Linux 分支实现同样落在 `src/aurora/window/linux_platform.cpp`），各平台读点与局限：
 
 | 平台 | 高对比 | 减弱动效 | 字号缩放 |
 |:--|:--|:--|:--|
@@ -1824,7 +1841,7 @@ wasm 腿没有 fd 语义，`Engine` 维持 `NullEngine`（传输能力全 false�
   - **载荷（跨进程一律延迟取数）**：跨进程拖入（资源管理器 / 其它进程拖来）走**延迟取数通道**——`Drop` 回调只登记「有哪些格式」（`supported_formats_of` 的 `QueryGetData` 结果），字节在 `system_drag::pump_reads()` 的排空阶段才经 `fetch` 从 `IDataObject` 产出；载荷句柄经 `DragPayload::from_lazy(formats, fetch)` 构造。数据对象由桥自持一份 COM 引用（RAII）：延迟取数跨帧，而 OLE 在 `Drop` 返回后即收回它给出的指针，不持引用就是排空期的 use-after-free。**为什么不分叉阈值**：折算层那枚 `AURORA_DRAG_SYNC_PAYLOAD_LIMIT`（64 KiB）的语义是「≤ 阈值走同步、> 阈值走异步」，而 Win32 上**无法在取数前预判载荷大小**——`QueryGetData` 只答「给不给得出」，`GlobalSize` 只能在 `GetData` 之后问（那时阻塞已经发生），故阈值在跨进程路径上不参与分叉，与其留一个永不生效的分支，不如让「一律延迟」成为唯一形态。本进程自拖放（落点即源、在途要约就是数据本身）仍走内存直取（`DragPayload::from_bytes`）——那份数据本来就在本进程，且经 `IDataObject::GetData` 取它会与拖拽线程互等。首批可兑现 `CF_HDROP`（uri-list）、`CF_UNICODETEXT`（文本）与 `CF_DIBV5`（经折算层 `png_bytes_from_dibv5` 转码为 `image/png`；DIBV5 → RGBA8 解码见 `detail::load_dibv5`，PNG 编码走图像编解码注册表）三档——`formats` 声明即能兑现。取不到一律按空口径交出（与同步路径既有的「跳过该格式」同口径，位图转码失败亦然）；把「广告了却取不出」升级为 `system-drag-read-failed` 是判据变更，另行安排。
   - **X11 侧的大载荷与格式名**：超过阈值（同一枚 `AURORA_DRAG_SYNC_PAYLOAD_LIMIT`，四平台共用单一真源）的载荷走 ICCCM `INCR`——拖入侧由请求方删属性启动、属主逐块替换、零长收尾，桥在 `PropertyNotify` 里逐块收齐后一次性兑现；拖出侧对称地在 `SelectionRequest` 里逐块发（块大小 16KB）。**阈值分叉对上层不可见**：两条路径收齐后都是同一个 `DragPayload`。目标名 ↔ MIME 的映射由折算层登记（`text/plain;charset=utf-8` / `UTF8_STRING` / `text/plain` → `text/plain`，`text/uri-list`，`image/png`；`STRING` / `TEXT` 不登记——它们是 latin1 的历史名，收进来无法无损解释）；拖入时只索取自己登记的那一个目标名，不对源侧清单逐项试取。
   - **Wayland 侧的载荷与修饰态**：Wayland 没有 X11 selection 那样的「超限走 `INCR` 分块」分叉——`receive` 给的是管道写端，桥在本端以非阻塞读 + 逐帧 tick 收齐，大小载荷走同一条路径，`AURORA_DRAG_SYNC_PAYLOAD_LIMIT` 在 Wayland 侧只作同步便利读取的判据，不产生第二种传输形态。修饰态的真值源与另两平台都不同：协议**不随指针事件送修饰态**，故桥经 hooks 从 seat 的 xkb 缓存（`on_modifiers` 维护的 depressed / latched / locked / group → `ModifierKey`）取，与键盘 / 鼠标事件同一份缓存、同一折算入口——控件侧仍只读 `proposed`（`system_drag::proposed_action_for` 是唯一翻译点）。macOS 同款：`NSDraggingInfo` 不携带修饰态，桥经 hooks 从宿主键盘路径缓存取（`MacOSSurface::Impl` 已把键盘事件的修饰位缓存经 hooks 传入）；`NSDraggingSource` 侧另以 `ignoreModifierKeysForDraggingSession:` 返回 YES 把修饰键让渡回库内唯一的翻译点，AppKit 不自行改写 operation。
-  - **Wasm 侧的数据口径与接线**：Emscripten 的 `html5.h` 没有 DnD 事件回调，桥用 EM_JS 在 canvas 上挂 `dragenter` / `dragover` / `dragleave` / `drop` / `dragstart` / `dragend` 原生监听器（装配口声明只放在 `include/aurora/window/wasm_surface.h`，实现与 JS 片段全在 `src/aurora/window/wasm_drag.cpp`，不进安装头）。拖入侧 `DataTransfer.types` 经折算层归一成规范 MIME（含 `text` / `url` 两条遗留别名），文本条目在 `drop` 同步取 `getData`；文件条目是浏览器 **内存 `File`**，先 `arrayBuffer()` 异步读齐再提交一次 `Drop`，按 `File.type`（空则 `application/octet-stream`）作 MIME 暴露原始字节——`SystemDropEvent::files()` 在 Wasm 恒空，绝不合成 `file://` 伪路径（浏览器无宿主磁盘，合成即谎报）。载荷走 `DragPayload::from_bytes` 内存通道，不经 `pump_reads()` 的跨进程延迟取数。坐标取 canvas 客户区 CSS 像素，与鼠标路径的 `targetX` / `targetY` 同域；修饰态取 DOM 事件四枚 bool（无锁定态），`proposed` 仍由 `system_drag::proposed_action_for` 单点翻译，`dropEffect` 回写目标写定的 `allowed`。拖出侧要约在 `dragstart` 同步调 `provide()`（浏览器要求 `setData` 只在 `dragstart` 有效），文本格式走 `setData`、其余格式走 `items.add(File)` 保留原始字节；`dragend` 按 `dropEffect` 登记 `Succeeded` 或 `Cancelled`，经帧循环投递 `on_system_drag_end`。局限如实记：会话要求应用先经 `begin_system_drag()` 登记要约；未登记时 `dragstart` 被 `preventDefault()` 拒绝。
+  - **Wasm 侧的数据口径与接线**：Emscripten 的 `html5.h` 没有 DnD 事件回调，桥用 EM_JS 在 canvas 上挂 `dragenter` / `dragover` / `dragleave` / `drop` / `dragstart` / `dragend` 原生监听器（装配口声明与调用在 `src/aurora/window/wasm_surface.cpp`，实现与 JS 片段全在 `src/aurora/window/wasm_drag.cpp`，不进安装头）。拖入侧 `DataTransfer.types` 经折算层归一成规范 MIME（含 `text` / `url` 两条遗留别名），文本条目在 `drop` 同步取 `getData`；文件条目是浏览器 **内存 `File`**，先 `arrayBuffer()` 异步读齐再提交一次 `Drop`，按 `File.type`（空则 `application/octet-stream`）作 MIME 暴露原始字节——`SystemDropEvent::files()` 在 Wasm 恒空，绝不合成 `file://` 伪路径（浏览器无宿主磁盘，合成即谎报）。载荷走 `DragPayload::from_bytes` 内存通道，不经 `pump_reads()` 的跨进程延迟取数。坐标取 canvas 客户区 CSS 像素，与鼠标路径的 `targetX` / `targetY` 同域；修饰态取 DOM 事件四枚 bool（无锁定态），`proposed` 仍由 `system_drag::proposed_action_for` 单点翻译，`dropEffect` 回写目标写定的 `allowed`。拖出侧要约在 `dragstart` 同步调 `provide()`（浏览器要求 `setData` 只在 `dragstart` 有效），文本格式走 `setData`、其余格式走 `items.add(File)` 保留原始字节；`dragend` 按 `dropEffect` 登记 `Succeeded` 或 `Cancelled`，经帧循环投递 `on_system_drag_end`。局限如实记：会话要求应用先经 `begin_system_drag()` 登记要约；未登记时 `dragstart` 被 `preventDefault()` 拒绝。
 - **拖出（事件驱动执行模型）**：`system_drag::begin(DragOffer, on_end)` 是会话入口——**发起即返回**，不阻塞到会话结束。理由：本库是单线程 UI + 帧循环，阻塞期间不泵帧循环则终结回调无从派发、泵则引入嵌套循环的重入面；**UI 线程上的嵌套模态循环不取**（原「接线期设计项」就此收敛为「不引入」）——Win32 的 `DoDragDrop` 模态循环改跑在**库自管拖拽线程**（自持 `OleInitialize` 的自有 STA，与 UI 线程拖入桥的单元互不相干）上，UI 线程帧循环在会话期间照常泵平台消息，终态由拖拽线程经注册接缝登记、帧循环投递。返回值语义收窄为「会话是否发起成功」（`Ok` **不等于**落放成功）；最终结局与动作经 `on_end(SystemDragOutcome, DragAction)` 投递，由帧循环 `system_drag::pump_reads()` 兑现（插入位置与排空通则见 §3.1；宿主不排空 ⇒ 回调不到，不谎报）。`SystemDragOutcome{Succeeded, Cancelled, Rejected, Failed}` 与 `DragAction`「谈成了什么」分工：把三种非成功结局折叠成同一个 `DragAction::None` 时，控件层三条路径的回调序列逐字相同（都是 begin → end(None)），等于没补。控件侧入口 `Widget::begin_system_drag()`（取 `on_provide_drag()` 的要约）；`on_provide_drag()` 返回 `std::nullopt`（控件自称无要约）时不发起、也不派发终态；发起失败（无后端 / 能力位 false / 要约不合法 / 在途会话未结束）则直接派发 `on_system_drag_end(Failed, None)` 或在途拒绝报 `system-drag-session-failed`——「失败同样要收尾」：会话结束是控件清理拖出态的唯一时机。源侧回调族与四条结局序列的完整契约见 [`05-event-navigation.md`](05-event-navigation.md) §5.2。
 - **拖出后端判优与在途闸**：`begin` 的判优序为「inert 测试后端（安装期间）→ 真实后端 → `system-drag-not-supported`」——inert 安装期间由 inert 接管（只记录要约、不触达真实后端），未安装才落真实后端分支。进程级在途闸：会话登记即置位、终态投递即清除；闸内在途时第二次 `begin` 被拒（`system-drag-session-failed`，引擎侧在途标志为第二道闸，发起失败即回滚会话态、不悬挂后续 begin）。取消路径就地收口在途读取后**先**登记 `Cancelled`，拖拽线程迟到的终态登记被「首登记者赢」规则作废。
 - **会话取消**：`system_drag::cancel()` 调用时机不受限——事件驱动下任意时刻可调：会话外为 no-op、不影响后续会话；会话内取消，终态 `Cancelled` 仍经帧循环投递。同时**就地收口全部在途读取**（有数据即兑现数据，否则按 `system-drag-read-failed` 兑现），不悬挂。程序化取消与 Esc 语义共用同一条路径。

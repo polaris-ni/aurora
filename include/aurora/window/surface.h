@@ -1,12 +1,9 @@
 #pragma once
-#include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "aurora/core/a11y_provider.h"  // Provider 完整定义（set_accessibility_rtl 默认实现需调用其虚方法）
@@ -15,7 +12,6 @@
 #include "aurora/core/types.h"
 #include "aurora/event/event.h"
 #include "aurora/render/painter.h"
-#include "aurora/render/png.h"
 #include "aurora/theming/color_scheme.h"
 #include "aurora/window/title_bar_style.h"
 #include "aurora/window/window_frame_style.h"
@@ -104,12 +100,10 @@ class Surface {
     /// @brief 禁止拷贝：Surface 与 OS 窗口一一对应，所有权唯一。
     Surface(const Surface &) = delete;
     /// @brief 禁止拷贝赋值：窗口所有权唯一，任何使用均为编译期错误。
-    /// @return 删除声明无运行期返回值。
     auto operator=(const Surface &) -> Surface & = delete;
     /// @brief 禁止移动：后端回调 user-data 绑定本对象，移动会悬垂。
     Surface(Surface &&) = delete;
     /// @brief 禁止移动赋值：回调绑定 this，任何使用均为编译期错误。
-    /// @return 删除声明无运行期返回值。
     auto operator=(Surface &&) -> Surface & = delete;
 
     /// @brief 分配/重置一帧画布（设备像素宽高）。
@@ -154,14 +148,7 @@ class Surface {
     /// `Headless` 覆盖为 no-op（测试用 max_frames 有限循环驱动，不得引入等待）；
     /// Win32 经 `MsgWaitForMultipleObjectsEx`、GLFW 经 `glfwWaitEventsTimeout` 实现真阻塞。
     /// @param timeout_ms 等待上限毫秒；<0 无限（分段 1000ms 兜底），==0 立即返回。
-    virtual auto wait_events(double timeout_ms) -> void {
-        if (timeout_ms == 0.0) {
-            return;
-        }
-        // 无限等待兜底为 1000ms 分段：默认实现无唤醒通道，不可真正无限睡。
-        const double capped = (timeout_ms < 0.0) ? 1000.0 : std::min(timeout_ms, 1000.0);
-        std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(capped));
-    }
+    virtual auto wait_events(double timeout_ms) -> void;
 
     /// @brief 跨线程唤醒主循环（线程安全）：使阻塞在 `wait_events` 的帧循环立即返回。
     /// 供后台线程（如 `au::async` 回投主线程）在投递工作后调用；默认空实现
@@ -289,8 +276,6 @@ class Surface {
     /// 由 `Application` 直接聚合为响应式 `State`。
     using WindowStateHandler = std::function<void(WindowState)>;
     /// @brief 窗口几何态上报句柄（Normal/Maximized/Minimized/FullScreen，见 `WindowMode`）。
-    /// @param WindowMode 句柄形参：新的窗口几何态。
-    /// @return 句柄调用无返回值。
     using WindowModeHandler = std::function<void(WindowMode)>;
 
     /// @brief 注册窗口可见性状态上报句柄（默认存入 `window_state_handler_`；
@@ -330,7 +315,7 @@ class Surface {
     /// 仅对脏区先 `clear_rect` 归零、再以本色重铺，使脏区底色与整帧 `begin_frame` 逐位一致；
     /// 否则脏区内无不透明背景的控件（如裸 `Text`、无背景的 `LazyList` 子项）会露出零基底（黑）。
     /// 默认透明（0,0,0,0），对应 `begin_frame` 仅 `painter().begin()` 不铺底色的后端
-    /// （Headless/D3D11）；铺浅色底的窗口后端（Win32/GLFW/X11/Wayland）覆盖返回其底色。
+    /// （Headless）；铺浅色底的窗口后端（Win32/D3D11/GLFW/X11/Wayland/WASM/macOS/wgpu）覆盖返回其底色。
     /// @return begin_frame 所铺底色；默认全透明 (0,0,0,0)。
     [[nodiscard]] virtual auto clear_color() const -> Color { return Color{0, 0, 0, 0}; }
 
@@ -372,7 +357,13 @@ class Surface {
     /// @return 装饰占用的内边距（逻辑 dp）；默认全零（无装饰）。
     [[nodiscard]] virtual auto content_inset() const -> EdgeInsets { return EdgeInsets{}; }
 
-    /// @brief 程序化窗口控制：请求关闭（默认空实现；Wayland 经 xdg_toplevel 生效）。
+    /// @brief 程序化窗口控制：请求关闭（等效于用户点 ×）。
+    ///
+    /// 真实窗口后端均覆写：Win32/D3D11/wgpu_win32 经 `Win32Host::close()` 投递 `WM_CLOSE`；
+    /// X11/wgpu_x11 发送 `WM_DELETE_WINDOW` ClientMessage；Wayland/wgpu_wayland 经
+    /// `xdg_toplevel` 关闭请求；GLFW 置 `glfwWindowShouldClose`；macOS/wgpu_macos 置
+    /// `should_close`；WASM 置页面级关闭请求；TUI 置关闭请求。默认空实现保留给自定义后端；
+    /// `HeadlessSurface` 无 OS 窗口语义保持空实现（测试走 `set_should_close` / 宿主记账位）。
     virtual auto close() -> void {}
     /// @brief 程序化窗口控制：最小化（默认空实现）。
     virtual auto minimize() -> void {}
@@ -400,25 +391,13 @@ class Surface {
 
     /// @brief 导出当前帧软件帧缓冲为 PNG（RGBA）。
     /// 默认实现：`data()` 非空则写 PNG，否则返回 unsupported 错误（如 Release 下后端未覆写 `data()`）。
-    /// 各真实后端在 `AURORA_ENABLE_DEBUG` 下覆写 `data()` 返回 Painter 缓冲后，本默认实现即通用可用，
-    /// 无需逐后端重写。本方法**始终声明**（vtable 槽稳定，属 Surface 契约）；Release 下默认实现仍编译，
-    /// 但仅判空返回，不引入后端专属截图代码，零开销。判空走运行时而非宏，避免宏不一致引发 ODR。
+    /// 各真实后端覆写 `data()` 返回 Painter 缓冲（多数在 `AURORA_ENABLE_DEBUG` 下；D3D11 的 CPU
+    /// Painter 缓冲读回无条件可用）后，本默认实现即通用可用，无需逐后端重写。本方法**始终声明**
+    /// （vtable 槽稳定，属 Surface 契约）；Release 下默认实现仍编译，但仅判空返回，不引入后端专属
+    /// 截图代码，零开销。判空走运行时而非宏，避免宏不一致引发 ODR。
     /// @param path 输出 PNG 文件路径（覆盖同名文件）。
     /// @return 写盘成功 true；`data()` 为空或写盘失败时 false 及错误信息。
-    [[nodiscard]] virtual auto save_snapshot(const std::string &path) -> Result<bool> {
-        const std::uint8_t *px = data();
-        if (px == nullptr) {
-            return Result<bool>{
-                make_error_raw(ErrorCode::GeneralNotSupported,
-                               "save_snapshot: Surface::data() returned nullptr (framebuffer capture unavailable)")};
-        }
-        const auto sz = framebuffer_size();
-        const auto r = write_png(path.c_str(), static_cast<int>(sz.width), static_cast<int>(sz.height), px);
-        if (!r) {
-            return Result<bool>{r.error()};
-        }
-        return Result<bool>{true};
-    }
+    [[nodiscard]] virtual auto save_snapshot(const std::string &path) -> Result<bool>;
 
     /// @brief 导出真实屏幕窗口为 PNG（含 OS 装饰，尽力）。
     /// 默认实现：返回 unsupported 错误。Win32 家族（`Win32Surface` GDI 上屏 / `D3D11Surface` GPU 上屏，
@@ -609,157 +588,132 @@ class HeadlessSurface : public Surface {
     /// @param png_path 非空时每次 `present()` 写出 PNG（覆盖同名文件）。
     /// @param size 初始逻辑尺寸；传入后可让 `size()` 在 `begin_frame` 之前即返回正确值，
     /// 避免 `Window::present_root` 首次读取到 0 尺寸把整棵树布局到 0×0 而白屏（HEADLESS 后端特有）。
-    explicit HeadlessSurface(std::string png_path = "", Size size = Size{.width = 0.0F, .height = 0.0F})
-        : png_path_(std::move(png_path)), size_(size) {}
+    explicit HeadlessSurface(std::string png_path = "", Size size = Size{.width = 0.0F, .height = 0.0F});
 
     /// @brief 设置/更换 PNG 输出路径（空串表示仅留在内存）。
     /// @param png_path 新输出路径（移动入成员）。
-    auto set_png_path(std::string png_path) -> void { png_path_ = std::move(png_path); }
+    auto set_png_path(std::string png_path) -> void;
     /// @brief 已呈现帧数（测试与诊断用）。
     /// @return present() 调用次数。
-    [[nodiscard]] auto frame_count() const -> int override { return frame_; }
+    [[nodiscard]] auto frame_count() const -> int override;
 
     /// @brief 无头后端不等待（no-op）：测试以 `max_frames` 有限循环驱动，
     /// 引入等待会拖慢 ctest 且破坏确定性；行为与历史完全一致。
-    auto wait_events(double /*timeout_ms*/) -> void override {}
+    /// @param timeout_ms 忽略（无头后端不阻塞等待）。
+    auto wait_events(double timeout_ms) -> void override;
 
     /// @brief 开始新帧：分配/重置内存帧缓冲并同步逻辑尺寸。
     /// @param width 缓冲宽（像素）。
     /// @param height 缓冲高（像素）。
     /// @return 恒为成功（内存缓冲无平台失败路径）。
-    [[nodiscard]] auto begin_frame(int width, int height) -> Result<bool> override {
-        painter_.begin(width, height);
-        size_ = Size{.width = static_cast<float>(width), .height = static_cast<float>(height)};
-        return Result<bool>{true};
-    }
+    [[nodiscard]] auto begin_frame(int width, int height) -> Result<bool> override;
     /// @brief 取当前帧绘制器（内存 Painter）。
     /// @return Painter 引用，帧内有效。
-    [[nodiscard]] auto painter() -> Painter & override { return painter_; }
+    [[nodiscard]] auto painter() -> Painter & override;
     /// @brief 呈现当前帧：帧计数自增；png_path_ 非空时把当前缓冲写出 PNG。
     /// @return 成功 true；写盘失败透传 `write_png` 错误。
-    [[nodiscard]] auto present() -> Result<bool> override {
-        ++frame_;
-        if (!png_path_.empty()) {
-            auto r = write_png(png_path_.c_str(), painter_.width(), painter_.height(), painter_.data());
-            if (!r) {
-                return r;
-            }
-        }
-        return Result<bool>{true};
-    }
+    [[nodiscard]] auto present() -> Result<bool> override;
     /// @brief 当前逻辑尺寸（构造入参或最近一次 begin_frame）。
     /// @return 表面 Size。
-    [[nodiscard]] auto size() const -> Size override { return size_; }
+    [[nodiscard]] auto size() const -> Size override;
     /// @brief 帧像素只读指针（RGBA8）。
     /// @return Painter 缓冲首地址；尚未 begin_frame 时 nullptr。
-    [[nodiscard]] auto data() const -> const std::uint8_t * override { return painter_.data(); }
+    [[nodiscard]] auto data() const -> const std::uint8_t * override;
 
     /// @brief 平台是否已请求关闭：无头后端无 OS 关闭事件，默认恒 false。
     /// @return 经 set_should_close 置位后 true。
-    [[nodiscard]] auto should_close() const -> bool override { return should_close_; }
+    [[nodiscard]] auto should_close() const -> bool override;
     /// @brief 测试 seam：程序化置位关闭请求（多窗口测试需驱动「某一窗口被关闭」）。
     ///
     /// 无 OS 窗口就没有 × 按钮事件，`Window::run` / `Application::run` 的退出必须可被
     /// 确定性驱动，否则多窗口帧循环无法在无头环境断言。
     /// @param v 置位值：true 模拟用户请求关闭。
-    auto set_should_close(bool v) -> void { should_close_ = v; }
+    auto set_should_close(bool v) -> void;
     /// @brief 撤销关闭请求（无头测试 seam）：把 `set_should_close` 的写入回滚为 false。
-    auto cancel_close() -> void override { should_close_ = false; }
+    auto cancel_close() -> void override;
 
     /// @brief 测试 seam：程序化设定几何态（几何恢复腿的驱动点）：记录目标态并经
     ///        `notify_window_mode` 同步上报（`Window` 快照 / 应用级 State 同链更新）。
     ///        无 OS 语义、零副作用，也不会让宿主被判为几何不可用。
     /// @param m 目标几何态。
-    auto set_window_mode(WindowMode m) -> void override {
-        window_mode_ = m;
-        notify_window_mode(m);
-    }
+    auto set_window_mode(WindowMode m) -> void override;
     /// @brief 最近一次 `set_window_mode` 记录的目标态（无 OS 语义，仅供无头断言）。
     /// @return 记录的几何态；从未设定时为 `Normal`。
-    [[nodiscard]] auto window_mode() const -> WindowMode { return window_mode_; }
+    [[nodiscard]] auto window_mode() const -> WindowMode;
 
     /// @brief 覆写悬停光标下发：Headless 无系统光标，改为按序记录下发形状，
     /// 使「派发器解析 → Application 接线 → Surface 生效」整条链路在无头环境可确定性断言
     /// （光标形状完成判据：悬停不同控件触发对应 `set_cursor`，Headless 可断言）。
     /// 仅记录、不产生任何 OS 副作用；真实后端各自覆写为平台光标 API。
     /// @param shape 下发的光标形状，按调用序记入 cursor_log_。
-    auto set_cursor(CursorShape shape) -> void override { cursor_log_.push_back(shape); }
+    auto set_cursor(CursorShape shape) -> void override;
     /// @brief 已下发的光标形状序列（按调用先后）。
     /// @return cursor_log_ 只读引用。
-    [[nodiscard]] auto cursor_log() const -> const std::vector<CursorShape> & { return cursor_log_; }
+    [[nodiscard]] auto cursor_log() const -> const std::vector<CursorShape> &;
     /// @brief 最近一次下发的形状；从未下发时为 `std::nullopt`。
     /// @return 末位形状的可选值。
-    [[nodiscard]] auto last_cursor() const -> std::optional<CursorShape> {
-        if (cursor_log_.empty()) {
-            return std::nullopt;
-        }
-        return cursor_log_.back();
-    }
+    [[nodiscard]] auto last_cursor() const -> std::optional<CursorShape>;
     /// @brief 清空记录（测试用例间隔离）。
-    auto clear_cursor_log() -> void { cursor_log_.clear(); }
+    auto clear_cursor_log() -> void;
 
     /// @brief 测试 seams：在无 OS 窗口下确定性驱动窗口级状态（供 `test_window_state` 使用）。
     /// @param s 模拟的可见性状态（经 notify_window_state 上报）。
-    auto simulate_window_state(WindowState s) const -> void { notify_window_state(s); }
+    auto simulate_window_state(WindowState s) const -> void;
     /// @brief 测试 seams：在无 OS 窗口下确定性驱动窗口几何态。
     /// @param m 模拟的几何态（经 notify_window_mode 上报）。
-    auto simulate_window_mode(WindowMode m) const -> void { notify_window_mode(m); }
+    auto simulate_window_mode(WindowMode m) const -> void;
     /// @brief 测试 seams：模拟系统重绘请求（如 Win32 最小化还原后的 WM_PAINT），
     /// 触发 `Window` 接线的同步重渲染回调；未接线时 no-op。
-    auto simulate_present_request() const -> void {
-        if (present_request_) {
-            present_request_();
-        }
-    }
+    auto simulate_present_request() const -> void;
 
     /// @brief 多窗口测试 seams（无 OS 窗口：记录调用而非产生副作用）：记录 owner 供断言。
     /// @param owner 待记录的 owner Surface（非持有；nullptr 解除从属）。
-    auto set_owner(const Surface *owner) -> void override { owner_ = owner; }
+    auto set_owner(const Surface *owner) -> void override;
     /// @brief 读回已记录的 owner。
     /// @return 最近一次 set_owner 传入的 Surface（非持有；未设置时为 nullptr）。
-    [[nodiscard]] auto owner_surface() const -> const Surface * { return owner_; }
+    [[nodiscard]] auto owner_surface() const -> const Surface *;
 
     /// @brief 记录输入启用态（模态屏蔽 owner 的测试观测点）。
     /// @param on 是否启用输入。
-    auto set_enabled(bool on) -> void override { enabled_ = on; }
+    auto set_enabled(bool on) -> void override;
 
     /// @brief 读回输入启用态。
     /// @return 最近一次 set_enabled 的值。
-    [[nodiscard]] auto enabled() const -> bool { return enabled_; }
+    [[nodiscard]] auto enabled() const -> bool;
 
     /// @brief 计数 raise 调用（无 OS z 序副作用）。
-    auto raise() -> void override { ++raise_count_; }
+    auto raise() -> void override;
 
     /// @brief 计数 focus 调用（无 OS 焦点副作用）。
-    auto focus_window() -> void override { ++focus_count_; }
+    auto focus_window() -> void override;
 
     /// @brief 已记录的 raise 次数。
     /// @return raise() 被调用的累计次数。
-    [[nodiscard]] auto raise_count() const -> int { return raise_count_; }
+    [[nodiscard]] auto raise_count() const -> int;
 
     /// @brief 已记录的 focus 次数。
     /// @return focus_window() 被调用的累计次数。
-    [[nodiscard]] auto focus_count() const -> int { return focus_count_; }
+    [[nodiscard]] auto focus_count() const -> int;
 
     /// @brief 模拟的所在显示器 id。
     /// @return 最近一次 set_display_id 的值。
-    [[nodiscard]] auto display_id() const -> int override { return display_id_; }
+    [[nodiscard]] auto display_id() const -> int override;
 
     /// @brief 设定模拟显示器 id。
     /// @param id 显示器序号。
-    auto set_display_id(int id) -> void { display_id_ = id; }
+    auto set_display_id(int id) -> void;
 
     /// @brief 模拟的屏幕位置。
     /// @return 最近一次 set_position 记录的左上角坐标。
-    [[nodiscard]] auto position() const -> Point override { return origin_; }
+    [[nodiscard]] auto position() const -> Point override;
 
     /// @brief 记录目标位置（几何持久化测试的观测点）。
     /// @param p 窗口左上角屏幕坐标。
-    auto set_position(Point p) -> void override { origin_ = p; }
+    auto set_position(Point p) -> void override;
 
     /// @brief 记录目标尺寸（set_size seam）。
     /// @param s 窗口尺寸。
-    auto set_size(Size s) -> void override { size_ = s; }
+    auto set_size(Size s) -> void override;
 
     /// @brief 记录显隐态并**上报对应窗口状态**（运行期显隐的无头观测点）。
     ///
@@ -768,38 +722,32 @@ class HeadlessSurface : public Surface {
     /// 「显隐 → `WindowState` → 应用级投影」这条链在无头 CI 可断言，不依赖真机会话。
     /// 同值重复调用不产生第二次上报——与 Win32 腿的幂等（同值不重发 `ShowWindow`）保持同一口径。
     /// @param on true 显示、false 隐藏（经 `notify_window_state` 上报 Visible / Hidden）。
-    auto set_visible(bool on) -> void override {
-        if (visible_ == on) {
-            return;
-        }
-        visible_ = on;
-        notify_window_state(on ? WindowState::Visible : WindowState::Hidden);
-    }
+    auto set_visible(bool on) -> void override;
     /// @brief 读回记录的显隐态。
     /// @return 最近一次 set_visible 的值；初值 true（建窗期未声明隐藏）。
-    [[nodiscard]] auto is_visible() const -> bool override { return visible_; }
+    [[nodiscard]] auto is_visible() const -> bool override;
 
     /// @brief 记录置顶意图（运行期置顶的无头观测点；无 OS z 序副作用）。
     /// @param on 是否置顶。
-    auto set_always_on_top(bool on) -> void override { always_on_top_ = on; }
+    auto set_always_on_top(bool on) -> void override;
     /// @brief 读回记录的置顶态。
     /// @return 最近一次 set_always_on_top 的值；初值 false。
-    [[nodiscard]] auto is_always_on_top() const -> bool override { return always_on_top_; }
+    [[nodiscard]] auto is_always_on_top() const -> bool override;
 
     /// @brief 测试 seams：模拟 DPI 缩放变化（窗口被拖到不同缩放比的显示器）。
     /// @param scale 模拟的新缩放因子（经 notify_scale_change 触发回调）。
-    auto emit_scale_change(float scale) const -> void { notify_scale_change(scale); }
+    auto emit_scale_change(float scale) const -> void;
 
     /// @brief 测试 seam：模拟 OS 明暗偏好变化（系统深浅色切换）。
     /// @param scheme 模拟的 OS 档位（经 notify_os_color_scheme_change 触发回调）。
-    auto emit_os_color_scheme_change(ColorScheme scheme) const -> void { notify_os_color_scheme_change(scheme); }
+    auto emit_os_color_scheme_change(ColorScheme scheme) const -> void;
 
     /// @brief 测试 seam：设置 CSD 安全区内边距（模拟 Wayland 自绘装饰的预留区）。
     /// @param insets 模拟的各边内缩距离（经 `content_inset()` 上报给 `Window` 的自动下沉壳）。
-    auto set_content_inset(EdgeInsets insets) -> void { content_inset_ = insets; }
+    auto set_content_inset(EdgeInsets insets) -> void;
     /// @brief 当前模拟的 CSD 安全区内边距（默认零 = 无自绘装饰，与历史行为一致）。
     /// @return 各边内缩距离。
-    [[nodiscard]] auto content_inset() const -> EdgeInsets override { return content_inset_; }
+    [[nodiscard]] auto content_inset() const -> EdgeInsets override;
 
   private:
     Painter painter_;

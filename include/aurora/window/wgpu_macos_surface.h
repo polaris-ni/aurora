@@ -110,6 +110,8 @@ class WgpuMacOSSurface final : public Surface {
     [[nodiscard]] auto should_close() const -> bool override { return host_->should_close(); }
     /// @brief 撤销关闭请求：转发内嵌宿主（窗口壳已不存在时宿主拒绝清位）。
     auto cancel_close() -> void override { host_->cancel_close(); }
+    /// @brief 程序化关闭窗口：转发内嵌 `MacOSSurface::close()`（置关闭标志，不销毁窗口）。
+    auto close() -> void override { host_->close(); }
     /// @brief 非阻塞抽取并派发 AppKit 事件（转发内嵌宿主）。
     auto poll_platform_events() -> void override { host_->poll_platform_events(); }
     /// @brief 阻塞等待 AppKit 事件/唤醒/超时（转发内嵌宿主）。

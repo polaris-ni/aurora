@@ -37,10 +37,11 @@ namespace aurora {
 /// 仅暴露 `std::unique_ptr<Impl> pimpl_`；跨平台消费者无需拉入 GLFW/GL 头。
 ///
 /// 编译需链接 glfw3 与系统 OpenGL；无 GLFW 环境不纳入默认构建（见 CMake
-/// `AURORA_BACKEND_GLFW`，由 `AURORA_BACKEND_GLFW` 开关控制，默认 OFF）。GLFW 初始化失败
-/// （无显示/驱动）会抛 `std::runtime_error`，调用方需捕获。
+/// `AURORA_BACKEND_GLFW`，由 `AURORA_BACKEND_GLFW` 开关控制，默认 OFF）。失败分层与
+/// X11/Wayland/D3D11/wgpu 全族一致：构造不抛异常，GLFW 初始化或建窗失败时置不可用态，
+/// 经 `is_available()` 判定，由工厂转为 `Result` 错误。
 ///
-class GlfwSurface : public Surface {
+class GlfwSurface final : public Surface {
   public:
     /// @brief 渲染模式：软件栅格 + 全屏纹理上传（默认，全平台可用）或 GPU 栅格。
     enum class RenderMode : std::uint8_t {
@@ -64,10 +65,15 @@ class GlfwSurface : public Surface {
 
     /// @brief 按 cfg 创建 GLFW 窗口并初始化 GL 上下文（可见性经 window hint 构造期定档）。
     /// @param cfg 后端配置：逻辑尺寸、标题、GL 版本、可缩放、渲染模式与可见性策略。
-    /// @throws std::runtime_error GLFW 初始化或窗口创建失败（无显示/驱动环境）。
+    /// @note 构造不抛异常：GLFW 初始化或建窗失败（无显示/驱动环境）时置不可用态，
+    ///       由 `is_available()` 报告 false，工厂据此返回 `PlatformUnavailable` 错误。
     explicit GlfwSurface(const Config &cfg);
     /// @brief 销毁 GLFW 窗口、释放 GL 纹理/光标句柄等后端资源并解除 event handler 绑定。
     ~GlfwSurface() override;
+
+    /// @brief 本后端是否可用：GLFW 初始化与窗口/GL 上下文创建均成功。
+    /// @return 窗口已创建 true；无显示/驱动等初始化失败 false（构造不抛异常）。
+    [[nodiscard]] auto is_available() const -> bool;
 
     /// @brief 禁止拷贝：窗口与 pimpl 所有权唯一。
     GlfwSurface(const GlfwSurface &) = delete;
@@ -102,9 +108,6 @@ class GlfwSurface : public Surface {
     /// NotAllowed→`GLFW_NOT_ALLOWED_CURSOR`（后四项 GLFW 3.4+，宏缺失时回退 Arrow）；
     /// Wait→GLFW 无 busy/wait 标准形状，回退 Arrow。
     /// @param shape 目标光标形状；按上述映射生效，未支持形状回退 Arrow。
-    /// @note 未编译验证：本机（Linux 容器）缺 GL 与 X11 扩展开发包（`libgl-dev` /
-    /// `libxrandr-dev` 等），GLFW 源码构建在 configure 阶段即中止；须在有这些开发包的环境
-    /// （CI / Windows / macOS）构建后复查。
     auto set_cursor(CursorShape shape) -> void override;
 
     /// @brief 开始新帧：按**帧缓冲物理像素**（重）建软件栅格缓冲并铺浅色底色。
@@ -141,6 +144,9 @@ class GlfwSurface : public Surface {
     /// @brief 撤销本后端的关闭请求（关闭闸门否决时调用）：GLFW 的关闭旗标双向可控，
     ///        经 `glfwSetWindowShouldClose(window, GLFW_FALSE)` 清回 false。
     auto cancel_close() -> void override;
+    /// @brief 程序化请求关闭：`glfwSetWindowShouldClose(window, GLFW_TRUE)`（与 `cancel_close()`
+    ///        对称，等效于用户点 ×；`should_close()` 立即为真，可由 `cancel_close()` 撤销）。
+    auto close() -> void override;
 
     /// @brief 非阻塞处理 GLFW 事件队列（`glfwPollEvents`），回调翻译为 aurora `Event` 派发。
     auto poll_platform_events() -> void override;

@@ -1452,6 +1452,15 @@ auto Win32Host::cancel_close() -> void {
     }
 }
 
+auto Win32Host::close() const -> void {
+    if (pimpl_ == nullptr || pimpl_->hwnd == nullptr || pimpl_->window_gone) {
+        return;
+    }
+    // 与系统关闭钮同路径：WM_CLOSE → handle_close 置 should_close（不 DestroyWindow，
+    // 窗口由宿主析构销毁；关闭闸门否决时可经 cancel_close 清位）。
+    PostMessageA(pimpl_->hwnd, WM_CLOSE, 0, 0);
+}
+
 auto Win32Host::set_fullscreen(bool on) -> void {
     if (pimpl_ == nullptr || pimpl_->hwnd == nullptr) {
         return;

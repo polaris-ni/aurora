@@ -106,6 +106,8 @@ class WgpuX11Surface final : public Surface {
     [[nodiscard]] auto should_close() const -> bool override { return host_->should_close(); }
     /// @brief 撤销关闭请求：转发到共享宿主（与 `should_close()` 同源，不在此另设判定）。
     auto cancel_close() -> void override { host_->cancel_close(); }
+    /// @brief 程序化关闭窗口：转发内嵌 `X11Surface::close()`（发送 `WM_DELETE_WINDOW`）。
+    auto close() -> void override { host_->close(); }
     /// @brief 非阻塞抽取并派发 X 事件（转发内嵌宿主）。
     auto poll_platform_events() -> void override { host_->poll_platform_events(); }
     /// @brief 阻塞等待 X 事件/唤醒/超时（转发内嵌宿主的 poll(2) 路径）。

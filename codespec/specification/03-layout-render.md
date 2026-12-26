@@ -12,7 +12,7 @@
 |:---|:---|
 | 布局求解 | `layout/`（`FlexLayouter`、`Grid` 等） |
 | 软件栅格绘制 | `render/painter.h`、`render/font_engine.h`、`render/display_list.h` |
-| 离屏与快照 | `render/offscreen.h`、`window/surface.h`（`HeadlessSurface`） |
+| 离屏与快照 | `render/offscreen.h`、`window/surface.h`（`HeadlessSurface`；实现落位 `src/aurora/window/headless_surface.cpp`，`Surface` 默认 `wait_events` / `save_snapshot` 落位 `src/aurora/window/surface_defaults.cpp`，公共头零 `<thread>` / `render/png.h` 依赖） |
 | 增量渲染与缓存 | `render/dirty_region.h`、`render/snapshot_diff.h`、`render/image_cache.h`（职责见 §8.4） |
 | 显示列表 | `render/display_list.h`（唯一绘制指令源，见 §8.6） |
 | RHI 后端抽象 | `render/rhi/rhi_backend.h`、`render/rhi/software_rhi.h`、`render/rhi/gpu_gl_rhi.h`、`render/rhi/rhi_frame_sink.h`（回放目标，见 §8.6 / §8.7） |

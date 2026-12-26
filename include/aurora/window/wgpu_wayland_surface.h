@@ -1,29 +1,28 @@
 #pragma once
 #include "aurora/core/platform.h"  // 门控依赖 AURORA_PLATFORM_LINUX/ANDROID，须在守卫求值前可见
 
-/// @brief wgpu_wayland_surface.h — Wayland 宿主 + WgpuRhi GPU 栅格上屏后端
-/// （仅当 AURORA_BACKEND_GPU_WGPU 且 AURORA_BACKEND_WAYLAND（Linux）定义时编译）。
-/// ------------------------------------------------------------
-/// 与 Win32 的 WgpuWin32Surface、Linux/X11 的 WgpuX11Surface 同族、同帧调度契约：
-/// `Window::present_root` 经 `gpu_backend()` 把帧级 DisplayList 回放至 `rhi::WgpuRhi`，
-/// GPU 端光栅化并经 Wayland surface（`WGPUSurfaceSourceWaylandSurface`，wl_display*
-/// 与 wl_surface* 同源于 `WaylandSurface::native_display()/native_handle()`）present 上屏。
-/// 宿主复用：组合内嵌 `WaylandSurface`（窗口壳/事件泵/xkb 输入/CSD/几何全走它），
-/// 本类只做「GPU 帧路径 + 软件回退分流」，不复制 wayland-client 逻辑，公共头零
-/// wayland 依赖。
-/// 软件回退：WgpuRhi 不可用（构造期）或运行期 `begin_frame` 失败（永久回退）时，
-/// present 委托内嵌 WaylandSurface 的 wl_shm 路径。
-/// 与 X11 版差异（如实申报）：
-/// - 无 `capture_window`（Wayland 协议无抓屏原语，内嵌宿主同样未覆写，基类默认
-///   报 disabled 即最终行为）；
-/// - 自绘 CSD 装饰经命令通道合成进 GPU 帧（双层）：swapchain 独占整块 wl_surface，内嵌宿主
-///   画进 Painter 的内容不会随帧缓冲上屏，故每帧把两类装饰录制成 DisplayList 回放——
-///   窗口阴影 underlay 在 `Sink::begin_frame` 里 app 帧之前回放（位于内容底色之下），
-///   标题栏 overlay 在 `Sink::end_frame` 里 app 帧之后回放（绘制实现与软件路径同源
-///   `csd::paint_window_shadow` / `csd::paint_title_bar`，见
-///   `WaylandSurface::record_client_decoration_underlay` / `record_client_decoration`）。
-///   阴影边距塌缩态（最大化/全屏/平铺）或合成器提供 SSD 时录制返回 false → 零额外开销。
-/// @return 无返回值：本块为文件级说明（紧随的伪声明是 `#if` 续行折叠产物，非真实函数）。
+// wgpu_wayland_surface.h — Wayland 宿主 + WgpuRhi GPU 栅格上屏后端
+// （仅当 AURORA_BACKEND_GPU_WGPU 且 AURORA_BACKEND_WAYLAND（Linux）定义时编译）。
+// ------------------------------------------------------------
+// 与 Win32 的 WgpuWin32Surface、Linux/X11 的 WgpuX11Surface 同族、同帧调度契约：
+// `Window::present_root` 经 `gpu_backend()` 把帧级 DisplayList 回放至 `rhi::WgpuRhi`，
+// GPU 端光栅化并经 Wayland surface（`WGPUSurfaceSourceWaylandSurface`，wl_display*
+// 与 wl_surface* 同源于 `WaylandSurface::native_display()/native_handle()`）present 上屏。
+// 宿主复用：组合内嵌 `WaylandSurface`（窗口壳/事件泵/xkb 输入/CSD/几何全走它），
+// 本类只做「GPU 帧路径 + 软件回退分流」，不复制 wayland-client 逻辑，公共头零
+// wayland 依赖。
+// 软件回退：WgpuRhi 不可用（构造期）或运行期 `begin_frame` 失败（永久回退）时，
+// present 委托内嵌 WaylandSurface 的 wl_shm 路径。
+// 与 X11 版差异（如实申报）：
+// - 无 `capture_window`（Wayland 协议无抓屏原语，内嵌宿主同样未覆写，基类默认
+//   报 disabled 即最终行为）；
+// - 自绘 CSD 装饰经命令通道合成进 GPU 帧（双层）：swapchain 独占整块 wl_surface，内嵌宿主
+//   画进 Painter 的内容不会随帧缓冲上屏，故每帧把两类装饰录制成 DisplayList 回放——
+//   窗口阴影 underlay 在 `Sink::begin_frame` 里 app 帧之前回放（位于内容底色之下），
+//   标题栏 overlay 在 `Sink::end_frame` 里 app 帧之后回放（绘制实现与软件路径同源
+//   `csd::paint_window_shadow` / `csd::paint_title_bar`，见
+//   `WaylandSurface::record_client_decoration_underlay` / `record_client_decoration`）。
+//   阴影边距塌缩态（最大化/全屏/平铺）或合成器提供 SSD 时录制返回 false → 零额外开销。
 
 #if defined(AURORA_BACKEND_GPU_WGPU) && defined(AURORA_PLATFORM_LINUX) && !defined(AURORA_PLATFORM_ANDROID) && \
     defined(AURORA_BACKEND_WAYLAND)

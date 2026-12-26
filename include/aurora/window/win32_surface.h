@@ -91,8 +91,6 @@ class Win32Surface final : public Surface {
     /// `D3D11Surface` 共用同一份（两者共用 `Win32Host` 宿主模型，映射不应重复实现）。
     /// 系统预置光标由 OS 拥有，无需释放（无泄漏）；泛型宏随 `UNICODE` 解析 A/W 变体。
     /// @param shape 光标语义形状，经共享映射表转为系统预置光标。
-    /// @note 未编译验证：须 Windows + `AURORA_BACKEND_WIN32=ON` 构建后复查（本仓库的无头
-    /// Linux 构建不含 Win32 后端）。
     auto set_cursor(CursorShape shape) -> void override;
 
     /// @brief 控件发起窗口拖拽移动（Win32：伪装 NC 拖拽 HTCAPTION）。
@@ -210,6 +208,9 @@ class Win32Surface final : public Surface {
     [[nodiscard]] auto should_close() const -> bool override { return win_->should_close(); }
     /// @brief 撤销关闭请求：转发到共享宿主 `Win32Host`（清位与否由宿主按是否已销毁裁定）。
     auto cancel_close() -> void override { win_->cancel_close(); }
+    /// @brief 程序化关闭窗口：转发共享宿主 `Win32Host::close()`（投递 `WM_CLOSE`，经既有
+    ///        `handle_close` 置位，等效于用户点 ×；可由 `cancel_close()` 撤销）。
+    auto close() -> void override { win_->close(); }
     /// @brief 抽取并派发本线程消息队列中的窗口消息（转发共享宿主的 PeekMessage 泵）。
     auto poll_platform_events() -> void override { win_->poll_platform_events(); }
     /// @brief 阻塞等待消息或超时（转发共享宿主）。

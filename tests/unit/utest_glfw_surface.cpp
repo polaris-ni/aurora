@@ -62,13 +62,15 @@ AURORA_TEST_CASE(glfw_surface_type_contract) {
     static_assert(std::is_same_v<decltype(&aurora::GlfwSurface::is_visible), VisibilityGetter>);
     static_assert(std::is_same_v<decltype(&aurora::GlfwSurface::set_always_on_top), VisibilitySetter>);
     static_assert(std::is_same_v<decltype(&aurora::GlfwSurface::is_always_on_top), VisibilityGetter>);
+    // 构造不抛异常 + is_available() 判定（与 X11/Wayland/D3D11/wgpu 全族同口径）。
+    static_assert(std::is_same_v<decltype(&aurora::GlfwSurface::is_available), bool (aurora::GlfwSurface::*)() const>);
     AURORA_TEST_CHECK_TRUE(std::is_base_of_v<aurora::Surface, aurora::GlfwSurface>);
 }
 
 AURORA_TEST_CASE(glfw_surface_window_creation_skipped) {
 #ifdef AURORA_BACKEND_GLFW
-    // GlfwSurface 构造会 glfwInit + 创建真实窗口与 GL 上下文（无显示环境时抛
-    // std::runtime_error）；帧管线/present 依赖真实窗口，属集成层覆盖范围。
+    // GlfwSurface 构造会 glfwInit + 创建真实窗口与 GL 上下文（失败时不抛异常，置
+    // is_available()==false）；帧管线/present 依赖真实窗口，属集成层覆盖范围。
     AURORA_TEST_SKIP("GlfwSurface construction creates a real window and GL context; unit tests avoid OS resources");
 #else
     AURORA_TEST_SKIP("AURORA_BACKEND_GLFW is not enabled (default OFF): the backend is not compiled or linked");
