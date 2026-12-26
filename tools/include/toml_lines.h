@@ -2,7 +2,7 @@
 // toml_lines.h — minimal TOML "line" parsing primitives
 // ----------------------------------------------------------------------------
 // Depends only on the standard library, zero Aurora dependencies. Reused by
-// gen_error_codes / gen_debug_api to avoid two duplicate implementations of
+// gen_debug_api (and previously gen_error_codes, now a pure-CMake script) to avoid duplicate implementations of
 // "trim / parse_kv / unquote" (both meaning exactly the same thing).
 //
 // These functions live in the global namespace as inline definitions so generators can call

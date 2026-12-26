@@ -80,7 +80,7 @@ auto enums_in_json(const au::Json &api) -> std::map<std::string, std::set<std::s
 
 AURORA_TEST_CASE(api_json_contains_all_toolchain_sections) {
     const au::Json api = load_api_json();
-    // gen_api_tools 产出 9 段 + gen_error_codes 产出 error_codes 段。
+    // gen_api_tools 产出 9 段 + cmake/aurora_gen_error_codes.cmake 产出 error_codes 段。
     const char *required[] = {"library", "language",     "include",        "alias", "widgets",
                               "enums",   "layout_rules", "state_patterns", "debug", "error_codes"};
     for (const char *key : required) {

@@ -10,8 +10,11 @@
 // All four paths are required so the CMake target controls staging and output locations; the emitted
 // header is already formatted as a fixed point of the repo .clang-format.
 //
-// Note: this tool is a build-time generator; it does not link the Aurora widget/backend layers and does not
-//       depend on Aurora UI headers — it only uses the standard library and the aurora core/json headers.
+// Note: kept as a historical reference implementation of the generation contract; CMake no longer
+//       compiles or runs this executable. Error codes are generated during CMake configure by the
+//       pure-CMake script cmake/aurora_gen_error_codes.cmake (see codespec/specification/08-tooling.md).
+//       This tool does not link the Aurora widget/backend layers and does not depend on Aurora UI headers —
+//       it only uses the standard library and the aurora core/json headers.
 // ============================================================================
 #include <aurora/widget/props_io.h>
 

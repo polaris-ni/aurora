@@ -5,7 +5,7 @@
 # add_executable + link aurora + C++20 + 暴露 tools/include 共享头。
 #
 # 目录约定（重构后 tools/ 按职责分子目录，详见 AGENTS.md §2）：
-#   gen/      构建期生成器（gen_error_codes / gen_debug_api 不链接 aurora）
+#   gen/      构建期生成器（gen_debug_api / gen_i18n 不链接 aurora；错误码见 cmake/aurora_gen_error_codes.cmake）
 #   servers/  常驻与命令行服务端（MCP / LSP / CLI）
 #   bench/    性能基准（共享头 bench_common.h 与本目录同级）
 #   check/    静态校验与门禁脚本（.py / .ps1）
@@ -33,7 +33,7 @@ function(aurora_add_tool _name _src)
 endfunction()
 
 # 自研 JSON 容器实现 + 其 UTF-8 / Error 依赖的独立静态库：供「不链接 aurora」的宿主生成器
-# （gen_error_codes / gen_debug_api）复用。含 core 层零外部依赖 TU（json + utf8 + result）与
+# （gen_debug_api / gen_i18n）复用。含 core 层零外部依赖 TU（json + utf8 + result）与
 # log / string_util：Debug 构建下头文件内联的 AURORA_ASSERT（format_message / Result::error）
 # 会展开到 Logger，需要一并提供符号；与 aurora 库不会被同一目标同时链接，无符号重叠。
 add_library(aurora_json STATIC

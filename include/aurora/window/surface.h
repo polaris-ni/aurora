@@ -269,6 +269,9 @@ class Surface {
     using EventHandler = std::function<void(Event &)>;
     /// @brief 注册事件处理器（默认空实现；所有真实后端覆写以承接翻译后的原生事件）。
     /// @param h 事件接收器；按值接收并移动入后端槽，后端事件循环在翻译出 aurora::Event 后同步回调。
+    /// 基类默认实现刻意空置（无事件泵的 Surface 不保存处理器）；按值形参是 CHG-186 定下的
+    /// 虚签名契约，供调用方移动传入，全部真实后端覆写均以 std::move 写入槽位。
+    /// NOLINTNEXTLINE(performance-unnecessary-value-param)
     virtual auto set_event_handler([[maybe_unused]] EventHandler h) -> void {}
 
     /// @brief 窗口可见性状态上报句柄（最小化/被遮挡/前台激活，见 `WindowState`）。

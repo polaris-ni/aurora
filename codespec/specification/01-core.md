@@ -118,7 +118,7 @@ struct Constraints {
 
 `Error::to_json()` 输出单行 JSON，字符串字段做完整 RFC 8259 转义（引号、反斜杠与全部控制字符，与 `json::dump` 共用实现）；`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 恒输出，`where` / `hint` 非空才输出；不再输出 `suggestion` / `docs`。
 
-错误码的**单一声明源**是 [`errors.toml`](../errors.toml)，由 `tools/gen/gen_error_codes.cpp` 生成 `error_codes.gen.h`、[`ERROR_CATALOG.md`](../ERROR_CATALOG.md) 与 `aurora_api.json`。新增或修改错误码只改 `errors.toml` 后重跑生成器，不手改产物。
+错误码的**单一声明源**是 [`errors.toml`](../errors.toml)，由 `cmake/aurora_gen_error_codes.cmake` 在 CMake configure 阶段生成 `error_codes.gen.h`、[`ERROR_CATALOG.md`](../ERROR_CATALOG.md) 与 `aurora_api.json` 的 `error_codes` 段。新增或修改错误码只改 `errors.toml` 后重跑 CMake configure，不手改产物。
 
 ### 3.2 Result\<T\>
 

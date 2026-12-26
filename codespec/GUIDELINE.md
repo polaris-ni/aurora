@@ -996,7 +996,7 @@ cmake --build build --target gen_debug_api_json   # 读 debug_api.toml → 更�
 python tools/check/check_gen_api_merge.py build         # 回归：损坏现有文件不截断、merge 保留其它段
 ```
 
-生成器为 merge-only：读现有 `aurora_api.json` 的全部其它段（`widgets` / `enums` / `error_codes` / …），仅覆盖 `debug` 段写回；现有文件损坏时直接报错退出、绝不写空对象。`gen_error_codes` / `gen_api_tools` 亦已加固同样的防护并保留 `debug` 段。
+生成器为 merge-only：读现有 `aurora_api.json` 的全部其它段（`widgets` / `enums` / `error_codes` / …），仅覆盖 `debug` 段写回；现有文件损坏时直接报错退出、绝不写空对象。`cmake/aurora_gen_error_codes.cmake` / `gen_api_tools` 亦已加固同样的防护并保留 `debug` 段。
 
 ### 27.7 运行时 feature 宏查询
 

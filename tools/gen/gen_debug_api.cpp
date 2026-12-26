@@ -7,10 +7,10 @@
 // Behavior: merge-only — reads all other sections of the existing aurora_api.json
 //       (widgets / enums / error_codes / layout_rules / state_patterns / ...),
 //       writes/overwrites only the "debug" section, then writes the file back.
-//       This way, no matter what order this tool, gen_api_tools and gen_error_codes
-//       run in, they never wipe each other's sections.
+//       This way, no matter what order this tool, gen_api_tools and the configure-phase
+//       cmake/aurora_gen_error_codes.cmake script run in, they never wipe each other's sections.
 //
-// Truncation protection (mirroring the historical pitfall of gen_error_codes):
+// Truncation protection (mirroring the historical pitfall of the error-code generator):
 //   - failure to open the existing aurora_api.json (missing file) → treat as first
 //     generation, start from an empty object;
 //   - failure to parse the existing file (suspected corruption / truncation) →
@@ -52,7 +52,7 @@ struct DebugEntry {
     std::string header;
 };
 
-// trim / parse_kv / unquote are provided by toml_lines.h (shared with gen_error_codes).
+// trim / parse_kv / unquote are provided by toml_lines.h (mirrored in cmake/aurora_gen_error_codes.cmake).
 
 auto parse_toml(const std::string &path, std::vector<DebugEntry> &out) -> bool {
     std::ifstream in(path);

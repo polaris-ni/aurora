@@ -641,6 +641,9 @@ class Window {
     ///
     /// 该周期同时决定**空闲期的唤醒节奏**：整树无脏时帧循环只为此周期醒来一次，
     /// 见 `hud_refresh_due_ms()`。
+    /// clang-tidy 22 把类内 `static constexpr` 归入 GlobalConstant（要求 `AURORA_` 前缀），
+    /// 但 CHG-186 已将本类内静态常量定名为 `HUD_REFRESH_MS`（全大写无宏前缀），故定点豁免。
+    /// NOLINTNEXTLINE(readability-identifier-naming)
     static constexpr double HUD_REFRESH_MS = 500.0;
 
     /// @brief 叠加层是否已到期需重绘（无叠加层恒 false）。

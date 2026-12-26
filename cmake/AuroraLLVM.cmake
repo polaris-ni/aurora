@@ -10,15 +10,16 @@
 # ---- ASan 前置决策（仅 clang/Windows 生效；须先于 include(AuroraThirdParty)） ----
 # clang(Windows 非 MinGW) 的动态 ASan 运行时（clang_rt.asan_dynamic-*.dll）按 release CRT
 # 构建，而 CMake Debug 默认选 /MDd 调试 CRT——二者混用时，ucrtbased/MSVCP140D 在进程退出
-# 阶段的内部释放会被 ASan 判定 bad-free 稳定 abort（构建期生成器 gen_error_codes 因此无法
-# 运行）。故 ASan 开启时统一切 release CRT（MultiThreadedDLL）。CMAKE_MSVC_RUNTIME_LIBRARY
+# 阶段的内部释放会被 ASan 判定 bad-free 稳定 abort（构建期生成器 gen_debug_api / gen_i18n 因此
+# 无法运行；错误码生成器已改为 configure 阶段纯 CMake 脚本，不经此路径）。故 ASan 开启时统一切
+# release CRT（MultiThreadedDLL）。CMAKE_MSVC_RUNTIME_LIBRARY
 # 只影响其后创建的目标，而 harfbuzz 是 C++ 静态库、_ITERATOR_DEBUG_LEVEL 随 CRT 走，与消费
 # 者混链会 LNK2038——本决策必须先于三方目标创建（含 freetype/harfbuzz）。Debug 配置下的
 # MSVC 调试 STL 检查由此让位于 ASan 检测。选项本体与 -fsanitize 注入仍在 AuroraInstrumentation.cmake。
 if (AURORA_ENABLE_ASAN AND WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MINGW)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
     # 动态 ASan 运行时随构建目录分发：Windows 加载器对 exe 同目录的搜索优先于 PATH，
-    # 暂存后构建期生成器（gen_error_codes/gen_debug_api）与测试 runner 无需手工配 PATH。
+    # 暂存后构建期生成器（gen_debug_api/gen_i18n）与测试 runner 无需手工配 PATH。
     execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-resource-dir
             OUTPUT_VARIABLE _aurora_clang_res_dir
             RESULT_VARIABLE _aurora_clang_res_rc

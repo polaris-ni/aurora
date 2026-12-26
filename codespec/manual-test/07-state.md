@@ -8,7 +8,7 @@
 
 ### 1.1 被测模块
 
-`state/` —— 响应式状态层（10 个公共头），在实测依赖分层中位于 L3。
+`state/` —— 响应式状态层（11 个公共头），在实测依赖分层中位于 L3。
 
 实测分层结论：`layout`、`render`、`state` 三者**互不依赖、平级**（不要按 `codespec/ARCHITECTURE.md` §2 层图的 `layout → render → state` 链式顺序理解）。
 

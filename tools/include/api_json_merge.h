@@ -2,7 +2,7 @@
 // api_json_merge.h — aurora_api.json "section merge" primitive (merge-only)
 // ----------------------------------------------------------------------------
 // Depends only on the standard library and aurora core/json, zero Aurora widget dependencies.
-// Reused by gen_error_codes / gen_debug_api to avoid two duplicate implementations of
+// Used by gen_debug_api (and previously gen_error_codes, now a pure-CMake script) to avoid duplicate implementations of
 // "read existing file → abort if corrupt (never truncate other sections) → write the target
 // section → write the whole file back".
 //

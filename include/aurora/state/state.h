@@ -8,6 +8,7 @@
 
 #include "aurora/state/detail/reactor.h"
 #include "aurora/state/detail/registry.h"
+#include "aurora/state/publish.h"
 #include "aurora/state/read_only_state.h"
 #include "aurora/state/subscription.h"
 

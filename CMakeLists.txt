@@ -17,7 +17,7 @@
 #   cmake/AuroraPCHTargets.cmake      — 消费者共享 PCH 锚点目标
 #   cmake/AuroraBackends.cmake        — 后端剪裁开关（Headless/Win32/D3D11/GLFW/X11/Wayland/macOS/WASM）
 #   cmake/AuroraUnity.cmake           — Unity（jumbo）构建开关（aurora_apply_unity；全量/冷构建加速，缺省 ON）
-#   cmake/AuroraTools.cmake           — 工具/基准可执行（gen_api_tools / gen_error_codes / gen_debug_api / gen_i18n / MCP / CLI / LSP / bench_* 等）
+#   cmake/AuroraTools.cmake           — 工具/基准可执行（gen_api_tools / gen_debug_api / gen_i18n / MCP / CLI / LSP / bench_* 等；错误码由 cmake/aurora_gen_error_codes.cmake 纯 CMake 生成）
 #   cmake/AuroraI18n.cmake            — i18n 词表生成下游助手（aurora_i18n_generate：JSON -> 生成头 + AUM1 bin）
 #   cmake/AuroraVerify.cmake          — 真机验收探针（tools/verify/ 下，默认 OFF + EXCLUDE_FROM_ALL）
 #   cmake/AuroraFuzz.cmake            — 覆盖引导模糊测试目标（tests/fuzz/ 下，默认 OFF + EXCLUDE_FROM_ALL，仅 Clang 独立构建）

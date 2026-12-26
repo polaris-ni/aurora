@@ -2,7 +2,8 @@
 # ============================================================================
 # gen_api merge-no-truncation regression check
 # ----------------------------------------------------------------------------
-# Directly invokes the real build artifacts (gen_error_codes / gen_debug_api) to verify:
+# Directly invokes the real generators (cmake/aurora_gen_error_codes.cmake via cmake -P,
+# and the built gen_debug_api executable) to verify:
 #   1) when the existing aurora_api.json is corrupt, the generator exits non-zero and
 #      **does not write the file** (no truncation);
 #   2) in the merge-only scenario, the generator writes only its own sections, preserving
@@ -41,8 +42,8 @@ def run(exe, *args, cwd):
 def resolve_exe(build_dir, name):
     """Resolve a built tool executable under *build_dir*, accounting for multi-config
     generators (Visual Studio / Xcode) that place outputs under build_dir/<CONFIG>/
-    (e.g. build/Release/gen_error_codes.exe). Falls back to the single-config layout
-    where the executable sits directly under build_dir (build/gen_error_codes)."""
+    (e.g. build/Release/gen_debug_api.exe). Falls back to the single-config layout
+    where the executable sits directly under build_dir (build/gen_debug_api)."""
     suffix = ".exe" if os.name == "nt" else ""
     base = name + suffix
     candidates = [os.path.join(build_dir, base)]
@@ -62,33 +63,38 @@ def main() -> int:
 
     # Cross-platform executable name: build artifacts carry a .exe suffix on Windows, but not on
     # other platforms (Linux/macOS/gcov).
-    gen_err = resolve_exe(build_abs, "gen_error_codes")
+    cmake_exe = shutil.which("cmake")
+    gen_err_script = os.path.join(repo, "cmake", "aurora_gen_error_codes.cmake")
     gen_dbg = resolve_exe(build_abs, "gen_debug_api")
     errors_toml = os.path.join(repo, "codespec", "errors.toml")
     debug_toml = os.path.join(repo, "codespec", "debug_api.toml")
 
-    missing = [p for p in (gen_err, gen_dbg) if not os.path.exists(p)]
+    missing = [p for p in (cmake_exe, gen_err_script, gen_dbg) if not p or not os.path.exists(p)]
     if missing:
         print(
-            f"[FAIL] generators not built: {missing}\n       run `cmake --build {build} --target gen_error_codes gen_debug_api` first")
+            f"[FAIL] generators unavailable: {missing}\n       run `cmake --build {build} --target gen_debug_api` first")
         return 2
 
     failures = []
 
     with tempfile.TemporaryDirectory() as tmp:
-        # ---- Test 1: gen_error_codes should refuse to write when the existing file is corrupt (no truncation) ----
+        # ---- Test 1: pure-CMake error-code generator should refuse to write on corrupt JSON ----
         api1 = os.path.join(tmp, "a1.json")
-        # Truly unparseable content (incomplete structure; nlohmann operator>> throws parse_error)
+        # Truly unparseable content (incomplete structure; string(JSON) fails to parse)
         with open(api1, "w", encoding="utf-8") as f:
             f.write('{"widgets":[1,2],')  # unterminated, parse fails
         before = open(api1, "rb").read()
-        r1 = run(gen_err, errors_toml, os.path.join(tmp, "x.gen.h"),
-                 os.path.join(tmp, "x.md"), api1, cwd=tmp)
+        r1 = run(cmake_exe,
+                 "-DAURORA_ERRORS_TOML=" + errors_toml,
+                 "-DAURORA_ERROR_CODES_GEN_H=" + os.path.join(tmp, "x.gen.h"),
+                 "-DAURORA_ERROR_CATALOG_MD=" + os.path.join(tmp, "x.md"),
+                 "-DAURORA_API_JSON=" + api1,
+                 "-P", gen_err_script, cwd=tmp)
         after = open(api1, "rb").read()
         if r1.returncode == 0:
-            failures.append("gen_error_codes did not reject the corrupt file (exit=0)")
+            failures.append("aurora_gen_error_codes.cmake did not reject the corrupt file (exit=0)")
         if after != before:
-            failures.append("gen_error_codes still modified the file while rejecting (truncation risk)")
+            failures.append("aurora_gen_error_codes.cmake still modified the file while rejecting (truncation risk)")
 
         # ---- Test 2: gen_debug_api should refuse to write when the existing file is corrupt (no truncation) ----
         api2 = os.path.join(tmp, "a2.json")
@@ -115,6 +121,25 @@ def main() -> int:
                 failures.append("gen_debug_api merge dropped the widgets/enums sections")
             if not isinstance(doc.get("debug"), list) or len(doc["debug"]) == 0:
                 failures.append("gen_debug_api merge did not write the debug section")
+
+        # ---- Test 4: pure-CMake error-code generator is merge-only (preserves other sections) ----
+        api4 = os.path.join(tmp, "a4.json")
+        with open(api4, "w", encoding="utf-8") as f:
+            f.write('{\n  "widgets": [1, 2],\n  "enums": [3],\n  "debug": [],\n  "error_codes": []\n}\n')
+        r4 = run(cmake_exe,
+                 "-DAURORA_ERRORS_TOML=" + errors_toml,
+                 "-DAURORA_ERROR_CODES_GEN_H=" + os.path.join(tmp, "y.gen.h"),
+                 "-DAURORA_ERROR_CATALOG_MD=" + os.path.join(tmp, "y.md"),
+                 "-DAURORA_API_JSON=" + api4,
+                 "-P", gen_err_script, cwd=tmp)
+        if r4.returncode != 0:
+            failures.append(f"aurora_gen_error_codes.cmake merge failed: {r4.stderr.strip()}")
+        else:
+            doc = json.load(open(api4, encoding="utf-8"))
+            if doc.get("widgets") != [1, 2] or doc.get("enums") != [3] or doc.get("debug") != []:
+                failures.append("aurora_gen_error_codes.cmake merge dropped widgets/enums/debug sections")
+            if not isinstance(doc.get("error_codes"), list) or len(doc["error_codes"]) == 0:
+                failures.append("aurora_gen_error_codes.cmake did not write the error_codes section")
 
     if failures:
         print("[FAIL] gen_api merge regression check failed:")

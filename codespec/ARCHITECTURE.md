@@ -541,7 +541,7 @@ Aurora 内置轻量级运行时性能检测体系，提供帧级指标采集、�
 
 ## 12 错误处理架构
 
-错误处理遵循「**机器可解析的错误**」约束。错误码目录（数据）由 `tools/gen/gen_error_codes.cpp` 自动生成并维护于 [`ERROR_CATALOG.md`](ERROR_CATALOG.md)，**请勿手改**。编码层面的写法规则见 [`CODING_STANDARDS.md`](CODING_STANDARDS.md) §1。
+错误处理遵循「**机器可解析的错误**」约束。错误码目录（数据）由 `cmake/aurora_gen_error_codes.cmake` 在 CMake configure 阶段自动生成并维护于 [`ERROR_CATALOG.md`](ERROR_CATALOG.md)，**请勿手改**。编码层面的写法规则见 [`CODING_STANDARDS.md`](CODING_STANDARDS.md) §1。
 
 ### 12.1 设计目标
 
@@ -577,7 +577,7 @@ Aurora 内置轻量级运行时性能检测体系，提供帧级指标采集、�
 
 ```text
 codespec/errors.toml          (源：slug / domain / kind / severity / retryable / 元数据 / message 模板)
-        │  tools/gen/gen_error_codes.cpp
+        │  cmake/aurora_gen_error_codes.cmake (CMake configure 阶段纯 CMake 脚本)
         ▼
   include/aurora/core/error_codes.gen.h   (ErrorCode 枚举 + 表)
   codespec/ERROR_CATALOG.md               (人类可读目录)

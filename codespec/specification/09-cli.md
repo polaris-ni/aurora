@@ -421,8 +421,9 @@ parse(root, int argc, const char *const *argv)   // 自动跳过 argv[0]，程�
 | `tools/verify/*_live_probe.cpp`（14 处探针） | 经共用入口 `tools/verify/verify_args.h` 的 `aurora_verify::parse_interactive()`，各探针只声明 `--interactive` 与自身专属旗标 |
 
 `aurora_lsp` / `aurora_mcp` 只走 stdio 线协议、不消费 argv，故无需接入。两处**故意不接入**：
-`gen_error_codes` 与 `gen_debug_api` 是错误码 / debug 门面头自身的生产者，按「先有生成物才链得上库」的
-鸡生蛋约束刻意不链接 `aurora`（见 [`08-tooling.md`](08-tooling.md) §7.4），其入口保持手写 argv 读取。
+`gen_debug_api` 是 debug 门面头自身的生产者，按「先有生成物才链得上库」的
+鸡生蛋约束刻意不链接 `aurora`（见 [`08-tooling.md`](08-tooling.md) §7.4），其入口保持手写 argv 读取；
+错误码生成器已改为 configure 阶段的纯 CMake 脚本 `cmake/aurora_gen_error_codes.cmake`，不再编译为可执行目标。
 
 探针侧的共用入口 `tools/verify/verify_args.h`（header-only，不入库、不入 `aurora_api.json`）把「帮助 / 版本 /
 用法错误」三类出口统一在一处：`--help` 与 `--version` 打印后退 `0`，未知或非法旗标按 `cli-*` 口径报

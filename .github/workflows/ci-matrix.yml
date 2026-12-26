@@ -1052,7 +1052,7 @@ jobs:
             ${{ steps.net-flags.outputs.flags }}
           # 只建 runner + ctest -LE e2e 会调用的生成器（静态校验类用例直接调用真实构建产物）。
           cmake --build build --config Release --parallel \
-            --target aurora_test_runner aurora_api_json gen_error_codes gen_debug_api gen_i18n gen_contrast_tools
+            --target aurora_test_runner aurora_api_json gen_debug_api gen_i18n gen_contrast_tools
           ctest --test-dir build --output-on-failure -C Release -LE e2e -j "$(sysctl -n hw.ncpu)"
 
       - name: ccache stats
