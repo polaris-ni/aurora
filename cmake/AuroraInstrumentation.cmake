@@ -139,7 +139,7 @@ if (AURORA_ENABLE_COVERAGE)
     # gen_i18n / gen_contrast_tools 同属「静态校验所需的生成器」：`check_i18n_gen_golden` 与
     # `check_theme_contrast` 直接调用真实构建产物，本目标若不带它们，coverage 作业里这两道门禁
     # 即以「not built」判红——该作业只建 `coverage` 这一个目标，不会顺带编出工具。
-    add_dependencies(coverage aurora_test_runner aurora_api_json gen_debug_api gen_i18n
+    add_dependencies(coverage aurora_test_runner aurora_api_json gen_i18n
             gen_contrast_tools)
 endif ()
 

@@ -20,12 +20,13 @@
                 COMMAND ${PYTHON3_EXE} "${_check_dir}/check_core_layer_boundary.py"
                 WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
         # 生成物依赖型门禁：须先构建生成器才能跑（CI 必须排在 build 之后）。
-        # ⚠️ Emscripten 交叉构建下不注册：二者要调用**宿主可执行**的生成器，而 wasm 产物的
-        #    gen_api_tools 是 .js（须 node 解释），gen_debug_api 同样不是原生 exe。让它们原生
-        #    化意味着在 wasm job 里再整编一遍 aurora 库（gen_api_tools 链接 aurora），成本与
-        #    linux/msvc 等原生 job 完全重复。故交叉构建下交由原生 job 守护，此处不注册。
+        # ⚠️ Emscripten 交叉构建下不注册：二者要调用**宿主可执行**的 gen_api_tools，
+        #    而 wasm 产物的 gen_api_tools 是 .js（须 node 解释）。让它原生化意味着在 wasm job
+        #    里再整编一遍 aurora 库（gen_api_tools 链接 aurora），成本与 linux/msvc 等原生 job
+        #    完全重复。故交叉构建下交由原生 job 守护，此处不注册；错误码与 debug 段生成器为纯
+        #    CMake 脚本，无此限制。
         if (NOT EMSCRIPTEN)
-            # 生成器 aurora_api.json 合并不截断回归（直接调用真实构建产物）。
+            # 生成器 aurora_api.json 合并不截断回归（直接调用真实生成器脚本与构建产物）。
             add_test(NAME check_gen_api_merge
                     COMMAND ${PYTHON3_EXE} "${_check_dir}/check_gen_api_merge.py" "${CMAKE_BINARY_DIR}"
                     WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")

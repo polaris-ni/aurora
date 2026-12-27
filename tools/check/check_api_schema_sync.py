@@ -5,7 +5,8 @@
 # 守护「代码真实 API」与「提交的 aurora_api.json」不漂移：
 #   直接调用真实构建产物 gen_api_tools（与 AuroraTools.cmake 的 aurora_api_json 目标同源），
 #   以 `-` 参数取得「纯代码视角」JSON —— 该模式不做 merge，输出不含既有文件里的
-#   error_codes / debug 段（二者分别由 cmake/aurora_gen_error_codes.cmake / gen_debug_api 维护），
+#   error_codes / debug 段（二者分别由 cmake/aurora_gen_error_codes.cmake /
+#   cmake/aurora_gen_debug_api.cmake 在 configure 阶段维护），
 #   因此比对范围是生成器自己负责的 widgets / enums 两段与它发射的顶层非条目块；error_codes / debug
 #   两段由各自生成器维护、仅在写文件时合并进来，故从提交侧键集里剔除后再比。
 #
@@ -110,8 +111,9 @@ NON_ENTRY_BLOCKS = frozenset(
     }
 )
 
-# Sections maintained by other generators (cmake/aurora_gen_error_codes.cmake / gen_debug_api) and merged into the
-# committed file only: the pure code view (`gen_api_tools -`) never carries them.
+# Sections maintained by configure-phase scripts (cmake/aurora_gen_error_codes.cmake /
+# aurora_gen_debug_api.cmake) and merged into the committed file only: the pure code view
+# (`gen_api_tools -`) never carries them.
 MERGE_ONLY_BLOCKS = frozenset({"error_codes", "debug"})
 
 

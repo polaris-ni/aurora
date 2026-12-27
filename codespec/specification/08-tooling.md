@@ -559,7 +559,6 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 | 目标 | 源 | 说明 |
 |:---|:---|:---|
 | `gen_api_tools` | `tools/gen/gen_api.cpp` | 反射公共 API 生成 `aurora_api.json`（schema / 类型 / 属性键 / 枚举），并保留既有 `error_codes` / `debug` 段 |
-| `gen_debug_api` | `tools/gen/gen_debug_api.cpp` | 读 [`debug_api.toml`](../debug_api.toml) → 合并 `aurora_api.json` 的 `debug` 段（**不链接 aurora**） |
 | `gen_i18n` | `tools/gen/gen_i18n.cpp` | 读 ARB 形态词表 JSON → 生成薄头（强类型 Id 常量 + 具名形参构造函数）与 `AUM1` 二进制词表；i18n 引擎与 CLDR 复数表**按源文件编入**，与运行期同源（详见 §7.4.2） |
 | `aurora_mcp` | `tools/servers/aurora_mcp.cpp` | MCP Server（stdio JSON-RPC 2.0），见 §7.1 |
 | `aurora_cli` | `tools/servers/aurora_cli.cpp` | CLI 工具链，见 §7.2 |
@@ -571,7 +570,7 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 | `bench_theme` | `tools/bench/bench_theme.cpp` | 主题读面基准（Headless 下才可运行；同一棵树跑「整值拷贝 / 按引用 / 不读」三形态 × 字体族名三档——小串内的 Material 基线档、注入的越界长族名档、以及缺省配置下窗口每帧注入的本机平台族名档，输出一帧内主题解析次数、每次解析的堆分配与纳秒、换肤一帧耗时；非 CTest 断言） |
 | `bench_gpu` | `tools/bench/bench_gpu.cpp` | GPU 离屏基准（CPU 对照两形态恒在；wgpu 后端编入时追加四形态，未编入如实标注跳过，非 CTest 断言） |
 
-错误码三份产物由纯 CMake 脚本 `cmake/aurora_gen_error_codes.cmake` 在 **CMake configure 阶段**生成（不编译、不运行任何生成期可执行文件）：`CMAKE_CONFIGURE_DEPENDS` 监听 [`errors.toml`](../errors.toml) 变更，脚本解析并生成到 `<build>/_gen_error_codes_stage/`，经 clang-format 兜底后 `copy_if_different` 回源码树；内容不变时零触碰（不抬 mtime、不破坏 PCH），且 configure 先于任何 target 编译，天然规避 ninja 依赖环与交叉编译宿主工具负担。
+错误码三份产物与 debug API 段由纯 CMake 脚本 `cmake/aurora_gen_error_codes.cmake` / `cmake/aurora_gen_debug_api.cmake` 在 **CMake configure 阶段**生成（不编译、不运行任何生成期可执行文件），二者共用 `cmake/aurora_gen_api_json_merge.cmake` 的 merge-only 与损坏拒写口径：`CMAKE_CONFIGURE_DEPENDS` 监听 [`errors.toml`](../errors.toml) 与 [`debug_api.toml`](../debug_api.toml) 变更，脚本解析并生成到 `<build>/_gen_error_codes_stage/`，经 clang-format 兜底后 `copy_if_different` 回源码树；内容不变时零触碰（不抬 mtime、不破坏 PCH），且 configure 先于任何 target 编译，天然规避 ninja 依赖环与交叉编译宿主工具负担。
 
 交叉编译（含 Emscripten 与 MSVC `-A ARM64`）下，仅剩的构建期可执行生成器 `gen_i18n` 由 `<build>/_native_tools` 宿主子配置产出并执行（`AuroraToolGenerators.cmake` 的 `_aurora_host_tools_required` 分支，`EMSCRIPTEN OR CMAKE_CROSSCOMPILING` 加目标/宿主处理器差异兜底）；目标架构 exe 不会在构建机运行，生成命令仍依赖宿主 exe 先行构建。
 
@@ -580,8 +579,8 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 | 目标 | 说明 |
 |:---|:---|
 | `generate_error_codes` | 兼容空目标（实际生成已在 configure 阶段完成，供 `--target generate_error_codes` 与依赖边继续使用）。脚本 `cmake/aurora_gen_error_codes.cmake` 的四个路径参数一律必需，缺省即拒绝执行，以免绕过暂存与版本控制流程直写版控文件；产物先落 `<build>/_gen_error_codes_stage/`，按 `.clang-format` 规范形态输出后经 clang-format（配置以 `file:<仓库根绝对路径>` 钉死，口径见 `BUILD_OPTIONS.md` §4.7）兜底并 `copy_if_different` 回源码树 |
-| `aurora_api_json` | 运行 `gen_api_tools` 直写 `aurora_api.json`，随后 `gen_debug_api` 再合并 `debug` 段（单跑即得完整文件） |
-| `gen_debug_api_json` | 仅刷新 `aurora_api.json` 的 `debug` 段 |
+| `aurora_api_json` | 运行 `gen_api_tools` 直写 `aurora_api.json`（保留 configure 阶段并入的 `error_codes` / `debug` 段，单跑即得完整文件） |
+| `gen_debug_api_json` | 兼容空目标（实际生成已在 configure 阶段由 `cmake/aurora_gen_debug_api.cmake` 完成） |
 | `perf_gates` | 本机时间类门槛**趋势对照**（`tools/check/check_perf_gates.ps1`，仅 Windows，不进 CI）。判定口径：计入项**取不到读数即失败**（显示 `FAIL(no data)`、退出码 1），只作信息项的 G-9~G-11 未给 PROFILING 构建时记 `n/a` 且不计入；`bench_scroll` 的读数按 CSV **表头列名**定位（历史上写死下标取到的是 p95，门槛被放松一个百分位）。空表一律不判通过。独立进程三次取最小值只作趋势对照，**不是统计判定来源**；统计判定由本节的夜间同机交错对照承担 |
 
 > AI 兼容性批量验证**不是** cmake 目标，而是 CTest 集成用例 `itest_ai_compat`（`tests/integration/itest_ai_compat.cpp`）：遍历 `tests/fixtures/ai_compat/` 下的 JSON fixture，无 LLM 调用；`valid_*` 期望通过、`error_*` 期望报错、`interact_*` 为「静态树 → TestController 交互 → 状态断言」回归脚本（`itest_ai_compat.cpp` 中段消费）。运行：`ctest -R itest_ai_compat`。

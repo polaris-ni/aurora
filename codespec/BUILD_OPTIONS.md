@@ -303,18 +303,18 @@ cmake --build build -j $(nproc)
 
 ### 3.6 `aurora_api.json` 的生成（三段 merge-only，互不截断）
 
-`aurora_api.json`（API 描述数据，供 Inspector / codegen 消费）由三处独立生成逻辑各写各自段、读现有文件保留其它段，可任意顺序运行：
+`aurora_api.json`（API 描述数据，供 Inspector / codegen 消费）由三处独立生成逻辑各写各自段、读现有文件保留其它段，共用 `cmake/aurora_gen_api_json_merge.cmake` 的 merge-only 与损坏拒写口径：
 
 | 生成器 | 源 | 写入段 |
 |:---|:---|:---|
 | `cmake/aurora_gen_error_codes.cmake`（configure 阶段纯 CMake 脚本） | `codespec/errors.toml` | `error_codes` |
 | `gen_api_tools`（`tools/gen/gen_api.cpp`） | 库注册表 | `widgets` / `enums` / `layout_rules` / `state_patterns`，并 merge 现有 `error_codes` + `debug` |
-| `gen_debug_api`（`tools/gen/gen_debug_api.cpp`） | `codespec/debug_api.toml` | `debug`（仅声明 `aurora::debug` 公共自由函数） |
+| `cmake/aurora_gen_debug_api.cmake`（configure 阶段纯 CMake 脚本） | `codespec/debug_api.toml` | `debug`（仅声明 `aurora::debug` 公共自由函数） |
 
 ```powershell
-cmake --preset ninja                                # configure 阶段自动重刷 error_codes 段（errors.toml 变更时）
-cmake --build build --target aurora_api_json        # 先 gen_api_tools 直写 aurora_api.json，再 gen_debug_api 合并 debug 段（含 debug 段二次 merge）
-cmake --build build --target gen_debug_api_json     # 仅刷新 debug 段
+cmake --preset ninja                                # configure 阶段自动重刷 error_codes / debug 两段（声明源变更时）
+cmake --build build --target aurora_api_json        # gen_api_tools 直写 aurora_api.json，并保留既有 error_codes / debug 段
+cmake --build build --target gen_debug_api_json     # 兼容空目标（debug 段已在 configure 阶段刷新）
 ```
 
 新增 / 删除 widget 或类型后，须重新生成 aurora_api.json 以使其与 `register_core_widgets()` 注册表保持一致。
@@ -666,7 +666,7 @@ ubuntu-latest 镜像预装的 `clang-format`（发行版 18）与候选表里的
 在钉死形态下重新生成的 `error_codes.gen.h` 与规范产物**逐字节相同**；生成器自身输出也已是 clang-format
 固定点（17–23 实测格式化零差异）。另一条同族防线在生成器自身：`cmake/aurora_gen_error_codes.cmake` 的四个路径参数一律**必需**，缺省即报错退出——
 曾允许省略并默认写 `include/aurora/core/error_codes.gen.h` 等源码树文件，那条路绕过了生成后的暂存与
-`copy_if_different` 流程，直接改写版控文件。
+`copy_if_different` 流程，直接改写版控文件；`cmake/aurora_gen_debug_api.cmake` 的两个路径参数同样必需。
 「告警跳过」的代价被证实是真的：tidy / toggles / wasm 等作业的 configure 日志里
 `no clang-format on PATH can parse the repo .clang-format` 一路静默通过，`format` / `format-check`
 聚合目标在这些作业里压根没生成。故 CI 改为**每个跑 configure 的 Linux 作业**都装一个读得懂配置的
@@ -899,7 +899,7 @@ GLFW 同口径自 `third_party/glfw` 源码构建，但仅在 `AURORA_BACKEND_GL
 | `CMAKE_BUILD_TYPE` | `Release`（若未设） | 常规构建默认 Release；覆盖率 / ASan 开关会自行清除其中的 `-O3` / `-Os` / `-DNDEBUG` |
 | `CMAKE_CXX_STANDARD` | `20` | 强制 C++20（`CMAKE_CXX_STANDARD_REQUIRED ON`，`CMAKE_CXX_EXTENSIONS OFF`） |
 | 生成器 | — | 推荐 `Ninja`（空转 / 增量调度远快于 Make）；Make 仍支持。GLFW / D3D11 后端链接依赖对应工具链的 `lib-*` 目录 |
-| 编译器 | — | GCC / Clang / MSVC（Visual Studio 2022 x64，经 vcvars / VsDevShell 提供 `cl`）均为受支持工具链。MSVC 注记：源码为 UTF-8，构建系统自动加 `/utf-8`；`/bigobj` 同处全局注入（放宽 obj 的 COFF 段数字段，触发面与代价见 §6 末段与 `cmake/AuroraMSVC.cmake` 注释），它不是 usage requirement，装走的库与消费者无需携带；`/FS` 亦同处注入（并行 `cl` 共写同一 `.PDB` 的串行化开关——VS 生成器由 MSBuild 自动加、Ninja 生成器不加，`Ninja Multi-Config` 的 Debug `/Zi` 边并发时直接报 C1041；被 sccache 等启动器包住时 `/FS` 仍不够，`/Z7` 可解但会牵动 `CMP0141`，CI 最终没走这条路，见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.4）；项目统一告警 `-Wall -Wextra -Wpedantic -Werror`（告警即错误）仅注入 GCC/Clang 目标；MSVC 分支为默认 `/W3` 面加 `/WX`（同口径，MSVC 全消费者面零 C 告警已经本机 VS18 实测；`jpeg_turbo_codec.cpp` 刻意 `/EHa` 与目标 PCH 的 `/EHsc` 不一致会报 C4652，已对该 TU 关闭预编译头消除；该 `/EHa` 与关 PCH 的门控取「MSVC 前端」而非仅 MSVC 编译器——clang-cl 对 `/EHsc` 内含 `/EHc`（假定 extern "C" 不抛）的落实比 MSVC 激进，会把 extern "C" 帧按 noexcept 区域处理，JPEG 错误回调经 libjpeg C 帧抛出的 C++ 异常被跳过本该匹配的 catch 直接外逸（实测 23.1.6，5 个图像测试报 unexpected non-standard exception；MSVC 下该假设仅作用于优化器、Debug `/Od` 侥幸可用）；驱动层提示 D9025 无抑制手段且 `/WX` 不将其升为错误），经 `aurora_compiler_library_warnings` 单一来源注入 aurora 库与全部消费者目标（测试 / 工具 / demo / 验收探针 / 消费者 PCH 锚点；`aurora_json` / `aurora_inspector_server` / `gen_debug_api` / `gen_i18n` 同口径接入）；测试 runner 另因 GCC 16 `std::variant` / `std::optional` 联合存储析构路径的 `-Wmaybe-uninitialized` 分析器误报（TU 内 pragma 不可抑制，实证与理由见 `cmake/AuroraTestRunner.cmake`）在目标级关闭该告警组，库目标保持全武装；`-ffp-contract=off` 的 MSVC 等价为 `/fp:precise`。**`-Werror` / `/WX` 没有独立开关**：它硬编码在 `cmake/AuroraCompiler.cmake` 的 `aurora_compiler_library_warnings()`（库与全部消费者目标经 `aurora_compiler_consumer_options()` 共用），不存在 `AURORA_ENABLE_WERROR` 之类的 `-D` 旋钮，也不随 `CMAKE_BUILD_TYPE` 或插桩构建放宽（插桩只改 `-O` / 插桩旗标，不改告警面）；第三方目标统一 `-w` / `/w` 抑制，不参与告警面。需要临时诊断本地构建时只能经 `CMAKE_CXX_FLAGS` 追加覆盖（属本地临时手段，不入库、不改变 CI 门禁口径） |
+| 编译器 | — | GCC / Clang / MSVC（Visual Studio 2022 x64，经 vcvars / VsDevShell 提供 `cl`）均为受支持工具链。MSVC 注记：源码为 UTF-8，构建系统自动加 `/utf-8`；`/bigobj` 同处全局注入（放宽 obj 的 COFF 段数字段，触发面与代价见 §6 末段与 `cmake/AuroraMSVC.cmake` 注释），它不是 usage requirement，装走的库与消费者无需携带；`/FS` 亦同处注入（并行 `cl` 共写同一 `.PDB` 的串行化开关——VS 生成器由 MSBuild 自动加、Ninja 生成器不加，`Ninja Multi-Config` 的 Debug `/Zi` 边并发时直接报 C1041；被 sccache 等启动器包住时 `/FS` 仍不够，`/Z7` 可解但会牵动 `CMP0141`，CI 最终没走这条路，见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.4）；项目统一告警 `-Wall -Wextra -Wpedantic -Werror`（告警即错误）仅注入 GCC/Clang 目标；MSVC 分支为默认 `/W3` 面加 `/WX`（同口径，MSVC 全消费者面零 C 告警已经本机 VS18 实测；`jpeg_turbo_codec.cpp` 刻意 `/EHa` 与目标 PCH 的 `/EHsc` 不一致会报 C4652，已对该 TU 关闭预编译头消除；该 `/EHa` 与关 PCH 的门控取「MSVC 前端」而非仅 MSVC 编译器——clang-cl 对 `/EHsc` 内含 `/EHc`（假定 extern "C" 不抛）的落实比 MSVC 激进，会把 extern "C" 帧按 noexcept 区域处理，JPEG 错误回调经 libjpeg C 帧抛出的 C++ 异常被跳过本该匹配的 catch 直接外逸（实测 23.1.6，5 个图像测试报 unexpected non-standard exception；MSVC 下该假设仅作用于优化器、Debug `/Od` 侥幸可用）；驱动层提示 D9025 无抑制手段且 `/WX` 不将其升为错误），经 `aurora_compiler_library_warnings` 单一来源注入 aurora 库与全部消费者目标（测试 / 工具 / demo / 验收探针 / 消费者 PCH 锚点；`aurora_json` / `aurora_inspector_server` / `gen_i18n` 同口径接入）；测试 runner 另因 GCC 16 `std::variant` / `std::optional` 联合存储析构路径的 `-Wmaybe-uninitialized` 分析器误报（TU 内 pragma 不可抑制，实证与理由见 `cmake/AuroraTestRunner.cmake`）在目标级关闭该告警组，库目标保持全武装；`-ffp-contract=off` 的 MSVC 等价为 `/fp:precise`。**`-Werror` / `/WX` 没有独立开关**：它硬编码在 `cmake/AuroraCompiler.cmake` 的 `aurora_compiler_library_warnings()`（库与全部消费者目标经 `aurora_compiler_consumer_options()` 共用），不存在 `AURORA_ENABLE_WERROR` 之类的 `-D` 旋钮，也不随 `CMAKE_BUILD_TYPE` 或插桩构建放宽（插桩只改 `-O` / 插桩旗标，不改告警面）；第三方目标统一 `-w` / `/w` 抑制，不参与告警面。需要临时诊断本地构建时只能经 `CMAKE_CXX_FLAGS` 追加覆盖（属本地临时手段，不入库、不改变 CI 门禁口径） |
 
 ---
 

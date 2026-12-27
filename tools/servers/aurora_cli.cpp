@@ -14,8 +14,8 @@
 //
 // `schema` prints the API skeleton rebuilt at runtime from the live registry (library / language / include /
 // alias + widgets + enums), which is not the committed aurora_api.json. The full file is only produced by the
-// build-time generators: layout_rules / state_patterns come from gen_api_tools, error_codes from
-// cmake/aurora_gen_error_codes.cmake (CMake configure phase) and debug from gen_debug_api.
+// build-time generators: layout_rules / state_patterns come from gen_api_tools, error_codes and
+// debug come from cmake/aurora_gen_error_codes.cmake / aurora_gen_debug_api.cmake (configure phase).
 //
 // Exit codes: 0 on success, 1 on validation failure, 2 on usage error.
 

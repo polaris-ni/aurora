@@ -989,10 +989,10 @@ auto MyWidget::on_paint(au::Painter &p, const au::Rect &r, const au::BuildContex
 
 ### 27.6 调试 API 目录（自动生成）
 
-`aurora::debug` 命名空间下的全部公共自由函数由 `tools/gen/gen_debug_api.cpp` 从声明源 [`debug_api.toml`](debug_api.toml) 自动生成到 `aurora_api.json` 的 `"debug"` 段（**单一权威目录**）。新增 / 改名调试函数时，**只改 `debug_api.toml`** 再重跑生成器：
+`aurora::debug` 命名空间下的全部公共自由函数由 `cmake/aurora_gen_debug_api.cmake` 从声明源 [`debug_api.toml`](debug_api.toml) 自动生成到 `aurora_api.json` 的 `"debug"` 段（**单一权威目录**）。新增 / 改名调试函数时，**只改 `debug_api.toml`** 再重跑 configure：
 
 ```bash
-cmake --build build --target gen_debug_api_json   # 读 debug_api.toml → 更新 aurora_api.json 的 debug 段
+cmake --preset ninja                                    # configure 阶段读 debug_api.toml → 更新 aurora_api.json 的 debug 段
 python tools/check/check_gen_api_merge.py build         # 回归：损坏现有文件不截断、merge 保留其它段
 ```
 

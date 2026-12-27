@@ -25,6 +25,9 @@
 # ============================================================================
 cmake_minimum_required(VERSION 3.20)
 
+set(_AURORA_GEN_TAG "gen_error_codes")
+include("${CMAKE_CURRENT_LIST_DIR}/aurora_gen_api_json_merge.cmake")
+
 # Internal printable separators and value encoding. Control characters in CMake
 # variable values get escaped unpredictably by list/string operations, so keep
 # every intermediate representation printable ASCII.
@@ -33,8 +36,6 @@ cmake_minimum_required(VERSION 3.20)
 #   ';' etc.:           escaped characters inside TOML values
 set(_AURORA_SEP "^")
 set(_AURORA_FIELD "~")
-string(ASCII 8 _AURORA_BS)
-string(ASCII 12 _AURORA_FF)
 
 # ----------------------------------------------------------------------------
 # Closed value sets — kept in lockstep with the C++ generator's declaration order.
@@ -111,33 +112,6 @@ set(_AURORA_COLUMN_LIMIT 120)
 # ----------------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------------
-function(_aurora_fail _msg)
-    message(FATAL_ERROR "[gen_error_codes] ${_msg}")
-endfunction()
-
-# trim / parse_kv / unquote mirror tools/include/toml_lines.h
-function(_aurora_trim _in _out)
-    set(_s "${_in}")
-    string(REGEX REPLACE "^[ \t\r\n]+" "" _s "${_s}")
-    string(REGEX REPLACE "[ \t\r\n]+$" "" _s "${_s}")
-    set(${_out} "${_s}" PARENT_SCOPE)
-endfunction()
-
-function(_aurora_unquote _in _out)
-    set(_s "${_in}")
-    string(LENGTH "${_s}" _n)
-    if(_n GREATER_EQUAL 2)
-        string(SUBSTRING "${_s}" 0 1 _first)
-        math(EXPR _last_pos "${_n} - 1")
-        string(SUBSTRING "${_s}" ${_last_pos} 1 _last)
-        if(_first STREQUAL "\"" AND _last STREQUAL "\"")
-            math(EXPR _inner "${_n} - 2")
-            string(SUBSTRING "${_s}" 1 ${_inner} _s)
-        endif()
-    endif()
-    set(${_out} "${_s}" PARENT_SCOPE)
-endfunction()
-
 # cpp_escape: reproduce the C++ string escaping used by the generated header
 function(_aurora_cpp_escape _in _out)
     set(_s "${_in}")
@@ -149,77 +123,11 @@ function(_aurora_cpp_escape _in _out)
     set(${_out} "${_s}" PARENT_SCOPE)
 endfunction()
 
-# JSON string escape matching aurora::json::detail::write_string(ensure_ascii=false)
-function(_aurora_json_string _in _out)
-    set(_s "${_in}")
-    string(REPLACE "\\" "\\\\" _s "${_s}")
-    string(REPLACE "\"" "\\\"" _s "${_s}")
-    string(REPLACE "${_AURORA_BS}" "\\b" _s "${_s}")
-    string(REPLACE "${_AURORA_FF}" "\\f" _s "${_s}")
-    string(REPLACE "\n" "\\n" _s "${_s}")
-    string(REPLACE "\r" "\\r" _s "${_s}")
-    string(REPLACE "\t" "\\t" _s "${_s}")
-    set(${_out} "\"${_s}\"" PARENT_SCOPE)
-endfunction()
-
 function(_aurora_capitalize _in _out)
     string(SUBSTRING "${_in}" 0 1 _first)
     string(SUBSTRING "${_in}" 1 -1 _rest)
     string(TOUPPER "${_first}" _first)
     set(${_out} "${_first}${_rest}" PARENT_SCOPE)
-endfunction()
-
-# Percent-encode characters that would collide with our printable separators
-# ('^' / '~'), CMake's ';'-separated lists, or CMake bracket arguments ('[' / ']').
-# Encoded values never contain '^', '~' or ';', so the intermediate entry string
-# can be split safely even when the original TOML value contains any of them.
-function(_aurora_encode _in _out)
-    set(_s "${_in}")
-    string(REPLACE "%" "%25" _s "${_s}")
-    string(REPLACE "#" "%23" _s "${_s}")
-    string(REPLACE ";" "%3B" _s "${_s}")
-    string(REPLACE "~" "%7E" _s "${_s}")
-    string(REPLACE "^" "%5E" _s "${_s}")
-    string(REPLACE "[" "%5B" _s "${_s}")
-    string(REPLACE "]" "%5D" _s "${_s}")
-    set(${_out} "${_s}" PARENT_SCOPE)
-endfunction()
-
-function(_aurora_decode _in _out)
-    set(_s "${_in}")
-    string(REPLACE "%5D" "]" _s "${_s}")
-    string(REPLACE "%5B" "[" _s "${_s}")
-    string(REPLACE "%5E" "^" _s "${_s}")
-    string(REPLACE "%7E" "~" _s "${_s}")
-    string(REPLACE "%3B" ";" _s "${_s}")
-    string(REPLACE "%23" "#" _s "${_s}")
-    string(REPLACE "%25" "%" _s "${_s}")
-    set(${_out} "${_s}" PARENT_SCOPE)
-endfunction()
-
-# Read one field out of a parsed [[error]] entry (fields joined by _AURORA_FIELD,
-# literal ';' / '~' / '^' in values protected by _aurora_encode).
-function(_aurora_get_field _entry _key _out)
-    string(REPLACE "${_AURORA_FIELD}" ";" _fields "${_entry}")
-    string(REGEX MATCH "(^|;)${_key}=([^;]*)" _m "${_fields}")
-    set(_v "${CMAKE_MATCH_2}")
-    _aurora_decode("${_v}" _v)
-    set(${_out} "${_v}" PARENT_SCOPE)
-endfunction()
-
-# Pop the first '^'-delimited record from _text without using CMake lists.
-function(_aurora_pop_entry _text _entry_var _rest_var)
-    string(FIND "${_text}" "${_AURORA_SEP}" _p)
-    if(_p EQUAL -1)
-        set(${_entry_var} "${_text}" PARENT_SCOPE)
-        set(${_rest_var} "" PARENT_SCOPE)
-    else()
-        string(SUBSTRING "${_text}" 0 ${_p} _e)
-        math(EXPR _q "${_p} + 1")
-        string(SUBSTRING "${_text}" ${_q} -1 _r)
-        set(${_entry_var} "${_e}" PARENT_SCOPE)
-        set(${_rest_var} "${_r}" PARENT_SCOPE)
-    endif()
 endfunction()
 
 function(_aurora_list_index _needle _list _out)
@@ -1053,48 +961,7 @@ while(NOT _scan STREQUAL "")
 endwhile()
 string(APPEND _error_codes_json "\n  ]")
 
-set(_marker "  \"error_codes\":")
-string(FIND "${_api_raw}" "${_marker}" _sec_start)
-if(NOT _sec_start EQUAL -1)
-    string(LENGTH "${_marker}" _marker_len)
-    math(EXPR _scan_from "${_sec_start} + ${_marker_len}")
-    string(SUBSTRING "${_api_raw}" ${_scan_from} -1 _tail)
-    if(_tail MATCHES "^[ \t\r\n]*\\[[ \t\r\n]*\\]")
-        # Compact empty array (e.g. "error_codes": []): replace it inline.
-        string(REGEX MATCH "^[ \t\r\n]*\\[[ \t\r\n]*\\]" _compact "${_tail}")
-        string(LENGTH "${_compact}" _compact_len)
-        math(EXPR _sec_end "${_scan_from} + ${_compact_len}")
-    else()
-        # Indented multi-line array as emitted by aurora::json::dump(indent=2).
-        string(FIND "${_tail}" "\n  ]" _rel_end)
-        if(_rel_end EQUAL -1)
-            _aurora_fail("unterminated error_codes section in ${_api_input}")
-        endif()
-        math(EXPR _sec_end "${_scan_from} + ${_rel_end} + 4")
-    endif()
-    string(SUBSTRING "${_api_raw}" 0 ${_sec_start} _prefix)
-    string(SUBSTRING "${_api_raw}" ${_sec_end} -1 _suffix)
-    set(_api_merged "${_prefix}${_marker} ${_error_codes_json}${_suffix}")
-else()
-    # No existing error_codes section: append as the last top-level key.
-    string(STRIP "${_api_raw}" _trimmed)
-    if(_trimmed STREQUAL "{}")
-        set(_api_merged "{\n  \"error_codes\": ${_error_codes_json}\n}\n")
-    else()
-        string(FIND "${_api_raw}" "\n}" _close_pos REVERSE)
-        if(_close_pos EQUAL -1)
-            _aurora_fail("cannot locate object end in ${_api_input}")
-        endif()
-        string(SUBSTRING "${_api_raw}" 0 ${_close_pos} _prefix)
-        string(SUBSTRING "${_api_raw}" ${_close_pos} -1 _suffix)
-        set(_api_merged "${_prefix},\n  \"error_codes\": ${_error_codes_json}${_suffix}")
-    endif()
-endif()
-
-string(JSON _merged_type ERROR_VARIABLE _merge_err TYPE "${_api_merged}")
-if(NOT _merged_type STREQUAL "OBJECT")
-    _aurora_fail("merged aurora_api.json is invalid; refusing to write")
-endif()
+_aurora_merge_api_json_section("error_codes" "${_error_codes_json}" "${_api_raw}" "${_api_input}" _api_merged)
 file(CONFIGURE OUTPUT "${AURORA_API_JSON}" CONTENT "${_api_merged}" NEWLINE_STYLE LF @ONLY)
 
 message(STATUS "[gen_error_codes] generation complete: ${_entry_count} error codes")

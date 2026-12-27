@@ -5,10 +5,13 @@
 # 本文件的内容按原顺序整段拆出，include 顺序即原定义顺序。
 # ============================================================
 
-# 错误码生成器为纯 CMake 脚本 cmake/aurora_gen_error_codes.cmake，在 configure 阶段
-# 直接解析 codespec/errors.toml 并生成 error_codes.gen.h / ERROR_CATALOG.md /
-# aurora_api.json 的 "error_codes" 段；不编译、不运行任何生成期可执行文件，天然规避
-# 「aurora 包含生成的头 -> 生成器链接 aurora」的鸡生蛋与 ninja 依赖环。
+# 错误码与 debug API 清单由纯 CMake 脚本在 configure 阶段生成
+# （cmake/aurora_gen_error_codes.cmake / cmake/aurora_gen_debug_api.cmake，共用
+# cmake/aurora_gen_api_json_merge.cmake）：前者解析 codespec/errors.toml 生成
+# error_codes.gen.h / ERROR_CATALOG.md / aurora_api.json 的 "error_codes" 段，
+# 后者解析 codespec/debug_api.toml 合并 "debug" 段；不编译、不运行任何生成期
+# 可执行文件，天然规避「aurora 包含生成的头 -> 生成器链接 aurora」的鸡生蛋与
+# ninja 依赖环。
 
 # 其余构建期生成器（gen_i18n）必须以**宿主原生**形态编译：Emscripten 下 .js 产物既无执行位
 # （直接执行 exit 126），且 Emscripten 3.x 已移除 NODEFS——程序内 ifstream/ofstream 落在
@@ -173,13 +176,16 @@ else ()
     # 下游助手 aurora_i18n_generate()（cmake/AuroraI18n.cmake）按本变量取生成器，两分支同出口。
     set(AURORA_GEN_I18N_EXE $<TARGET_FILE:gen_i18n>)
 endif ()
-# 错误码生成在 configure 阶段由纯 CMake 脚本完成（cmake/aurora_gen_error_codes.cmake）。
-# 先用 CMAKE_CONFIGURE_DEPENDS 让 errors.toml 变更触发重配置，再在配置期生成到构建目录暂存区，
-# 经 clang-format 兜底后 copy_if_different 回源码树：内容不变时零触碰（不抬 mtime、不破坏 PCH），
-# 内容真变时落盘抬 mtime，依赖该头的 TU 自然重建。configure 期先于任何 target 编译，
-# 不存在 ninja 依赖环，也不再需要为交叉编译单独构建宿主版 gen_error_codes。
+# 错误码与 debug API 清单的生成均在 configure 阶段由纯 CMake 脚本完成
+# （cmake/aurora_gen_error_codes.cmake / cmake/aurora_gen_debug_api.cmake，共用
+# cmake/aurora_gen_api_json_merge.cmake 的 merge-only 口径）。先用 CMAKE_CONFIGURE_DEPENDS
+# 让声明源变更触发重配置，再在配置期生成到构建目录暂存区，经 clang-format 兜底后
+# copy_if_different 回源码树：内容不变时零触碰（不抬 mtime、不破坏 PCH），内容真变时
+# 落盘抬 mtime，依赖生成头的 TU 自然重建。configure 期先于任何 target 编译，
+# 不存在 ninja 依赖环，也不再需要为交叉编译单独构建宿主版生成器。
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${AURORA_SOURCE_DIR}/codespec/errors.toml")
+        "${AURORA_SOURCE_DIR}/codespec/errors.toml"
+        "${AURORA_SOURCE_DIR}/codespec/debug_api.toml")
 set(_gen_error_codes_stage "${CMAKE_BINARY_DIR}/_gen_error_codes_stage")
 file(MAKE_DIRECTORY "${_gen_error_codes_stage}")
 
@@ -227,6 +233,29 @@ if (_gen_error_codes_cf)
         aurora_error("clang-format on generated error_codes.gen.h failed: ${_gen_error_codes_fmt_err}")
     endif ()
 endif ()
+
+# debug API 段：以暂存区的 aurora_api.json（已含新 error_codes 段）为输入，原地合并
+# "debug" 段后由下方统一的 copy_if_different 一次落盘，保持 merge-only 与损坏拒写。
+set(_gen_debug_version "${PROJECT_VERSION}")
+if (AURORA_VERSION_SUFFIX)
+    string(APPEND _gen_debug_version "-${AURORA_VERSION_SUFFIX}")
+endif ()
+execute_process(
+        COMMAND "${CMAKE_COMMAND}"
+                "-DAURORA_DEBUG_API_TOML=${AURORA_SOURCE_DIR}/codespec/debug_api.toml"
+                "-DAURORA_API_JSON=${_gen_error_codes_stage}/aurora_api.json"
+                "-DAURORA_API_JSON_INPUT=${_gen_error_codes_stage}/aurora_api.json"
+                "-DAURORA_VERSION_STRING=${_gen_debug_version}"
+                -P "${AURORA_SOURCE_DIR}/cmake/aurora_gen_debug_api.cmake"
+        RESULT_VARIABLE _gen_debug_result
+        OUTPUT_VARIABLE _gen_debug_out
+        ERROR_VARIABLE _gen_debug_err
+        WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
+if (NOT _gen_debug_result EQUAL 0)
+    aurora_error("debug API generation failed: ${_gen_debug_out} ${_gen_debug_err}")
+endif ()
+unset(_gen_debug_version)
+
 foreach(_pair
         "error_codes.gen.h|include/aurora/core/error_codes.gen.h"
         "ERROR_CATALOG.md|codespec/ERROR_CATALOG.md"
@@ -284,48 +313,26 @@ if (EMSCRIPTEN)
 endif ()
 
 # 可复现生成：运行 gen_api_tools 直接写 aurora_api.json（跨平台，无需 shell 重定向）。
-# gen_api_tools 全量重写时保留既有 error_codes/debug 段（见 gen_api.cpp）；
-# 随后 gen_debug_api 以 codespec/debug_api.toml 为准重并 debug 段——单跑本目标即得完整文件，
-# 无需再手动补跑 gen_debug_api_json（否则 test 门禁 check_api_schema_sync / itest 会红）。
-# error_codes 段已在 CMake configure 阶段由 cmake/aurora_gen_error_codes.cmake 并入，
-# gen_api_tools 全量重写时会原样保留该段。运行：cmake --build build --target aurora_api_json
+# gen_api_tools 全量重写时保留既有 error_codes/debug 段（见 gen_api.cpp），两段均已在 CMake
+# configure 阶段由纯 CMake 脚本按各自声明源并入，故单跑本目标即得完整文件，无需再补跑
+# gen_debug_api_json（否则 test 门禁 check_api_schema_sync / itest 会红）。
+# 运行：cmake --build build --target aurora_api_json
 add_custom_target(aurora_api_json
         COMMAND gen_api_tools "${AURORA_SOURCE_DIR}/aurora_api.json"
-        COMMAND gen_debug_api "${AURORA_SOURCE_DIR}/codespec/debug_api.toml" "${AURORA_SOURCE_DIR}/aurora_api.json"
         WORKING_DIRECTORY "${AURORA_SOURCE_DIR}"
-        COMMENT "Regenerating aurora_api.json from current public API (gen_api_tools) and merging debug section (gen_debug_api)"
+        COMMENT "Regenerating aurora_api.json from current public API (gen_api_tools)"
         VERBATIM)
-add_dependencies(aurora_api_json gen_api_tools gen_debug_api)
+add_dependencies(aurora_api_json gen_api_tools)
 
-# 配套：调试能力 API 生成器。解析 codespec/debug_api.toml -> aurora_api.json 的 "debug" 段。
-# 独立可执行文件，**不链接 aurora**（与 gen_i18n 同构），JSON 经 aurora_json 静态库取符号。
-# merge-only：保留其它段，只写 debug 段。运行：cmake --build build --target gen_debug_api_json
-add_executable(gen_debug_api tools/gen/gen_debug_api.cpp)
-target_link_libraries(gen_debug_api PRIVATE aurora_json)
-target_include_directories(gen_debug_api PRIVATE
-        ${AURORA_SOURCE_DIR}/tools/include)
-set_target_properties(gen_debug_api PROPERTIES CXX_STANDARD 20)
-# 项目统一告警（含 -Werror）：与 gen_i18n 同口径（此前无告警旗标，补接共享函数）。
-aurora_compiler_library_warnings(gen_debug_api)
-# 静态链接 GCC runtime，与所有 aurora 工具一致（见 AuroraUtils.cmake）。
-# 仅 MinGW 生效：clang-cl / MSVC 模式无 winpthread.lib，命中即链接失败。
-if (MINGW)
-    target_link_options(gen_debug_api PRIVATE
-            -static-libgcc -static-libstdc++
-            -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
-endif ()
-add_custom_target(gen_debug_api_json
-        COMMAND gen_debug_api "${AURORA_SOURCE_DIR}/codespec/debug_api.toml" "${AURORA_SOURCE_DIR}/aurora_api.json"
-        WORKING_DIRECTORY "${AURORA_SOURCE_DIR}"
-        COMMENT "Regenerating aurora_api.json 'debug' section from debug_api.toml (gen_debug_api)"
-        VERBATIM)
-add_dependencies(gen_debug_api_json gen_debug_api)
+# 兼容目标：debug 段已在 configure 阶段由纯 CMake 脚本合并，本目标为空操作，
+# 供文档与既有调用方继续使用。
+add_custom_target(gen_debug_api_json)
 
 # i18n 消息目录生成器：词表 JSON -> 薄生成头（强类型 Id + 每 key 一枚具名形参构造函数）+
 # AUM1 二进制词表（运行期由 MessageCatalog::load_binary 载入）。两种模式：
 #   gen_i18n <out.hpp> <out.bin> <cpp-namespace> [--id-base N] <base.json> [locale.json...]
 #   gen_i18n --emit-builtin <out.hpp> <builtin.json>
-# 与 gen_debug_api 同构：**不链接 aurora**（JSON 容器经 aurora_json 静态库取符号），i18n 引擎与
+# **不链接 aurora**（JSON 容器经 aurora_json 静态库取符号），i18n 引擎与
 # 复数判定表按**源文件**编入本目标——构建期校验调的就是运行期那个解析器，「构建期判不过的模板
 # 不可能在运行期判得过」由构造保证，不靠两处实现保持同步。
 # src/ 入搜索路径只为内部头 aurora/i18n/detail/message_engine.h（与无头单测同口径）。
@@ -337,7 +344,7 @@ add_executable(gen_i18n
 target_link_libraries(gen_i18n PRIVATE aurora_json)
 target_include_directories(gen_i18n PRIVATE "${AURORA_SOURCE_DIR}/src")
 set_target_properties(gen_i18n PROPERTIES CXX_STANDARD 20)
-# 项目统一告警（含 -Werror）：与 gen_debug_api 同口径（此前无告警旗标，补接共享函数）。
+# 项目统一告警（含 -Werror）：接入共享函数统一口径。
 aurora_compiler_library_warnings(gen_i18n)
 # 静态链接 GCC runtime，与所有 aurora 工具一致（见 AuroraUtils.cmake）。
 # 仅 MinGW 生效：clang-cl / MSVC 模式无 winpthread.lib，命中即链接失败。
@@ -347,6 +354,6 @@ if (MINGW)
             -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
 endif ()
 
-# 错误码的生成与 copy_if_different 落盘已全部提前到 CMake configure 阶段，先于任何 target
-# 编译，因此原先构建期「编译与覆写 error_codes.gen.h 撞窗」的竞态不再存在，无需再给
-# gen_debug_api / gen_i18n 补生成物顺序边（也避免与 aurora_json 形成 ninja 依赖环）。
+# 错误码与 debug API 段的生成及 copy_if_different 落盘已全部提前到 CMake configure 阶段，
+# 先于任何 target 编译，因此原先构建期「编译与覆写 error_codes.gen.h 撞窗」的竞态不再存在，
+# 无需再给 gen_i18n 补生成物顺序边（也避免与 aurora_json 形成 ninja 依赖环）。

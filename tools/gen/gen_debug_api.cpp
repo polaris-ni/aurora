@@ -1,6 +1,10 @@
 // ============================================================================
-// gen_debug_api — Aurora debug-capability API generator
+// gen_debug_api — Aurora debug-capability API generator (reference implementation)
 // ----------------------------------------------------------------------------
+// Not built by CMake: the active generator is the configure-phase pure-CMake
+// script cmake/aurora_gen_debug_api.cmake. This file is retained as the reference
+// for the JSON section format and merge-only behavior (and for historical
+// document cross-references). Do not edit generated aurora_api.json by hand.
 // Reads codespec/debug_api.toml (single declaration source) and produces the
 // "debug" section of aurora_api.json.
 //

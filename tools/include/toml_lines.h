@@ -1,9 +1,9 @@
 // ============================================================================
 // toml_lines.h — minimal TOML "line" parsing primitives
 // ----------------------------------------------------------------------------
-// Depends only on the standard library, zero Aurora dependencies. Reused by
-// gen_debug_api (and previously gen_error_codes, now a pure-CMake script) to avoid duplicate implementations of
-// "trim / parse_kv / unquote" (both meaning exactly the same thing).
+// Depends only on the standard library, zero Aurora dependencies. Retained for the unbuilt
+// reference generators (gen_debug_api / gen_error_codes); the active CMake scripts
+// (cmake/aurora_gen_api_json_merge.cmake) mirror "trim / parse_kv / unquote".
 //
 // These functions live in the global namespace as inline definitions so generators can call
 // them by unqualified name, equivalent to the previous definitions inside anonymous namespaces;

@@ -4,9 +4,9 @@
 # Declares all public free functions under the `aurora::debug` namespace
 # (excluding internal `detail::` symbols).
 #
-# Consumed by tools/gen/gen_debug_api.cpp to generate the "debug" section of
-# aurora_api.json (merge-only). Edit here -> rerun
-# `cmake --build build --target gen_debug_api_json` -> JSON stays in sync,
+# Consumed by cmake/aurora_gen_debug_api.cmake (CMake configure phase) to generate
+# the "debug" section of aurora_api.json (merge-only). Edit here -> rerun
+# `cmake --preset ninja` -> JSON stays in sync,
 # no manual edits to GUIDELINE.md required (eliminates doc drift).
 #
 # Fields:
@@ -14,14 +14,14 @@
 # - since      : version introduced
 # - gated      : compile switch name, or "none" when the API is always
 #                available regardless of build flags (e.g. the output-dir
-#                helpers). NOTE: omitting the key makes gen_debug_api.cpp
+#                helpers). NOTE: omitting the key makes cmake/aurora_gen_debug_api.cmake
 #                default it to AURORA_ENABLE_DEBUG, so "none" must be
 #                written explicitly.
 # - signature  : full signature (incl. default args), for toolchain / LSP / docs
 # - summary    : human-readable description
 # - header     : declaring header (traceable, optional)
 #
-# Parse convention (see gen_debug_api.cpp): a `[[function]]` starts a block;
+# Parse convention (see cmake/aurora_gen_debug_api.cmake): a `[[function]]` starts a block;
 # `#` starts a comment; `key = "value"`.
 # ============================================================================
 
