@@ -1,0 +1,51 @@
+# Publish codespec/derived/wiki pages to the repository GitHub Wiki.
+#
+# The repository copy is authoritative; the Wiki is a read-only rendered mirror.
+# GitHub only creates <repo>.wiki.git after the first Wiki page exists, so the
+# repository Wiki must be initialized once in the web UI before this workflow
+# can push. The default GITHUB_TOKEN needs contents: write to push the Wiki.
+name: Wiki Sync
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+    paths:
+      - "codespec/derived/wiki/**"
+      - "tools/gen/gen_github_wiki.py"
+      - ".github/workflows/wiki-sync.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Render and push Wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          wiki_dir="$RUNNER_TEMP/wiki-repo"
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" "$wiki_dir"
+          python3 tools/gen/gen_github_wiki.py --out "$wiki_dir" --repo-ref "${GITHUB_REF_NAME}"
+          cd "$wiki_dir"
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "wiki already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs(wiki): sync derived wiki"
+          git push
