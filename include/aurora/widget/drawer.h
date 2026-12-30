@@ -6,16 +6,20 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/event/focus.h"
 #include "aurora/state/state.h"
 #include "aurora/widget/descriptor.h"
 #include "aurora/widget/progress.h"
+#include "aurora/widget/props.h"
 #include "aurora/widget/widget.h"
 
 namespace aurora {
 
 /// @brief 抽屉停靠侧：面板贴在窗口的左缘或右缘（`Left` 自 x=0 起算，`Right` 贴右边界）。
 enum class DrawerSide : std::uint8_t { Left, Right };
+AURORA_ENUM_STRINGIFY(DrawerSide, DrawerSide::Left, DrawerSide::Right);
+AURORA_PROP_ENUM_CODEC(DrawerSide);
 
 /// @brief 抽屉/侧边栏：可滑出的侧边面板。
 ///
@@ -150,27 +154,25 @@ class Drawer : public Widget {
                           .size = Size{.width = w, .height = size_.height}};
     }
 
-    /// @brief 序列化自有属性：open、side（`left`/`right` 字面串）、panel_width、permanent。
+    /// @brief 序列化自有属性：open、side（成员名 `Left`/`Right`）、panel_width、permanent。
     /// @param props 输出对象，先由基类填通用属性。
     /// @note Rebuildable: yes, via from_json
     auto serialize_props(Json &props) const -> void override {
         Widget::serialize_props(props);
         props.set("open", Json{open_.get()});
-        props.set("side", side_ == DrawerSide::Left ? "left" : "right");
+        props.set("side", Json{std::string{aurora::to_string(side_)}});
         props.set("panel_width", panel_width_);
         props.set("permanent", Json{permanent_});
     }
 
     /// @brief 从 props JSON 还原自有属性（缺失键保持当前值）。
-    /// @param props 属性 JSON；`side` 取 `right` 以外的一切值都按左停靠处理。
+    /// @param props 属性 JSON；`side` 仅接受 `Left`/`Right` 成员名，非法输入拒写并诊断。
     auto deserialize_props(const Json &props) -> void override {
         Widget::deserialize_props(props);
         if (props.contains("open")) {
             open_.set(props.at("open")->as_or<bool>(false));
         }
-        if (props.contains("side")) {
-            side_ = props.at("side")->as_or<std::string>("") == "right" ? DrawerSide::Right : DrawerSide::Left;
-        }
+        detail::read_enum_prop<DrawerSide>(props, "side", [this](DrawerSide v) { side_ = v; });
         if (props.contains("panel_width")) {
             panel_width_ = props.at("panel_width")->as_or<float>(0.0F);
         }

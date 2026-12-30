@@ -47,6 +47,7 @@
 #include <memory>
 #include <optional>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/headers.h"
 #include "aurora/core/result.h"
 #include "aurora/core/url.h"
@@ -194,3 +195,8 @@ class ExchangeHookRegistration {
 };
 
 }  // namespace aurora::net::http
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::http::ExchangeLeg, net::http::ExchangeLeg::Send, net::http::ExchangeLeg::Stream,
+                      net::http::ExchangeLeg::ServerSentEvents, net::http::ExchangeLeg::WebSocket);
+}  // namespace aurora

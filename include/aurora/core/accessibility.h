@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "aurora/core/a11y_types.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 
 namespace aurora {
@@ -36,6 +37,11 @@ enum class AccessibilityRole : std::uint8_t {
     Progress,  ///< 进度指示
     Dialog,  ///< 对话框 / 弹层
 };
+AURORA_ENUM_STRINGIFY(AccessibilityRole, AccessibilityRole::Generic, AccessibilityRole::Button, AccessibilityRole::Text,
+                      AccessibilityRole::TextInput, AccessibilityRole::Checkbox, AccessibilityRole::Switch,
+                      AccessibilityRole::Slider, AccessibilityRole::Image, AccessibilityRole::List,
+                      AccessibilityRole::ListItem, AccessibilityRole::Header, AccessibilityRole::Progress,
+                      AccessibilityRole::Dialog);
 
 /// @brief 无障碍动作位掩码（可组合）。
 enum class AccessibilityAction : std::uint16_t {  // NOLINT(*-enum-size)
@@ -52,6 +58,11 @@ enum class AccessibilityAction : std::uint16_t {  // NOLINT(*-enum-size)
     ScrollRight = 1U << 9U,  ///< 向右滚动
     ScrollIntoView = 1U << 10U,  ///< 请求把本控件滚入视口（UIA IScrollItemProvider）
 };
+AURORA_ENUM_STRINGIFY_FLAGS(AccessibilityAction, AccessibilityAction::None, AccessibilityAction::Focus,
+                            AccessibilityAction::Click, AccessibilityAction::Value, AccessibilityAction::Select,
+                            AccessibilityAction::Invoke, AccessibilityAction::Toggle, AccessibilityAction::ScrollUp,
+                            AccessibilityAction::ScrollDown, AccessibilityAction::ScrollLeft,
+                            AccessibilityAction::ScrollRight, AccessibilityAction::ScrollIntoView);
 
 /// @brief 读屏反向动作请求：`Widget::perform_accessibility_action` 的入参。
 /// `text` 为 `std::string_view`：桥（如 UIA `IValueProvider::SetValue` 传入 UTF-16 BSTR）
@@ -261,6 +272,9 @@ enum class AccessibilityEventKind : std::uint8_t {
     StructureChanged,  ///< 子树结构变化（子节点增删 / 替换）
     Announcement,  ///< 动态播报 / Live Region：请立即朗读 `announcement_text`
 };
+AURORA_ENUM_STRINGIFY(AccessibilityEventKind, AccessibilityEventKind::FocusChanged,
+                      AccessibilityEventKind::ValueChanged, AccessibilityEventKind::NameChanged,
+                      AccessibilityEventKind::StructureChanged, AccessibilityEventKind::Announcement);
 
 /// @brief 无障碍事件：携带种类与来源控件（非拥有指针，仅回调期间有效）。
 /// @note Thread: main-thread only

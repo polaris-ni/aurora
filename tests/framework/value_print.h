@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/platform.h"
 #include "known_enums.h"
 
@@ -82,7 +83,8 @@ concept StringLike =
 template <typename T>
 [[nodiscard]] auto type_name_str() -> std::string;
 
-/// @brief 渲染枚举值：命中 `known_enums` 登记表给 `Type::Name`，否则给 `Type(底层值)`。
+/// @brief 渲染枚举值：已登记 `EnumTraits` 的枚举按值匹配给 `Short::MemberName`（未命中回退 `Short(底层值)`）；
+/// 其余枚举回退 `known_enums` 登记表按声明序下标反查，再不行给 `Type(底层值)`。
 template <typename E>
 [[nodiscard]] auto enum_text(E value) -> std::string;
 
@@ -158,17 +160,29 @@ template <typename T>
 template <typename E>
 [[nodiscard]] auto enum_text(E value) -> std::string {
     static_assert(std::is_enum_v<E>, "enum_text accepts enum types only");
-    const auto numeric = static_cast<long long>(static_cast<std::underlying_type_t<E>>(value));
-    const std::string qualified = type_name_str<E>();
-    // 登记表的键是「属性描述符里的类型名」——限定名取最后一段。
-    const auto last = qualified.find_last_of(": ");
-    const std::string short_name = (last == std::string::npos) ? qualified : qualified.substr(last + 1);
-    const auto registry = tools::known_enums();
-    if (const auto entry = registry.find(short_name);
-        entry != registry.end() && numeric >= 0 && static_cast<std::size_t>(numeric) < entry->second.size()) {
-        return short_name + "::" + entry->second[static_cast<std::size_t>(numeric)];
+    using U = std::underlying_type_t<E>;
+    const U raw = static_cast<U>(value);
+    const auto numeric = static_cast<long long>(raw);
+    if constexpr (HasEnumTraits<E>) {
+        const std::string short_name{EnumTraits<E>::short_name()};
+        for (const auto &entry : EnumTraits<E>::entries()) {
+            if (static_cast<U>(entry.value) == raw) {
+                return short_name + "::" + std::string{entry.name};
+            }
+        }
+        return short_name + "(" + std::to_string(numeric) + ")";
+    } else {
+        const std::string qualified = type_name_str<E>();
+        // 登记表的键是「属性描述符里的类型名」——限定名取最后一段。
+        const auto last = qualified.find_last_of(": ");
+        const std::string short_name = (last == std::string::npos) ? qualified : qualified.substr(last + 1);
+        const auto registry = tools::known_enums();
+        if (const auto entry = registry.find(short_name);
+            entry != registry.end() && numeric >= 0 && static_cast<std::size_t>(numeric) < entry->second.size()) {
+            return short_name + "::" + entry->second[static_cast<std::size_t>(numeric)];
+        }
+        return short_name + "(" + std::to_string(numeric) + ")";
     }
-    return short_name + "(" + std::to_string(numeric) + ")";
 }
 
 template <typename C>

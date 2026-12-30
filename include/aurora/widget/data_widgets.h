@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
 #include "aurora/widget/descriptor.h"
@@ -22,6 +23,7 @@ struct DataColumn {
 
 /// @brief 排序方向。
 enum class SortOrder : std::uint8_t { None, Ascending, Descending };
+AURORA_ENUM_STRINGIFY(SortOrder, SortOrder::None, SortOrder::Ascending, SortOrder::Descending);
 
 /// @brief 数据表格：字符串单元格的表格展示。
 ///

@@ -9,6 +9,7 @@
 #include "aurora/animation/animator.h"
 #include "aurora/core/accessibility.h"
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/environment/build_context.h"  // 带上下文的读件需完整类型以解主题作用域
 #include "aurora/event/gesture.h"
 #include "aurora/render/font_engine.h"
@@ -28,6 +29,8 @@ enum class PullToRefreshState : std::uint8_t {
     Pulling,  ///< 下拉中（橡皮筋跟手）
     Refreshing,  ///< 刷新中（spinner 持续旋转，待 `finish_refresh()` 收拢）
 };
+AURORA_ENUM_STRINGIFY(PullToRefreshState, PullToRefreshState::Idle, PullToRefreshState::Pulling,
+                      PullToRefreshState::Refreshing);
 
 /// @brief `PullToRefresh` 的属性权威表：阈值与上限两行常量档、三处主题色三行活令牌档，
 ///        被包裹的滚动子树不入表。

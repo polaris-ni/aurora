@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/utf8.h"
 
 namespace aurora::a11y {
@@ -350,3 +351,8 @@ class UtfOffsetMap {
 }
 
 }  // namespace aurora::a11y
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(a11y::TextUnit, a11y::TextUnit::Character, a11y::TextUnit::Word, a11y::TextUnit::Line,
+                      a11y::TextUnit::Document);
+}  // namespace aurora

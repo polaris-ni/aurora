@@ -389,15 +389,13 @@ auto VideoPlayer::paint_frame(Painter &p, const Rect &bounds) const -> void { dr
 
 auto VideoPlayer::serialize_props(Json &props) const -> void {
     Container::serialize_props(props);
-    props.set("fit", box_fit_to_json(fit_));
+    props.set("fit", Json{std::string{aurora::to_string(fit_)}});
     props.set("show_controls", Json{show_controls_});
 }
 
 auto VideoPlayer::deserialize_props(const Json &props) -> void {
     Container::deserialize_props(props);
-    if (props.contains("fit")) {
-        fit_ = json_to_box_fit(*props.at("fit"));
-    }
+    detail::read_enum_prop<BoxFit>(props, "fit", [this](BoxFit v) { fit_ = v; });
     if (props.contains("show_controls")) {
         show_controls_ = props.at("show_controls")->as_or<bool>(false);
         if (!children_.empty()) {
@@ -419,7 +417,8 @@ auto VideoPlayer::describe_static() -> WidgetDescriptor {
                  .required = false,
                  .note = "Scale fit (Contain/Fill/Cover)",
                  .json_type = "string",
-                 .enum_values = {"Fill", "Contain", "Cover", "FitWidth", "FitHeight", "None", "ScaleDown"}},
+                 .enum_values = {"Fill", "Contain", "Cover", "FitWidth", "FitHeight", "None", "ScaleDown"},
+                 .enum_cpp = "BoxFit"},
                 {.name = "show_controls",
                  .type = "bool",
                  .default_value = "true",

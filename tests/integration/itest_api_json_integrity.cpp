@@ -208,4 +208,186 @@ AURORA_TEST_CASE(api_json_enums_match_known_enums_registry) {
                           "--target aurora_api_json)");
 }
 
+namespace {
+
+auto widget_in_json(const au::Json &api, std::string_view type) -> const au::Json * {
+    const auto *widgets = api.find("widgets");
+    if (widgets == nullptr || !widgets->is_array()) {
+        return nullptr;
+    }
+    for (const auto &widget : *widgets) {
+        if (widget.as_or<std::string_view>("type", std::string_view{}) == type) {
+            return &widget;
+        }
+    }
+    return nullptr;
+}
+
+auto prop_row_in_schema(const au::Json &schema, std::string_view name) -> const au::Json * {
+    const auto *props = schema.find("props");
+    if (props == nullptr || !props->is_array()) {
+        return nullptr;
+    }
+    for (const auto &row : *props) {
+        if (row.as_or<std::string_view>("name", std::string_view{}) == name) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+auto json_string_vector(const au::Json &arr) -> std::vector<std::string> {
+    std::vector<std::string> out;
+    if (!arr.is_array()) {
+        return out;
+    }
+    for (const auto &v : arr) {
+        if (v.is_string()) {
+            out.emplace_back(v.as_string().value_or(std::string_view{}));
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+AURORA_TEST_CASE(api_json_enum_props_match_known_enums_and_traits) {
+    const au::Json api = load_api_json();
+    const auto expected = aurora::tools::known_enums();
+    const auto cpp_names = aurora::tools::known_enum_cpp_names();
+    AURORA_TEST_REQUIRE_EQ(expected.size(), 52U);
+    AURORA_TEST_REQUIRE_EQ(cpp_names.size(), 52U);
+    std::set<std::string> seen_cpp;
+    int diff_names = 0;
+    for (const auto &[name, vals] : expected) {
+        const auto it = cpp_names.find(name);
+        AURORA_TEST_REQUIRE_MSG(it != cpp_names.end(), "known_enum_cpp_names must cover known_enums key " + name);
+        AURORA_TEST_CHECK_MSG(seen_cpp.insert(it->second).second, "cpp_qualifier must be unique: " + it->second);
+        if (it->second != name) {
+            ++diff_names;
+        }
+    }
+    // 19 个子命名空间枚举的限定名不同于扁平策展键（webview:: 1 + net:: 11 + net::http:: 7）。
+    AURORA_TEST_CHECK_EQ(diff_names, 19);
+
+    const auto *widgets = api.find("widgets");
+    AURORA_TEST_REQUIRE(widgets != nullptr && widgets->is_array());
+    int enum_props = 0;
+    for (const auto &widget : *widgets) {
+        const auto *props = widget.find("props");
+        if (props == nullptr || !props->is_array()) {
+            continue;
+        }
+        for (const auto &prop : *props) {
+            const std::string name = std::string{prop.as_or<std::string_view>("name", std::string_view{})};
+            const std::string type = std::string{prop.as_or<std::string_view>("type", std::string_view{})};
+            const auto *enum_cpp = prop.find("enum_cpp");
+            const auto *enum_list = prop.find("enum");
+            const auto *flags = prop.find("flags");
+            const auto with_prop = [&](std::string_view prefix) {
+                std::string out{prefix};
+                out += type;
+                out += '.';
+                out += name;
+                return out;
+            };
+            const bool is_enum_prop = enum_cpp != nullptr || enum_list != nullptr || expected.contains(type);
+            if (!is_enum_prop) {
+                AURORA_TEST_CHECK_MSG(flags == nullptr || !flags->as_or<bool>(false),
+                                      with_prop("non-enum prop must not set flags: "));
+                continue;
+            }
+            ++enum_props;
+            AURORA_TEST_REQUIRE_MSG(enum_cpp != nullptr && enum_cpp->is_string(),
+                                    with_prop("enum prop must carry enum_cpp: "));
+            const std::string cpp = std::string{enum_cpp->as_string().value_or(std::string_view{})};
+            AURORA_TEST_CHECK_MSG(expected.contains(type),
+                                  with_prop("enum prop type must resolve through known_enums: "));
+            const auto name_it = cpp_names.find(type);
+            AURORA_TEST_CHECK_MSG(name_it != cpp_names.end() && name_it->second == cpp,
+                                  with_prop("enum_cpp must equal cpp_qualifier for "));
+            AURORA_TEST_REQUIRE_MSG(enum_list != nullptr && enum_list->is_array(),
+                                    with_prop("enum prop must carry enum list: "));
+            const auto got_values = json_string_vector(*enum_list);
+            const auto exp_it = expected.find(type);
+            AURORA_TEST_REQUIRE(exp_it != expected.end());
+            const std::vector<std::string> exp_values(exp_it->second.begin(), exp_it->second.end());
+            AURORA_TEST_CHECK_MSG(got_values == exp_values,
+                                  with_prop("enum list must match EnumTraits declaration order: "));
+            if (flags != nullptr && flags->as_or<bool>(false)) {
+                AURORA_TEST_CHECK_MSG(cpp == "TextDecoration", "flags=true only for TextDecoration props");
+            }
+        }
+    }
+    AURORA_TEST_CHECK_MSG(enum_props > 0, "api json must contain enum-typed props");
+}
+
+AURORA_TEST_CASE(api_json_widget_enum_schema_rows_are_consistent) {
+    const au::Json api = load_api_json();
+
+    const auto check_row = [&](std::string_view widget, std::string_view prop, std::string_view expected_type,
+                               const au::Json *expected_default, std::string_view expected_cpp,
+                               const std::vector<std::string> *expected_values) {
+        const auto *w = widget_in_json(api, widget);
+        AURORA_TEST_REQUIRE_MSG(w != nullptr, "widget exists: " + std::string{widget});
+        const auto *row = prop_row_in_schema(*w, prop);
+        AURORA_TEST_REQUIRE_MSG(row != nullptr, std::string{widget} + " schema has prop " + std::string{prop});
+        AURORA_TEST_CHECK_MSG(row->as_or<std::string_view>("type", std::string_view{}) == expected_type,
+                              std::string{widget} + "." + std::string{prop} + " type");
+        AURORA_TEST_CHECK_MSG(row->as_or<std::string_view>("enum_cpp", std::string_view{}) == expected_cpp,
+                              std::string{widget} + "." + std::string{prop} + " enum_cpp");
+        const auto *ev = row->find("enum");
+        AURORA_TEST_REQUIRE_MSG(ev != nullptr && ev->is_array(),
+                                std::string{widget} + "." + std::string{prop} + " enum");
+        if (expected_values != nullptr) {
+            AURORA_TEST_CHECK_MSG(json_string_vector(*ev) == *expected_values,
+                                  std::string{widget} + "." + std::string{prop} + " enum values");
+        }
+        if (expected_default != nullptr) {
+            const auto *dv = row->find("default");
+            AURORA_TEST_REQUIRE_MSG(dv != nullptr, std::string{widget} + "." + std::string{prop} + " default");
+            AURORA_TEST_CHECK_MSG(*dv == *expected_default,
+                                  std::string{widget} + "." + std::string{prop} + " default value");
+        }
+    };
+
+    const au::Json visible = "Visible";
+    const au::Json left = "Left";
+    const au::Json horizontal = "Horizontal";
+    const au::Json bottom = "Bottom";
+    const au::Json top_left = "TopLeft";
+    const au::Json passthrough = "Passthrough";
+    const au::Json clip = "Clip";
+    const std::vector<std::string> overflow_values = {"Visible", "Hidden", "Clip", "Scroll"};
+    check_row("Text", "overflow", "OverflowStrategy", &visible, "OverflowStrategy", &overflow_values);
+    check_row("Text", "text_overflow", "TextOverflow", &clip, "TextOverflow", nullptr);
+    check_row("Drawer", "side", "DrawerSide", &left, "DrawerSide", nullptr);
+    check_row("Splitter", "orientation", "SplitterOrientation", &horizontal, "SplitterOrientation", nullptr);
+    check_row("ToastHost", "position", "ToastPosition", &bottom, "ToastPosition", nullptr);
+    check_row("Stack", "alignment", "Alignment", &top_left, "Alignment", nullptr);
+    check_row("Stack", "fit", "StackFit", &passthrough, "StackFit", nullptr);
+
+    const auto *text = widget_in_json(api, "Text");
+    AURORA_TEST_REQUIRE(text != nullptr);
+    const auto *text_overflow_row = prop_row_in_schema(*text, "text_overflow");
+    AURORA_TEST_REQUIRE(text_overflow_row != nullptr);
+    AURORA_TEST_CHECK_MSG(text_overflow_row->find("default_expr") == nullptr,
+                          "Text.text_overflow must use constant default, not default_expr");
+    const auto *text_overflow_legacy = prop_row_in_schema(*text, "overflow");
+    AURORA_TEST_REQUIRE(text_overflow_legacy != nullptr);
+    AURORA_TEST_CHECK_MSG(
+        text_overflow_legacy->as_or<std::string_view>("type", std::string_view{}) == "OverflowStrategy",
+        "Text.overflow row must be OverflowStrategy, not TextOverflow");
+
+    const auto *dismissible = widget_in_json(api, "Dismissible");
+    AURORA_TEST_REQUIRE(dismissible != nullptr);
+    const auto *axis = prop_row_in_schema(*dismissible, "axis");
+    AURORA_TEST_REQUIRE(axis != nullptr);
+    AURORA_TEST_CHECK(axis->as_or<std::string_view>("type", std::string_view{}) == "DragAxis");
+    AURORA_TEST_CHECK(axis->as_or<std::string_view>("default_expr", std::string_view{}) == "Horizontal");
+    AURORA_TEST_CHECK_MSG(axis->find("default") == nullptr, "Dismissible.axis uses default_expr only");
+    AURORA_TEST_CHECK(axis->as_or<std::string_view>("enum_cpp", std::string_view{}) == "DragAxis");
+    AURORA_TEST_CHECK(axis->find("enum") != nullptr && axis->find("enum")->is_array());
+}
+
 }  // namespace aurora::test_cases::itest_api_json_integrity

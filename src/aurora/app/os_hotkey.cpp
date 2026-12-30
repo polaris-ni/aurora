@@ -392,35 +392,35 @@ constexpr std::uint32_t AURORA_INVALID_MAC_VIRTUAL_KEY = 0xFFFFFFFFU;
             return kVK_ANSI_RightBracket;
         case KeyCode::Backslash:
             return kVK_ANSI_Backslash;
-        case KeyCode::KP_0:
+        case KeyCode::Keypad0:
             return kVK_ANSI_Keypad0;
-        case KeyCode::KP_1:
+        case KeyCode::Keypad1:
             return kVK_ANSI_Keypad1;
-        case KeyCode::KP_2:
+        case KeyCode::Keypad2:
             return kVK_ANSI_Keypad2;
-        case KeyCode::KP_3:
+        case KeyCode::Keypad3:
             return kVK_ANSI_Keypad3;
-        case KeyCode::KP_4:
+        case KeyCode::Keypad4:
             return kVK_ANSI_Keypad4;
-        case KeyCode::KP_5:
+        case KeyCode::Keypad5:
             return kVK_ANSI_Keypad5;
-        case KeyCode::KP_6:
+        case KeyCode::Keypad6:
             return kVK_ANSI_Keypad6;
-        case KeyCode::KP_7:
+        case KeyCode::Keypad7:
             return kVK_ANSI_Keypad7;
-        case KeyCode::KP_8:
+        case KeyCode::Keypad8:
             return kVK_ANSI_Keypad8;
-        case KeyCode::KP_9:
+        case KeyCode::Keypad9:
             return kVK_ANSI_Keypad9;
-        case KeyCode::KP_Decimal:
+        case KeyCode::KeypadDecimal:
             return kVK_ANSI_KeypadDecimal;
-        case KeyCode::KP_Multiply:
+        case KeyCode::KeypadMultiply:
             return kVK_ANSI_KeypadMultiply;
-        case KeyCode::KP_Add:
+        case KeyCode::KeypadAdd:
             return kVK_ANSI_KeypadPlus;
-        case KeyCode::KP_Divide:
+        case KeyCode::KeypadDivide:
             return kVK_ANSI_KeypadDivide;
-        case KeyCode::KP_Subtract:
+        case KeyCode::KeypadSubtract:
             return kVK_ANSI_KeypadMinus;
         default:
             // 修饰键（Shift/Control/Alt/Meta）不能作热键主键；未知键不猜近义键。

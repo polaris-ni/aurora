@@ -37,6 +37,7 @@
 #include <string>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/image.h"
 #include "aurora/core/types.h"
 
@@ -490,3 +491,13 @@ class NativeViewHost {
 };
 
 }  // namespace aurora::webview
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(webview::WebViewEngine, webview::WebViewEngine::Null, webview::WebViewEngine::WebView2,
+                      webview::WebViewEngine::WebKitGtk, webview::WebViewEngine::WkWebView);
+AURORA_ENUM_STRINGIFY(webview::WebViewAvailability, webview::WebViewAvailability::Available,
+                      webview::WebViewAvailability::MissingRuntime, webview::WebViewAvailability::UnsupportedPlatform,
+                      webview::WebViewAvailability::Disabled);
+AURORA_ENUM_STRINGIFY(webview::WebViewNavigationState, webview::WebViewNavigationState::Loading,
+                      webview::WebViewNavigationState::Finished, webview::WebViewNavigationState::Failed);
+}  // namespace aurora

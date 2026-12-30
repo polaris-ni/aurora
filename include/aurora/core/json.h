@@ -9,7 +9,7 @@
 //     value.cpp。
 //   * 层边界（tools/check/check_core_layer_boundary.py）：只可 include "aurora/core/*"
 //     与标准库；禁引 aurora/aurora.h 与 aurora/aurora_pch.h。
-//   * Type 的序数与 Value 内部 variant 的 alternative index 强制同构（内部契约）。
+//   * JsonType 的序数与 Value 内部 variant 的 alternative index 强制同构（内部契约）。
 // ============================================================================
 
 #include <cstddef>
@@ -24,16 +24,17 @@
 #include <variant>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
-namespace aurora::json {
+namespace aurora {
 
 /// @brief JSON 值类型判别（9 种）。
 /// @note 枚举量序数与 `Value` 内部 `std::variant` 的 alternative index **强制同构**。
 ///       两者任一重排都会使 tests/unit/utest_json.cpp 的逐枚举量断言失败。本枚举经
 ///       tools/include/known_enums.h 登记为 "JsonType"，从而进入 aurora_api.json，
 ///       使 AI 侧可枚举 JSON 类型判别值。
-enum class Type : std::uint8_t {
+enum class JsonType : std::uint8_t {
     Null = 0,  ///< null
     Bool = 1,  ///< true / false
     Int = 2,  ///< 有符号整数（int64_t 域内）
@@ -45,6 +46,13 @@ enum class Type : std::uint8_t {
     Object = 8,  ///< 对象（插入序）
 };
 
+AURORA_ENUM_STRINGIFY(JsonType, JsonType::Null, JsonType::Bool, JsonType::Int, JsonType::UInt, JsonType::Double,
+                      JsonType::RawNumber, JsonType::String, JsonType::Array, JsonType::Object);
+
+}  // namespace aurora
+
+namespace aurora::json {
+
 class Value;
 
 /// @brief JSON 数组（插入序）。
@@ -53,7 +61,7 @@ using Array = std::vector<Value>;
 using Object = std::vector<std::pair<std::string, Value>>;
 
 /// @brief 保真数字：超 int64/uint64 域，或 double 往返失真的原始字面量文本。
-/// @note 独立类型，与 `String` 不同型，保证 `Type::RawNumber` 可判别。
+/// @note 独立类型，与 `String` 不同型，保证 `JsonType::RawNumber` 可判别。
 struct RawNumber {
     std::string text;  ///< 原始数字字面量文本（逐字节保真）
 
@@ -135,43 +143,43 @@ class Value {
 
     /// @brief 工厂：RawNumber 保真入口，按原始数字字面量文本建值。
     /// @param digits 数字字面量文本（逐字节保真）。
-    /// @return Type::RawNumber 的 Value。
+    /// @return JsonType::RawNumber 的 Value。
     [[nodiscard]] static auto raw_number(std::string_view digits) -> Value;
     /// @brief 工厂：空 Array。
-    /// @return Type::Array 且 size() == 0 的 Value。
+    /// @return JsonType::Array 且 size() == 0 的 Value。
     [[nodiscard]] static auto array() -> Value;
     /// @brief 工厂：空 Object。
-    /// @return Type::Object 且 size() == 0 的 Value。
+    /// @return JsonType::Object 且 size() == 0 的 Value。
     [[nodiscard]] static auto object() -> Value;
 
-    /// @brief 类型判别 = static_cast\<Type\>(data_.index())。
-    /// @return 与当前存储 alternative 同序数的 Type 枚举量。
-    [[nodiscard]] auto type() const noexcept -> Type;
-    /// @brief 判别是否 Type::Null。
+    /// @brief 类型判别 = static_cast\<JsonType\>(data_.index())。
+    /// @return 与当前存储 alternative 同序数的 JsonType 枚举量。
+    [[nodiscard]] auto type() const noexcept -> JsonType;
+    /// @brief 判别是否 JsonType::Null。
     /// @return 值为 null 时 true。
     [[nodiscard]] auto is_null() const noexcept -> bool;
-    /// @brief 判别是否 Type::Bool。
+    /// @brief 判别是否 JsonType::Bool。
     /// @return 值为布尔字面量时 true。
     [[nodiscard]] auto is_bool() const noexcept -> bool;
-    /// @brief 判别是否 Type::Int。
+    /// @brief 判别是否 JsonType::Int。
     /// @return 值为 int64 域内整数时 true。
     [[nodiscard]] auto is_int() const noexcept -> bool;
-    /// @brief 判别是否 Type::UInt。
+    /// @brief 判别是否 JsonType::UInt。
     /// @return 值为超 INT64_MAX 的无符号整数时 true。
     [[nodiscard]] auto is_uint() const noexcept -> bool;
-    /// @brief 判别是否 Type::Double。
+    /// @brief 判别是否 JsonType::Double。
     /// @return 值为双精度浮点时 true。
     [[nodiscard]] auto is_double() const noexcept -> bool;
-    /// @brief 判别是否 Type::RawNumber。
+    /// @brief 判别是否 JsonType::RawNumber。
     /// @return 值为保真数字原文时 true。
     [[nodiscard]] auto is_raw_number() const noexcept -> bool;
-    /// @brief 判别是否 Type::String。
+    /// @brief 判别是否 JsonType::String。
     /// @return 值为 UTF-8 字符串时 true。
     [[nodiscard]] auto is_string() const noexcept -> bool;
-    /// @brief 判别是否 Type::Array。
+    /// @brief 判别是否 JsonType::Array。
     /// @return 值为数组时 true。
     [[nodiscard]] auto is_array() const noexcept -> bool;
-    /// @brief 判别是否 Type::Object。
+    /// @brief 判别是否 JsonType::Object。
     /// @return 值为对象时 true。
     [[nodiscard]] auto is_object() const noexcept -> bool;
     /// @brief 数值族判别：Int、UInt、Double 或 RawNumber 任一。
@@ -254,7 +262,7 @@ class Value {
     [[nodiscard]] auto get(std::string_view key) const -> Result<T>;  // Object 子键
 
     /// @brief 无模板族宽容读 Bool（免实例化，供热路径）：类型不符返回 nullopt。
-    /// @return Type::Bool 时持值，否则 nullopt。
+    /// @return JsonType::Bool 时持值，否则 nullopt。
     [[nodiscard]] auto as_bool() const noexcept -> std::optional<bool>;
     /// @brief 宽容读 Int：Int、UInt（≤INT64_MAX）或整值 Double（int64 域内）时返回值。
     /// @return 命中类型时持值，否则 nullopt。
@@ -300,7 +308,7 @@ class Value {
     /// @return Array 时 data() + size()；非 Array 为 `nullptr`。
     [[nodiscard]] auto end() const noexcept -> const Value *;
 
-    /// @brief 相等比较：variant 同 Type 严格比较（跨数值类型不等，以保 diff 语义）。
+    /// @brief 相等比较：variant 同 JsonType 严格比较（跨数值类型不等，以保 diff 语义）。
     /// @param a 左操作数。
     /// @param b 右操作数。
     /// @return 类型与值均相等时为 true。
@@ -317,7 +325,7 @@ class Value {
     template <json_readable T>
     [[nodiscard]] auto read_impl() const noexcept -> std::optional<T>;
 
-    // 内部存储。alternative index **必须**与 Type 枚举量同构：
+    // 内部存储。alternative index **必须**与 JsonType 枚举量同构：
     // 0=Null 1=Bool 2=Int 3=UInt 4=Double 5=RawNumber 6=String 7=Array 8=Object。
     std::variant<std::monostate, bool, std::int64_t, std::uint64_t, double, RawNumber, std::string, Array, Object>
         data_;

@@ -203,7 +203,7 @@ origin.main = container_main - (origin.main + size.main)
 - **无基线子项**（钩子返回 `nullopt`，如图标）按 CSS 规则以**自身交叉轴底边**为合成基线参与，不报错、不崩溃；基线一律夹取到 `[0, size_i.cross]`。
 - 容器交叉轴 = `max(b_i) + max(size_i.cross - b_i)`（记作 `max_above` / `max_below`），再夹入父约束；**全部子项无基线**时退化为 `End` 语义。
 - 纵向主轴（`Column`）的交叉轴是水平的，基线无意义 ⇒ 按 `Start` 处理，并发出一次降级诊断（`Diagnostics::degraded`，每控件实例一次，不逐帧刷屏）。
-- 该取值经 `props_io` 的 `cross_axis_alignment` 键往返；读到未知取值仍回退 `Start`（向后兼容）。
+- 该取值经属性 `cross_axis_alignment` 以成员名往返；反序列化走 `PropCodec<CrossAxisAlignment>::validate`，未知或旧小写取值拒写并上报 `Diagnostics::degraded`，控件保持回落点 `Start` 而非把非法值写入。
 - 钩子返回值**不做整像素 snap**：容器按 `max_above - b_i` 定位后，绘制侧 `pen_y = floor(top + ascent + 0.5)` 中的 ascent 与之相消，各子项实绘基线像素一致。
 
 ---
@@ -377,7 +377,7 @@ au::Column{}
 
 ### 7.3 共享枚举
 
-跨控件共享枚举统一定义于 `core/enums.h`，经 `props_io.h` 提供 `*_to_json` / `json_to_*` 互转供各控件 `serialize_props` / `deserialize_props` 使用，并登记于 `tools/gen/gen_api.cpp` 的 `known_enums()`，供 `aurora_api.json` 与代码生成工具消费。
+跨控件共享枚举统一定义于 `core/enums.h`（及其定义头），在定义处经 `AURORA_ENUM_STRINGIFY` / `AURORA_ENUM_STRINGIFY_FLAGS` 登记 `EnumTraits`；控件序列化统一使用成员名 `aurora::to_string` / `from_string` 与 `PropCodec<E>` 投影，不再经 `props_io.h` 的逐枚举 `*_to_json` / `json_to_*` 函数。工具链 `known_enums`（`tools/include/known_enums.h`，52 个策展键）与 `known_enum_cpp_names()` 全部由 `EnumTraits` 派生，供 `aurora_api.json`、LSP 与代码生成工具消费。
 
 | 枚举 | 取值 | 用途 |
 |:---|:---|:---|

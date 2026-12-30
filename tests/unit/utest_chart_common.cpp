@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "aurora/aurora.h"
+#include "aurora/widget/props.h"
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
 #include "framework/json_literals.h"
@@ -212,7 +213,10 @@ AURORA_TEST_CASE(json_roundtrip_axis_and_legend) {
     legend.position = LegendPosition::Right;
     const ChartLegendSpec legend_back = json_to_chart_legend_spec(chart_legend_spec_to_json(legend));
     AURORA_TEST_CHECK_TRUE(legend_back.position == LegendPosition::Right);
-    AURORA_TEST_CHECK_TRUE(legend_position_to_json(LegendPosition::Bottom).as<std::string>().value() == "Bottom");
+    AURORA_TEST_CHECK_EQ(aurora::to_string(LegendPosition::Bottom), "Bottom");
+    AURORA_TEST_CHECK_TRUE(aurora::from_string<LegendPosition>("Bottom").value_or(LegendPosition::Top) ==
+                           LegendPosition::Bottom);
+    AURORA_TEST_CHECK_FALSE(aurora::from_string<LegendPosition>("bottom").ok());
 }
 
 AURORA_TEST_CASE(json_malformed_input_degrades_without_throwing) {
@@ -226,7 +230,9 @@ AURORA_TEST_CASE(json_malformed_input_degrades_without_throwing) {
     AURORA_TEST_CHECK_EQ(json_to_pie_section_vector(json_arr({Json::object(), 5})).size(), 1U);
     AURORA_TEST_CHECK_TRUE(json_to_chart_axis_spec(json_arr({Json::array()})).tick_count == 5);
     AURORA_TEST_CHECK_TRUE(json_to_chart_legend_spec(json_arr({Json::array()})).visible);
-    AURORA_TEST_CHECK_TRUE(json_to_legend_position(Json{std::string{"nope"}}) == LegendPosition::Top);
+    // 图例位置的宽松回落规则在容器反序列化侧：未知名字退回默认 Top。
+    AURORA_TEST_CHECK_TRUE(json_to_chart_legend_spec(testing::json_obj({{"position", std::string{"nope"}}})).position ==
+                           LegendPosition::Top);
     AURORA_TEST_CHECK_TRUE(json_to_string_vector(Json::object()).empty());
 }
 

@@ -3,14 +3,17 @@
 # ----------------------------------------------------------------------------
 # Reads codespec/errors.toml (single declaration source) and produces, without
 # compiling or running any generated executable:
-#   1) include/aurora/core/error_codes.gen.h  (enum + ErrorMeta table + lookup functions)
-#   2) codespec/ERROR_CATALOG.md              (human-readable catalog, auto-generated)
-#   3) the "error_codes" section of aurora_api.json (machine-readable contract)
+#   1) include/aurora/core/error_codes.gen.h   (enum + ErrorMeta table + lookup functions)
+#   2) include/aurora/core/enum_traits.gen.h   (EnumTraits specializations for the error enums)
+#   3) codespec/ERROR_CATALOG.md               (human-readable catalog, auto-generated)
+#   4) the "error_codes" section of aurora_api.json (machine-readable contract)
 #
-# Usage (all four paths are required):
+# Usage (all four paths are required; AURORA_ENUM_TRAITS_GEN_H defaults to
+# enum_traits.gen.h next to AURORA_ERROR_CODES_GEN_H):
 #   cmake -P cmake/aurora_gen_error_codes.cmake \
 #       -DAURORA_ERRORS_TOML=<errors.toml> \
 #       -DAURORA_ERROR_CODES_GEN_H=<error_codes.gen.h> \
+#       [-DAURORA_ENUM_TRAITS_GEN_H=<enum_traits.gen.h>] \
 #       -DAURORA_ERROR_CATALOG_MD=<ERROR_CATALOG.md> \
 #       -DAURORA_API_JSON=<aurora_api.json> \
 #       [-DAURORA_API_JSON_INPUT=<existing aurora_api.json>]
@@ -414,6 +417,10 @@ if(DEFINED AURORA_API_JSON_INPUT AND NOT "${AURORA_API_JSON_INPUT}" STREQUAL "")
 else()
     set(_api_input "${AURORA_API_JSON}")
 endif()
+if(NOT DEFINED AURORA_ENUM_TRAITS_GEN_H OR "${AURORA_ENUM_TRAITS_GEN_H}" STREQUAL "")
+    get_filename_component(_error_codes_gen_dir "${AURORA_ERROR_CODES_GEN_H}" DIRECTORY)
+    set(AURORA_ENUM_TRAITS_GEN_H "${_error_codes_gen_dir}/enum_traits.gen.h")
+endif()
 
 # ----------------------------------------------------------------------------
 # 1. Parse errors.toml (minimal line-oriented TOML, same grammar as toml_lines.h)
@@ -789,17 +796,10 @@ string(APPEND _header [=[/// @brief remediation advice of an error code.
 /// @return hint text, empty when none is declared.
 ]=])
 _aurora_emit_accessor("hint_of" "std::string_view" "hint" _header)
-string(APPEND _header [=[/// @brief debug-only textual identifier of an error code.
-/// @param[in] c error code to look up.
-/// @return C++ identifier; it may change on rename, so it is not an external contract.
-]=])
-_aurora_emit_accessor("to_string" "std::string_view" "ident" _header)
-string(APPEND _header [=[
-
-/// @brief kebab-case name of an error domain.
+string(APPEND _header [=[/// @brief kebab-case name of an error domain.
 /// @param[in] d domain to render.
-/// @return declared domain name, "unknown" for a value outside the enum.
-constexpr auto to_string(ErrorDomain d) -> std::string_view {
+/// @return declared domain name, or empty when d is outside the enum.
+constexpr auto domain_slug(ErrorDomain d) noexcept -> std::string_view {
     switch (d) {
 ]=])
 set(_i 0)
@@ -809,13 +809,13 @@ foreach(_domain IN LISTS _AURORA_DOMAINS)
     math(EXPR _i "${_i} + 1")
 endforeach()
 string(APPEND _header [=[    }
-    return "unknown";
+    return "";
 }
 
 /// @brief kebab-case name of an error kind.
 /// @param[in] k kind to render.
-/// @return declared kind name, "unknown" for a value outside the enum.
-constexpr auto to_string(ErrorKind k) -> std::string_view {
+/// @return declared kind name, or empty when k is outside the enum.
+constexpr auto kind_slug(ErrorKind k) noexcept -> std::string_view {
     switch (k) {
 ]=])
 set(_i 0)
@@ -825,13 +825,13 @@ foreach(_kind IN LISTS _AURORA_KINDS)
     math(EXPR _i "${_i} + 1")
 endforeach()
 string(APPEND _header [=[    }
-    return "unknown";
+    return "";
 }
 
 /// @brief kebab-case name of a severity level.
 /// @param[in] s severity to render.
-/// @return declared severity name, "error" for a value outside the enum.
-constexpr auto to_string(ErrorSeverity s) -> std::string_view {
+/// @return declared severity name, or empty when s is outside the enum.
+constexpr auto severity_slug(ErrorSeverity s) noexcept -> std::string_view {
     switch (s) {
 ]=])
 set(_i 0)
@@ -841,7 +841,7 @@ foreach(_sev IN LISTS _AURORA_SEVERITIES)
     math(EXPR _i "${_i} + 1")
 endforeach()
 string(APPEND _header [=[    }
-    return "error";
+    return "";
 }
 
 /// @brief render a message template, substituting {key} occurrences from params.
@@ -857,11 +857,17 @@ inline auto format_message(std::string_view tpl, const ErrorParams &params) -> s
             const std::size_t j = tpl.find('}', i);
             if (j != std::string_view::npos) {
                 std::string_view key = tpl.substr(i + 1, j - i - 1);
-                auto it = params.find(std::string(key));
-                AURORA_ASSERT(it != params.end(),
+                const std::string *value = nullptr;
+                for (const auto &kv : params) {
+                    if (std::string_view{kv.first} == key) {
+                        value = &kv.second;
+                        break;
+                    }
+                }
+                AURORA_ASSERT(value != nullptr,
                               std::string("format_message: missing placeholder param '") + std::string(key) + "'");
-                if (it != params.end()) {
-                    out += it->second;
+                if (value != nullptr) {
+                    out += *value;
                     i = j;
                     continue;
                 }
@@ -878,6 +884,63 @@ inline auto format_message(std::string_view tpl, const ErrorParams &params) -> s
 # file(CONFIGURE ... NEWLINE_STYLE LF) keeps LF endings on Windows (file(WRITE) would
 # translate to CRLF) and only touches mtime when the content actually changes.
 file(CONFIGURE OUTPUT "${AURORA_ERROR_CODES_GEN_H}" CONTENT "${_header}" NEWLINE_STYLE LF @ONLY)
+
+# ----------------------------------------------------------------------------
+# 3b. Emit enum_traits.gen.h (EnumTraits specializations for the error enums)
+# ----------------------------------------------------------------------------
+function(_aurora_emit_enum_traits _type _names _out)
+    set(_values "")
+    set(_raw "")
+    foreach(_name IN LISTS _names)
+        if(_values STREQUAL "")
+            set(_values "${_type}::${_name}")
+            set(_raw "${_type}::${_name}")
+        else()
+            string(APPEND _values ", ${_type}::${_name}")
+            string(APPEND _raw ", ${_type}::${_name}")
+        endif()
+    endforeach()
+    string(APPEND ${_out} "/// @brief EnumTraits registration for ${_type}.\n")
+    string(APPEND ${_out} "template <>\n")
+    string(APPEND ${_out} "struct EnumTraits<${_type}>\n")
+    string(APPEND ${_out} "    : detail::EnumTraitsModel<${_type}, false, \"${_type}\", std::to_array<${_type}>({${_values}}), \"${_raw}\"> {};\n\n")
+    set(${_out} "${${_out}}" PARENT_SCOPE)
+endfunction()
+
+set(_error_code_names "")
+set(_scan "${_entries_text}")
+while(NOT _scan STREQUAL "")
+    _aurora_pop_entry("${_scan}" _entry _scan)
+    _aurora_get_field("${_entry}" "enum" _enum)
+    list(APPEND _error_code_names "${_enum}")
+endwhile()
+set(_severity_names "")
+foreach(_sev IN LISTS _AURORA_SEVERITIES)
+    _aurora_capitalize("${_sev}" _sev_name)
+    list(APPEND _severity_names "${_sev_name}")
+endforeach()
+
+set(_traits [=[// ============================================================================
+// This file is auto-generated by cmake/aurora_gen_error_codes.cmake; do not edit by hand.
+// To change it, edit codespec/errors.toml and re-run CMake configure.
+// ============================================================================
+/// @brief EnumTraits specializations for the generated error enums (ErrorDomain, ErrorKind,
+///        ErrorSeverity, ErrorCode).
+/// @file
+#pragma once
+
+#include "aurora/core/enum_traits.h"
+#include "aurora/core/error_codes.h"
+
+namespace aurora {
+
+]=])
+_aurora_emit_enum_traits("ErrorDomain" "${_AURORA_DOMAIN_NAMES}" _traits)
+_aurora_emit_enum_traits("ErrorKind" "${_AURORA_KIND_NAMES}" _traits)
+_aurora_emit_enum_traits("ErrorSeverity" "${_severity_names}" _traits)
+_aurora_emit_enum_traits("ErrorCode" "${_error_code_names}" _traits)
+string(APPEND _traits "}  // namespace aurora\n")
+file(CONFIGURE OUTPUT "${AURORA_ENUM_TRAITS_GEN_H}" CONTENT "${_traits}" NEWLINE_STYLE LF @ONLY)
 
 # ----------------------------------------------------------------------------
 # 4. Emit ERROR_CATALOG.md

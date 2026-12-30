@@ -72,6 +72,8 @@ struct PropDescriptor {
     std::string min_value, max_value, pattern, constraint;
     std::vector<std::string> requires_props;   // 属性依赖
     std::vector<std::string> conflicts_with;   // 属性互斥
+    std::string enum_cpp;                      // 枚举 C++ 相对 aurora 限定路径（如 "DrawerSide"、"webview::WebViewMode"）；非枚举为空
+    bool flags = false;                        // 是否位掩码 flags 枚举（JSON 值为成员名数组）；仅 flags 属性为 true
 };
 ```
 
@@ -79,7 +81,7 @@ struct PropDescriptor {
 
 **schema 缓存与注册失效联动**：`component_schema` 按类型名缓存构建结果（限 UI 线程，非线程安全），`WidgetRegistry::register_factory` 同名重注册时会失效该类型的缓存项——重注册后再取必为新工厂实例的属性面，杜绝反射面返回陈旧 schema。新类型注册不污染既有键；未注册类型不入缓存。
 
-`descriptor_to_json(...)` 把描述符序列化为 JSON（两个重载），供 `component_schema` 与 `gen_api` 消费。
+`descriptor_to_json(...)` 把描述符序列化为 JSON（两个重载），供 `component_schema` 与 `gen_api` 消费；枚举描述行稀疏输出 `enum` 数组、`enum_cpp`（非空）与 `flags`（仅在为 `true` 时）。`build_component_schema` 对公共布局键 `overflow` 赋 `type = "OverflowStrategy"`、`enum_cpp = "OverflowStrategy"` 与 `enum = ["Visible","Hidden","Clip","Scroll"]`，`default` 为控件当前成员名（默认 `"Visible"`）。
 
 ```cpp
 auto info = au::Button::describe_static();
@@ -91,7 +93,9 @@ auto info = au::Button::describe_static();
 
 ### 2.2 属性值验证
 
-`validate_prop<T>(json, desc) -> Result<T>`（`descriptor.h`）按 `PropDescriptor` 的约束校验 JSON 值，已特化 `Color` / `float` / `int` / `bool` / `LocalizedString` / `Length` / `EdgeInsets`。
+`validate_prop<T>(json, desc) -> Result<T>`（`descriptor.h`）按 `PropDescriptor` 的约束校验 JSON 值；枚举属性经 `PropCodec<E>`（`EnumPropCodec<E>` 基座，`AURORA_PROP_ENUM_CODEC` 共 22 个特化）的 `validate` 严格校验：普通枚举只收成员名 JSON 字符串（非字符串同样失败），flags 收非空成员名数组（`None` 单值、污位/重复/混合非法形态拒绝），失败统一返回 `ErrorCode::GeneralInvalidEnumValue` 与静态候选 hint；`prop_bare_checked` 以 `Diagnostics::degraded(checked.error(), {.where = entry.name})` 上报并拒写、保持原值，不再静默回落默认值。`18` 对公开枚举 JSON 函数（`props_io.h` 13 对、`button.h` 2 对、`divider.h` 1 对、`web_view.h` 1 对、`chart_common.h` 1 对）已删除；`ChartLegendSpec` 值对象读侧仍以 `from_string<LegendPosition>` 的 `value_or(LegendPosition::Top)` 回退。
+
+手写控件枚举序列化统一按成员名读写并保留拒写诊断：`Widget` 基类 `overflow` 与 `Text` 的 `text_overflow` 是两个独立键（`Text` 默认只落基类 `"overflow": "Visible"`，`"text_overflow"` 仅在表态后出现且缺省为 `"Clip"` 而非 `default_expr`）；`Drawer.side` / `Splitter.orientation` / `ToastHost.position` / `Stack.alignment` / `Stack.fit` / `Dismissible.axis` 等行与描述符同步对齐；`ToastHost` 补齐 `deserialize_props` 枚举拒绝路径；`Grid` / `LazyList` 的 `snap_alignment` 描述行补 `enum_cpp: "ScrollSnapAlignment"`。硬编码的 `validate_enum_string` 与宽容 `json_to_*` 写路径均已移除。
 
 `validate_or_default<T>(json, desc, fallback)`（`descriptor.h`）是反序列化侧的降级助手：校验非法时经 `Diagnostics::degraded` 上报并回退默认值；严格模式下 `degraded` 升级为硬失败。
 

@@ -1056,7 +1056,7 @@ auto cmd_embed(const cli::Arguments &args) -> int {
 [[nodiscard]] auto entry_json(const asset::AssetEntry &entry) -> aurora::json::Value {
     aurora::json::Value item = aurora::json::Value::object();
     item.set("path", std::string(entry.path.str()));
-    item.set("kind", std::string(asset::to_string(entry.kind)));
+    item.set("kind", std::string(asset::asset_kind_text(entry.kind)));
     item.set("media_type", entry.media_type);
     aurora::json::Value variants = aurora::json::Value::array();
     for (const auto &variant : entry.variants) {
@@ -1167,7 +1167,7 @@ auto cmd_list(const cli::Arguments &args) -> int {
             entries.push_back(entry_json(entry));
         } else {
             for (const auto &variant : entry.variants) {
-                AURORA_LOG_RAW("asset", entry.path.str(), "\t", asset::to_string(entry.kind), "\t",
+                AURORA_LOG_RAW("asset", entry.path.str(), "\t", asset::asset_kind_text(entry.kind), "\t",
                                appearance_name(variant.variant.appearance), "\t", variant.variant.locale, "\t",
                                variant.hash, "\t", variant.source, "\n");
             }
@@ -1328,7 +1328,7 @@ auto cmd_extract(const cli::Arguments &args) -> int {
     aurora::json::Value report = aurora::json::Value::object();
     report.set("ok", aurora::json::Value{true});
     report.set("path", std::string(meta.path.str()));
-    report.set("kind", std::string(asset::to_string(meta.kind)));
+    report.set("kind", std::string(asset::asset_kind_text(meta.kind)));
     report.set("hash", meta.hash);
     report.set("size", meta.size);
     report.set("source", meta.source);
@@ -1381,7 +1381,7 @@ auto cmd_watch(const cli::Arguments &args) -> int {
         if (as_json) {
             aurora::json::Value item = aurora::json::Value::object();
             item.set("path", std::string(change.path.str()));
-            item.set("kind", std::string(asset::to_string(change.kind)));
+            item.set("kind", std::string(asset::asset_kind_text(change.kind)));
             item.set("old_hash", change.old_hash);
             item.set("new_hash", change.new_hash);
             item.set("source", change.source);

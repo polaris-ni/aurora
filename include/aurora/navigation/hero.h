@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/build_context.h"
 #include "aurora/widget/widget.h"
@@ -158,4 +159,9 @@ class Hero : public SingleChild {
     float radius_ = 0.0F;  ///< 形状插值半径（dp，0 = 直角）
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(HeroRegistry::CaptureMode, HeroRegistry::CaptureMode::None, HeroRegistry::CaptureMode::Source,
+                      HeroRegistry::CaptureMode::Target);
 }  // namespace aurora

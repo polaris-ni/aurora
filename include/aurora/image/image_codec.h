@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/image.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
@@ -330,3 +331,13 @@ class ImageCodecRegistry {
 [[nodiscard]] auto decode_async(const ImageSource &src, const DecodeOptions &opt = {}) -> std::future<Result<Image>>;
 
 }  // namespace aurora::image
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(image::ImageFormat, image::ImageFormat::Unknown, image::ImageFormat::BMP, image::ImageFormat::GIF,
+                      image::ImageFormat::JPEG, image::ImageFormat::PNG, image::ImageFormat::WebP,
+                      image::ImageFormat::SVG);
+AURORA_ENUM_STRINGIFY(image::PixelFormat, image::PixelFormat::RGBA8, image::PixelFormat::BGRA8,
+                      image::PixelFormat::RGB8, image::PixelFormat::ARGB8, image::PixelFormat::Gray8,
+                      image::PixelFormat::GrayAlpha8);
+AURORA_ENUM_STRINGIFY(image::ImageSource::Kind, image::ImageSource::Kind::File, image::ImageSource::Kind::Memory);
+}  // namespace aurora

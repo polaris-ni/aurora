@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/image.h"
 #include "aurora/core/platform.h"
 #include "aurora/core/result.h"
@@ -54,6 +55,7 @@ inline constexpr std::uint8_t AURORA_MAX_CLICK_COUNT = 3;
 
 /// @brief 鼠标/触摸按键。
 enum class MouseButton : std::uint8_t { Left, Right, Middle };
+AURORA_ENUM_STRINGIFY(MouseButton, MouseButton::Left, MouseButton::Right, MouseButton::Middle);
 
 /// @brief 指针动作。
 enum class MouseAction : std::uint8_t {
@@ -61,9 +63,11 @@ enum class MouseAction : std::uint8_t {
     Release,  ///< 抬起
     Move,  ///< 移动（悬停/拖拽）
 };
+AURORA_ENUM_STRINGIFY(MouseAction, MouseAction::Press, MouseAction::Release, MouseAction::Move);
 
 /// @brief 键盘动作。
 enum class KeyAction : std::uint8_t { Down, Up };
+AURORA_ENUM_STRINGIFY(KeyAction, KeyAction::Down, KeyAction::Up);
 
 /// @brief 键盘修饰键位（位掩码，可组合）。
 /// @note 建模的是**物理按住位**：macOS 的 Command 在采集层折成 `Meta`（`window/detail/macos_keymap.h`）。
@@ -76,9 +80,11 @@ enum class ModifierKey : std::uint8_t {
     Alt = 1U << 2U,  ///< Alt / Option
     Meta = 1U << 3U,  ///< Meta / Command（macOS 的 Command 在采集层折成本位）
     // 数字小键盘锁（NumLock）当前状态；建模为修饰位而非键码（切换键无发送意义），消费方据此
-    // 自行决定 KP_Prior 的语义——框架不做这层二次翻译，详见 keycode.h 的小键盘口径。
+    // 自行决定 KeypadPrior 的语义——框架不做这层二次翻译，详见 keycode.h 的小键盘口径。
     NumLock = 1U << 4U
 };
+AURORA_ENUM_STRINGIFY_FLAGS(ModifierKey, ModifierKey::None, ModifierKey::Shift, ModifierKey::Control, ModifierKey::Alt,
+                            ModifierKey::Meta, ModifierKey::NumLock);
 
 /// @brief 可按住的修饰位并集（Shift / Control / Alt / Meta）。
 /// @note 这是 `ModifierKey` 里**语义为「此刻被按住」**的那部分位。消费方做「某修饰键是否按下」
@@ -181,6 +187,8 @@ inline constexpr std::uint8_t AURORA_MODIFIER_LOCK_MASK = static_cast<std::uint8
 ///   该落点是打开弹层的默认落点、不是用户导航到达，故不画环——鼠标打开模态弹层时首个控件（常为关闭钮）
 ///   不会立刻套环；首次 Tab / 方向键导航转 `Keyboard` 后才画环，与「指针不画环、键盘首导航才画环」一致。
 enum class FocusArrival : std::uint8_t { Pointer, Keyboard, Programmatic, ScopeEntry };
+AURORA_ENUM_STRINGIFY(FocusArrival, FocusArrival::Pointer, FocusArrival::Keyboard, FocusArrival::Programmatic,
+                      FocusArrival::ScopeEntry);
 
 /// @brief 输入事件基类。
 ///
@@ -304,6 +312,7 @@ enum class DragAction : std::uint8_t {
     Move,  ///< 移动（源在放置后移除其数据）
     Link,  ///< 建立链接 / 快捷方式
 };
+AURORA_ENUM_STRINGIFY(DragAction, DragAction::None, DragAction::Copy, DragAction::Move, DragAction::Link);
 
 /// @brief 系统拖出会话的**结局**：会话「怎么完的」，与 `DragAction`「谈成了什么」分工。
 ///
@@ -317,6 +326,8 @@ enum class SystemDragOutcome : std::uint8_t {
     Rejected,  ///< 目标不接受该拖放
     Failed,  ///< 会话中途异常终止，或 Move 落放后源侧删除失败（回滚）
 };
+AURORA_ENUM_STRINGIFY(SystemDragOutcome, SystemDragOutcome::Succeeded, SystemDragOutcome::Cancelled,
+                      SystemDragOutcome::Rejected, SystemDragOutcome::Failed);
 
 /// @brief 系统拖放的四个阶段（specification/05-event-navigation.md §5.2）。
 ///
@@ -330,6 +341,8 @@ enum class SystemDropPhase : std::uint8_t {
     Leave,  ///< 离开：移出窗口或会话被放弃（不产生放置）
     Drop,  ///< 落下：用户放下数据（唯一保证带载荷的态）
 };
+AURORA_ENUM_STRINGIFY(SystemDropPhase, SystemDropPhase::Enter, SystemDropPhase::Over, SystemDropPhase::Leave,
+                      SystemDropPhase::Drop);
 
 /// @brief 系统拖放载荷：按 MIME 取原始字节的**只读句柄**（pimpl，实现藏于 `src/aurora/event/`）。
 ///

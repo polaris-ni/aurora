@@ -108,7 +108,7 @@ AURORA_TEST_CASE(skipped_run_records_reason_and_missing_data) {
     AURORA_TEST_CHECK_FALSE(bool_at(doc, "/trust/trustworthy"));
     const aj::Value *metrics = aj::find_pointer(doc, "/metrics");
     AURORA_TEST_REQUIRE(metrics != nullptr);
-    AURORA_TEST_CHECK_EQ(metrics->type(), aj::Type::Object);
+    AURORA_TEST_CHECK_EQ(metrics->type(), aurora::JsonType::Object);
 }
 
 AURORA_TEST_CASE(untrusted_run_stays_readable_but_cannot_pass) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/enums.h"
 
 namespace aurora {
@@ -11,6 +12,8 @@ enum class FlexDirection : std::uint8_t {
     RowReverse,  ///< 水平主轴反向，子项从右到左
     ColumnReverse,  ///< 垂直主轴反向，子项从下到上
 };
+AURORA_ENUM_STRINGIFY(FlexDirection, FlexDirection::Row, FlexDirection::Column, FlexDirection::RowReverse,
+                      FlexDirection::ColumnReverse);
 
 /// @brief 弹性布局参数：由 Row/Column 布局规则按控件类型组装并传入 FlexLayouter
 /// （见 specification/03-layout-render.md §3.4.1），消费者经 Row/Column 属性配置，不直接挂载本结构。

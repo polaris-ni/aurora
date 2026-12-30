@@ -807,7 +807,7 @@ AURORA_TEST_CASE(column_row_full_key_json_restores_every_effective_value) {
     }
 }
 
-AURORA_TEST_CASE(column_row_invalid_json_degrades_and_enum_names_stay_lenient) {
+AURORA_TEST_CASE(column_row_invalid_json_degrades_and_enum_names_strict) {
     // 非法值一律不写入：可空行撤表态退回该行回落点，且降级经 `Diagnostics` 上报。
     Diagnostics::take();  // 清掉前序用例残留，本条只看自己产生的降级
 
@@ -829,16 +829,22 @@ AURORA_TEST_CASE(column_row_invalid_json_degrades_and_enum_names_stay_lenient) {
     AURORA_TEST_CHECK_FALSE(c.present(ColumnProps::gap_row()));
     AURORA_TEST_CHECK_NEAR(c.gap(), 0.0F, 1e-6F);
 
-    // ③ 枚举名走的是另一条通路：`PropCodec<枚举>` 未登记 `validate`，未知名字按既定解析退
-    //    默认档**且照常写入表态位**，不产生降级上报。
+    // ③ 枚举属性走 PropCodec 严格校验：未知成员名 / 旧小写线名一律拒写（撤表态退回落点）并上报降级。
     const std::size_t reported = Diagnostics::count();
     c.clear(ColumnProps::main_axis_alignment_row());
     Json unknown_enum = Json::object();
     unknown_enum.set("main_axis_alignment", Json{"diagonal"});
     c.deserialize_props(unknown_enum);
-    AURORA_TEST_CHECK_TRUE(c.present(ColumnProps::main_axis_alignment_row()));  // 宽容通路照样表态
-    AURORA_TEST_CHECK(c.main_axis_alignment() == MainAxisAlignment::Start);  // 未知名 ⇒ 该枚举默认档
-    AURORA_TEST_CHECK(Diagnostics::count() == reported);  // 不报降级
+    AURORA_TEST_CHECK_FALSE(c.present(ColumnProps::main_axis_alignment_row()));  // 非法名不写入
+    AURORA_TEST_CHECK(c.main_axis_alignment() == MainAxisAlignment::Start);  // 回落点
+    AURORA_TEST_CHECK(Diagnostics::count() == reported + 1U);  // 拒写同时上报降级
+
+    const std::size_t after_unknown = Diagnostics::count();
+    Json legacy_case = Json::object();
+    legacy_case.set("main_axis_alignment", Json{"center"});
+    c.deserialize_props(legacy_case);
+    AURORA_TEST_CHECK_FALSE(c.present(ColumnProps::main_axis_alignment_row()));
+    AURORA_TEST_CHECK(Diagnostics::count() == after_unknown + 1U);
 
     // ④ 反面对照（防空转）：同一路径灌合法值仍照常写入并表态。
     Json good = Json::object();

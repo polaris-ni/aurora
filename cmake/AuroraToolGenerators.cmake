@@ -211,6 +211,7 @@ execute_process(
         COMMAND "${CMAKE_COMMAND}"
                 "-DAURORA_ERRORS_TOML=${AURORA_SOURCE_DIR}/codespec/errors.toml"
                 "-DAURORA_ERROR_CODES_GEN_H=${_gen_error_codes_stage}/error_codes.gen.h"
+                "-DAURORA_ENUM_TRAITS_GEN_H=${_gen_error_codes_stage}/enum_traits.gen.h"
                 "-DAURORA_ERROR_CATALOG_MD=${_gen_error_codes_stage}/ERROR_CATALOG.md"
                 "-DAURORA_API_JSON=${_gen_error_codes_stage}/aurora_api.json"
                 "-DAURORA_API_JSON_INPUT=${AURORA_SOURCE_DIR}/aurora_api.json"
@@ -223,15 +224,18 @@ if (NOT _gen_error_codes_result EQUAL 0)
     aurora_error("error-code generation failed: ${_gen_error_codes_out} ${_gen_error_codes_err}")
 endif ()
 if (_gen_error_codes_cf)
-    execute_process(
-            COMMAND "${_gen_error_codes_cf}" "--style=${AURORA_CLANG_FORMAT_STYLE}" -i
-                    "${_gen_error_codes_stage}/error_codes.gen.h"
-            RESULT_VARIABLE _gen_error_codes_fmt_result
-            ERROR_VARIABLE _gen_error_codes_fmt_err
-            WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
-    if (NOT _gen_error_codes_fmt_result EQUAL 0)
-        aurora_error("clang-format on generated error_codes.gen.h failed: ${_gen_error_codes_fmt_err}")
-    endif ()
+    foreach(_gen_error_codes_h "error_codes.gen.h" "enum_traits.gen.h")
+        execute_process(
+                COMMAND "${_gen_error_codes_cf}" "--style=${AURORA_CLANG_FORMAT_STYLE}" -i
+                        "${_gen_error_codes_stage}/${_gen_error_codes_h}"
+                RESULT_VARIABLE _gen_error_codes_fmt_result
+                ERROR_VARIABLE _gen_error_codes_fmt_err
+                WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
+        if (NOT _gen_error_codes_fmt_result EQUAL 0)
+            aurora_error("clang-format on generated ${_gen_error_codes_h} failed: ${_gen_error_codes_fmt_err}")
+        endif ()
+    endforeach()
+    unset(_gen_error_codes_h)
 endif ()
 
 # debug API 段：以暂存区的 aurora_api.json（已含新 error_codes 段）为输入，原地合并
@@ -258,6 +262,7 @@ unset(_gen_debug_version)
 
 foreach(_pair
         "error_codes.gen.h|include/aurora/core/error_codes.gen.h"
+        "enum_traits.gen.h|include/aurora/core/enum_traits.gen.h"
         "ERROR_CATALOG.md|codespec/ERROR_CATALOG.md"
         "aurora_api.json|aurora_api.json")
     string(REPLACE "|" ";" _paths "${_pair}")

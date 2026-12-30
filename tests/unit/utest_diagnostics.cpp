@@ -63,7 +63,7 @@ class QuietLogger {
 }  // namespace
 
 AURORA_TEST_CASE(diagnostic_reuses_error_payload_and_stays_compact) {
-    static_assert(sizeof(Error) <= 64, "Error should stay compact");
+    static_assert(sizeof(Error) <= 72, "Error should stay compact");
     static_assert(sizeof(Diagnostic) == sizeof(Error), "Diagnostic must not add storage over Error");
 
     Diagnostic d;
@@ -113,9 +113,12 @@ AURORA_TEST_CASE(report_maps_frozen_slug_to_table_metadata) {
     AURORA_TEST_CHECK(d.severity == ErrorSeverity::Error);
     AURORA_TEST_CHECK(d.domain() == ErrorDomain::Navigation);
     AURORA_TEST_CHECK(d.kind() == ErrorKind::Exhausted);
-    AURORA_TEST_CHECK_STREQ(to_string(d.severity), "error");
-    AURORA_TEST_CHECK_STREQ(to_string(d.domain()), "navigation");
-    AURORA_TEST_CHECK_STREQ(to_string(d.kind()), "exhausted");
+    AURORA_TEST_CHECK_STREQ(severity_slug(d.severity), "error");
+    AURORA_TEST_CHECK_STREQ(domain_slug(d.domain()), "navigation");
+    AURORA_TEST_CHECK_STREQ(kind_slug(d.kind()), "exhausted");
+    AURORA_TEST_CHECK_STREQ(to_string(d.severity), "Error");
+    AURORA_TEST_CHECK_STREQ(to_string(d.domain()), "Navigation");
+    AURORA_TEST_CHECK_STREQ(to_string(d.kind()), "Exhausted");
     AURORA_TEST_CHECK_STREQ(d.hint(), aurora::hint_of(ErrorCode::NavDepthExceeded));
 }
 

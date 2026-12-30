@@ -214,7 +214,7 @@ AURORA_TEST_CASE(widget_put_invalid_font_weight_does_not_terminate) {
 #else
     const ScopedServer server;
 
-    // font_weight="bold" 走 Text::apply_props → json_to_font_weight：
+    // font_weight="bold" 走 Text::apply_props -> PropCodec<FontWeight>::validate：
     // 不得抛 std::invalid_argument 崩溃；回退 Normal(200) 或显式拒绝(400)。
     const auto r = http_request(server.port(), "PUT", "/api/widget/0/font_weight", R"("bold")");
     const int st = status_of(r);

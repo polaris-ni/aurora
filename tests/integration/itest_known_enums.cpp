@@ -28,8 +28,6 @@ namespace {
 /// @note 这些名字与 tools/include/known_enums.h 中的取值逐字一致；枚举演进时两处必须同步修改，
 ///       否则本函数编译失败（正是我们想要的失败模式）。
 [[maybe_unused]] auto enum_anchors() -> int {
-    (void)&aurora::colors::AURORA_WHITE;  // ColorPalette
-    (void)&aurora::colors::AURORA_TRANSPARENT;  // ColorPalette
     return static_cast<int>(aurora::Alignment::BottomRight) + static_cast<int>(au::BoxFit::ScaleDown) +
            static_cast<int>(au::CrossAxisAlignment::Stretch) + static_cast<int>(au::CrossAxisAlignment::Baseline) +
            static_cast<int>(au::MainAxisAlignment::SpaceEvenly) + static_cast<int>(au::MainAxisSize::Max) +
@@ -38,11 +36,12 @@ namespace {
            static_cast<int>(au::TextDirection::RTL) + static_cast<int>(au::TextOverflow::Fade) +
            static_cast<int>(au::TextDecoration::LineThrough) + static_cast<int>(au::FontWeight::ExtraBold) +
            static_cast<int>(au::FontStyle::Italic) + static_cast<int>(au::CurveKind::Custom) +
-           static_cast<int>(au::KeyCode::D0) + static_cast<int>(au::KeyCode::Backquote) +
-           static_cast<int>(au::KeyCode::F12) + static_cast<int>(au::DrawerSide::Right) +
-           static_cast<int>(au::Orientation::Vertical) + static_cast<int>(au::SplitterOrientation::Horizontal) +
-           static_cast<int>(au::ToastPosition::Top) + static_cast<int>(au::LegendPosition::Right) +
-           static_cast<int>(aurora::net::AddressFamily::LocalPath) +
+           static_cast<int>(au::OverflowStrategy::Scroll) + static_cast<int>(au::KeyCode::D0) +
+           static_cast<int>(au::KeyCode::Backquote) + static_cast<int>(au::KeyCode::F12) +
+           static_cast<int>(au::KeyCode::KeypadInsert) + static_cast<int>(au::KeyCode::Insert) +
+           static_cast<int>(au::DrawerSide::Right) + static_cast<int>(au::Orientation::Vertical) +
+           static_cast<int>(au::SplitterOrientation::Horizontal) + static_cast<int>(au::ToastPosition::Top) +
+           static_cast<int>(au::LegendPosition::Right) + static_cast<int>(aurora::net::AddressFamily::LocalPath) +
            static_cast<int>(aurora::net::ConnectivityChangeCause::StalenessMarked) +
            static_cast<int>(aurora::net::ConnectivitySource::LinkFiles) +
            static_cast<int>(aurora::net::NetworkState::Offline) +
@@ -103,7 +102,7 @@ AURORA_TEST_CASE(known_enum_members_compile_anchors) {
 
 AURORA_TEST_CASE(known_enums_registry_shape_is_valid) {
     const auto reg = aurora::tools::known_enums();
-    AURORA_TEST_REQUIRE(reg.size() >= 19);
+    AURORA_TEST_REQUIRE(reg.size() == 52);
     for (const auto &[name, vals] : reg) {
         AURORA_TEST_CHECK_MSG(!name.empty(), "enum registry key must not be empty");
         AURORA_TEST_CHECK_MSG(!vals.empty(), "enum registry value list must not be empty");
@@ -111,15 +110,32 @@ AURORA_TEST_CASE(known_enums_registry_shape_is_valid) {
             AURORA_TEST_CHECK_MSG(!v.empty(), "enum registry member name must not be empty");
         }
     }
+    // 策展表由 EnumTraits 派生：删去的伪枚举与改名后的键必须按新形态出现。
+    AURORA_TEST_CHECK(!reg.contains("ColorPalette"));
+    AURORA_TEST_CHECK(!reg.contains("Curve"));
+    AURORA_TEST_CHECK(reg.contains("CurveKind"));
+    AURORA_TEST_CHECK(reg.contains("OverflowStrategy"));
+    AURORA_TEST_CHECK(reg.at("OverflowStrategy") == (std::vector<std::string>{"Visible", "Hidden", "Clip", "Scroll"}));
+    // 限定名由 EnumTraits::cpp_qualifier 生成：子命名空间枚举不再丢失作用域段。
+    const auto cpp_names = aurora::tools::known_enum_cpp_names();
+    AURORA_TEST_REQUIRE(cpp_names.size() == reg.size());
+    AURORA_TEST_CHECK(cpp_names.at("WebViewMode") == "webview::WebViewMode");
+    AURORA_TEST_CHECK(cpp_names.at("Method") == "net::http::Method");
+    AURORA_TEST_CHECK(cpp_names.at("OverflowStrategy") == "OverflowStrategy");
 }
 
 AURORA_TEST_CASE(known_enums_historical_wrong_values_do_not_return) {
     const auto reg = aurora::tools::known_enums();
 
-    // KeyCode：真实成员是 D0..D9，不是 Digit0/Digit9。
+    // KeyCode：真实成员是 D0..D9，不是 Digit0/Digit9；小键盘成员用 Keypad* 前缀（无 KP_ 标识符）。
     AURORA_TEST_CHECK(has_value(reg.at("KeyCode"), "D0"));
     AURORA_TEST_CHECK(!has_value(reg.at("KeyCode"), "Digit0"));
-    AURORA_TEST_CHECK(static_cast<int>(reg.at("KeyCode").size()) == 78);
+    AURORA_TEST_CHECK(has_value(reg.at("KeyCode"), "KeypadInsert"));
+    AURORA_TEST_CHECK(has_value(reg.at("KeyCode"), "Insert"));
+    AURORA_TEST_CHECK(static_cast<int>(reg.at("KeyCode").size()) == 102);
+    for (const auto &v : reg.at("KeyCode")) {
+        AURORA_TEST_CHECK_MSG(v.rfind("KP_", 0) != 0, "KeyCode member must not use KP_ identifier prefix");
+    }
 
     // LengthKind：四态是 WrapContent / Expand / Fixed / Fraction。
     AURORA_TEST_CHECK(has_value(reg.at("LengthKind"), "Expand"));
@@ -127,15 +143,12 @@ AURORA_TEST_CASE(known_enums_historical_wrong_values_do_not_return) {
     AURORA_TEST_CHECK(!has_value(reg.at("LengthKind"), "Fill"));
     AURORA_TEST_CHECK(!has_value(reg.at("LengthKind"), "Percent"));
 
-    // Curve：取值来自 CurveKind，代码里没有 Decelerate / Spring。
-    AURORA_TEST_CHECK(has_value(reg.at("Curve"), "EaseInOutCubic"));
-    AURORA_TEST_CHECK(!has_value(reg.at("Curve"), "Decelerate"));
-    AURORA_TEST_CHECK(!has_value(reg.at("Curve"), "Spring"));
-
-    // ColorPalette：必须是可编译的 au::colors::AURORA_* 常量名。
-    AURORA_TEST_CHECK(has_value(reg.at("ColorPalette"), "AURORA_RED"));
-    AURORA_TEST_CHECK(!has_value(reg.at("ColorPalette"), "Red"));
-    AURORA_TEST_CHECK(!has_value(reg.at("ColorPalette"), "Cyan"));
+    // CurveKind：取值来自 CurveKind，代码里没有 Decelerate / Spring；旧键 Curve 与 ColorPalette 已删除。
+    AURORA_TEST_CHECK(has_value(reg.at("CurveKind"), "EaseInOutCubic"));
+    AURORA_TEST_CHECK(!has_value(reg.at("CurveKind"), "Decelerate"));
+    AURORA_TEST_CHECK(!has_value(reg.at("CurveKind"), "Spring"));
+    AURORA_TEST_CHECK(!reg.contains("Curve"));
+    AURORA_TEST_CHECK(!reg.contains("ColorPalette"));
 
     // Alignment：九方位，不是 Flutter 的 Leading / Trailing 三值。
     AURORA_TEST_CHECK(static_cast<int>(reg.at("Alignment").size()) == 9);

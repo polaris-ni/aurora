@@ -13,15 +13,18 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/enums.h"
 #include "aurora/core/json.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/build_context.h"
+#include "aurora/event/gesture.h"
 #include "aurora/i18n/localized_string.h"
 #include "aurora/state/read_only_state.h"
 #include "aurora/state/state.h"
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"
+#include "aurora/widget/alignment.h"
 #include "aurora/widget/descriptor.h"
 #include "aurora/widget/props_io.h"
 #include "aurora/widget/widget.h"
@@ -608,8 +611,7 @@ template <typename T>
         if (checked) {
             return checked.value();
         }
-        Diagnostics::degraded("Property '" + entry.name + "' is invalid: " + checked.error().message,
-                              {.where = entry.name, .code = checked.error().code()});
+        Diagnostics::degraded(checked.error(), {.where = entry.name});
         return std::nullopt;
     } else {
         (void)entry;
@@ -962,190 +964,159 @@ struct PropCodec<LocalizedString> {
 
 namespace detail {
 
-/// @brief 共享枚举属性的编解码公共体（`props_io.h` 里那对 `<name>_to_json` / `json_to_<name>`）。
-/// @tparam T 枚举类型。
-/// @tparam ToJsonFn 该枚举转 JSON 的函数。
-/// @tparam FromJsonFn 该枚举读 JSON 的函数。
-template <typename T, auto ToJsonFn, auto FromJsonFn>
+/// @brief 共享枚举属性的编解码公共体：元数据与转换全部从 `EnumTraits<E>` 派生。
+///
+/// 只提供 `to_json` 与严格 `validate`（不提供宽容 `from_json`）：属性反序列化因此必然走
+/// `prop_bare_checked` 的校验分支，非法输入拒写并经 `Diagnostics::degraded` 上报，静默回落不可表达。
+/// @tparam E 已登记的枚举类型。
+template <HasEnumTraits E>
 struct EnumPropCodec {
-    /// @brief schema 的 JSON 类型名。
-    /// @return `string`。
-    [[nodiscard]] static constexpr auto json_text() -> std::string_view { return "string"; }
+    /// @brief schema 的 C++ 类型名（扁平短名）。
+    /// @return `EnumTraits<E>::short_name()`。
+    [[nodiscard]] static constexpr auto type_text() noexcept -> std::string_view { return EnumTraits<E>::short_name(); }
 
-    /// @brief 值 → JSON（与枚举同名的串）。
+    /// @brief 枚举类型相对 `aurora` 的 C++ 限定路径。
+    /// @return `EnumTraits<E>::cpp_qualifier()`。
+    [[nodiscard]] static constexpr auto cpp_qualifier() noexcept -> std::string_view {
+        return EnumTraits<E>::cpp_qualifier();
+    }
+
+    /// @brief 是否为位掩码 flags 枚举。
+    /// @return `EnumTraits<E>::is_flags()`。
+    [[nodiscard]] static constexpr auto is_flags() noexcept -> bool { return EnumTraits<E>::is_flags(); }
+
+    /// @brief schema 的 JSON 类型名：flags 落 `array`，单值枚举落 `string`。
+    /// @return `"array"` 或 `"string"`。
+    [[nodiscard]] static constexpr auto json_text() noexcept -> std::string_view {
+        return EnumTraits<E>::is_flags() ? "array" : "string";
+    }
+
+    /// @brief 枚举合法值表（schema 的 `enum`，恒为单成员名集合）。
+    /// @return 与枚举声明序一致的成员名列表。
+    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return detail::enum_names_list<E>(); }
+
+    /// @brief 值 → JSON：单值枚举落成员名串；flags 枚举落启用成员名数组（脏位或零值无零成员落空数组）。
     /// @param v 枚举值。
-    /// @return 字符串 JSON 值。
-    [[nodiscard]] static auto to_json(const T &v) -> Json { return ToJsonFn(v); }
+    /// @return JSON 值（单值枚举越界时为空 JSON）。
+    [[nodiscard]] static auto to_json(const E &v) -> Json {
+        if constexpr (EnumTraits<E>::is_flags()) {
+            using U = std::underlying_type_t<E>;
+            const U bits = static_cast<U>(v);
+            Json out = Json::array();
+            if (bits == 0) {
+                for (const auto &entry : EnumTraits<E>::entries()) {
+                    if (static_cast<U>(entry.value) == 0) {
+                        out.push_back(std::string{entry.name});
+                        break;
+                    }
+                }
+                return out;
+            }
+            U mask = 0;
+            for (const auto &entry : EnumTraits<E>::entries()) {
+                const U m = static_cast<U>(entry.value);
+                if (m != 0) {
+                    mask |= m;
+                }
+            }
+            if ((bits & ~mask) != 0) {
+                return out;
+            }
+            for (const auto &entry : EnumTraits<E>::entries()) {
+                const U m = static_cast<U>(entry.value);
+                if (m != 0 && (bits & m) == m) {
+                    out.push_back(std::string{entry.name});
+                }
+            }
+            return out;
+        } else {
+            const std::string_view name = aurora::to_string(v);
+            if (name.empty()) {
+                return Json{};
+            }
+            return Json{std::string{name}};
+        }
+    }
 
-    /// @brief JSON → 值。
-    /// @param j 字符串 JSON 值。
-    /// @return 解析出的枚举值（无法识别取该枚举的默认档）。
-    [[nodiscard]] static auto from_json(const Json &j) -> T { return FromJsonFn(j); }
+    /// @brief JSON → 值并按枚举契约严格校验：单值枚举收成员名串，flags 枚举收非空成员名数组。
+    /// @param j 源 JSON 值。
+    /// @param desc 该行描述符（枚举校验不读上下界等约束字段）。
+    /// @return 合法枚举值，或带静态候选 hint 的 `GeneralInvalidEnumValue`。
+    [[nodiscard]] static auto validate(const Json &j, const PropDescriptor &desc) -> Result<E> {
+        (void)desc;
+        auto fail = []() -> Result<E> {
+            return make_error_static_hint(ErrorCode::GeneralInvalidEnumValue, detail::enum_hint_view<E>());
+        };
+        if constexpr (EnumTraits<E>::is_flags()) {
+            using U = std::underlying_type_t<E>;
+            if (!j.is_array()) {
+                return fail();
+            }
+            const std::size_t n = j.size();
+            if (n == 0) {
+                return fail();
+            }
+            U acc = 0;
+            for (std::size_t i = 0; i < n; ++i) {
+                const Json *elem = j.at(i);
+                if (elem == nullptr || !elem->is_string()) {
+                    return fail();
+                }
+                const auto text = elem->as_or<std::string>("");
+                const EnumEntry<E> *hit = nullptr;
+                for (const auto &entry : EnumTraits<E>::entries()) {
+                    if (entry.name == text) {
+                        hit = &entry;
+                        break;
+                    }
+                }
+                if (hit == nullptr) {
+                    return fail();
+                }
+                const U m = static_cast<U>(hit->value);
+                if (m == 0) {
+                    if (n != 1) {
+                        return fail();
+                    }
+                    return hit->value;
+                }
+                acc |= m;
+            }
+            return static_cast<E>(acc);
+        } else {
+            if (!j.is_string()) {
+                return fail();
+            }
+            return aurora::from_string<E>(j.as_or<std::string>(""));
+        }
+    }
 };
 
 }  // namespace detail
 
-// ---- 共享枚举：逐类型登记一次；新增枚举在自己的转换器旁登记，机制层零改动 ----
+/// @brief 为已登记 `EnumTraits` 的枚举类型注册属性编解码器（须在 `namespace aurora` 内调用，末尾加分号）。
+/// @param E 枚举类型路径（相对 `namespace aurora`）。
+#define AURORA_PROP_ENUM_CODEC(E) /* NOLINT(cppcoreguidelines-macro-usage) */ \
+    template <>                                                               \
+    struct PropCodec<E> : detail::EnumPropCodec<E> {}
 
-/// @brief 文本对齐方式属性。
-template <>
-struct PropCodec<TextAlign> : detail::EnumPropCodec<TextAlign, &text_align_to_json, &json_to_text_align> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `TextAlign`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "TextAlign"; }
+// ---- 枚举属性：逐类型登记一次；新枚举登记 EnumTraits 后在此（或自己的头文件）加一行 ----
 
-    /// @brief 枚举档位名（schema 的 `enum`）。
-    /// @return 与枚举声明序一致的档位名。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> {
-        return {"Left", "Right", "Center", "Start", "End", "Justify"};
-    }
-};
-
-/// @brief 文本方向属性。
-template <>
-struct PropCodec<TextDirection>
-    : detail::EnumPropCodec<TextDirection, &text_direction_to_json, &json_to_text_direction> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `TextDirection`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "TextDirection"; }
-
-    /// @brief 枚举档位名（schema 的 `enum`）。
-    /// @return 与枚举声明序一致的档位名。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"LTR", "RTL"}; }
-};
-
-/// @brief 文本溢出策略属性。
-template <>
-struct PropCodec<TextOverflow> : detail::EnumPropCodec<TextOverflow, &text_overflow_to_json, &json_to_text_overflow> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `TextOverflow`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "TextOverflow"; }
-
-    /// @brief 枚举档位名（schema 的 `enum`）。
-    /// @return 与枚举声明序一致的档位名。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"Clip", "Ellipsis", "Fade"}; }
-};
-
-/// @brief 字重属性。
-template <>
-struct PropCodec<FontWeight> : detail::EnumPropCodec<FontWeight, &font_weight_to_json, &json_to_font_weight> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `FontWeight`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "FontWeight"; }
-
-    /// @brief 枚举档位名（schema 的 `enum`）。
-    /// @return 与枚举声明序一致的档位名。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> {
-        return {"Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"};
-    }
-};
-
-/// @brief 字形属性。
-template <>
-struct PropCodec<FontStyle> : detail::EnumPropCodec<FontStyle, &font_style_to_json, &json_to_font_style> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `FontStyle`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "FontStyle"; }
-
-    /// @brief 枚举档位名（schema 的 `enum`）。
-    /// @return 与枚举声明序一致的档位名。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"Normal", "Italic"}; }
-};
-
-/// @brief 文本装饰属性。
-template <>
-struct PropCodec<TextDecoration>
-    : detail::EnumPropCodec<TextDecoration, &text_decoration_to_json, &json_to_text_decoration> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `TextDecoration`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "TextDecoration"; }
-
-    /// @brief 枚举档位名（schema 的 `enum`）。
-    /// @return 与枚举声明序一致的档位名。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> {
-        return {"None", "Underline", "Overline", "LineThrough"};
-    }
-};
-
-/// @brief 主轴尺寸属性。
-template <>
-struct PropCodec<MainAxisSize> : detail::EnumPropCodec<MainAxisSize, &main_axis_size_to_json, &json_to_main_axis_size> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `MainAxisSize`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "MainAxisSize"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段；拼写沿用枚举成员名）。
-    /// @return `{"Min", "Max"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"Min", "Max"}; }
-};
-
-/// @brief 主轴对齐属性。
-template <>
-struct PropCodec<MainAxisAlignment>
-    : detail::EnumPropCodec<MainAxisAlignment, &main_axis_alignment_to_json, &json_to_main_axis_alignment> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `MainAxisAlignment`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "MainAxisAlignment"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段；拼写沿用枚举成员名）。
-    /// @return `{"Start", "Center", "End", "SpaceBetween", "SpaceAround", "SpaceEvenly"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> {
-        return {"Start", "Center", "End", "SpaceBetween", "SpaceAround", "SpaceEvenly"};
-    }
-};
-
-/// @brief 交叉轴对齐属性。
-template <>
-struct PropCodec<CrossAxisAlignment>
-    : detail::EnumPropCodec<CrossAxisAlignment, &cross_axis_alignment_to_json, &json_to_cross_axis_alignment> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `CrossAxisAlignment`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "CrossAxisAlignment"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段；拼写沿用枚举成员名）。
-    /// @return `{"Start", "Center", "End", "Stretch", "Baseline"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> {
-        return {"Start", "Center", "End", "Stretch", "Baseline"};
-    }
-};
-
-/// @brief 滚动吸附对齐属性。
-template <>
-struct PropCodec<ScrollSnapAlignment>
-    : detail::EnumPropCodec<ScrollSnapAlignment, &snap_alignment_to_json, &json_to_snap_alignment> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `ScrollSnapAlignment`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "ScrollSnapAlignment"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段；拼写沿用枚举成员名）。
-    /// @return `{"Start", "Center", "End"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"Start", "Center", "End"}; }
-};
-
-/// @brief 堆叠适配属性。
-template <>
-struct PropCodec<StackFit> : detail::EnumPropCodec<StackFit, &stack_fit_to_json, &json_to_stack_fit> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `StackFit`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "StackFit"; }
-};
-
-/// @brief 图片填充方式属性。
-template <>
-struct PropCodec<BoxFit> : detail::EnumPropCodec<BoxFit, &box_fit_to_json, &json_to_box_fit> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `BoxFit`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "BoxFit"; }
-};
-
-/// @brief 溢出策略属性。
-template <>
-struct PropCodec<OverflowStrategy>
-    : detail::EnumPropCodec<OverflowStrategy, &overflow_strategy_to_json, &json_to_overflow_strategy> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `OverflowStrategy`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "OverflowStrategy"; }
-};
+AURORA_PROP_ENUM_CODEC(Alignment);
+AURORA_PROP_ENUM_CODEC(BoxFit);
+AURORA_PROP_ENUM_CODEC(CrossAxisAlignment);
+AURORA_PROP_ENUM_CODEC(DragAxis);
+AURORA_PROP_ENUM_CODEC(FontStyle);
+AURORA_PROP_ENUM_CODEC(FontWeight);
+AURORA_PROP_ENUM_CODEC(MainAxisAlignment);
+AURORA_PROP_ENUM_CODEC(MainAxisSize);
+AURORA_PROP_ENUM_CODEC(OverflowStrategy);
+AURORA_PROP_ENUM_CODEC(ScrollSnapAlignment);
+AURORA_PROP_ENUM_CODEC(StackFit);
+AURORA_PROP_ENUM_CODEC(TextAlign);
+AURORA_PROP_ENUM_CODEC(TextDecoration);
+AURORA_PROP_ENUM_CODEC(TextDirection);
+AURORA_PROP_ENUM_CODEC(TextOverflow);
 
 // ============================================================================
 // 5. 宿主链接位：标脏与重订阅的唯一通道，只存在于库内
@@ -1555,6 +1526,12 @@ class AbstractProps {
         entry.min_value = std::string{row.min_text};
         entry.max_value = std::string{row.max_text};
         entry.enum_values = detail::prop_codec_enum_names<Bare>();
+        if constexpr (requires { PropCodec<Bare>::cpp_qualifier(); }) {
+            entry.enum_cpp = std::string{PropCodec<Bare>::cpp_qualifier()};
+        }
+        if constexpr (requires { PropCodec<Bare>::is_flags(); }) {
+            entry.flags = PropCodec<Bare>::is_flags();
+        }
         if (!row.requires_text.empty()) {
             entry.requires_props.push_back(std::string{row.requires_text});
         }

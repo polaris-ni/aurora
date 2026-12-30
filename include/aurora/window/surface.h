@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "aurora/core/a11y_provider.h"  // Provider 完整定义（set_accessibility_rtl 默认实现需调用其虚方法）
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/enums.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
@@ -39,6 +40,8 @@ enum class DecorationPolicy : std::uint8_t {
     Borderless,  ///< 无标题栏：保留可拖拽缩放边框；移动靠修饰键拖拽（Super/Alt + 拖拽）。
     Frameless,  ///< 完全无装饰：应用自绘全部 UI，并经程序化 API（close/minimize/...）驱动窗口状态。
 };
+AURORA_ENUM_STRINGIFY(DecorationPolicy, DecorationPolicy::Auto, DecorationPolicy::ServerSide,
+                      DecorationPolicy::ClientSide, DecorationPolicy::Borderless, DecorationPolicy::Frameless);
 
 /// @brief 可缩放窗口边缘（begin_window_resize 参数；跨后端声明，各 Surface 按平台语义映射）。
 /// 枚举值序即后端映射表的公共契约（Wayland AURORA_MAP / Win32 HT 均按下标取用），不得重排。
@@ -53,6 +56,9 @@ enum class WindowResizeEdge : std::uint8_t {
     BottomLeft,  ///< 左下角
     BottomRight,  ///< 右下角
 };
+AURORA_ENUM_STRINGIFY(WindowResizeEdge, WindowResizeEdge::None, WindowResizeEdge::Top, WindowResizeEdge::Bottom,
+                      WindowResizeEdge::Left, WindowResizeEdge::Right, WindowResizeEdge::TopLeft,
+                      WindowResizeEdge::TopRight, WindowResizeEdge::BottomLeft, WindowResizeEdge::BottomRight);
 
 /// @brief 窗口可见性策略（生命周期选项，非 `WindowStyleOptions`）。
 ///
@@ -64,6 +70,8 @@ enum class WindowVisibility : std::uint8_t {
     NoActivate = 1,  ///< 显示但不激活：不抢焦点、不打断用户当前前台窗口
     Hidden = 2,  ///< 不显示：窗口不进入用户视野，但渲染与像素读回照常工作
 };
+AURORA_ENUM_STRINGIFY(WindowVisibility, WindowVisibility::Normal, WindowVisibility::NoActivate,
+                      WindowVisibility::Hidden);
 
 /// @brief 窗口高级样式选项：跨后端声明，由各 Surface 按能力映射。
 /// Headless 忽略（无 OS 窗口）；Win32 映射到 WS_EX_TOPMOST / WS_POPUP / 去 WS_THICKFRAME /

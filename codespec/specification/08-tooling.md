@@ -152,9 +152,9 @@ struct JsonPatchOp {
 
 | 重载 | 位置 |
 |:---|:---|
-| `to_code(const Json &node, int indent = 0) -> std::string` | `codegen.h` |
-| `to_code(const Json &node, CodeStyle style, int indent = 0) -> std::string` | `codegen.h` |
-| `to_code(const Widget &w) -> std::string` | `codegen.h` |
+| `to_code(const Json &node, int indent = 0, std::string_view ns_prefix = "aurora") -> std::string` | `codegen.h` |
+| `to_code(const Json &node, CodeStyle style, int indent = 0, std::string_view ns_prefix = "aurora") -> std::string` | `codegen.h` |
+| `to_code(const Widget &w, std::string_view ns_prefix = "aurora") -> std::string` | `codegen.h` |
 
 ```cpp
 enum class CodeStyle : std::uint8_t { Fluent, StepByStep, DesignatedInit };   // codegen.h
@@ -180,10 +180,10 @@ enum class CodeStyle : std::uint8_t { Fluent, StepByStep, DesignatedInit };   //
 
 `emit_props` 的每个键都要先经 **「类型自描述 + 落点登记表」** 换算成真实写入路径，才决定发射还是省略：
 
-1. **取值形态分派**（`emit_prop_value`）：`bool` / `int` / `float` / `double` / `string` / `LocalizedString`（字符串形态命中 string 分支）/ `Color`（`[r,g,b,a]`）/ `Length`（`["px",N]`、`["percent",N]`、`{"value","unit"}` 旧格式、`"auto"`/`"fill"`，以及 schema `props` 表 `default` 里那种**裸数字**——按 px 语义包成 `au::px(N)`，因为 `Length` 不可由 `float` 隐式转换）/ `EdgeInsets` / 枚举（`text_decoration` 专用分支；`font_weight` 数值字符串经 `json_to_font_weight` 同口径映射为 `au::FontWeight::<枚举项>`，非九档值回落 `Normal`，落点为 `set_font_weight(FontWeight)`）。产物一律 `au::` 限定，使代码在任意命名空间可编译；控件类不在 `aurora` 直属时（在册 76 型只有 `WebView`，真身 `aurora::webview::WebView`），`au::` 之后还要带同一段子命名空间，类名、`*Props` 聚合名与自描述给出的枚举名共用这一枚前缀（`cpp_namespace`）—— 漏掉任一处都不是「少发一条属性」，而是产出一个不存在的名字。
-2. **枚举还原优先走自描述**（`descriptor_enum_expression`）：`props[].type` 给 C++ 枚举类型名、`props[].enum` 给合法取值名，取值按列表**忽略大小写规范化**（`"center"` → `au::TextAlign::Center`）。这消掉了旧登记表的两类错误：同名键跨类型的歧义（`fit`/`orientation`）与大小写不符声明的取值（`au::Orientation::horizontal`）。列表里没有该取值时保留原样输出，交由产物编译体检暴露。取值名不是合法标识符时（如自描述仍给数字串）不拼枚举项名——`font_weight` 由上述专用分支先行规范化，落点为 `set_font_weight(FontWeight)`。自描述未给取值集的类型仍回落 `enum_type_for_key` 键名登记表。
+1. **取值形态分派**（`emit_prop_value`）：`bool` / `int` / `float` / `double` / `string` / `LocalizedString`（字符串形态命中 string 分支）/ `Color`（`[r,g,b,a]`）/ `Length`（`["px",N]`、`["percent",N]`、`{}` 旧格式、`"auto"`/`"fill"`，以及 schema `props` 表 `default` 里那种**裸数字**——按 px 语义包成 `au::px(N)`，因为 `Length` 不可由 `float` 隐式转换）/ `EdgeInsets` / 枚举（由 schema `enum`/`enum_cpp`/`flags` 驱动，见下条）。产物命名空间前缀默认 `aurora`（调用方可用 `ns_prefix` 参数改传 `"au"` 等），控件类不在 `aurora` 直属时（在册 76 型只有 `WebView`，真身 `aurora::webview::WebView`）沿用 schema 给出的子命名空间，类名、`*Props` 聚合名与枚举限定名共用这一前缀—— 漏掉任一处都不是「少发一条属性」，而是产出一个不存在的名字。
+2. **枚举还原只认 schema 三键**（`descriptor_enum_expression`）：`props[].enum` 给合法成员名、`props[].enum_cpp` 给相对 `aurora` 的 C++ 限定路径、`props[].flags` 标记位掩码数组形态；`type` 只作扁平分类与可赋值性判断，不再充当 C++ 类型名来源，也不再有 `enum_type_for_key` 静态表、忽略大小写匹配、旧数字 / 小写回译或内置 `font_weight` 专用分支。取值必须与成员名**精确匹配**（`"Center"` 发射 `aurora::TextAlign::Center`，`"center"` / `"700"` / 未声明成员不发射）；`flags` 数组值映射为按位或表达式。非法枚举值经 `AURORA_LOG_WARN("codegen", ...)` 告警并省略该属性赋值。
 3. **表序**：链式写件续在同一个 `TProps()` 之后，形态本身**没有**顺序约束（曾有的是指定初始化器的「乱序 GCC 直接报 `designator order … does not match declaration order`」，该判据随指定初始化器一并退出）。发射前仍按 `props` 表的数组下标（即权威表的点名序）稳定排序，为的是产物与 schema、描述符逐行可对照 —— 快照 JSON 的键是字典序，不排就会漂。StepByStep 的语句序无约束，沿用同一顺序便于两风格逐行对照。
-4. **落点换算**：链式形态的 18 型不进登记表 —— 词根与序列化键同名，落点直接由键名推出 `set_<键>`（这是读面词根规则在发射侧的兑现）。其余键查 `prop_target` 登记表得「成员路径 / 嵌套路径 / setter 名」，基类键走 `base_target`。**表外键的查表默认（同名直接赋值）只是回退值**，两条发射路径都在取落点之前把它滤掉（表达式问 `expressible`、语句问 `statement_assignable`），所以当前没有产物走到赋值那一支；它保留是给「登记表新增一档落点」留的默认，不是「同名公有成员可直写」的承诺。`no_write_path` 显式登记「确认无写入通道」的键（`Scroll.offset`/`LazyRow.offset` 是运行态、`Image.image_width`/`image_height` 是解码派生值、`Skeleton.width`/`height` 需成对的 `set_size()`），`is_base_key` 则处理**同名遮蔽**：`Text` 的 `overflow`、`Skeleton` 的 `width`/`height`、`TitleBar` 的 `height` 都是控件自己的键（`serialize_props` 覆写了基类写入），不得按基类 `Length`/`OverflowStrategy` 发射。
+4. **落点换算**：链式形态的 18 型不进登记表 —— 词根与序列化键同名，落点直接由键名推出 `set_<键>`（这是读面词根规则在发射侧的兑现）。其余键查 `prop_target` 登记表得「成员路径 / 嵌套路径 / setter 名」，基类键走 `base_target`。**表外键的查表默认（同名直接赋值）只是回退值**，两条发射路径都在取落点之前把它滤掉（表达式问 `expressible`、语句问 `statement_assignable`），所以当前没有产物走到赋值那一支；它保留是给「登记表新增一档落点」留的默认，不是「同名公有成员可直写」的承诺。`no_write_path` 显式登记「确认无写入通道」的键（`Scroll.offset`/`LazyRow.offset` 是运行态、`Image.image_width`/`image_height` 是解码派生值、`Skeleton.width`/`height` 需成对的 `set_size()`），`is_base_key` 则处理基类布局键：`Text` 的文本溢出已独立为自有键 `text_overflow`（`TextOverflow`）并走普通描述行发射，基类 `overflow` 对所有控件（含 `Text`）都按 `OverflowStrategy` 发射；`Skeleton` 的 `width`/`height`、`TitleBar` 的 `height` 仍是控件自有键，不得按基类 `Length` 发射。发射集合只由输入快照键决定，不按「默认值相等省略」筛选。
 
 ### 2.5.2 能力边界：宁缺不伪
 
@@ -546,7 +546,7 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 
 `publishDiagnostics` 报告：未知组件类型、未知属性写件、非法枚举值、缺失必填属性（warning，只对闭合的构造实参报）、花括号属性块（error，一个块一条而不是逐键一条）。
 
-**schema 来源**：库 live API（`describe_component` + `known_enums`），**不读取 `aurora_api.json` 文件**，始终与代码同步。
+**schema 来源**：库 live API（`describe_component` + `known_enums`），**不读取 `aurora_api.json` 文件**，始终与代码同步。`known_enums` 的 52 个策展键与 `known_enum_cpp_names()` 全部从 `EnumTraits` 派生（`CurveKind` 取代旧键 `Curve`，删 `ColorPalette`，增 `OverflowStrategy`）；`EnumSchema` 新增 `cpp_name`，`find_enum_qualified` 支持 `au::`/`aurora::` 前缀、子命名空间与完整成员限定链解析，`au::` 后枚举类型补全使用 `cpp_name`，`validate_enum_values` 抓完整限定链校验成员存在性。
 
 **能力位来源**：链式名单、基类键分流与属性写件落点同源取 `include/aurora/widget/codegen.h` 的 `props_chain_writers` / `is_base_key` / `expressible` / `prop_target` / `cpp_class` / `cpp_props`，经唯一链接库的桥 `tools/include/lsp_live_schema.h` 取用（其上是三层不依赖库的 `lsp_schema.h` / `lsp_document.h` / `lsp_features.h`）。补全插出的写件名与代码生成器发射的落点因此是同一枚字符串，两份名单手抄必然漂移，而漂移的表现是「补出来的代码编译不过」。
 
@@ -1234,7 +1234,7 @@ Emscripten 下仍强制排除 `tests/e2e/`）；install-consumer 作业只验证
 **验收标准：**
 
 - 运行时错误以**值语义**返回 `au::Result<T>`（内含 `au::Error`），**不抛异常**；错误对象自带定位与建议，使 AI 能在一次迭代内读到「哪里错了 + 怎么改」。
-- `Error` 采用紧凑布局（`sizeof(Error) <= 64`）：公开字段为 `message` / `code_enum` / `severity`；`code()`（冻结对外 slug）/ `domain()`（`ErrorDomain`，子系统归属）/ `kind()`（`ErrorKind`，故障性质）/ `retryable()` 由表驱动派生；`hint()` 取调用点覆写或表驱动默认修复提示；`where()` 默认由 `std::source_location` 按需格式化为调用点 `文件名:行号`，可由 `ErrorOverrides.where` 覆盖为配置路径 / 资源定位。表模板构造走 `make_error(code, params = {}, hint = {}, loc = std::source_location::current())`，自定义消息构造走 `make_error_raw(code, message, ErrorOverrides{.hint, .where}, loc = std::source_location::current())`；slug 查表走生成表 `find_error_by_slug(slug)`（按 slug 排序的二分索引，未知返回 `nullptr`）。
+- `Error` 采用紧凑布局（`sizeof(Error) <= 72`，64 位平台当前基线 72 字节）：公开字段为 `message` / `code_enum` / `severity`；`code()`（冻结对外 slug）/ `domain()`（`ErrorDomain`，子系统归属）/ `kind()`（`ErrorKind`，故障性质）/ `retryable()` 由表驱动派生；`hint()` 取调用点覆写或表驱动默认修复提示；`where()` 默认由 `std::source_location` 按需格式化为调用点 `文件名:行号`，可由 `ErrorOverrides.where` 覆盖为配置路径 / 资源定位。表模板构造走 `make_error(code, params = {}, hint = {}, loc = std::source_location::current())`，自定义消息构造走 `make_error_raw(code, message, ErrorOverrides{.hint, .where}, loc = std::source_location::current())`；slug 查表走生成表 `find_error_by_slug(slug)`（按 slug 排序的二分索引，未知返回 `nullptr`）。
 - `Platform` 域的桌面外壳集成（文档输出 / 打印会话 / URL 方案 / 文件关联 / 登录项）按「机制缺位」与「本次未落地」两分：前者是 `*-unsupported`（kind `unsupported`，`retryable = false`），后者是 `*-failed`（kind `io`，message 带平台明因）。能力位为 false 与 `Result` 失败是两层口径，不得互相顶替；逐码语义见 `ERROR_CATALOG.md`。
 - **机器可解析形态由 `Error::to_json()` 提供**：`{ "code", "message", "code_enum", "severity", "domain", "kind", "retryable", "where"?, "hint"? }`，可选字段仅非空时输出，`suggestion` / `docs` 已移除；字符串字段按 RFC 8259 完整转义（与 `json::dump` 共用实现）。`Diagnostic` 继承 `Error` 并复用同一 `to_json()` 键面。本库只产出修复**建议**，不自动修改用户代码。
 - 渲染前的整树静态检查走 `au::validate(const Node& root, int max_depth = 64) -> Result<bool>`；UI 树 JSON 校验走 `au::validate_ui_tree_json()`（MCP `validate_ui` 工具）。

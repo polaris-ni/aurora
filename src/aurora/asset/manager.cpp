@@ -432,7 +432,8 @@ auto AssetManager::Impl::resolve_locked(const AssetRequest &request) const -> Re
         return make_error(ErrorCode::AssetNotFound, ErrorParams{{"path", std::string(request.path.str())}});
     }
     if (request.kind != AssetKind::Auto && request.kind != entry->kind) {
-        return make_error(ErrorCode::AssetUnsupportedKind, ErrorParams{{"kind", std::string(to_string(request.kind))}},
+        return make_error(ErrorCode::AssetUnsupportedKind,
+                          ErrorParams{{"kind", std::string(asset_kind_text(request.kind))}},
                           "the requested kind does not match the manifest entry");
     }
     auto selected = select_variant(*entry, request.variant);
@@ -551,7 +552,7 @@ auto AssetManager::Impl::load(const AssetRequest &request, std::type_index expec
         resolved = std::move(found.value());
         const auto &value = *resolved;
         cache_key = path_key(value.entry.path) + '\x1f' + value.variant.hash + '\x1f' +
-                    std::string(to_string(value.entry.kind)) + '\x1f' + expected.name() + '\x1f' +
+                    std::string(asset_kind_text(value.entry.kind)) + '\x1f' + expected.name() + '\x1f' +
                     std::to_string(AssetLoaderRegistry::instance().version()) + '\x1f' + request.options.signature();
         generation = generations.try_emplace(path_key(value.entry.path), 0).first->second;
         flight_key = cache_key + '\x1f' + std::to_string(generation);

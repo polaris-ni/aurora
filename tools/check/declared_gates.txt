@@ -29,3 +29,4 @@ check_pimpl_isolation
 check_theme_token_registry
 check_no_theme_display_literals
 check_no_theme_color_literals
+check_enum_traits_sync

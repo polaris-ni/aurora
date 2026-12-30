@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/platform.h"  // NOLINT
 #include "aurora/core/string_util.h"
 
@@ -21,6 +22,8 @@ enum class LogLevel : std::uint8_t {
     Error,  ///< 功能失败但进程可继续
     Fatal,  ///< 不可恢复的致命错误
 };
+AURORA_ENUM_STRINGIFY(LogLevel, LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warn, LogLevel::Error,
+                      LogLevel::Fatal);
 
 /// @brief 级别转短标签（TRC/DBG/INF/WRN/ERR/FTL）。
 /// @param level 日志级别。
@@ -169,10 +172,12 @@ template <typename... Args>
 }  // namespace detail
 }  // namespace aurora
 
+#ifndef AURORA_FILE_NAME
 #ifdef __FILE_NAME__
 #define AURORA_FILE_NAME __FILE_NAME__  ///< 编译器支持时取当前文件名基名
 #else
 #define AURORA_FILE_NAME __FILE__  ///< 退化取完整路径宏
+#endif
 #endif
 
 // 日志宏族刻意保持宏形态：须经 __VA_ARGS__ 把任意数量参数零开销转发给 log_concat，并就地取

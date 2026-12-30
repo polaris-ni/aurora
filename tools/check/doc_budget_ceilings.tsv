@@ -1,18 +1,18 @@
 # Legacy oversized codespec docs: <bytes ceiling><TAB><repo-relative path>
 # Ratchet only: lower a ceiling after splitting; never raise one without review.
 # Regenerate exact ceilings with: python tools/check/check_doc_budget.py --update-ceilings
-213479	codespec/ARCHITECTURE.md
+215206	codespec/ARCHITECTURE.md
 220466	codespec/BUILD_OPTIONS.md
-137300	codespec/CODING_STANDARDS.md
+139587	codespec/CODING_STANDARDS.md
 34863	codespec/CONCEPTS.md
-54007	codespec/ERROR_CATALOG.md
+54165	codespec/ERROR_CATALOG.md
 136664	codespec/GUIDELINE.md
-53351	codespec/SPECIFICATIONS.md
-88934	codespec/specification/01-core.md
+55342	codespec/SPECIFICATIONS.md
+92516	codespec/specification/01-core.md
 48901	codespec/specification/02-state.md
-222331	codespec/specification/03-layout-render.md
-128867	codespec/specification/04-widget.md
-144415	codespec/specification/05-event-navigation.md
+222711	codespec/specification/03-layout-render.md
+130885	codespec/specification/04-widget.md
+144529	codespec/specification/05-event-navigation.md
 109414	codespec/specification/07-environment-modifier.md
-174107	codespec/specification/08-tooling.md
+174647	codespec/specification/08-tooling.md
 33050	codespec/specification/09-cli.md

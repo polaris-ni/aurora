@@ -12,24 +12,24 @@ Machine-readable catalog (headings, anchors, token cost, requirement map): [code
 
 ## Core docs
 
-- [Aurora 规格总纲](codespec/SPECIFICATIONS.md): 总纲、设计原则、特性清单（需求 ID 体系）与文档导航 (~17784 tokens)
-- [Aurora 架构](codespec/ARCHITECTURE.md): 分层、运行时、模块映射、数据流、渲染、性能、不变量、测试与 CI 架构 (~71160 tokens)
-- [Aurora 编码规范](codespec/CODING_STANDARDS.md): 错误处理、命名、注释、字面量、测试写法、提交规范与 AI 友好性 (~45767 tokens)
+- [Aurora 规格总纲](codespec/SPECIFICATIONS.md): 总纲、设计原则、特性清单（需求 ID 体系）与文档导航 (~18448 tokens)
+- [Aurora 架构](codespec/ARCHITECTURE.md): 分层、运行时、模块映射、数据流、渲染、性能、不变量、测试与 CI 架构 (~71736 tokens)
+- [Aurora 编码规范](codespec/CODING_STANDARDS.md): 错误处理、命名、注释、字面量、测试写法、提交规范与 AI 友好性 (~46529 tokens)
 - [Aurora 概念地图](codespec/CONCEPTS.md): 核心概念、状态作用域决策树、React / Flutter / Qt 概念对照 (~11621 tokens)
 - [Aurora 使用指南](codespec/GUIDELINE.md): 复制即用配方集 (~45555 tokens)
 - [编译选项与宏定义统一参考](codespec/BUILD_OPTIONS.md): 全部 CMake 开关、feature 宏、缓存变量、环境变量、安装与 find_package (~73489 tokens)
-- [Aurora Error Code Catalog (auto-generated)](codespec/ERROR_CATALOG.md): 错误码全量清单（由 errors.toml 生成） (~18003 tokens)
+- [Aurora Error Code Catalog (auto-generated)](codespec/ERROR_CATALOG.md): 错误码全量清单（由 errors.toml 生成） (~18055 tokens)
 
 ## Specifications
 
-- [核心基础层（core）](codespec/specification/01-core.md): core/：几何、错误与结果、诊断、日志、线程池、JSON、au TODO (~29645 tokens)
+- [核心基础层（core）](codespec/specification/01-core.md): core/：几何、错误与结果、诊断、日志、线程池、JSON、au TODO (~30839 tokens)
 - [响应式状态与异步（state）](codespec/specification/02-state.md): state/：信号、派生、副作用、订阅生命周期、异步、资源、依赖图与撤销 (~16301 tokens)
-- [布局与渲染（layout / render / image / media）](codespec/specification/03-layout-render.md): layout/render/image/media：布局协议、Flex/Grid、Painter、字体、Surface、音频图 (~74111 tokens)
-- [控件（widget）](codespec/specification/04-widget.md): widget/ui：控件基契约、自描述、控件清单、可定制性 (~42956 tokens)
-- [事件、手势、动画与导航（event / animation / navigation）](codespec/specification/05-event-navigation.md): event/animation/navigation：事件、命中、焦点、手势、动画、页面栈 (~48139 tokens)
+- [布局与渲染（layout / render / image / media）](codespec/specification/03-layout-render.md): layout/render/image/media：布局协议、Flex/Grid、Painter、字体、Surface、音频图 (~74237 tokens)
+- [控件（widget）](codespec/specification/04-widget.md): widget/ui：控件基契约、自描述、控件清单、可定制性 (~43629 tokens)
+- [事件、手势、动画与导航（event / animation / navigation）](codespec/specification/05-event-navigation.md): event/animation/navigation：事件、命中、焦点、手势、动画、页面栈 (~48177 tokens)
 - [应用、窗口与平台（app / window / platform / preferences / storage / perf）](codespec/specification/06-app-platform.md): app/window/preferences/storage/perf/debug 章节目录（正文拆分卷在 06-app-platform/，按主题检索） (~2484 tokens)
 - [环境注入、主题与修饰符（environment / theming / i18n / modifier）](codespec/specification/07-environment-modifier.md): environment/theming/i18n/modifier：环境、窗口装饰、主题、国际化、Modifier (~36472 tokens)
-- [序列化、检查器与工具链（serialization / inspector / tooling / log）](codespec/specification/08-tooling.md): 序列化/代码生成、控件树检查、Inspector、MCP/CLI/LSP、测试原语、日志 (~58036 tokens)
+- [序列化、检查器与工具链（serialization / inspector / tooling / log）](codespec/specification/08-tooling.md): 序列化/代码生成、控件树检查、Inspector、MCP/CLI/LSP、测试原语、日志 (~58216 tokens)
 - [命令行参数解析（cli）](codespec/specification/09-cli.md): cli/：声明表驱动的 argv 解析、usage/help/schema 派生 (~11017 tokens)
 - [10 资产管理（`asset/`）](codespec/specification/10-asset.md): asset/：逻辑路径、清单 schema、AUPK v1、生命周期缓存、热重载、适配器、工具 (~4104 tokens)
 

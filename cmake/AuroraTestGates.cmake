@@ -107,6 +107,11 @@
         add_test(NAME check_change_proposals
                 COMMAND ${PYTHON3_EXE} "${_check_dir}/check_change_proposals.py"
                 WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
+        # 枚举字符串契约门禁：167 个 enum class 的登记宏同步、flags 位域、known_enums 策展键、
+        # PropCodec 分布、KeyCode 键名表与已删枚举 JSON 函数/旧标识符清零。
+        add_test(NAME check_enum_traits_sync
+                COMMAND ${PYTHON3_EXE} "${_check_dir}/check_enum_traits_sync.py"
+                WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
         # 版本一致性门禁（CHANGELOG.md 的 currentVersion 必须等于库版本；描述性口径不符仅告警）。
         add_test(NAME check_version_consistency
                 COMMAND ${PYTHON3_EXE} "${_check_dir}/check_version_consistency.py"

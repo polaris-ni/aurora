@@ -6,6 +6,8 @@
 #include <functional>
 #include <numbers>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief 缓动曲线类型（命名曲线）。
@@ -26,6 +28,10 @@ enum class CurveKind : std::uint8_t {
     BounceOut,  ///< 弹跳缓出：按 n1=7.5625、d1=2.75 四段落地反弹
     Custom,  ///< 由 std::function 定义
 };
+AURORA_ENUM_STRINGIFY(CurveKind, CurveKind::Linear, CurveKind::EaseIn, CurveKind::EaseOut, CurveKind::EaseInOut,
+                      CurveKind::EaseInSine, CurveKind::EaseOutSine, CurveKind::EaseInOutSine, CurveKind::EaseInQuad,
+                      CurveKind::EaseOutQuad, CurveKind::EaseInOutQuad, CurveKind::EaseInCubic, CurveKind::EaseOutCubic,
+                      CurveKind::EaseInOutCubic, CurveKind::BounceOut, CurveKind::Custom);
 
 /// @brief 缓动曲线：将归一化时间 t∈[0,1] 映射为缓动后的进度 [0,1]。
 ///

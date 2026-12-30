@@ -10,6 +10,8 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora::debug {
 
 /// @brief 脏标记种类：重排 / 重绘。
@@ -27,3 +29,7 @@ auto record_dirty(DirtyKind kind, const char *type_name, std::uint64_t frame, bo
 
 }  // namespace detail
 }  // namespace aurora::debug
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(debug::DirtyKind, debug::DirtyKind::Layout, debug::DirtyKind::Paint);
+}  // namespace aurora

@@ -6,6 +6,7 @@
 
 #include <limits>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/transform.h"
 #include "aurora/modifier/modifier_base.h"
 #include "aurora/widget/alignment.h"
@@ -160,4 +161,9 @@ class TransformNode : public ModifierNode {
     Matrix2D raw_{};
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(TransformNode::Operation, TransformNode::Operation::Rotate, TransformNode::Operation::ScaleXY,
+                      TransformNode::Operation::Raw);
 }  // namespace aurora

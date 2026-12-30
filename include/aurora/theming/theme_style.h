@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/environment/media_query.h"
 
 namespace aurora {
@@ -24,6 +25,8 @@ enum class ThemeStyle : std::uint8_t {
     Gnome,  ///< GNOME / Adwaita（libadwaita）视觉语言。
     Kde,  ///< KDE Plasma / Breeze 视觉语言。
 };
+AURORA_ENUM_STRINGIFY(ThemeStyle, ThemeStyle::Material, ThemeStyle::Windows, ThemeStyle::MacOs, ThemeStyle::Gnome,
+                      ThemeStyle::Kde);
 
 /// @brief 桌面外壳（Linux/BSD 风格解算的输入维度；与 `PlatformKind` 的平台家族正交）。
 ///
@@ -40,6 +43,8 @@ enum class DesktopEnvironment : std::uint8_t {
     Kde,  ///< KDE Plasma（Breeze 视觉语言）。
     Other,  ///< 有证据但不认识的外壳。
 };
+AURORA_ENUM_STRINGIFY(DesktopEnvironment, DesktopEnvironment::Unknown, DesktopEnvironment::Gnome,
+                      DesktopEnvironment::Kde, DesktopEnvironment::Other);
 
 namespace detail {
 

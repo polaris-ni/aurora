@@ -27,9 +27,7 @@ void Diagnostics::record(Diagnostic &&diagnostic, bool is_degraded) {
     self.recent_.push_back(self.log_.back());
 }
 
-void Diagnostics::report_string(std::string_view message, DiagnosticContext context, bool is_degraded) {
-    Error error;
-    error.message = std::string(message);
+void Diagnostics::apply_context(Error &error, DiagnosticContext context) {
     if (!context.where.empty()) {
         error.set_where_override(std::string(context.where));
     }
@@ -42,6 +40,12 @@ void Diagnostics::report_string(std::string_view message, DiagnosticContext cont
             error.set_code_override(std::string(context.code));
         }
     }
+}
+
+void Diagnostics::report_string(std::string_view message, DiagnosticContext context, bool is_degraded) {
+    Error error;
+    error.message = std::string(message);
+    apply_context(error, context);
     record(Diagnostic(std::move(error)), is_degraded);
 }
 
@@ -64,10 +68,12 @@ void Diagnostics::degraded(std::string_view message, DiagnosticContext context) 
     }
 }
 
-void Diagnostics::degraded(const Error &error) {
-    report(error, true);
+void Diagnostics::degraded(const Error &error, DiagnosticContext context) {
+    Error copy(error);
+    apply_context(copy, context);
+    report(copy, true);
     if (strict_mode() == StrictMode::On) {
-        on_strict_failure("[strict] degraded diagnostic: " + std::string(error.code()) + ": " + error.message);
+        on_strict_failure("[strict] degraded diagnostic: " + std::string(copy.code()) + ": " + copy.message);
     }
 }
 

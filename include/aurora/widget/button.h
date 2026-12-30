@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/font.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/build_context.h"  // 带上下文的读件需完整类型以解主题作用域
@@ -39,6 +40,8 @@ enum class ButtonVariant : std::uint8_t {
     Outlined,  ///< 描边：无底色、文字 `roles.primary`、描边 `roles.outline_variant`（1dp）。
     Text,  ///< 纯文字（ghost）：无底色、无描边、文字 `roles.on_surface_variant`。
 };
+AURORA_ENUM_STRINGIFY(ButtonVariant, ButtonVariant::Filled, ButtonVariant::Tonal, ButtonVariant::Outlined,
+                      ButtonVariant::Text);
 
 /// @brief 按钮尺寸档：决定内边距与字号两枚派生回落点读哪一档主题令牌。
 ///
@@ -49,87 +52,10 @@ enum class ButtonSizeTier : std::uint8_t {
     Small,  ///< 紧凑档：水平 `spacing.medium` / 垂直 `spacing.small`，字号 `type_scale.body_small`。
     Medium,  ///< 标准档：水平 `spacing.large` / 垂直 `spacing.small`，字号 `type_scale.body_medium`。
 };
+AURORA_ENUM_STRINGIFY(ButtonSizeTier, ButtonSizeTier::Small, ButtonSizeTier::Medium);
 
-/// @brief 按钮视觉档位 → JSON 字符串（拼写与枚举成员名一致）。
-/// @param v 档位枚举值。
-/// @return 与成员同名的字符串。
-[[nodiscard]] inline auto button_variant_to_json(ButtonVariant v) -> Json {
-    switch (v) {
-        case ButtonVariant::Filled:
-            return "Filled";
-        case ButtonVariant::Tonal:
-            return "Tonal";
-        case ButtonVariant::Outlined:
-            return "Outlined";
-        case ButtonVariant::Text:
-            return "Text";
-    }
-    return "Filled";
-}
-
-/// @brief JSON → 按钮视觉档位（未知值回落 `Filled`）。
-/// @param j 档位名字符串；非字符串输入直接回落。
-/// @return 匹配的档位；未知名返回 `Filled`。
-[[nodiscard]] inline auto json_to_button_variant(const Json &j) -> ButtonVariant {
-    if (j.is_string()) {
-        const auto s = j.as_or<std::string>("");
-        if (s == "Tonal") {
-            return ButtonVariant::Tonal;
-        }
-        if (s == "Outlined") {
-            return ButtonVariant::Outlined;
-        }
-        if (s == "Text") {
-            return ButtonVariant::Text;
-        }
-    }
-    return ButtonVariant::Filled;
-}
-
-/// @brief 按钮尺寸档 → JSON 字符串（拼写与枚举成员名一致）。
-/// @param v 尺寸档枚举值。
-/// @return 与成员同名的字符串。
-[[nodiscard]] inline auto button_size_tier_to_json(ButtonSizeTier v) -> Json {
-    return v == ButtonSizeTier::Small ? "Small" : "Medium";
-}
-
-/// @brief JSON → 按钮尺寸档（未知值回落 `Medium`）。
-/// @param j 档位名字符串；非字符串输入直接回落。
-/// @return 匹配的尺寸档；未知名返回 `Medium`。
-[[nodiscard]] inline auto json_to_button_size_tier(const Json &j) -> ButtonSizeTier {
-    if (j.is_string() && j.as_or<std::string>("") == "Small") {
-        return ButtonSizeTier::Small;
-    }
-    return ButtonSizeTier::Medium;
-}
-
-/// @brief 按钮视觉档位属性：JSON 字符串，缺省 `Filled`。
-template <>
-struct PropCodec<ButtonVariant>
-    : detail::EnumPropCodec<ButtonVariant, &button_variant_to_json, &json_to_button_variant> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `ButtonVariant`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "ButtonVariant"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段）。
-    /// @return `{"Filled", "Tonal", "Outlined", "Text"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> {
-        return {"Filled", "Tonal", "Outlined", "Text"};
-    }
-};
-
-/// @brief 按钮尺寸档属性：JSON 字符串，缺省 `Medium`。
-template <>
-struct PropCodec<ButtonSizeTier>
-    : detail::EnumPropCodec<ButtonSizeTier, &button_size_tier_to_json, &json_to_button_size_tier> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `ButtonSizeTier`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "ButtonSizeTier"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段）。
-    /// @return `{"Small", "Medium"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"Small", "Medium"}; }
-};
+AURORA_PROP_ENUM_CODEC(ButtonVariant);
+AURORA_PROP_ENUM_CODEC(ButtonSizeTier);
 
 /// @brief 按钮的图标槽：语义名或 `IconData` 字面 + 边长 + 与文字的间距。
 ///

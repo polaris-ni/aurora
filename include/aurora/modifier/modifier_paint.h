@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/modifier/modifier_base.h"
 #include "aurora/render/blend.h"
 #include "aurora/render/effects.h"
@@ -609,4 +610,8 @@ class BorderGradientNode : public ModifierNode {
     BorderSpec spec_;
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(GradientBackground::Type, GradientBackground::Type::Linear, GradientBackground::Type::Radial);
 }  // namespace aurora

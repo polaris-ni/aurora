@@ -8,6 +8,7 @@
 
 #include "aurora/environment/build_context.h"
 #include "aurora/event/event.h"
+#include "aurora/event/focus.h"
 #include "aurora/layout/layout_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/state/state.h"
@@ -241,6 +242,10 @@ AURORA_TEST_CASE(switch_accessibility_toggle_and_state) {
     const AccessibilityActionRequest other{.action = AccessibilityAction::Focus};
     (void)s.perform_accessibility_action(other);
     AURORA_TEST_CHECK_TRUE(s.value());
+    // Focus 动作经兜底焦点管理器把栈上 Switch 登记为当前焦点；控件即将析构，清除登记避免悬垂焦点。
+    if (FocusManager *fm = resolve_focus_manager(s); fm != nullptr) {
+        fm->clear();
+    }
 }
 
 AURORA_TEST_CASE(switch_deserialize_partial_and_thumb_inset) {

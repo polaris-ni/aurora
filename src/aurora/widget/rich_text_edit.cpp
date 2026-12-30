@@ -62,10 +62,12 @@ auto RichTextEdit::describe_static() -> WidgetDescriptor {
                  .json_type = "boolean"},
                 {.name = "direction",
                  .type = "TextDirection",
-                 .default_value = "\"auto\"",
+                 .default_value = "auto",
                  .required = false,
                  .note = "Text direction (auto = inherit from environment)",
-                 .json_type = "string"},
+                 .json_type = "string",
+                 .enum_values = aurora::detail::enum_name_strings<TextDirection>(),
+                 .enum_cpp = std::string{EnumTraits<TextDirection>::cpp_qualifier()}},
                 {.name = "current_color",
                  .type = "Color",
                  .default_value = theme_token_expr<&ColorRoles::on_surface>(),
@@ -434,7 +436,7 @@ auto RichTextEdit::serialize_props(Json &props) const -> void {
     props.set("text", plain_text());
     // 仅显式设置时序列化方向（继承环境语义不落盘）。
     if (direction_.has_value()) {
-        props.set("direction", (*direction_ == TextDirection::RTL) ? "RTL" : "LTR");
+        props.set("direction", Json{std::string{aurora::to_string(*direction_)}});
     }
     // 当前输入色仅在显式设置时输出：保留「跟随主题 on_surface」语义。
     if (cur_color_.has_value()) {
@@ -458,9 +460,7 @@ auto RichTextEdit::deserialize_props(const Json &props) -> void {
         }
     }
     // 书写方向反序列化（仅当显式提供）。auto/继承环境由运行期 Directionality 注入决定。
-    if (props.contains("direction") && props.at("direction")->is_string()) {
-        direction_ = props.at("direction")->as_or<std::string>("") == "RTL" ? TextDirection::RTL : TextDirection::LTR;
-    }
+    detail::read_enum_prop<TextDirection>(props, "direction", [this](TextDirection v) { direction_ = v; });
     // 当前输入色反序列化（仅当显式提供）；缺省保留 nullopt → 跟随主题 on_surface。
     if (props.contains("current_color")) {
         cur_color_ = json_to_color(*props.at("current_color"));

@@ -4,6 +4,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora::render {
 
 namespace detail {
@@ -132,3 +134,8 @@ struct GlyphAtlasAccess {
 }  // namespace detail
 
 }  // namespace aurora::render
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(render::GlyphAtlas::Mode, render::GlyphAtlas::Mode::Gray, render::GlyphAtlas::Mode::Lcd,
+                      render::GlyphAtlas::Mode::Color);
+}  // namespace aurora

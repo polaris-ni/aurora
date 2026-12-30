@@ -49,19 +49,19 @@ AURORA_TEST_CASE(glfw_key_maps_letters_digits_and_navigation) {
 #endif
 }
 
-// 数字小键盘：`KP_0-9` 在 GLFW 是连号区间（320..329），与主键盘数字行同形走区间判；
+// 数字小键盘：`Keypad0-9` 在 GLFW 是连号区间（320..329），与主键盘数字行同形走区间判；
 // 四则运算与小数点各有独立常量。`KP_Enter` 按既有决定并入 `KeyCode::Enter`。
 AURORA_TEST_CASE(glfw_key_maps_the_keypad_range_and_operators) {
 #ifdef AURORA_BACKEND_GLFW
     using detail::from_glfw_key;
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_0) == KeyCode::KP_0);
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_5) == KeyCode::KP_5);
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_9) == KeyCode::KP_9);
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_ADD) == KeyCode::KP_Add);
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_SUBTRACT) == KeyCode::KP_Subtract);
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_MULTIPLY) == KeyCode::KP_Multiply);
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_DIVIDE) == KeyCode::KP_Divide);
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_DECIMAL) == KeyCode::KP_Decimal);
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_0) == KeyCode::Keypad0);
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_5) == KeyCode::Keypad5);
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_9) == KeyCode::Keypad9);
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_ADD) == KeyCode::KeypadAdd);
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_SUBTRACT) == KeyCode::KeypadSubtract);
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_MULTIPLY) == KeyCode::KeypadMultiply);
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_DIVIDE) == KeyCode::KeypadDivide);
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_DECIMAL) == KeyCode::KeypadDecimal);
     AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_KP_ENTER) == KeyCode::Enter);
 #else
     AURORA_GLFW_KEYMAP_SKIP;
@@ -70,14 +70,14 @@ AURORA_TEST_CASE(glfw_key_maps_the_keypad_range_and_operators) {
 
 // 主键盘 Insert：`GLFW_KEY_INSERT`（260）是 GLFW 键码表里**唯一**的 Insert 常量——没有
 // `GLFW_KEY_KP_INSERT`，小键盘导航区与主键盘导航区被合并成同一组常量，故本后端恒给主键码、
-// 恒不产 `KP_Insert`。与 Win32 侧 `VK_INSERT` 同口径：都能收到主键盘 Insert，都不做来处二次判定。
+// 恒不产 `KeypadInsert`。与 Win32 侧 `VK_INSERT` 同口径：都能收到主键盘 Insert，都不做来处二次判定。
 AURORA_TEST_CASE(glfw_key_maps_insert_to_the_mainboard_code) {
 #ifdef AURORA_BACKEND_GLFW
     using detail::from_glfw_key;
     AURORA_TEST_CHECK(GLFW_KEY_INSERT == 260);
     AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_INSERT) == KeyCode::Insert);
-    // 不得串到小键盘档（GLFW 无对应常量，任何 KP_Insert 产出都属臆造）。
-    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_INSERT) != KeyCode::KP_Insert);
+    // 不得串到小键盘档（GLFW 无对应常量，任何 KeypadInsert 产出都属臆造）。
+    AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_INSERT) != KeyCode::KeypadInsert);
     // 与相邻的 Delete 互不串码。
     AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_DELETE) == KeyCode::Delete);
     AURORA_TEST_CHECK(from_glfw_key(GLFW_KEY_DELETE) != KeyCode::Insert);

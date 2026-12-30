@@ -49,6 +49,9 @@ struct PropDescriptor {
     std::string constraint;  ///< 自由约束描述（如 "corner_radius >= 0"）
     std::vector<std::string> requires_props;  ///< 属性依赖（如 border_color 要求 border_width > 0）
     std::vector<std::string> conflicts_with;  ///< 属性互斥
+    std::string
+        enum_cpp;  ///< C++ 枚举类型相对 `aurora` 的限定路径（如 "DrawerSide"、"webview::WebViewMode"）；非枚举属性为空
+    bool flags = false;  ///< 是否为位掩码 flags 枚举（enum 为单成员名集合、JSON 值为成员名数组）；仅 flags 属性为 true
 };
 
 /// @brief 控件完整自描述元数据（规格附录 B：运行时自描述能力）。
@@ -417,39 +420,6 @@ auto validate_or_default(const Json &j, const PropDescriptor &desc, T fallback) 
     Diagnostics::degraded("Property '" + desc.name + "' is invalid: " + r.error().message,
                           {.where = desc.name, .code = r.error().code()});
     return fallback;
-}
-
-// ---- 枚举类型验证辅助 ----
-/// @brief 验证字符串是否在 desc.enum_values 集合内。
-/// @param j JSON 值（须为字符串）。
-/// @param desc 属性描述符（enum_values 为合法值集合；空集合时任意字符串均通过）。
-/// @param err_out 失败时写入对应 Error（WidgetInvalidProp，消息含合法值列表）。
-/// @return 值合法为 true；类型不符或不在集合内为 false。
-inline auto validate_enum_string(const Json &j, const PropDescriptor &desc, Error &err_out) -> bool {
-    if (!j.is_string()) {
-        err_out = make_error_raw(ErrorCode::WidgetInvalidProp,
-                                 "Enum property '" + desc.name + "' expects string, got " + json_type_name(j));
-        return false;
-    }
-    if (!desc.enum_values.empty()) {
-        const auto s = j.as_or<std::string>("");
-        for (const auto &allowed : desc.enum_values) {
-            if (s == allowed) {
-                return true;
-            }
-        }
-        std::string expected;
-        for (std::size_t i = 0; i < desc.enum_values.size(); ++i) {
-            if (i > 0) {
-                expected += ", ";
-            }
-            expected += desc.enum_values[i];
-        }
-        err_out = make_error_raw(ErrorCode::WidgetInvalidProp,
-                                 "Enum property '" + desc.name + "' got '" + s + "', expected one of: " + expected);
-        return false;
-    }
-    return true;
 }
 
 }  // namespace aurora

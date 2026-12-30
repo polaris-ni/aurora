@@ -5,218 +5,188 @@
 //            tools/servers/aurora_mcp.cpp, tools/servers/aurora_cli.cpp,
 //            tools/servers/aurora_lsp.cpp (completion and validation).
 //
-// Why this header exists: previously four files each kept a hand-copied literal table, which had
-// actually drifted and contained wrong values — the LSP's `Alignment` was written as
-// {Leading, Center, Trailing} (the real value has 9 positions), the other three were missing
-// `DrawerSide` / `Orientation` / `SplitterOrientation` / `ToastPosition` (all real property types),
-// and `LengthKind` / `Curve` / `ColorPalette` registered values that do not exist in the code,
-// which would make the LSP / MCP suggest names that do not compile.
-//
 // Maintenance rules:
-// 1. Key = the type name appearing in property descriptors (`props[].type`), or a
-//    public-module enum exposed for AI enumeration (e.g. `JsonType` from aurora/core/json.h),
-//    not an arbitrary name; `Curve` is `class Curve` (easing.h:39), whose values come from the
-//    discriminating enum `CurveKind`. `ColorPalette` is a set of named constants under
-//    `au::colors::` (color.h), not an enum.
-// 2. Values must match the real members in `include/aurora/**` verbatim; keep this in sync when
-//    adding or renaming enums. `tests/integration/itest_known_enums.cpp` guards both "value existence"
-//    and "property type coverage".
+// 1. The curated table only lists real public `enum class` types. Key = the enum's flat
+//    `short_name()` (which also appears in property descriptors' `props[].type`); the member list
+//    and the C++ qualified name (`cpp_qualifier()`, relative to `namespace aurora`) are both derived
+//    from `EnumTraits<E>` at runtime — no member names are hand-copied here.
+// 2. Only enums that serve as tool-configurable property/reference vocabulary are listed; pure
+//    internal state machines and named color constants are not.
+// 3. `tests/integration/itest_known_enums.cpp` guards the curated key count and property type coverage.
 // ============================================================================
 #pragma once
 
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include "aurora/animation/easing.h"
+#include "aurora/core/enum_traits.h"
+#include "aurora/core/enums.h"
+#include "aurora/core/json.h"
+#include "aurora/core/types.h"
+#include "aurora/event/gesture.h"
+#include "aurora/event/keycode.h"
+#include "aurora/net/address.h"
+#include "aurora/net/connectivity.h"
+#include "aurora/net/framer.h"
+#include "aurora/net/http.h"
+#include "aurora/net/http_auth.h"
+#include "aurora/net/http_hook.h"
+#include "aurora/net/http_observability.h"
+#include "aurora/net/http_stream.h"
+#include "aurora/net/observability.h"
+#include "aurora/net/proxy.h"
+#include "aurora/net/tls.h"
+#include "aurora/net/transport.h"
+#include "aurora/net/websocket.h"
+#include "aurora/state/resource.h"
+#include "aurora/theming/color_scheme.h"
+#include "aurora/theming/theme_style.h"
+#include "aurora/webview/web_view.h"
+#include "aurora/widget/alignment.h"
+#include "aurora/widget/button.h"
+#include "aurora/widget/chart_common.h"
+#include "aurora/widget/divider.h"
+#include "aurora/widget/drawer.h"
+#include "aurora/widget/popup.h"
+#include "aurora/widget/scroll_viewport.h"
+#include "aurora/widget/splitter.h"
+#include "aurora/widget/toast.h"
 
 namespace aurora::tools {
 
-/// @brief Known-enums registry (key = type name, value = the member names available for that type,
-/// all taken from the real code values).
-[[nodiscard]] inline auto known_enums() -> std::map<std::string, std::vector<std::string>> {
-    std::map<std::string, std::vector<std::string>> enums;
+namespace detail {
+
+/// @brief Result of building the curated table: flat key -> member names and flat key -> qualified C++ name.
+struct CuratedEnums {  // NOLINT(bugprone-exception-escape)
+    std::map<std::string, std::vector<std::string>> values;  ///< key -> member names (declaration order)
+    std::map<std::string, std::string> cpp_names;  ///< key -> qualified C++ name relative to namespace aurora
+};
+
+/// @brief Append one registered enum to the curated table from its `EnumTraits` (no hand-copied members).
+/// @tparam E Registered public enum type.
+/// @param out Accumulator receiving the generated entries.
+/// @param key Flat type name used as the registry key.
+template <typename E>
+inline auto add_curated(CuratedEnums &out, const char *key) -> void {
+    static_assert(HasEnumTraits<E>, "curated enum must be registered with EnumTraits");
+    std::vector<std::string> names;
+    const auto entries = EnumTraits<E>::entries();
+    names.reserve(entries.size());
+    for (const auto &entry : entries) {
+        names.emplace_back(entry.name);
+    }
+    out.cpp_names.emplace(std::string{key}, std::string{EnumTraits<E>::cpp_qualifier()});
+    out.values.emplace(std::string{key}, std::move(names));
+}
+
+/// @brief Build the curated enum registry (all 52 keys) from `EnumTraits`.
+/// @return Generated values and qualified C++ names.
+[[nodiscard]] inline auto build_curated_enums() -> CuratedEnums {
+    CuratedEnums out;
 
     // ---- layout and alignment ----
-    enums["Alignment"] = {"TopLeft",     "TopCenter",  "TopRight",     "CenterLeft", "Center",
-                          "CenterRight", "BottomLeft", "BottomCenter", "BottomRight"};
-    enums["MainAxisAlignment"] = {"Start", "Center", "End", "SpaceBetween", "SpaceAround", "SpaceEvenly"};
-    enums["CrossAxisAlignment"] = {"Start", "Center", "End", "Stretch", "Baseline"};
-    enums["MainAxisSize"] = {"Min", "Max"};
-    enums["StackFit"] = {"Loose", "Expand", "Passthrough"};
-    enums["LengthKind"] = {"WrapContent", "Expand", "Fixed", "Fraction"};
-    enums["ScrollSnapAlignment"] = {"Start", "Center", "End"};
+    add_curated<Alignment>(out, "Alignment");
+    add_curated<MainAxisAlignment>(out, "MainAxisAlignment");
+    add_curated<CrossAxisAlignment>(out, "CrossAxisAlignment");
+    add_curated<MainAxisSize>(out, "MainAxisSize");
+    add_curated<StackFit>(out, "StackFit");
+    add_curated<LengthKind>(out, "LengthKind");
+    add_curated<ScrollSnapAlignment>(out, "ScrollSnapAlignment");
 
     // ---- text ----
-    enums["TextAlign"] = {"Left", "Right", "Center", "Start", "End", "Justify"};
-    enums["TextDirection"] = {"LTR", "RTL"};
-    enums["TextOverflow"] = {"Clip", "Ellipsis", "Fade"};
-    enums["TextDecoration"] = {"None", "Underline", "Overline", "LineThrough"};
-    enums["FontWeight"] = {"Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"};
-    enums["FontStyle"] = {"Normal", "Italic"};
+    add_curated<TextAlign>(out, "TextAlign");
+    add_curated<TextDirection>(out, "TextDirection");
+    add_curated<TextOverflow>(out, "TextOverflow");
+    add_curated<TextDecoration>(out, "TextDecoration");
+    add_curated<FontWeight>(out, "FontWeight");
+    add_curated<FontStyle>(out, "FontStyle");
 
     // ---- button ----
-    enums["ButtonVariant"] = {"Filled", "Tonal", "Outlined", "Text"};
-    enums["ButtonSizeTier"] = {"Small", "Medium"};
+    add_curated<ButtonVariant>(out, "ButtonVariant");
+    add_curated<ButtonSizeTier>(out, "ButtonSizeTier");
 
     // ---- popup ----
-    enums["PopupAnchor"] = {"BelowStart", "BelowEnd", "AboveStart", "AboveEnd"};
+    add_curated<PopupAnchor>(out, "PopupAnchor");
 
     // ---- image / media ----
-    enums["BoxFit"] = {"Fill", "Contain", "Cover", "FitWidth", "FitHeight", "None", "ScaleDown"};
+    add_curated<BoxFit>(out, "BoxFit");
 
     // ---- chart ----
-    enums["LegendPosition"] = {"Top", "Bottom", "Right"};
+    add_curated<LegendPosition>(out, "LegendPosition");
 
     // ---- animation (CurveKind, the discriminating enum of class Curve) ----
-    enums["Curve"] = {"Linear",      "EaseIn",        "EaseOut",        "EaseInOut",   "EaseInSine",
-                      "EaseOutSine", "EaseInOutSine", "EaseInQuad",     "EaseOutQuad", "EaseInOutQuad",
-                      "EaseInCubic", "EaseOutCubic",  "EaseInOutCubic", "BounceOut",   "Custom"};
+    add_curated<CurveKind>(out, "CurveKind");
     // 动画域其余两枚只读判别枚举**不入表**，理由是它们不构成任何可填写的取值域：
-    // `AnimationStatus`（播放/反向/完成/停止）与 `PlaybackMode`（Once/Repeat）都只经 getter 读出
-    // （`AnimationController::status()` / `mode()`），既不是 widget 属性键（`props[].type` 零命中），
-    // 也不作为工具链入参出现（`repeat(int count, bool alternate)` 收的是计数与布尔，不收枚举）。
-    // 入表会让 LSP / MCP 把「读出来的状态」当成「填进去的值」提示出去，那类建议根本编译不过；
-    // `itest_known_enums.cpp` 的覆盖腿也只按属性类型对账，不要求公共枚举全量入表。
+    // `AnimationStatus`（播放/反向/完成/停止）与 `PlaybackMode`（Once/Repeat）都只经 getter 读出，
+    // 既不是 widget 属性键（`props[].type` 零命中），也不作为工具链入参出现。
 
     // ---- input ----
-    enums["CursorShape"] = {"Arrow",      "IBeam", "PointingHand", "ResizeNS",   "ResizeEW", "ResizeNWSE",
-                            "ResizeNESW", "Move",  "Crosshair",    "NotAllowed", "Wait"};
-    enums["KeyCode"] = {"Unknown",
-                        "A",
-                        "B",
-                        "C",
-                        "D",
-                        "E",
-                        "F",
-                        "G",
-                        "H",
-                        "I",
-                        "J",
-                        "K",
-                        "L",
-                        "M",
-                        "N",
-                        "O",
-                        "P",
-                        "Q",
-                        "R",
-                        "S",
-                        "T",
-                        "U",
-                        "V",
-                        "W",
-                        "X",
-                        "Y",
-                        "Z",
-                        "D0",
-                        "D1",
-                        "D2",
-                        "D3",
-                        "D4",
-                        "D5",
-                        "D6",
-                        "D7",
-                        "D8",
-                        "D9",
-                        "Space",
-                        "Enter",
-                        "Escape",
-                        "Tab",
-                        "Backspace",
-                        "Delete",
-                        "ArrowLeft",
-                        "ArrowRight",
-                        "ArrowUp",
-                        "ArrowDown",
-                        "Shift",
-                        "Control",
-                        "Alt",
-                        "Meta",
-                        "Home",
-                        "End",
-                        "PageUp",
-                        "PageDown",
-                        "Minus",
-                        "Equal",
-                        "LeftBracket",
-                        "RightBracket",
-                        "Backslash",
-                        "Semicolon",
-                        "Quote",
-                        "Comma",
-                        "Period",
-                        "Slash",
-                        "Backquote",
-                        "F1",
-                        "F2",
-                        "F3",
-                        "F4",
-                        "F5",
-                        "F6",
-                        "F7",
-                        "F8",
-                        "F9",
-                        "F10",
-                        "F11",
-                        "F12"};
+    add_curated<CursorShape>(out, "CursorShape");
+    add_curated<KeyCode>(out, "KeyCode");
 
-    // ---- widget-specific enums (previously missing from all four registries, which made property
-    // values impossible to validate / complete) ----
-    enums["DrawerSide"] = {"Left", "Right"};
-    enums["Orientation"] = {"Horizontal", "Vertical"};
-    enums["SplitterOrientation"] = {"Horizontal", "Vertical"};
-    enums["ToastPosition"] = {"Bottom", "Top"};
+    // ---- widget-specific enums ----
+    add_curated<DrawerSide>(out, "DrawerSide");
+    add_curated<Orientation>(out, "Orientation");
+    add_curated<SplitterOrientation>(out, "SplitterOrientation");
+    add_curated<ToastPosition>(out, "ToastPosition");
+    add_curated<OverflowStrategy>(out, "OverflowStrategy");
+
     // ---- gesture ----
-    enums["DragAxis"] = {"None", "Horizontal", "Vertical"};
+    add_curated<DragAxis>(out, "DragAxis");
 
     // ---- theming (both axes of the theme model must be enumerable for AI codegen) ----
-    // Style axis (aurora/theming/theme_style.h): the design language a Theme instance belongs to.
-    // `Material` doubles as the fallback for environments with no style evidence.
-    enums["ThemeStyle"] = {"Material", "Windows", "MacOs", "Gnome", "Kde"};
-    // Desktop shell evidence feeding the style resolution on Linux/BSD (same header).
-    enums["DesktopEnvironment"] = {"Unknown", "Gnome", "Kde", "Other"};
-    // Light/dark axis (aurora/theming/color_scheme.h): previously absent from this registry, which
-    // left the second axis un-enumerable while the first one was registered.
-    enums["ColorScheme"] = {"Unspecified", "Light", "Dark"};
+    add_curated<ThemeStyle>(out, "ThemeStyle");
+    add_curated<DesktopEnvironment>(out, "DesktopEnvironment");
+    add_curated<ColorScheme>(out, "ColorScheme");
 
     // ---- webview ----
-    // 取值逐字来自 `web_view.cpp` 的 `mode_to_string`（序列化落盘的字符串即这两枚），
-    // 不是枚举成员的 C++ 限定名——属性值校验与补全都按字符串比对。
-    enums["WebViewMode"] = {"Interactive", "Snapshot"};
+    add_curated<webview::WebViewMode>(out, "WebViewMode");
 
-    // ---- json (au::json::Type: the public JSON module's value discriminator, AI-enumerable) ----
-    enums["JsonType"] = {"Null", "Bool", "Int", "UInt", "Double", "RawNumber", "String", "Array", "Object"};
-
-    // ---- named colors (au::colors::AURORA_*, not an enum; provides value hints for the Color property) ----
-    enums["ColorPalette"] = {"AURORA_WHITE", "AURORA_BLACK", "AURORA_BLUE",   "AURORA_RED",
-                             "AURORA_GREEN", "AURORA_GRAY",  "AURORA_YELLOW", "AURORA_TRANSPARENT"};
+    // ---- json (aurora::JsonType: the public JSON module's value discriminator, AI-enumerable) ----
+    add_curated<JsonType>(out, "JsonType");
 
     // ---- network (aurora::net public enums; not widget property types, but AI-enumerable API surface) ----
-    enums["AddressFamily"] = {"IPv4", "IPv6", "LocalPath"};
-    enums["ConnectivityChangeCause"] = {"SubscriptionStart", "PeriodicSample", "FailureEvidence",
-                                        "SuccessfulConnect", "HostRefresh",    "StalenessMarked"};
-    enums["ConnectivitySource"] = {"None", "IpHelper", "DynamicStore", "LinkFiles"};
-    enums["NetworkState"] = {"Unknown", "Online", "Offline"};
-    enums["ExportSurface"] = {"Log", "Timeline", "InspectorJson", "ErrorDetail"};
-    enums["ExchangeLeg"] = {"Send", "Stream", "ServerSentEvents", "WebSocket"};
-    enums["FieldClass"] = {"Public", "Sensitive", "Secret"};
-    enums["HttpStage"] = {"Connect", "TlsHandshake", "ConnectionAcquired", "RequestSent", "FirstByte", "BodyDone"};
-    enums["AuthScheme"] = {"Basic", "Bearer", "Unsupported"};
-    enums["HttpErrorClass"] = {"Invalid", "Dns",      "Unreachable", "Proxy",    "Tls",
-                               "Timeout", "Protocol", "Status",      "Cancelled"};
-    enums["LengthByteOrder"] = {"Big", "Little"};
-    enums["Method"] = {"Get", "Head", "Post", "Put", "Patch", "Delete"};
-    enums["ProgressPhase"] = {"Upload", "Download"};
-    enums["ProxyKind"] = {"Direct", "HttpConnect", "Socks5"};
-    enums["SinkFlow"] = {"Continue", "Stop"};
-    enums["ShutdownMode"] = {"Read", "Write", "Both"};
-    enums["TlsVersion"] = {"Tls10", "Tls11", "Tls12", "Tls13"};
-    enums["WsMessageKind"] = {"Text", "Binary"};
+    add_curated<net::AddressFamily>(out, "AddressFamily");
+    add_curated<net::ConnectivityChangeCause>(out, "ConnectivityChangeCause");
+    add_curated<net::ConnectivitySource>(out, "ConnectivitySource");
+    add_curated<net::NetworkState>(out, "NetworkState");
+    add_curated<net::ExportSurface>(out, "ExportSurface");
+    add_curated<net::http::ExchangeLeg>(out, "ExchangeLeg");
+    add_curated<net::FieldClass>(out, "FieldClass");
+    add_curated<net::http::HttpStage>(out, "HttpStage");
+    add_curated<net::http::AuthScheme>(out, "AuthScheme");
+    add_curated<net::http::HttpErrorClass>(out, "HttpErrorClass");
+    add_curated<net::LengthByteOrder>(out, "LengthByteOrder");
+    add_curated<net::http::Method>(out, "Method");
+    add_curated<net::http::ProgressPhase>(out, "ProgressPhase");
+    add_curated<net::ProxyKind>(out, "ProxyKind");
+    add_curated<net::http::SinkFlow>(out, "SinkFlow");
+    add_curated<net::ShutdownMode>(out, "ShutdownMode");
+    add_curated<net::TlsVersion>(out, "TlsVersion");
+    add_curated<net::WsMessageKind>(out, "WsMessageKind");
 
     // ---- declarative binding (aurora::Resource / aurora::StreamResource, state/resource.h) ----
-    enums["ResourcePhase"] = {"Loading", "Ready", "Failed"};
-    enums["StreamPolicy"] = {"Append", "Replace"};
+    add_curated<ResourcePhase>(out, "ResourcePhase");
+    add_curated<StreamPolicy>(out, "StreamPolicy");
 
-    return enums;
+    return out;
+}
+
+}  // namespace detail
+
+/// @brief Known-enums registry (key = flat type name, value = the member names derived from `EnumTraits`).
+/// @return Map of curated key to member names in declaration order.
+[[nodiscard]] inline auto known_enums() -> std::map<std::string, std::vector<std::string>> {
+    return detail::build_curated_enums().values;
+}
+
+/// @brief Qualified C++ name of each curated enum, relative to `namespace aurora` (e.g. `webview::WebViewMode`).
+/// @return Map of curated key to `EnumTraits<E>::cpp_qualifier()`.
+[[nodiscard]] inline auto known_enum_cpp_names() -> std::map<std::string, std::string> {
+    return detail::build_curated_enums().cpp_names;
 }
 
 }  // namespace aurora::tools

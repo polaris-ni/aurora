@@ -3,15 +3,15 @@
   "generated_by": "tools/gen/gen_codespec_index.py",
   "note": "GENERATED FILE - do not edit by hand; run: python tools/gen/gen_codespec_index.py --write",
   "token_estimate": "ceil(utf8_bytes / 3); rough ordering signal only",
-  "total_bytes": 2527860,
-  "total_tokens_estimate": 842647,
+  "total_bytes": 2540657,
+  "total_tokens_estimate": 846912,
   "docs": [
     {
       "path": "codespec/SPECIFICATIONS.md",
       "title": "Aurora 规格总纲",
-      "bytes": 53351,
-      "tokens_estimate": 17784,
-      "lines": 353,
+      "bytes": 55342,
+      "tokens_estimate": 18448,
+      "lines": 361,
       "requirements": [
         "SPEC.API.DECLARATIVE-DUAL-API.001",
         "SPEC.API.EXPLICIT-FIRST.001",
@@ -227,6 +227,13 @@
           "text": "12.4 门禁清单（CI 必须全绿）",
           "anchor": "124-门禁清单ci-必须全绿",
           "line": 328
+        },
+        {
+          "level": 3,
+          "number": "12.5",
+          "text": "12.5 alpha.13 枚举字符串契约破坏性摘要",
+          "anchor": "125-alpha13-枚举字符串契约破坏性摘要",
+          "line": 352
         }
       ],
       "category": "core"
@@ -234,10 +241,12 @@
     {
       "path": "codespec/ARCHITECTURE.md",
       "title": "Aurora 架构",
-      "bytes": 213479,
-      "tokens_estimate": 71160,
-      "lines": 771,
-      "requirements": [],
+      "bytes": 215206,
+      "tokens_estimate": 71736,
+      "lines": 773,
+      "requirements": [
+        "SPEC.API.STRONG-TYPES.001"
+      ],
       "headings": [
         {
           "level": 2,
@@ -538,91 +547,91 @@
           "number": "12.3",
           "text": "12.3 分类维度",
           "anchor": "123-分类维度",
-          "line": 563
+          "line": 565
         },
         {
           "level": 3,
           "number": "12.4",
           "text": "12.4 生成管线",
           "anchor": "124-生成管线",
-          "line": 576
+          "line": 578
         },
         {
           "level": 3,
           "number": "12.5",
           "text": "12.5 传播策略",
           "anchor": "125-传播策略",
-          "line": 592
+          "line": 594
         },
         {
           "level": 2,
           "number": "13",
           "text": "13 AI-first 设计原则",
           "anchor": "13-ai-first-设计原则",
-          "line": 599
+          "line": 601
         },
         {
           "level": 2,
           "number": "14",
           "text": "14 测试与 CI 架构",
           "anchor": "14-测试与-ci-架构",
-          "line": 618
+          "line": 620
         },
         {
           "level": 3,
           "number": "14.1",
           "text": "14.1 目标",
           "anchor": "141-目标",
-          "line": 620
+          "line": 622
         },
         {
           "level": 3,
           "number": "14.2",
           "text": "14.2 分层",
           "anchor": "142-分层",
-          "line": 626
+          "line": 628
         },
         {
           "level": 3,
           "number": "14.3",
           "text": "14.3 组织约定",
           "anchor": "143-组织约定",
-          "line": 640
+          "line": 642
         },
         {
           "level": 3,
           "number": "14.4",
           "text": "14.4 CI 执行层",
           "anchor": "144-ci-执行层",
-          "line": 647
+          "line": 649
         },
         {
           "level": 3,
           "number": "14.5",
           "text": "14.5 本地验证的目标平台与真机探针",
           "anchor": "145-本地验证的目标平台与真机探针",
-          "line": 681
+          "line": 683
         },
         {
           "level": 3,
           "number": "14.6",
           "text": "14.6 按改动类型的门禁矩阵",
           "anchor": "146-按改动类型的门禁矩阵",
-          "line": 698
+          "line": 700
         },
         {
           "level": 2,
           "number": "15",
           "text": "15 <试行>变更落地的端到端流程",
           "anchor": "15-试行变更落地的端到端流程",
-          "line": 739
+          "line": 741
         },
         {
           "level": 3,
           "number": "15.1",
           "text": "15.1 什么可以跳过",
           "anchor": "151-什么可以跳过",
-          "line": 761
+          "line": 763
         }
       ],
       "category": "core"
@@ -630,11 +639,12 @@
     {
       "path": "codespec/CODING_STANDARDS.md",
       "title": "Aurora 编码规范",
-      "bytes": 137300,
-      "tokens_estimate": 45767,
-      "lines": 963,
+      "bytes": 139587,
+      "tokens_estimate": 46529,
+      "lines": 972,
       "requirements": [
-        "SPEC.API.EXPLICIT-FIRST.001"
+        "SPEC.API.EXPLICIT-FIRST.001",
+        "SPEC.API.STRONG-TYPES.001"
       ],
       "headings": [
         {
@@ -1034,133 +1044,133 @@
           "number": "11.5",
           "text": "11.5 SPEC.API.SENSIBLE-DEFAULTS.001 合理默认值（声明处可见）",
           "anchor": "115-specapisensible-defaults001-合理默认值声明处可见",
-          "line": 702
+          "line": 711
         },
         {
           "level": 2,
           "number": "12",
           "text": "12 约束总结",
           "anchor": "12-约束总结",
-          "line": 727
+          "line": 736
         },
         {
           "level": 2,
           "number": "13",
           "text": "13 注释规范（Doxygen）",
           "anchor": "13-注释规范doxygen",
-          "line": 739
+          "line": 748
         },
         {
           "level": 3,
           "number": "13.1",
           "text": "13.1 标记形态唯一（DOC-R1）",
           "anchor": "131-标记形态唯一doc-r1",
-          "line": 747
+          "line": 756
         },
         {
           "level": 3,
           "number": "13.2",
           "text": "13.2 命令前缀与命令集（DOC-R2）",
           "anchor": "132-命令前缀与命令集doc-r2",
-          "line": 760
+          "line": 769
         },
         {
           "level": 3,
           "number": "13.3",
           "text": "13.3 文档注释的结构模板",
           "anchor": "133-文档注释的结构模板",
-          "line": 768
+          "line": 777
         },
         {
           "level": 3,
           "number": "13.4",
           "text": "13.4 `//`、`///`、`///<` 的界限（DOC-R3 / DOC-R4 / DOC-R8）",
           "anchor": "134--的界限doc-r3--doc-r4--doc-r8",
-          "line": 792
+          "line": 801
         },
         {
           "level": 3,
           "number": "13.5",
           "text": "13.5 命令必选矩阵与覆盖范围（DOC-R5 / DOC-R7）",
           "anchor": "135-命令必选矩阵与覆盖范围doc-r5--doc-r7",
-          "line": 810
+          "line": 819
         },
         {
           "level": 4,
           "number": "13.5.1",
           "text": "13.5.1 覆盖范围（哪些符号必须有文档）",
           "anchor": "1351-覆盖范围哪些符号必须有文档",
-          "line": 814
+          "line": 823
         },
         {
           "level": 4,
           "number": "13.5.2",
           "text": "13.5.2 命令必选矩阵（每类符号必须有哪几条命令）",
           "anchor": "1352-命令必选矩阵每类符号必须有哪几条命令",
-          "line": 828
+          "line": 837
         },
         {
           "level": 4,
           "number": "13.5.3",
           "text": "13.5.3 命令下限的反面：禁写项（DOC-R7）",
           "anchor": "1353-命令下限的反面禁写项doc-r7",
-          "line": 849
+          "line": 858
         },
         {
           "level": 3,
           "number": "13.6",
           "text": "13.6 排版（DOC-R6）",
           "anchor": "136-排版doc-r6",
-          "line": 868
+          "line": 877
         },
         {
           "level": 3,
           "number": "13.7",
           "text": "13.7 工具链与门禁",
           "anchor": "137-工具链与门禁",
-          "line": 884
+          "line": 893
         },
         {
           "level": 3,
           "number": "13.8",
           "text": "13.8 整改与复验纪律",
           "anchor": "138-整改与复验纪律",
-          "line": 898
+          "line": 907
         },
         {
           "level": 2,
           "number": "14",
           "text": "14 字面量语言规范（控制台可读性）",
           "anchor": "14-字面量语言规范控制台可读性",
-          "line": 908
+          "line": 917
         },
         {
           "level": 3,
           "number": "14.1",
           "text": "14.1 规则",
           "anchor": "141-规则",
-          "line": 910
+          "line": 919
         },
         {
           "level": 3,
           "number": "14.2",
           "text": "14.2 例外：功能必需的中文数据",
           "anchor": "142-例外功能必需的中文数据",
-          "line": 917
+          "line": 926
         },
         {
           "level": 3,
           "number": "14.3",
           "text": "14.3 门禁与自查",
           "anchor": "143-门禁与自查",
-          "line": 931
+          "line": 940
         },
         {
           "level": 2,
           "number": "15",
           "text": "15 常见反例速查（AI 协作）",
           "anchor": "15-常见反例速查ai-协作",
-          "line": 938
+          "line": 947
         }
       ],
       "category": "core"
@@ -2213,9 +2223,9 @@
     {
       "path": "codespec/ERROR_CATALOG.md",
       "title": "Aurora Error Code Catalog (auto-generated)",
-      "bytes": 54007,
-      "tokens_estimate": 18003,
-      "lines": 195,
+      "bytes": 54165,
+      "tokens_estimate": 18055,
+      "lines": 196,
       "requirements": [],
       "headings": [],
       "category": "core"
@@ -2223,9 +2233,9 @@
     {
       "path": "codespec/specification/01-core.md",
       "title": "核心基础层（core）",
-      "bytes": 88934,
-      "tokens_estimate": 29645,
-      "lines": 998,
+      "bytes": 92516,
+      "tokens_estimate": 30839,
+      "lines": 1007,
       "requirements": [
         "SPEC.FEAT.CORE.ASYNC-CONCURRENCY.001",
         "SPEC.PLATFORM.CONSISTENT-BEHAVIOR.001",
@@ -2290,367 +2300,374 @@
         },
         {
           "level": 3,
+          "number": "3.1.1",
+          "text": "3.1.1 枚举字符串契约（`SPEC.API.STRONG-TYPES.001`）",
+          "anchor": "311-枚举字符串契约specapistrong-types001",
+          "line": 124
+        },
+        {
+          "level": 3,
           "number": "3.2",
           "text": "3.2 Result\\<T\\>",
           "anchor": "32-resultt",
-          "line": 123
+          "line": 132
         },
         {
           "level": 3,
           "number": "3.3",
           "text": "3.3 使用约定",
           "anchor": "33-使用约定",
-          "line": 146
+          "line": 155
         },
         {
           "level": 2,
           "number": "4",
           "text": "4 诊断与降级",
           "anchor": "4-诊断与降级",
-          "line": 161
+          "line": 170
         },
         {
           "level": 3,
           "number": "4.1",
           "text": "4.1 Diagnostic",
           "anchor": "41-diagnostic",
-          "line": 163
+          "line": 172
         },
         {
           "level": 3,
           "number": "4.2",
           "text": "4.2 Diagnostics 收集器",
           "anchor": "42-diagnostics-收集器",
-          "line": 173
+          "line": 182
         },
         {
           "level": 3,
           "number": "4.3",
           "text": "4.3 严格模式",
           "anchor": "43-严格模式",
-          "line": 190
+          "line": 199
         },
         {
           "level": 3,
           "number": "4.4",
           "text": "4.4 校验入口",
           "anchor": "44-校验入口",
-          "line": 199
+          "line": 208
         },
         {
           "level": 2,
           "number": "5",
           "text": "5 日志",
           "anchor": "5-日志",
-          "line": 205
+          "line": 214
         },
         {
           "level": 3,
           "number": "5.1",
           "text": "5.1 级别与格式",
           "anchor": "51-级别与格式",
-          "line": 207
+          "line": 216
         },
         {
           "level": 3,
           "number": "5.2",
           "text": "5.2 Logger",
           "anchor": "52-logger",
-          "line": 217
+          "line": 226
         },
         {
           "level": 3,
           "number": "5.3",
           "text": "5.3 宏家族",
           "anchor": "53-宏家族",
-          "line": 233
+          "line": 242
         },
         {
           "level": 2,
           "number": "6",
           "text": "6 异步执行底座",
           "anchor": "6-异步执行底座",
-          "line": 255
+          "line": 264
         },
         {
           "level": 3,
           "number": "6.1",
           "text": "6.1 ThreadPool",
           "anchor": "61-threadpool",
-          "line": 257
+          "line": 266
         },
         {
           "level": 3,
           "number": "6.2",
           "text": "6.2 使用约定",
           "anchor": "62-使用约定",
-          "line": 277
+          "line": 286
         },
         {
           "level": 2,
           "number": "7",
           "text": "7 其他基础能力",
           "anchor": "7-其他基础能力",
-          "line": 285
+          "line": 294
         },
         {
           "level": 3,
           "number": "7.1",
           "text": "7.1 au::TODO",
           "anchor": "71-autodo",
-          "line": 306
+          "line": 315
         },
         {
           "level": 3,
           "number": "7.2",
           "text": "7.2 无障碍基础（a11y）",
           "anchor": "72-无障碍基础a11y",
-          "line": 315
+          "line": 324
         },
         {
           "level": 3,
           "number": "7.3",
           "text": "7.3 Unicode 码点宽度判定（`unicode_width.h`）",
           "anchor": "73-unicode-码点宽度判定unicode_widthh",
-          "line": 370
+          "line": 379
         },
         {
           "level": 2,
           "number": "8",
           "text": "8 需求规格",
           "anchor": "8-需求规格",
-          "line": 389
+          "line": 398
         },
         {
           "level": 3,
           "number": "8.1",
           "text": "8.1 SPEC.QUALITY.CORE.MEMORY-SAFETY.001 安全的内存与所有权模型",
           "anchor": "81-specqualitycorememory-safety001-安全的内存与所有权模型",
-          "line": 391
+          "line": 400
         },
         {
           "level": 3,
           "number": "8.2",
           "text": "8.2 SPEC.FEAT.CORE.ASYNC-CONCURRENCY.001 结构化异步与并发模型",
           "anchor": "82-specfeatcoreasync-concurrency001-结构化异步与并发模型",
-          "line": 416
+          "line": 425
         },
         {
           "level": 3,
           "number": "8.3",
           "text": "8.3 SPEC.QUALITY.CORE.GRACEFUL-DEGRADATION.001 错误恢复与降级渲染",
           "anchor": "83-specqualitycoregraceful-degradation001-错误恢复与降级渲染",
-          "line": 448
+          "line": 457
         },
         {
           "level": 3,
           "number": "8.4",
           "text": "8.4 SPEC.QUALITY.CORE.PARTIAL-TOLERANCE.001 部分代码容错（半成品可编译可运行）",
           "anchor": "84-specqualitycorepartial-tolerance001-部分代码容错半成品可编译可运行",
-          "line": 470
+          "line": 479
         },
         {
           "level": 2,
           "number": "9",
           "text": "9 JSON 值容器（`core/json.h`）",
           "anchor": "9-json-值容器corejsonh",
-          "line": 483
+          "line": 492
         },
         {
           "level": 3,
           "number": "9.1",
           "text": "9.1 定位与边界",
           "anchor": "91-定位与边界",
-          "line": 490
+          "line": 499
         },
         {
           "level": 3,
           "number": "9.2",
           "text": "9.2 类型系统（9 值）",
           "anchor": "92-类型系统9-值",
-          "line": 505
+          "line": 514
         },
         {
           "level": 3,
           "number": "9.3",
           "text": "9.3 读出口三族",
           "anchor": "93-读出口三族",
-          "line": 532
+          "line": 541
         },
         {
           "level": 3,
           "number": "9.4",
           "text": "9.4 写接口与引用失效",
           "anchor": "94-写接口与引用失效",
-          "line": 555
+          "line": 564
         },
         {
           "level": 3,
           "number": "9.5",
           "text": "9.5 相等语义",
           "anchor": "95-相等语义",
-          "line": 573
+          "line": 582
         },
         {
           "level": 3,
           "number": "9.6",
           "text": "9.6 解析",
           "anchor": "96-解析",
-          "line": 579
+          "line": 588
         },
         {
           "level": 3,
           "number": "9.7",
           "text": "9.7 序列化",
           "anchor": "97-序列化",
-          "line": 617
+          "line": 626
         },
         {
           "level": 3,
           "number": "9.8",
           "text": "9.8 错误码",
           "anchor": "98-错误码",
-          "line": 639
+          "line": 648
         },
         {
           "level": 3,
           "number": "9.9",
           "text": "9.9 与序列化层的值类型关系",
           "anchor": "99-与序列化层的值类型关系",
-          "line": 656
+          "line": 665
         },
         {
           "level": 3,
           "number": "9.10",
           "text": "9.10 SAX 出口（`parse_sax`）",
           "anchor": "910-sax-出口parse_sax",
-          "line": 669
+          "line": 678
         },
         {
           "level": 3,
           "number": "9.11",
           "text": "9.11 JSON Pointer（RFC 6901 最小集）",
           "anchor": "911-json-pointerrfc-6901-最小集",
-          "line": 727
+          "line": 736
         },
         {
           "level": 3,
           "number": "9.12",
           "text": "9.12 RFC 8259 合规验收",
           "anchor": "912-rfc-8259-合规验收",
-          "line": 769
+          "line": 778
         },
         {
           "level": 2,
           "number": "10",
           "text": "10 HTTP 头集合（`core/headers.h`）",
           "anchor": "10-http-头集合coreheadersh",
-          "line": 799
+          "line": 808
         },
         {
           "level": 3,
           "number": "10.1",
           "text": "10.1 定位与边界",
           "anchor": "101-定位与边界",
-          "line": 806
+          "line": 815
         },
         {
           "level": 3,
           "number": "10.2",
           "text": "10.2 接口契约",
           "anchor": "102-接口契约",
-          "line": 821
+          "line": 830
         },
         {
           "level": 3,
           "number": "10.3",
           "text": "10.3 相等语义",
           "anchor": "103-相等语义",
-          "line": 843
+          "line": 852
         },
         {
           "level": 3,
           "number": "10.4",
           "text": "10.4 层边界与回归",
           "anchor": "104-层边界与回归",
-          "line": 849
+          "line": 858
         },
         {
           "level": 2,
           "number": "11",
           "text": "11 URL 值类型（`core/url.h`）",
           "anchor": "11-url-值类型coreurlh",
-          "line": 859
+          "line": 868
         },
         {
           "level": 3,
           "number": "11.1",
           "text": "11.1 定位与边界",
           "anchor": "111-定位与边界",
-          "line": 866
+          "line": 875
         },
         {
           "level": 3,
           "number": "11.2",
           "text": "11.2 解析即规范化",
           "anchor": "112-解析即规范化",
-          "line": 876
+          "line": 885
         },
         {
           "level": 3,
           "number": "11.3",
           "text": "11.3 接口契约",
           "anchor": "113-接口契约",
-          "line": 898
+          "line": 907
         },
         {
           "level": 3,
           "number": "11.4",
           "text": "11.4 主机与 IDNA",
           "anchor": "114-主机与-idna",
-          "line": 931
+          "line": 940
         },
         {
           "level": 3,
           "number": "11.5",
           "text": "11.5 层边界与回归",
           "anchor": "115-层边界与回归",
-          "line": 948
+          "line": 957
         },
         {
           "level": 2,
           "number": "12",
           "text": "12 压缩解压编解码器与注册表（`core/compression.h`）",
           "anchor": "12-压缩解压编解码器与注册表corecompressionh",
-          "line": 964
+          "line": 973
         },
         {
           "level": 3,
           "number": "12.1",
           "text": "12.1 定位与边界",
           "anchor": "121-定位与边界",
-          "line": 966
+          "line": 975
         },
         {
           "level": 3,
           "number": "12.2",
           "text": "12.2 接口契约",
           "anchor": "122-接口契约",
-          "line": 977
+          "line": 986
         },
         {
           "level": 3,
           "number": "12.3",
           "text": "12.3 wuffs 驱动口径（跨轮协程）",
           "anchor": "123-wuffs-驱动口径跨轮协程",
-          "line": 988
+          "line": 997
         },
         {
           "level": 3,
           "number": "12.4",
           "text": "12.4 层边界与回归",
           "anchor": "124-层边界与回归",
-          "line": 992
+          "line": 1001
         }
       ],
       "category": "specification"
@@ -2910,8 +2927,8 @@
     {
       "path": "codespec/specification/03-layout-render.md",
       "title": "布局与渲染（layout / render / image / media）",
-      "bytes": 222331,
-      "tokens_estimate": 74111,
+      "bytes": 222711,
+      "tokens_estimate": 74237,
       "lines": 1366,
       "requirements": [
         "SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001"
@@ -3315,9 +3332,9 @@
     {
       "path": "codespec/specification/04-widget.md",
       "title": "控件（widget）",
-      "bytes": 128867,
-      "tokens_estimate": 42956,
-      "lines": 669,
+      "bytes": 130885,
+      "tokens_estimate": 43629,
+      "lines": 673,
       "requirements": [],
       "headings": [
         {
@@ -3346,189 +3363,189 @@
           "number": "2.2",
           "text": "2.2 属性值验证",
           "anchor": "22-属性值验证",
-          "line": 92
+          "line": 94
         },
         {
           "level": 3,
           "number": "2.3",
           "text": "2.3 生命周期与虚拟回调",
           "anchor": "23-生命周期与虚拟回调",
-          "line": 100
+          "line": 104
         },
         {
           "level": 3,
           "number": "2.3.1",
           "text": "2.3.1 挂载与卸载的对称契约",
           "anchor": "231-挂载与卸载的对称契约",
-          "line": 142
+          "line": 146
         },
         {
           "level": 3,
           "number": "2.4",
           "text": "2.4 脏标记与缓存",
           "anchor": "24-脏标记与缓存",
-          "line": 163
+          "line": 167
         },
         {
           "level": 3,
           "number": "2.5",
           "text": "2.5 双模 API 与 Props 约定",
           "anchor": "25-双模-api-与-props-约定",
-          "line": 175
+          "line": 179
         },
         {
           "level": 3,
           "number": "2.5.1",
           "text": "2.5.1 响应式属性与句柄权限",
           "anchor": "251-响应式属性与句柄权限",
-          "line": 204
+          "line": 208
         },
         {
           "level": 3,
           "number": "2.6",
           "text": "2.6 无障碍虚钩子",
           "anchor": "26-无障碍虚钩子",
-          "line": 221
+          "line": 225
         },
         {
           "level": 2,
           "number": "3",
           "text": "3 控件清单",
           "anchor": "3-控件清单",
-          "line": 269
+          "line": 273
         },
         {
           "level": 3,
           "number": "3.1",
           "text": "3.1 文本",
           "anchor": "31-文本",
-          "line": 273
+          "line": 277
         },
         {
           "level": 3,
           "number": "3.2",
           "text": "3.2 按钮与选择",
           "anchor": "32-按钮与选择",
-          "line": 288
+          "line": 292
         },
         {
           "level": 3,
           "number": "3.3",
           "text": "3.3 布局容器",
           "anchor": "33-布局容器",
-          "line": 338
+          "line": 342
         },
         {
           "level": 3,
           "number": "3.4",
           "text": "3.4 列表与虚拟化",
           "anchor": "34-列表与虚拟化",
-          "line": 387
+          "line": 391
         },
         {
           "level": 3,
           "number": "3.5",
           "text": "3.5 结构与生命周期",
           "anchor": "35-结构与生命周期",
-          "line": 409
+          "line": 413
         },
         {
           "level": 3,
           "number": "3.6",
           "text": "3.6 图像、绘制与占位",
           "anchor": "36-图像绘制与占位",
-          "line": 422
+          "line": 426
         },
         {
           "level": 3,
           "number": "3.7",
           "text": "3.7 平台与调试",
           "anchor": "37-平台与调试",
-          "line": 447
+          "line": 451
         },
         {
           "level": 3,
           "number": "3.8",
           "text": "3.8 图表控件",
           "anchor": "38-图表控件",
-          "line": 457
+          "line": 461
         },
         {
           "level": 2,
           "number": "4",
           "text": "4 控件可定制性契约",
           "anchor": "4-控件可定制性契约",
-          "line": 482
+          "line": 486
         },
         {
           "level": 3,
           "number": "4.1",
           "text": "4.1 主题回退",
           "anchor": "41-主题回退",
-          "line": 486
+          "line": 490
         },
         {
           "level": 3,
           "number": "4.2",
           "text": "4.2 状态反馈与禁用态",
           "anchor": "42-状态反馈与禁用态",
-          "line": 513
+          "line": 517
         },
         {
           "level": 3,
           "number": "4.3",
           "text": "4.3 继承友好：protected 绘制分阶段钩子",
           "anchor": "43-继承友好protected-绘制分阶段钩子",
-          "line": 517
+          "line": 521
         },
         {
           "level": 3,
           "number": "4.4",
           "text": "4.4 尺寸、字号、圆角可配",
           "anchor": "44-尺寸字号圆角可配",
-          "line": 541
+          "line": 545
         },
         {
           "level": 2,
           "number": "5",
           "text": "5 `au::ui` 工厂语法糖",
           "anchor": "5-auui-工厂语法糖",
-          "line": 549
+          "line": 553
         },
         {
           "level": 2,
           "number": "6",
           "text": "6 需求规格",
           "anchor": "6-需求规格",
-          "line": 576
+          "line": 580
         },
         {
           "level": 3,
           "number": "6.1",
           "text": "6.1 SPEC.FEAT.WIDGET.FLAT-COMPONENTS.001 扁平组合模型 + 共享所有权组件",
           "anchor": "61-specfeatwidgetflat-components001-扁平组合模型--共享所有权组件",
-          "line": 578
+          "line": 582
         },
         {
           "level": 3,
           "number": "6.2",
           "text": "6.2 SPEC.FEAT.TOOLING.UI-TO-CODE.001 可逆性：UI → 代码的参考还原（控件侧）",
           "anchor": "62-specfeattoolingui-to-code001-可逆性ui--代码的参考还原控件侧",
-          "line": 612
+          "line": 616
         },
         {
           "level": 3,
           "number": "6.3",
           "text": "6.3 三条几何读数：绘制盒 / 窗口盒 / 命中链 origin",
           "anchor": "63-三条几何读数绘制盒--窗口盒--命中链-origin",
-          "line": 623
+          "line": 627
         },
         {
           "level": 3,
           "number": "6.4",
           "text": "6.4 SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001 材质效果节点：绘制管线归属与命中不变",
           "anchor": "64-specfeatrendermaterial-effects001-材质效果节点绘制管线归属与命中不变",
-          "line": 658
+          "line": 662
         }
       ],
       "category": "specification"
@@ -3536,8 +3553,8 @@
     {
       "path": "codespec/specification/05-event-navigation.md",
       "title": "事件、手势、动画与导航（event / animation / navigation）",
-      "bytes": 144415,
-      "tokens_estimate": 48139,
+      "bytes": 144529,
+      "tokens_estimate": 48177,
       "lines": 888,
       "requirements": [],
       "headings": [
@@ -5325,8 +5342,8 @@
     {
       "path": "codespec/specification/08-tooling.md",
       "title": "序列化、检查器与工具链（serialization / inspector / tooling / log）",
-      "bytes": 174107,
-      "tokens_estimate": 58036,
+      "bytes": 174647,
+      "tokens_estimate": 58216,
       "lines": 1389,
       "requirements": [
         "SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001",
@@ -6510,6 +6527,14 @@
       }
     ],
     "SPEC.API.STRONG-TYPES.001": [
+      {
+        "path": "codespec/ARCHITECTURE.md",
+        "anchor": "122-类型模型"
+      },
+      {
+        "path": "codespec/CODING_STANDARDS.md",
+        "anchor": "114-specapistrong-types001-强类型--单位标注--编译期校验"
+      },
       {
         "path": "codespec/SPECIFICATIONS.md",
         "anchor": "5-特性清单需求-id-体系52-条"

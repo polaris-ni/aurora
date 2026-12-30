@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/i18n/locale.h"
 
 namespace aurora {
@@ -48,6 +49,8 @@ enum class PluralCategory {
     Many,  ///< CLDR many：如俄语 0/5-20、阿拉伯语 11-99
     Other,  ///< CLDR other：兜底类别，所有语言必备
 };
+AURORA_ENUM_STRINGIFY(PluralCategory, PluralCategory::Zero, PluralCategory::One, PluralCategory::Two,
+                      PluralCategory::Few, PluralCategory::Many, PluralCategory::Other);
 
 /// @brief 由整数构造复数操作数（无小数部分，v/w/f/t 全零）。
 /// @param value 整数值（符号不参与分类，内部取绝对值）。

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/font.h"
 #include "aurora/core/image.h"
 #include "aurora/core/transform.h"
@@ -65,6 +66,14 @@ enum class CmdKind : std::uint8_t {
     EllipseStroke,  ///< 描边椭圆：bounds = 外接矩形，f0 = 环带宽度
     PolygonFill,  ///< 抗锯齿多边形填充：点集经 `pt_idx` 引用 point_pool_（逻辑 dp，首尾自动闭合）
 };
+AURORA_ENUM_STRINGIFY(CmdKind, CmdKind::FillRect, CmdKind::ClearRect, CmdKind::DrawRect, CmdKind::DrawLine,
+                      CmdKind::RoundedBorder, CmdKind::DrawText, CmdKind::DrawImage, CmdKind::LinearGradient,
+                      CmdKind::RadialGradient, CmdKind::Shadow, CmdKind::BlurRegion, CmdKind::BlendRegion,
+                      CmdKind::MaskRegion, CmdKind::PushClip, CmdKind::PushClipRounded, CmdKind::PopClip,
+                      CmdKind::Composite, CmdKind::SetAlpha, CmdKind::Polyline, CmdKind::Sector, CmdKind::BeginLayer,
+                      CmdKind::EndLayer, CmdKind::DrawLayer, CmdKind::BackdropFilter, CmdKind::Refraction,
+                      CmdKind::ColorMatrix, CmdKind::Noise, CmdKind::ShadowSDF, CmdKind::BorderGradient,
+                      CmdKind::Ellipse, CmdKind::EllipseStroke, CmdKind::PolygonFill);
 
 /// @brief 单条绘制命令。变长数据（文本 / 渐变色标 / 渐变停靠）经索引引用 DisplayList 的数据池，
 ///        避免每条命令内嵌大对象（图像拷贝共享像素缓冲句柄，开销可忽略）。

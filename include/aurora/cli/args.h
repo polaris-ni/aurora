@@ -32,6 +32,7 @@
 
 #include "aurora/core/color.h"
 #include "aurora/core/dimension.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/log.h"
 #include "aurora/core/result.h"
 
@@ -69,8 +70,8 @@ enum class ValueKind : std::uint8_t {
 
 /// @brief 值类型的线名（小写，与 `schema_json` 的 `"type"` 字段一致）。
 /// @param kind 待转名的值类型。
-/// @return 对应线名（如 "log-level"）；枚举值越界时返回 "unknown"。
-[[nodiscard]] auto to_string(ValueKind kind) noexcept -> std::string_view;
+/// @return 对应线名（如 "log-level"）；枚举值越界时返回空串。
+[[nodiscard]] auto cli_value_kind_text(ValueKind kind) noexcept -> std::string_view;
 
 /// @brief 线名 → 值类型；未知返回 std::nullopt。
 /// @param name 线名，须与 to_string 输出精确相等（大小写敏感）。
@@ -452,3 +453,11 @@ struct Invocation {
 [[nodiscard]] auto parse_owned(const CommandSpec &root, int argc, const char *const *argv) -> Result<Invocation>;
 
 }  // namespace aurora::cli
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(cli::ValueKind, cli::ValueKind::Bool, cli::ValueKind::Int, cli::ValueKind::Double,
+                      cli::ValueKind::String, cli::ValueKind::Enum, cli::ValueKind::Length, cli::ValueKind::Color,
+                      cli::ValueKind::LogLevel, cli::ValueKind::Duration);
+AURORA_ENUM_STRINGIFY(cli::EarlyView, cli::EarlyView::None, cli::EarlyView::Help, cli::EarlyView::Version,
+                      cli::EarlyView::Schema);
+}  // namespace aurora

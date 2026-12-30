@@ -292,7 +292,7 @@ auto sort_entries(std::vector<AssetEntry> &assets) -> void {
 
 }  // namespace
 
-auto to_string(AssetKind kind) -> std::string_view {
+auto asset_kind_text(AssetKind kind) noexcept -> std::string_view {
     switch (kind) {
         case AssetKind::Auto:
             return "auto";
@@ -307,7 +307,7 @@ auto to_string(AssetKind kind) -> std::string_view {
         case AssetKind::Binary:
             return "binary";
     }
-    return "binary";
+    return "";
 }
 
 auto parse_asset_kind(std::string_view text) -> Result<AssetKind> {
@@ -445,7 +445,7 @@ auto AssetManifest::to_json(bool pretty) const -> Result<std::string> {
     for (const auto &entry : assets_) {
         json::Value item = json::Value::object();
         item.set("path", std::string(entry.path.str()));
-        item.set("kind", std::string(to_string(entry.kind)));
+        item.set("kind", std::string(asset_kind_text(entry.kind)));
         item.set("media_type", entry.media_type);
         if (!entry.tags.empty()) {
             json::Value tags = json::Value::array();

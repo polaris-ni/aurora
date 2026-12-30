@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief 明暗配色档位（三态：未指定 / 亮 / 暗）。
@@ -15,5 +17,6 @@ enum class ColorScheme : std::uint8_t {
     Light,  ///< 亮色档。
     Dark,  ///< 暗色档。
 };
+AURORA_ENUM_STRINGIFY(ColorScheme, ColorScheme::Unspecified, ColorScheme::Light, ColorScheme::Dark);
 
 }  // namespace aurora

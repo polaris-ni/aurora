@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "aurora/core/accessibility.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/widget/a11y_tree.h"
 
 namespace aurora::a11y {
@@ -283,3 +284,9 @@ inline auto flatten_snapshot(const Widget &w, const AccessibilityNode &n, std::u
 }
 
 }  // namespace aurora::a11y
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(a11y::FieldChange, a11y::FieldChange::Name, a11y::FieldChange::Value, a11y::FieldChange::Hint,
+                      a11y::FieldChange::Bounds, a11y::FieldChange::State, a11y::FieldChange::Range,
+                      a11y::FieldChange::Actions);
+}  // namespace aurora

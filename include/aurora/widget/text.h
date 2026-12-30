@@ -32,7 +32,7 @@ namespace aurora {
 ///
 /// 回落点三档在本表里同时在场：
 /// - 活令牌档（`color`）：随作用域换肤而变，读件带 `BuildContext`；
-/// - 常量档（`text_align` / `max_lines` / `overflow` / `soft_wrap` / `line_height` /
+/// - 常量档（`text_align` / `max_lines` / `text_overflow` / `soft_wrap` / `line_height` /
 ///   `letter_spacing` / `word_spacing` / `font_weight` / `font_style` / `decoration` /
 ///   `background_color`）：全库唯一基线，读件无参；
 /// - 派生档（`font_size` / `decoration_color`）：回落点读作用域主题或同族他行的生效值再加工，读件带
@@ -100,7 +100,7 @@ class TextProps : public AbstractProps<TextProps> {
             .note("Text direction (auto = inherit from environment)");
     }
 
-    /// @brief 可空值件：最大行数（0 = 不限）；超出按 `overflow` 处理。
+    /// @brief 可空值件：最大行数（0 = 不限）；超出按 `text_overflow` 处理。
     /// @return 本行的表行对象。
     [[nodiscard]] static constexpr auto max_lines_row() {
         return prop_row<&TextProps::max_lines_>("max_lines")
@@ -113,11 +113,11 @@ class TextProps : public AbstractProps<TextProps> {
 
     /// @brief 可空值件：超出 `max_lines` 时的处理方式。
     /// @return 本行的表行对象。
-    [[nodiscard]] static constexpr auto overflow_row() {
-        return prop_row<&TextProps::overflow_>("overflow")
+    [[nodiscard]] static constexpr auto text_overflow_row() {
+        return prop_row<&TextProps::text_overflow_>("text_overflow")
             .layout()
             .paint()
-            .fallback(&TextProps::overflow_default)
+            .fallback(&TextProps::text_overflow_default)
             .note("Overflow handling");
     }
 
@@ -214,9 +214,9 @@ class TextProps : public AbstractProps<TextProps> {
     /// @return 按声明顺序排列的行元组（发射面与序列化面都遍历它）。
     [[nodiscard]] static constexpr auto rows() {
         return make_prop_rows(content_row(), font_size_row(), color_row(), text_align_row(), direction_row(),
-                              max_lines_row(), overflow_row(), soft_wrap_row(), line_height_row(), letter_spacing_row(),
-                              word_spacing_row(), font_weight_row(), font_style_row(), decoration_row(),
-                              decoration_color_row(), background_color_row());
+                              max_lines_row(), text_overflow_row(), soft_wrap_row(), line_height_row(),
+                              letter_spacing_row(), word_spacing_row(), font_weight_row(), font_style_row(),
+                              decoration_row(), decoration_color_row(), background_color_row());
     }
 
     // ---- 读面：每行恰一件，形态由该行回落点决定 ----
@@ -249,7 +249,7 @@ class TextProps : public AbstractProps<TextProps> {
 
     /// @brief 当前生效溢出策略。
     /// @return 超出 `max_lines` 的处理方式。
-    [[nodiscard]] auto overflow() const -> TextOverflow { return stated(overflow_row()); }
+    [[nodiscard]] auto text_overflow() const -> TextOverflow { return stated(text_overflow_row()); }
 
     /// @brief 当前是否自动软换行。
     /// @return 自动折行位。
@@ -347,7 +347,7 @@ class TextProps : public AbstractProps<TextProps> {
     /// @brief 装入溢出策略。
     /// @param value 超出 `max_lines` 的处理方式。
     /// @return 引用本属性对象，便于链式续写。
-    auto set_overflow(TextOverflow value) -> TextProps & { return assign(overflow_row(), value); }
+    auto set_text_overflow(TextOverflow value) -> TextProps & { return assign(text_overflow_row(), value); }
 
     /// @brief 装入自动软换行位。
     /// @param value true 按可用宽度折行，false 单行不换行。
@@ -424,7 +424,7 @@ class TextProps : public AbstractProps<TextProps> {
 
     /// @brief 溢出策略回落基线。
     /// @return `TextOverflow::Clip`。
-    [[nodiscard]] static auto overflow_default() -> TextOverflow { return TextOverflow::Clip; }
+    [[nodiscard]] static auto text_overflow_default() -> TextOverflow { return TextOverflow::Clip; }
 
     /// @brief 软换行回落基线。
     /// @return true（默认可折行）。
@@ -473,7 +473,7 @@ class TextProps : public AbstractProps<TextProps> {
     std::optional<TextAlign> text_align_;  ///< 水平对齐表态位
     std::optional<TextDirection> direction_;  ///< 书写方向表态位
     std::optional<int> max_lines_;  ///< 最大行数表态位
-    std::optional<TextOverflow> overflow_;  ///< 溢出策略表态位
+    std::optional<TextOverflow> text_overflow_;  ///< 溢出策略表态位
     std::optional<bool> soft_wrap_;  ///< 软换行表态位
     std::optional<float> line_height_;  ///< 行高倍数表态位
     std::optional<float> letter_spacing_;  ///< 字形间距表态位

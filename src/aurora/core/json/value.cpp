@@ -1,5 +1,4 @@
 #include <cassert>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -11,32 +10,32 @@
 #include <variant>
 
 #include "aurora/core/json.h"
-#include "aurora/core/platform.h"
+#include "aurora/core/platform.h"  // NOLINT
 
 namespace aurora::json {
 
 namespace {
 
-/// @brief 错误消息用的类型名（与 Type 枚举量同名，便于 AI / 日志识别）。
-[[nodiscard]] auto type_name(Type t) noexcept -> const char * {
+/// @brief 错误消息用的类型名（与 JsonType 枚举量同名，便于 AI / 日志识别）。
+[[nodiscard]] auto type_name(JsonType t) noexcept -> const char * {
     switch (t) {
-        case Type::Null:
+        case JsonType::Null:
             return "null";
-        case Type::Bool:
+        case JsonType::Bool:
             return "bool";
-        case Type::Int:
+        case JsonType::Int:
             return "int";
-        case Type::UInt:
+        case JsonType::UInt:
             return "uint";
-        case Type::Double:
+        case JsonType::Double:
             return "double";
-        case Type::RawNumber:
+        case JsonType::RawNumber:
             return "raw_number";
-        case Type::String:
+        case JsonType::String:
             return "string";
-        case Type::Array:
+        case JsonType::Array:
             return "array";
-        case Type::Object:
+        case JsonType::Object:
             return "object";
     }
     return "unknown";
@@ -116,7 +115,7 @@ auto Value::object() -> Value {
 // 类型查询
 // ============================================================================
 
-auto Value::type() const noexcept -> Type { return static_cast<Type>(data_.index()); }
+auto Value::type() const noexcept -> JsonType { return static_cast<JsonType>(data_.index()); }
 
 auto Value::is_null() const noexcept -> bool { return std::holds_alternative<std::monostate>(data_); }
 auto Value::is_bool() const noexcept -> bool { return std::holds_alternative<bool>(data_); }
@@ -156,7 +155,8 @@ auto Value::as_int() const noexcept -> std::optional<std::int64_t> {  // NOLINT(
     if (std::holds_alternative<double>(data_)) {
         const double d = std::get<double>(data_);
         // int64 域 [-2^63, 2^63) 且为整数（2^63 精确可表示，故用半开区间避免溢出）
-        if (d >= -9223372036854775808.0 && d < 9223372036854775808.0 && d == std::trunc(d)) {
+        if (d >= -9223372036854775808.0 && d < 9223372036854775808.0 &&
+            d == static_cast<double>(static_cast<std::int64_t>(d))) {
             return static_cast<std::int64_t>(d);
         }
         return std::nullopt;
@@ -223,7 +223,7 @@ auto Value::read_impl() const noexcept -> std::optional<T> {  // NOLINT(bugprone
         if (std::holds_alternative<double>(data_)) {
             const double d = std::get<double>(data_);
             // uint64 域 [0, 2^64) 且为整数
-            if (d >= 0.0 && d < 18446744073709551616.0 && d == std::trunc(d)) {
+            if (d >= 0.0 && d < 18446744073709551616.0 && d == static_cast<double>(static_cast<std::uint64_t>(d))) {
                 return static_cast<std::uint64_t>(d);
             }
         }
@@ -253,6 +253,7 @@ auto Value::read_impl() const noexcept -> std::optional<T> {  // NOLINT(bugprone
     } else {
         static_assert(!std::is_same_v<T, T>, "unhandled json_readable type");
     }
+    return std::nullopt;
 }
 
 template <json_readable T>

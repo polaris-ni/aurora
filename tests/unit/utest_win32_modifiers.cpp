@@ -280,7 +280,7 @@ AURORA_TEST_CASE(pointer_events_consume_get_without_disturbing_the_tracker) {
 //
 // 为什么这条值得单测：把「带 E0 前缀」当成「来自小键盘」是**错的**——主键盘的 PgUp / PgDn
 // 本身就带 E0 前缀（scan 0x49 / 0x51，两边完全相同），那样判会把主键盘那两个键一起误判成
-// `KP_Prior` / `KP_Next`。误判比不判更糟，故判据必须保守到「只认 Home 的扫描码差异」。
+// `KeypadPrior` / `KeypadNext`。误判比不判更糟，故判据必须保守到「只认 Home 的扫描码差异」。
 AURORA_TEST_CASE(numpad_nav_scan_separates_only_the_keys_it_really_can) {
 #ifdef AURORA_WIN32_MODIFIERS_AVAILABLE
     // 唯一真可分的一键：小键盘 Home = E0 4E，主键盘 Home = 47。
@@ -326,14 +326,14 @@ AURORA_TEST_CASE(win32_vk_maps_the_keypad_digits_and_operators) {
     // 小键盘 0-9：各 VK 连号（0x60..0x69），与主键盘数字行（'0'..'9'）**分得开**。
     for (int i = 0; i <= 9; ++i) {
         AURORA_TEST_CHECK(detail::from_win32_vk(VK_NUMPAD0 + i, false) ==
-                          static_cast<KeyCode>(static_cast<int>(KeyCode::KP_0) + i));
+                          static_cast<KeyCode>(static_cast<int>(KeyCode::Keypad0) + i));
     }
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_ADD, false) == KeyCode::KP_Add);
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_SUBTRACT, false) == KeyCode::KP_Subtract);
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_MULTIPLY, false) == KeyCode::KP_Multiply);
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_DIVIDE, false) == KeyCode::KP_Divide);
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_DECIMAL, false) == KeyCode::KP_Decimal);
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_SEPARATOR, false) == KeyCode::KP_Separator);
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_ADD, false) == KeyCode::KeypadAdd);
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_SUBTRACT, false) == KeyCode::KeypadSubtract);
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_MULTIPLY, false) == KeyCode::KeypadMultiply);
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_DIVIDE, false) == KeyCode::KeypadDivide);
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_DECIMAL, false) == KeyCode::KeypadDecimal);
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_SEPARATOR, false) == KeyCode::KeypadSeparator);
     // 主键盘数字行不得被小键盘 VK 污染：'0' 仍是 D0、'9' 仍是 D9。
     AURORA_TEST_CHECK(detail::from_win32_vk('0', false) == KeyCode::D0);
     AURORA_TEST_CHECK(detail::from_win32_vk('9', false) == KeyCode::D9);
@@ -344,8 +344,8 @@ AURORA_TEST_CASE(win32_vk_maps_the_keypad_digits_and_operators) {
 
 AURORA_TEST_CASE(win32_vk_splits_keypad_home_and_keeps_the_rest_on_the_mainboard_codes) {
 #ifdef AURORA_WIN32_MODIFIERS_AVAILABLE
-    // 唯一真可分的一键：小键盘 Home 给 KP_Home，主键盘 Home 仍给 Home。
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_HOME, true) == KeyCode::KP_Home);
+    // 唯一真可分的一键：小键盘 Home 给 KeypadHome，主键盘 Home 仍给 Home。
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_HOME, true) == KeyCode::KeypadHome);
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_HOME, false) == KeyCode::Home);
     // 其余五个导航键：即便 from_numpad 为真也**不给** KP_*（判据在真实链路上根本不会为真），
     // 恒给主键码 —— 守住「不误判主键盘」这条比「多给一个小键盘码位」重要的取舍。
@@ -353,7 +353,7 @@ AURORA_TEST_CASE(win32_vk_splits_keypad_home_and_keeps_the_rest_on_the_mainboard
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_PRIOR, true) == KeyCode::PageUp);
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_NEXT, true) == KeyCode::PageDown);
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_DELETE, true) == KeyCode::Delete);
-    // Insert 同族：即便 `from_numpad` 为真也**不给** `KP_Insert`，恒给主档 `Insert`
+    // Insert 同族：即便 `from_numpad` 为真也**不给** `KeypadInsert`，恒给主档 `Insert`
     // （NumLock 关闭时小键盘 0 与主键盘 Insert 打同一个 VK，不做扫描码二次判定；
     // 判据与取舍见下面 `win32_vk_maps_insert_to_the_mainboard_code`）。
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_INSERT, true) == KeyCode::Insert);
@@ -367,18 +367,18 @@ AURORA_TEST_CASE(win32_vk_splits_keypad_home_and_keeps_the_rest_on_the_mainboard
 #endif
 }
 
-// `VK_INSERT` 恒给主档 `KeyCode::Insert`：主键盘 Insert 与小键盘 Insert（NumLock 关闭时的 `KP_0`）
+// `VK_INSERT` 恒给主档 `KeyCode::Insert`：主键盘 Insert 与小键盘 Insert（NumLock 关闭时的 `Keypad0`）
 // 在 Win32 上发**同一个 VK**，来处只在 lParam 的扫描码 / extended 位里，而那套判据在导航区其余
 // 键上已被实测证伪（见 `is_numpad_nav_scan` 的对照表）。故此处**不做**二次判定——`from_numpad`
 // 为 false 与 true 两条都必须落到 `Insert`，这是本条判据的本体（只钉一条挡不住「顺手加个
-// `from_numpad ? KP_Insert : Insert`」的写法，而那正是本条明确否决的口径）。
+// `from_numpad ? KeypadInsert : Insert`」的写法，而那正是本条明确否决的口径）。
 AURORA_TEST_CASE(win32_vk_maps_insert_to_the_mainboard_code) {
 #ifdef AURORA_WIN32_MODIFIERS_AVAILABLE
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_INSERT, false) == KeyCode::Insert);
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_INSERT, true) == KeyCode::Insert);
-    // 主档与小键盘档不可互换：本后端恒不产 `KP_Insert`（与 `KP_End` / `KP_Prior` 等同族口径）。
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_INSERT, true) != KeyCode::KP_Insert);
-    AURORA_TEST_CHECK(detail::from_win32_vk(VK_INSERT, false) != KeyCode::KP_Insert);
+    // 主档与小键盘档不可互换：本后端恒不产 `KeypadInsert`（与 `KeypadEnd` / `KeypadPrior` 等同族口径）。
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_INSERT, true) != KeyCode::KeypadInsert);
+    AURORA_TEST_CHECK(detail::from_win32_vk(VK_INSERT, false) != KeyCode::KeypadInsert);
     // 与相邻的 Delete 互不串码（两者在 Win32 上也是两个独立 VK，此处仅防手滑写反）。
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_DELETE, false) == KeyCode::Delete);
     AURORA_TEST_CHECK(detail::from_win32_vk(VK_DELETE, false) != KeyCode::Insert);

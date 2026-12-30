@@ -142,7 +142,8 @@ class LazyList : public Widget {
                      .note = "Snap alignment (Start/Center/End)",
                      .json_type = "string",
                      .enum_values = {"Start", "Center", "End"},
-                     .min_value = ""},
+                     .min_value = "",
+                     .enum_cpp = "ScrollSnapAlignment"},
                 },
             .events = {},
             .children_policy = "none",
@@ -520,7 +521,7 @@ class LazyList : public Widget {
         props.set("restore_key", restore_key_);
         props.set("snap_extent", snap_.extent);
         props.set("snap_paging", Json{snap_.paging});
-        props.set("snap_alignment", snap_alignment_to_json(snap_.alignment));
+        props.set("snap_alignment", Json{std::string{aurora::to_string(snap_.alignment)}});
     }
 
     /// @brief 从静态 JSON 回填标量属性。虚拟化条目仍持运行时 `ItemBuilder`（不可序列化），
@@ -554,9 +555,8 @@ class LazyList : public Widget {
         if (props.contains("snap_paging")) {
             snap_.paging = props.at("snap_paging")->as_or<bool>(false);
         }
-        if (props.contains("snap_alignment")) {
-            snap_.alignment = json_to_snap_alignment(*props.at("snap_alignment"));
-        }
+        detail::read_enum_prop<ScrollSnapAlignment>(props, "snap_alignment",
+                                                    [this](ScrollSnapAlignment v) { snap_.alignment = v; });
         if (props.contains("scroll_offset")) {
             // 显式偏移优先于 restore_key 恢复（见 maybe_restore_scroll）：记入 pending 待布局后应用。
             pending_offset_ = props.at("scroll_offset")->as_or<float>(0.0F);

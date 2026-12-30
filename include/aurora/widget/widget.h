@@ -16,6 +16,8 @@
 #include "aurora/core/a11y_types.h"
 #include "aurora/core/accessibility.h"
 #include "aurora/core/aurora_assert.h"
+#include "aurora/core/diagnostics.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/platform.h"  // NOLINT
 #include "aurora/core/strict_mode.h"
 #include "aurora/core/types.h"
@@ -112,6 +114,31 @@ class PropsHost {
 
     PropsLink *props_link_ = nullptr;  ///< 指向本控件属性对象的链接位（未接线为空）
 };
+
+/// @brief 读手写序列化面的一枚枚举属性：缺键静默，非法类型或非法成员名拒写并上报诊断。
+/// @tparam E 已登记 `EnumTraits` 的单值或 flags 枚举类型。
+/// @tparam Setter 接收解析出枚举值的可调用体（仅在解析成功时调用）。
+/// @param props 源 JSON 对象。
+/// @param key 属性键名（写入诊断的 `where`）。
+/// @param setter 写回目标字段的可调用体。
+template <StringifiableOrFlagsEnum E, typename Setter>
+inline void read_enum_prop(const Json &props, std::string_view key, Setter &&setter) {
+    const Json *raw = props.at(key);
+    if (raw == nullptr) {
+        return;
+    }
+    if (raw->is_string()) {
+        auto r = aurora::from_string<E>(raw->as_or<std::string>(""));
+        if (r.ok()) {
+            std::forward<Setter>(setter)(r.value());
+            return;
+        }
+        Diagnostics::degraded(r.error(), {.where = key});
+        return;
+    }
+    Diagnostics::degraded(make_error_static_hint(ErrorCode::GeneralInvalidEnumValue, detail::enum_hint_view<E>()),
+                          {.where = key});
+}
 
 }  // namespace detail
 
@@ -1358,7 +1385,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
         props.set("width", length_to_json(width_));
         props.set("height", length_to_json(height_));
         props.set("show", Json{show()});
-        props.set("overflow", overflow_strategy_to_json(overflow_));
+        props.set("overflow", Json{std::string{aurora::to_string(overflow_)}});
         // 未声明不输出：空串即「回落 Name 回退链」，写出空值会让结构快照误读为「名字已清空」。
         if (!explicit_label_.empty()) {
             props.set("accessibility_label", explicit_label_);
@@ -1386,9 +1413,8 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
         if (const auto *v = props.at("show"); v != nullptr) {
             set_show(v->as_or<bool>(false));
         }
-        if (const auto *v = props.at("overflow"); v != nullptr) {
-            overflow_strategy(json_to_overflow_strategy(*v));
-        }
+        detail::read_enum_prop<OverflowStrategy>(props, "overflow",
+                                                 [this](OverflowStrategy v) { overflow_strategy(v); });
         if (const auto *v = props.at("accessibility_label"); v != nullptr) {
             set_accessibility_label(v->as_or<std::string>(""));
         }

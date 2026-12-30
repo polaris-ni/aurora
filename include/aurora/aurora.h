@@ -65,6 +65,7 @@
 #include "aurora/core/debug.h"
 #include "aurora/core/diagnostics.h"
 #include "aurora/core/duration.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/event_stream.h"
 #include "aurora/core/file_watcher.h"
 #include "aurora/core/font.h"

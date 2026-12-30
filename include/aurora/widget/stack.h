@@ -60,12 +60,16 @@ class Stack : public Container {
                      .type = "Alignment",
                      .default_value = "TopLeft",
                      .required = false,
-                     .note = "Child alignment"},
+                     .note = "Child alignment",
+                     .enum_values = aurora::detail::enum_name_strings<Alignment>(),
+                     .enum_cpp = std::string{EnumTraits<Alignment>::cpp_qualifier()}},
                     {.name = "fit",
                      .type = "StackFit",
                      .default_value = "Passthrough",
                      .required = false,
-                     .note = "Child fit policy"},
+                     .note = "Child fit policy",
+                     .enum_values = aurora::detail::enum_name_strings<StackFit>(),
+                     .enum_cpp = std::string{EnumTraits<StackFit>::cpp_qualifier()}},
                     {.name = "width", .type = "Length", .default_value = "auto", .required = false},
                     {.name = "height", .type = "Length", .default_value = "auto", .required = false},
                     {.name = "show", .type = "bool", .default_value = "true", .required = false},
@@ -79,24 +83,20 @@ class Stack : public Container {
     /// @return Stack 的控件描述符。
     [[nodiscard]] auto describe() const -> WidgetDescriptor override { return describe_static(); }
 
-    /// @brief 序列化层叠属性：alignment 与 fit 以枚举整数值写入。
+    /// @brief 序列化层叠属性：alignment 与 fit 以成员名写入。
     /// @param props 目标 JSON 对象。
     auto serialize_props(Json &props) const -> void override {
         Widget::serialize_props(props);
-        props.set("alignment", static_cast<int>(align_));
-        props.set("fit", static_cast<int>(fit_));
+        props.set("alignment", Json{std::string{aurora::to_string(align_)}});
+        props.set("fit", Json{std::string{aurora::to_string(fit_)}});
     }
 
-    /// @brief 反序列化层叠属性：含对应键时按 int 还原 alignment/fit，缺键保持当前值。
+    /// @brief 反序列化层叠属性：含对应键时按成员名还原 alignment/fit，缺键保持当前值，非法输入拒写并诊断。
     /// @param props 源 JSON 对象。
     auto deserialize_props(const Json &props) -> void override {
         Widget::deserialize_props(props);
-        if (props.contains("alignment")) {
-            align_ = static_cast<Alignment>(props.at("alignment")->as_or<std::int32_t>(0));
-        }
-        if (props.contains("fit")) {
-            fit_ = static_cast<StackFit>(props.at("fit")->as_or<std::int32_t>(0));
-        }
+        detail::read_enum_prop<Alignment>(props, "alignment", [this](Alignment v) { align_ = v; });
+        detail::read_enum_prop<StackFit>(props, "fit", [this](StackFit v) { fit_ = v; });
     }
 
   protected:

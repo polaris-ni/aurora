@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
 
@@ -169,4 +170,8 @@ class IconRegistry {
 auto paint_icon_data(Painter &p, const Rect &box, const IconData &data, const Color &color, float optical_bias) -> void;
 
 }  // namespace icon
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(icon::IconData::Kind, icon::IconData::Kind::Glyph, icon::IconData::Kind::Svg);
 }  // namespace aurora

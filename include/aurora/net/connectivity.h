@@ -48,6 +48,7 @@
 #include <string>
 #include <string_view>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora::net {
@@ -297,3 +298,14 @@ class ConnectivityMonitor {
 [[nodiscard]] auto connectivity_change_cause_text(ConnectivityChangeCause cause) -> std::string_view;
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::NetworkState, net::NetworkState::Unknown, net::NetworkState::Online,
+                      net::NetworkState::Offline);
+AURORA_ENUM_STRINGIFY(net::ConnectivitySource, net::ConnectivitySource::None, net::ConnectivitySource::IpHelper,
+                      net::ConnectivitySource::DynamicStore, net::ConnectivitySource::LinkFiles);
+AURORA_ENUM_STRINGIFY(net::ConnectivityChangeCause, net::ConnectivityChangeCause::SubscriptionStart,
+                      net::ConnectivityChangeCause::PeriodicSample, net::ConnectivityChangeCause::FailureEvidence,
+                      net::ConnectivityChangeCause::SuccessfulConnect, net::ConnectivityChangeCause::HostRefresh,
+                      net::ConnectivityChangeCause::StalenessMarked);
+}  // namespace aurora

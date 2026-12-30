@@ -52,6 +52,7 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"  // Error / Result（Error 连带 ErrorCode）
 #include "aurora/core/thread_pool.h"  // 去抖延时通道走同一线程池（async.h 已含，此处显式列依赖意图）
 #include "aurora/state/async.h"  // Task<T>、detail::post_to_main、到期看守登记
@@ -65,12 +66,14 @@ enum class ResourcePhase : std::uint8_t {
     Ready,  ///< 作业成功：值可读（流式：至少提交过一条，数据可读）
     Failed,  ///< 作业失败：错误可读；一次性资源此时值必为空
 };
+AURORA_ENUM_STRINGIFY(ResourcePhase, ResourcePhase::Loading, ResourcePhase::Ready, ResourcePhase::Failed);
 
 /// @brief 流式资源每批数据的落定策略（`StreamResource<T>` 的选项）。
 enum class StreamPolicy : std::uint8_t {
     Append,  ///< 追加：本批数据接在既有列表之后（增量流，如逐条事件）
     Replace,  ///< 替换：只保留本批最后一条（整包快照流，如全量状态帧）
 };
+AURORA_ENUM_STRINGIFY(StreamPolicy, StreamPolicy::Append, StreamPolicy::Replace);
 
 /// @brief `Resource<T>` 的行为选项；全部默认值在声明处可见。
 /// @note Thread: thread-safe（纯值类型，构造后只读）

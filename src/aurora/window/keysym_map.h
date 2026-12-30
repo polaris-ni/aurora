@@ -27,8 +27,8 @@ constexpr unsigned long AURORA_KEYSYM_Alt_L = 0xFFE9, AURORA_KEYSYM_Alt_R = 0xFF
 constexpr unsigned long AURORA_KEYSYM_Super_L = 0xFFEB, AURORA_KEYSYM_Super_R = 0xFFEC;
 constexpr unsigned long AURORA_KEYSYM_Home = 0xFF50, AURORA_KEYSYM_End = 0xFF57, AURORA_KEYSYM_Prior = 0xFF55,
                         AURORA_KEYSYM_Next = 0xFF56;
-// 主键盘 Insert（0xFF63）与小键盘 `KP_Insert`（0xFF9E）各占独立码点 ⇒ 本后端**天然可分**，
-// 故主键盘 Insert 单列一档、不与 `KP_Insert` 合并（Win32 / GLFW 分不开才恒给主档，见 keycode.h）。
+// 主键盘 Insert（0xFF63）与小键盘 `KeypadInsert`（0xFF9E）各占独立码点 ⇒ 本后端**天然可分**，
+// 故主键盘 Insert 单列一档、不与 `KeypadInsert` 合并（Win32 / GLFW 分不开才恒给主档，见 keycode.h）。
 constexpr unsigned long AURORA_KEYSYM_Insert = 0xFF63;
 constexpr unsigned long AURORA_KEYSYM_minus = 0x2D, AURORA_KEYSYM_equal = 0x3D;
 constexpr unsigned long AURORA_KEYSYM_bracket_left = 0x5B, AURORA_KEYSYM_bracket_right = 0x5D,
@@ -63,9 +63,9 @@ inline auto keysym_to_keycode(unsigned long ks) -> KeyCode {
     if (ks >= keysym::AURORA_KEYSYM_F1 && ks <= keysym::AURORA_KEYSYM_F12) {
         return static_cast<KeyCode>(static_cast<int>(KeyCode::F1) + static_cast<int>(ks - keysym::AURORA_KEYSYM_F1));
     }
-    // KP_0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与主键盘数字行同形，故走区间判而非逐个 case。
+    // Keypad0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与主键盘数字行同形，故走区间判而非逐个 case。
     if (ks >= keysym::AURORA_KEYSYM_KP_0 && ks <= keysym::AURORA_KEYSYM_KP_9) {
-        return static_cast<KeyCode>(static_cast<int>(KeyCode::KP_0) +
+        return static_cast<KeyCode>(static_cast<int>(KeyCode::Keypad0) +
                                     static_cast<int>(ks - keysym::AURORA_KEYSYM_KP_0));
     }
     switch (ks) {
@@ -135,33 +135,33 @@ inline auto keysym_to_keycode(unsigned long ks) -> KeyCode {
         case keysym::AURORA_KEYSYM_grave:
             return KeyCode::Backquote;
         // ---- 数字小键盘 ----
-        // KP_0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与主键盘数字行的区间判据同形。
+        // Keypad0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与主键盘数字行的区间判据同形。
         case keysym::AURORA_KEYSYM_KP_Insert:
-            return KeyCode::KP_Insert;
+            return KeyCode::KeypadInsert;
         case keysym::AURORA_KEYSYM_KP_Delete:
-            return KeyCode::KP_Delete;
+            return KeyCode::KeypadDelete;
         case keysym::AURORA_KEYSYM_KP_Begin:
-            return KeyCode::KP_Begin;
+            return KeyCode::KeypadBegin;
         case keysym::AURORA_KEYSYM_KP_Home:
-            return KeyCode::KP_Home;
+            return KeyCode::KeypadHome;
         case keysym::AURORA_KEYSYM_KP_End:
-            return KeyCode::KP_End;
+            return KeyCode::KeypadEnd;
         case keysym::AURORA_KEYSYM_KP_Prior:
-            return KeyCode::KP_Prior;
+            return KeyCode::KeypadPrior;
         case keysym::AURORA_KEYSYM_KP_Next:
-            return KeyCode::KP_Next;
+            return KeyCode::KeypadNext;
         case keysym::AURORA_KEYSYM_KP_Add:
-            return KeyCode::KP_Add;
+            return KeyCode::KeypadAdd;
         case keysym::AURORA_KEYSYM_KP_Subtract:
-            return KeyCode::KP_Subtract;
+            return KeyCode::KeypadSubtract;
         case keysym::AURORA_KEYSYM_KP_Multiply:
-            return KeyCode::KP_Multiply;
+            return KeyCode::KeypadMultiply;
         case keysym::AURORA_KEYSYM_KP_Divide:
-            return KeyCode::KP_Divide;
+            return KeyCode::KeypadDivide;
         case keysym::AURORA_KEYSYM_KP_Decimal:
-            return KeyCode::KP_Decimal;
+            return KeyCode::KeypadDecimal;
         case keysym::AURORA_KEYSYM_KP_Separator:
-            return KeyCode::KP_Separator;
+            return KeyCode::KeypadSeparator;
         // KP_Equal（0xFFBD）在 KeyCode 里无对应码位（小键盘等号无独立语义），故不映射，
         // 与其它后端对「本枚举未收录的键」的处理一致（落 Unknown，不臆造码位）。
         default:
@@ -196,10 +196,10 @@ inline auto keysym_to_keycode(unsigned long ks) -> KeyCode {
     if (key >= KeyCode::F1 && key <= KeyCode::F12) {
         return keysym::AURORA_KEYSYM_F1 + (static_cast<unsigned long>(key) - static_cast<unsigned long>(KeyCode::F1));
     }
-    // KP_0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与正向表的区间判据同形。
-    if (key >= KeyCode::KP_0 && key <= KeyCode::KP_9) {
+    // Keypad0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与正向表的区间判据同形。
+    if (key >= KeyCode::Keypad0 && key <= KeyCode::Keypad9) {
         return keysym::AURORA_KEYSYM_KP_0 +
-               (static_cast<unsigned long>(key) - static_cast<unsigned long>(KeyCode::KP_0));
+               (static_cast<unsigned long>(key) - static_cast<unsigned long>(KeyCode::Keypad0));
     }
     switch (key) {
         // `Enter` 回主键盘 Return：`KP_Enter` 在正向表里并入本码位，反向取主档（与
@@ -257,31 +257,31 @@ inline auto keysym_to_keycode(unsigned long ks) -> KeyCode {
         case KeyCode::Backquote:
             return keysym::AURORA_KEYSYM_grave;
         // ---- 数字小键盘 ----
-        case KeyCode::KP_Insert:
+        case KeyCode::KeypadInsert:
             return keysym::AURORA_KEYSYM_KP_Insert;
-        case KeyCode::KP_Delete:
+        case KeyCode::KeypadDelete:
             return keysym::AURORA_KEYSYM_KP_Delete;
-        case KeyCode::KP_Begin:
+        case KeyCode::KeypadBegin:
             return keysym::AURORA_KEYSYM_KP_Begin;
-        case KeyCode::KP_Home:
+        case KeyCode::KeypadHome:
             return keysym::AURORA_KEYSYM_KP_Home;
-        case KeyCode::KP_End:
+        case KeyCode::KeypadEnd:
             return keysym::AURORA_KEYSYM_KP_End;
-        case KeyCode::KP_Prior:
+        case KeyCode::KeypadPrior:
             return keysym::AURORA_KEYSYM_KP_Prior;
-        case KeyCode::KP_Next:
+        case KeyCode::KeypadNext:
             return keysym::AURORA_KEYSYM_KP_Next;
-        case KeyCode::KP_Add:
+        case KeyCode::KeypadAdd:
             return keysym::AURORA_KEYSYM_KP_Add;
-        case KeyCode::KP_Subtract:
+        case KeyCode::KeypadSubtract:
             return keysym::AURORA_KEYSYM_KP_Subtract;
-        case KeyCode::KP_Multiply:
+        case KeyCode::KeypadMultiply:
             return keysym::AURORA_KEYSYM_KP_Multiply;
-        case KeyCode::KP_Divide:
+        case KeyCode::KeypadDivide:
             return keysym::AURORA_KEYSYM_KP_Divide;
-        case KeyCode::KP_Decimal:
+        case KeyCode::KeypadDecimal:
             return keysym::AURORA_KEYSYM_KP_Decimal;
-        case KeyCode::KP_Separator:
+        case KeyCode::KeypadSeparator:
             return keysym::AURORA_KEYSYM_KP_Separator;
         default:
             // 修饰键与 Unknown：不成主键（见上方说明），回 NoSymbol 由调用方判失败。

@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/image.h"
 #include "aurora/core/json.h"
 #include "aurora/core/types.h"
@@ -48,39 +49,12 @@ enum class WebViewMode : std::uint8_t {
     Snapshot,  ///< 快照模式：内容快照进 Painter 帧流，可裁剪可比对，无交互
 };
 
-/// @brief 承载模式 → JSON 字符串（线上形态沿用枚举成员名的大写拼法，与迁移前逐字节一致）。
-/// @param v 承载模式枚举值。
-/// @return `"Interactive"` 或 `"Snapshot"`。
-[[nodiscard]] inline auto mode_to_json(WebViewMode v) -> Json {
-    return v == WebViewMode::Snapshot ? "Snapshot" : "Interactive";
-}
-
-/// @brief JSON → 承载模式（非字符串或未知值回退交互档，与迁移前的宽容解析同一档）。
-/// @param j 模式字符串。
-/// @return 匹配的模式；未知名返回 `WebViewMode::Interactive`。
-[[nodiscard]] inline auto mode_from_json(const Json &j) -> WebViewMode {
-    if (j.is_string() && j.as_or<std::string>("") == "Snapshot") {
-        return WebViewMode::Snapshot;
-    }
-    return WebViewMode::Interactive;
-}
-
 }  // namespace aurora::webview
 
 namespace aurora {
 
-/// @brief WebView 承载模式的属性编解码登记（枚举名走宽容通路：退默认档、照常表态、不上报）。
-template <>
-struct PropCodec<webview::WebViewMode>
-    : detail::EnumPropCodec<webview::WebViewMode, &webview::mode_to_json, &webview::mode_from_json> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `WebViewMode`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "WebViewMode"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段；拼写沿用枚举成员名）。
-    /// @return `{"Interactive", "Snapshot"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"Interactive", "Snapshot"}; }
-};
+AURORA_ENUM_STRINGIFY(webview::WebViewMode, webview::WebViewMode::Interactive, webview::WebViewMode::Snapshot);
+AURORA_PROP_ENUM_CODEC(webview::WebViewMode);
 
 }  // namespace aurora
 

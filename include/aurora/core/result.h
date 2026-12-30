@@ -49,6 +49,7 @@ struct Error {
 
     const char *location_file_ = nullptr;  ///< 调用点文件名（静态字面量指针，不复制字符串）
     std::unique_ptr<Detail> detail_;  ///< 可选覆写详情（hint / where / 未知 slug）
+    std::string_view static_hint_;  ///< 静态存储期候选提示（不触发 Detail 堆分配；移动后源清空）
     std::uint32_t location_line_ = 0;  ///< 调用点行号
 
   public:
@@ -93,8 +94,8 @@ struct Error {
     /// @brief 是否可重试（按 `code_enum` 从表派生）。
     /// @return 表内 retryable 标志；无码时为 false。
     [[nodiscard]] auto retryable() const -> bool;
-    /// @brief 修复提示（调用点覆写优先，否则取表内默认 hint）。
-    /// @return hint 文本视图；无码且未覆写时为空。
+    /// @brief 修复提示（优先级：Detail 覆写 hint → 静态候选 static_hint_ → 表内默认 hint → 空）。
+    /// @return hint 文本视图；无码且未覆写时为空；移动后的源对象为空。
     [[nodiscard]] auto hint() const -> std::string_view;
     /// @brief 发生位置（显式覆写优先，否则由调用点 `文件:行` 按需格式化）。
     /// @return `文件名:行号` 文本；未记录调用点且无覆写时为空。
@@ -117,6 +118,7 @@ struct Error {
         -> Error;
     friend auto make_error_raw(ErrorCode code, std::string message, ErrorOverrides overrides, std::source_location loc)
         -> Error;
+    friend auto make_error_static_hint(ErrorCode code, std::string_view static_hint, std::source_location loc) -> Error;
 };
 
 /// @brief 构造错误（模板路径主入口）：用 errors.toml 的 message 模板渲染 message。
@@ -139,6 +141,15 @@ struct Error {
 /// @return 表驱动填充、message 与可选字段按调用方覆写的 Error。
 [[nodiscard]] auto make_error_raw(ErrorCode code, std::string message, ErrorOverrides overrides = {},
                                   std::source_location loc = std::source_location::current()) -> Error;
+
+/// @brief 构造错误（静态候选提示路径）：使用表内无占位符 message 模板，并直接挂接静态存储期 hint 视图。
+/// @param code 编译期枚举码。
+/// @param static_hint 候选修复提示视图；调用方必须保证其字符序列具有静态存储期（或生命周期不短于该
+///        Error 的全部拷贝），推荐只传字符串字面量或 enum_hint_view<E>()。
+/// @param loc 调用点位置（默认参数自动取调用点）。
+/// @return 表驱动填充的 Error；detail_ 保持空指针、零 Detail 堆分配、零字符串堆分配。
+[[nodiscard]] auto make_error_static_hint(ErrorCode code, std::string_view static_hint,
+                                          std::source_location loc = std::source_location::current()) -> Error;
 
 /// @brief 携带完整结构化 Error 的异常：`Result::unwrap()` 失败时抛出。
 ///
@@ -213,12 +224,12 @@ class [[nodiscard]] Result {
     /// @brief 取值或回退（左值/常量视图）：成功返回值的拷贝，失败返回 fallback。
     /// @param fallback 失败时的回退值（move 入返回值）。
     /// @return 成功值的拷贝，或 fallback。
-    [[nodiscard]] auto value_or(T fallback) const & -> T { return ok() ? value() : std::move(fallback); }
+    [[nodiscard]] auto value_or(T fallback) const & { return ok() ? value() : std::move(fallback); }
 
     /// @brief 取值或回退（右值视图）：成功 move 出值，失败返回 fallback。
     /// @param fallback 失败时的回退值（move 入返回值）。
     /// @return 成功值的 move 结果，或 fallback。
-    [[nodiscard]] auto value_or(T fallback) && -> T { return ok() ? std::move(value()) : std::move(fallback); }
+    [[nodiscard]] auto value_or(T fallback) && { return ok() ? std::move(value()) : std::move(fallback); }
 
     /// @brief 解引用成功值（常量视图，等价 value()）。
     /// @return 成功值的 const 引用；失败态调用抛 std::bad_variant_access。

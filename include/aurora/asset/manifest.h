@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "aurora/asset/path.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora::asset {
@@ -163,10 +164,10 @@ class AssetManifest {  // NOLINT(bugprone-exception-escape): value type of move-
     std::unordered_map<std::string, std::size_t> index_;  ///< path -> assets_ index
 };
 
-/// @brief Stable string form of `AssetKind`.
+/// @brief Stable lowercase line name of `AssetKind` (manifest JSON `"kind"` field).
 /// @param kind Kind to render.
-/// @return "auto", "image", "svg", "font", "message-catalog" or "binary".
-[[nodiscard]] auto to_string(AssetKind kind) -> std::string_view;
+/// @return "auto", "image", "svg", "font", "message-catalog" or "binary"; empty for an out-of-range value.
+[[nodiscard]] auto asset_kind_text(AssetKind kind) noexcept -> std::string_view;
 
 /// @brief Parse a manifest kind string.
 /// @param text Kind text.
@@ -174,3 +175,12 @@ class AssetManifest {  // NOLINT(bugprone-exception-escape): value type of move-
 [[nodiscard]] auto parse_asset_kind(std::string_view text) -> Result<AssetKind>;
 
 }  // namespace aurora::asset
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(asset::AssetKind, asset::AssetKind::Auto, asset::AssetKind::Image, asset::AssetKind::Svg,
+                      asset::AssetKind::Font, asset::AssetKind::MessageCatalog, asset::AssetKind::Binary);
+AURORA_ENUM_STRINGIFY(asset::AssetAppearance, asset::AssetAppearance::Any, asset::AssetAppearance::Light,
+                      asset::AssetAppearance::Dark);
+AURORA_ENUM_STRINGIFY(asset::AssetPlatform, asset::AssetPlatform::Any, asset::AssetPlatform::Windows,
+                      asset::AssetPlatform::MacOs, asset::AssetPlatform::Linux, asset::AssetPlatform::Wasm);
+}  // namespace aurora

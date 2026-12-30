@@ -11,7 +11,7 @@ namespace aurora::asset {
 namespace {
 
 [[nodiscard]] auto unsupported_kind(AssetKind kind) -> Error {
-    return make_error(ErrorCode::AssetUnsupportedKind, ErrorParams{{"kind", std::string(to_string(kind))}});
+    return make_error(ErrorCode::AssetUnsupportedKind, ErrorParams{{"kind", std::string(asset_kind_text(kind))}});
 }
 
 [[nodiscard]] auto decode_failed(const AssetMeta &meta, const Error &cause) -> Error {
@@ -107,7 +107,7 @@ auto AssetLoaderRegistry::load(const AssetLoadContext &context, std::type_index 
     }
     if (candidates.empty()) {
         return make_error(ErrorCode::AssetUnsupportedKind,
-                          ErrorParams{{"kind", std::string(to_string(context.meta.kind))}},
+                          ErrorParams{{"kind", std::string(asset_kind_text(context.meta.kind))}},
                           "no loader returns the requested result type");
     }
     Error last_error =

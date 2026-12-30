@@ -201,7 +201,7 @@ AURORA_TEST_CASE(splitter_serialize_deserialize_roundtrip) {
 
     Json props = Json::object();
     sp->serialize_props(props);
-    AURORA_TEST_CHECK_EQ(std::string{props.at("orientation")->as_or<std::string>("")}, "vertical");
+    AURORA_TEST_CHECK_EQ(std::string{props.at("orientation")->as_or<std::string>("")}, "Vertical");
     AURORA_TEST_CHECK_NEAR(props.at("ratio")->as_or<float>(0.0F), 0.4F, 1e-4F);
     AURORA_TEST_CHECK_NEAR(props.at("handle_size")->as_or<float>(0.0F), 10.0F, 1e-4F);
 

@@ -151,7 +151,7 @@ AURORA_TEST_CASE(numlock_is_a_separate_modifier_bit) {
         ModifierKey::Shift | ModifierKey::Control | ModifierKey::Alt | ModifierKey::Meta | ModifierKey::NumLock;
     AURORA_TEST_CHECK_EQ(static_cast<std::uint8_t>(all), std::uint8_t{31});
     AURORA_TEST_CHECK_NE(all & ModifierKey::NumLock, std::uint8_t{0});
-    // NumLock 关闭时该位为 0：消费方正是靠这个「零」把 KP_Prior 当 PageUp 用。
+    // NumLock 关闭时该位为 0：消费方正是靠这个「零」把 KeypadPrior 当 PageUp 用。
     const auto off = ModifierKey::Shift;
     AURORA_TEST_CHECK_EQ(off & ModifierKey::NumLock, std::uint8_t{0});
 }

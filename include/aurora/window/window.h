@@ -10,6 +10,7 @@
 #include "aurora/app/perf_overlay.h"
 #include "aurora/core/accessibility.h"
 #include "aurora/core/directionality.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/build_context.h"
@@ -54,6 +55,7 @@ enum class WindowRole : std::uint8_t {
     Auxiliary,  ///< 辅助窗口：与主窗口平级的独立顶层窗口
     Transient,  ///< 临时窗口：依附 owner 显示，随 owner 生命周期收敛
 };
+AURORA_ENUM_STRINGIFY(WindowRole, WindowRole::Main, WindowRole::Auxiliary, WindowRole::Transient);
 
 /// @brief 应用退出策略：决定「窗口关闭」如何收敛到「帧循环退出」。
 ///
@@ -63,6 +65,7 @@ enum class ExitPolicy : std::uint8_t {
     MainWindowClosed,  ///< 主窗口关闭即连带关闭**全部**窗口并退出（传统单主窗应用）
     ExplicitOnly,  ///< 仅 `Application::quit()` 可退出：窗口全关也不退出（常驻型/托盘型应用）
 };
+AURORA_ENUM_STRINGIFY(ExitPolicy, ExitPolicy::LastWindowClosed, ExitPolicy::MainWindowClosed, ExitPolicy::ExplicitOnly);
 
 /// @brief 窗口关闭请求的来源：区分「谁发起的关闭」，供 `Application::set_on_close_requested` 判定。
 ///
@@ -78,6 +81,8 @@ enum class CloseRequestSource : std::uint8_t {
     Programmatic,  ///< 程序化关闭：`Application::close_window()` / `Window::close()` / `WindowHost::request_close()`
     PolicyCascade,  ///< 策略连带：`ExitPolicy::MainWindowClosed` 与 Transient 从属连带
 };
+AURORA_ENUM_STRINGIFY(CloseRequestSource, CloseRequestSource::OperatingSystem, CloseRequestSource::Programmatic,
+                      CloseRequestSource::PolicyCascade);
 
 // =============================================================================
 // 窗口构建：选项 / 类型安全工厂 / Surface 种类（原 window/backend.h，已并入本模块）
@@ -118,6 +123,8 @@ enum class SurfaceKind : std::uint8_t {
     Wasm = 7,  ///< WebAssembly/Canvas 原生窗口（Emscripten 工具链；见 AURORA_BACKEND_WASM）
     Tui = 8,  ///< 终端语义单元格界面（显式注入；见 AURORA_BACKEND_TUI）
 };
+AURORA_ENUM_STRINGIFY(SurfaceKind, SurfaceKind::Headless, SurfaceKind::Win32, SurfaceKind::Glfw, SurfaceKind::D3D11,
+                      SurfaceKind::X11, SurfaceKind::Wayland, SurfaceKind::MacOS, SurfaceKind::Wasm, SurfaceKind::Tui);
 
 /// @brief 渲染后端偏好：统一的硬件加速可选开关。
 /// 由 `WindowOptions::renderer` 携带，`create_window(Win32Options)` 工厂据此选择上屏后端：
@@ -137,6 +144,8 @@ enum class RendererPreference : std::uint8_t {
     GpuD3D11,  ///< 强制 D3D11 GPU 上屏（不可用时报错，不降级）
     GpuWgpu,  ///< 强制 wgpu GPU 栅格上屏（不可用时报错，不降级）
 };
+AURORA_ENUM_STRINGIFY(RendererPreference, RendererPreference::Auto, RendererPreference::Software,
+                      RendererPreference::GpuD3D11, RendererPreference::GpuWgpu);
 
 /// @brief 跨所有后端共享的窗口选项。
 struct WindowOptions {

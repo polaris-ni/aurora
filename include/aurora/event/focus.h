@@ -4,6 +4,7 @@
 #include <functional>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -13,6 +14,8 @@ namespace aurora {
 /// - `Forward` / `Backward`：沿 Tab 序前进 / 后退（对应 Tab / Shift+Tab）。
 /// - `Up` / `Down` / `Left` / `Right`：方向性焦点移动（按几何最近候选移动；无候选返回 false）。
 enum class FocusDirection : std::uint8_t { Forward, Backward, Up, Down, Left, Right };
+AURORA_ENUM_STRINGIFY(FocusDirection, FocusDirection::Forward, FocusDirection::Backward, FocusDirection::Up,
+                      FocusDirection::Down, FocusDirection::Left, FocusDirection::Right);
 
 /// @brief 焦点管理（specification/05-event-navigation.md §4）。单线程下持有当前焦点 widget 与根树引用。
 ///

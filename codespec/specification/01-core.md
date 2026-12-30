@@ -99,16 +99,17 @@ struct Constraints {
 
 ### 3.1 Error
 
-`Error`（`core/result.h`）是结构化错误值，采用紧凑布局（`sizeof(Error) <= 64`），只暴露三个可读字段，其余信息按需派生：
+`Error`（`core/result.h`）是结构化错误值，采用紧凑布局（`sizeof(Error) <= 72`，64 位平台当前实测 72 字节），只暴露三个可读字段，其余信息按需派生：
 
 - 公开字段：`message`（人类可读描述）、`code_enum`（编译期枚举码，默认 `GeneralUnknown`）、`severity`（严重级，表驱动填充，默认 `Error`）。
-- 派生访问器：`code()` 返回表内冻结 slug 的 `std::string_view`（无码为空；未知 slug 保留调用方原文）；`domain()` / `kind()` / `retryable()` 按 `code_enum` 查生成表；`hint()` 返回调用点覆写或表内默认修复提示；`where()` 返回调用点 `文件名:行号` 或显式覆写（按需格式化）。
-- 内部存储：调用点只保存静态文件名指针与行号，可选覆写（`hint` / `where` / 未知 slug）收进按需分配的私有 `Detail`；常见错误不产生额外堆分配。拷贝会克隆 `Detail`，移动后被移走对象回到中性状态。
+- 派生访问器：`code()` 返回表内冻结 slug 的 `std::string_view`（无码为空；未知 slug 保留调用方原文）；`domain()` / `kind()` / `retryable()` 按 `code_enum` 查生成表；`hint()` 按 `Detail::hint` → `static_hint_` → 表内默认 `hint` 的优先级返回修复提示；`where()` 返回调用点 `文件名:行号` 或显式覆写（按需格式化）。
+- 内部存储：调用点只保存静态文件名指针与行号，可选覆写（`hint` / `where` / 未知 slug）收进按需分配的私有 `Detail`；新增 `std::string_view static_hint_` 保存指向静态存储期的候选提示（如 `enum_hint_view<E>()`），不触发 `Detail` 分配。拷贝保留 `Detail` 与 `static_hint_`；移动后被移走对象回到中性状态且 `static_hint_` 清空、`hint()` 为空。`sizeof(Error)` 64 位基线为 72 字节。
 
 构造入口分工：
 
 - `make_error(code, params = {}, hint = {}, loc = std::source_location::current())`：模板路径。按 `errors.toml` 的 `message_tpl` 渲染 `message`，缺占位符参数在 debug 构建触发 `AURORA_ASSERT`（Release 保留占位符原文）；`hint` 非空时覆盖表内默认修复提示；`loc` 记录调用点位置。
 - `make_error_raw(code, message, overrides = {}, loc = std::source_location::current())`：自定义消息路径。调用方给出最终 `message`，其余表元数据照常填充；可选字段经 `ErrorOverrides{.hint, .where}` 具名传入，空 `hint` 回退表默认值，空 `where` 回退调用点 `文件名:行号`。两者分离，避免自定义消息与模板参数混传到同一重载产生歧义或静默丢参。
+- `make_error_static_hint(code, static_hint, loc = std::source_location::current())`：无占位符消息模板（如 `"Bad enum"`）专用；`static_hint` 必须指向字符串字面量或 `inline constexpr` 静态存储（生命周期不短于该 `Error` 的全部拷贝），直接写 `static_hint_` 而不分配 `Detail`、不构造堆字符串。`format_message` 对参数表做线性 `string_view` 匹配，避免按 key 临时构造 `std::string`。
 
 `find_error_by_slug(slug)` 通过生成期按 slug 排序的索引表做 O(log N) 查找并返回对应的 `const ErrorMeta*`（未知返回 `nullptr`）；`Diagnostics` 的 code 元数据注入与 `explain_diagnostic()` 均走该入口，不再线性扫描 `AURORA_ERROR_TABLE`。
 
@@ -116,9 +117,17 @@ struct Constraints {
 
 其中 `retryable()` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`088-net-core.md`](06-app-platform/088-net-core.md#88-socket-操作层auroranet) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
 
-`Error::to_json()` 输出单行 JSON，字符串字段做完整 RFC 8259 转义（引号、反斜杠与全部控制字符，与 `json::dump` 共用实现）；`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 恒输出，`where` / `hint` 非空才输出；不再输出 `suggestion` / `docs`。
+`Error::to_json()` 输出单行 JSON，字符串字段做完整 RFC 8259 转义（引号、反斜杠与全部控制字符，与 `json::dump` 共用实现）；`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 恒输出，`where` / `hint` 非空才输出；不再输出 `suggestion` / `docs`。其中 `code_enum` 为枚举成员名，`severity` / `domain` / `kind` 来自 `severity_slug` / `domain_slug` / `kind_slug` 的小写线名，两者来源分离；`ErrorCode` / `ErrorDomain` / `ErrorKind` / `ErrorSeverity` 不提供非模板 `to_string` 重载。
 
-错误码的**单一声明源**是 [`errors.toml`](../errors.toml)，由 `cmake/aurora_gen_error_codes.cmake` 在 CMake configure 阶段生成 `error_codes.gen.h`、[`ERROR_CATALOG.md`](../ERROR_CATALOG.md) 与 `aurora_api.json` 的 `error_codes` 段。新增或修改错误码只改 `errors.toml` 后重跑 CMake configure，不手改产物。
+错误码的**单一声明源**是 [`errors.toml`](../errors.toml)，由 `cmake/aurora_gen_error_codes.cmake` 在 CMake configure 阶段生成 `error_codes.gen.h`、`enum_traits.gen.h`（4 个错误枚举的 `EnumTraits` 特化）、[`ERROR_CATALOG.md`](../ERROR_CATALOG.md) 与 `aurora_api.json` 的 `error_codes` 段。新增或修改错误码只改 `errors.toml` 后重跑 CMake configure，不手改产物；`GeneralInvalidEnumValue` 提供 `"Bad enum"` 消息模板与 `"Use one of the declared enum member names"` 表内兜底提示。
+
+### 3.1.1 枚举字符串契约（`SPEC.API.STRONG-TYPES.001`）
+
+- 公开 `enum class` 的**唯一线格式**是 C++ 成员名（如 `"Bold"` / `"BottomCenter"` / `"Underline | LineThrough"`）：`aurora::to_string(E)` 对普通枚举返回 `std::string_view`（`constexpr`、`noexcept`，越界值返回空视图），对 flags 枚举返回 `std::string`（`" | "` 连接、零值 `"None"`、脏位返回空串）。
+- `aurora::from_string<E>(std::string_view) -> Result<E>` 只接受精确成员名；普通枚举区分大小写并拒绝数字串 / 旧小写 / kebab 线名；flags 按 `" | "` 拆分、拒绝空段与 `None | X` 混合。失败返回 `make_error_static_hint(ErrorCode::GeneralInvalidEnumValue, detail::enum_hint_view<E>())`，`hint()` 为 `"Expected one of: ..."`，构造路径零 `Detail` 分配、零堆字符串分配；调用方可用 `ok()` 判错或 `value_or(fallback)` 取回落值。
+- 登记宏：`AURORA_ENUM_STRINGIFY(TYPE, TYPE::Member, ...)` 用于普通枚举，`AURORA_ENUM_STRINGIFY_FLAGS` 用于 flags 枚举（全库 4 个：`TextDecoration` / `ClipboardEventKind` / `AccessibilityAction` / `ModifierKey`）；flags 必须含零值成员 `None`，非零成员为互不重叠的单比特值。宏登记须位于 `namespace aurora` 内、与枚举定义处于相同条件编译块，类型参数写在 `aurora` 下的相对限定路径（子命名空间 `net::http::Method`、嵌套类 `SvgShape::Kind`）。13 个私有 / `detail` 枚举不登记 `EnumTraits`。
+- `aurora::json::Type` 已改名 `aurora::JsonType`（同时登记 `EnumTraits<JsonType>`）；`KeyCode` 成员名使用 `Keypad*`（102 项），而 `key_name()` 的快捷键线名与 `key_code_from_name()` 保持原字符串契约。`aurora::asset::asset_kind_text`、`cli::cli_value_kind_text` 分别承载资产清单与 CLI schema 的 kebab 线名，不覆盖泛型 `to_string`。
+- `PropCodec<E>` 的枚举特化统一继承 `detail::EnumPropCodec<E>` 基座（`AURORA_PROP_ENUM_CODEC(E)`，22 个特化：`props.h` 15 + `button.h` 2 + `divider.h`/`web_view.h`/`drawer.h`/`splitter.h`/`toast.h` 各 1），提供 `type_text`/`cpp_qualifier`/`is_flags`/`json_text`/`enum_names`/`to_json`/`validate`，不提供宽容 `from_json`。枚举属性写路径校验失败时 `Diagnostics::degraded(checked.error(), {.where = entry.name})` 拒写并保留静态候选 hint。
 
 ### 3.2 Result\<T\>
 

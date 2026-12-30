@@ -1,7 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
+
+#include "aurora/core/enum_traits.h"
 
 namespace aurora {
 
@@ -22,21 +23,7 @@ enum class WindowState : std::uint8_t {
     Occluded,  ///< 可见但失焦（被其他窗口遮挡 / 非激活窗口）
     Hidden,  ///< 最小化或不可见
 };
-
-/// @brief 人类可读名（调试/序列化用）。
-/// @param s 待转名的窗口可见性状态。
-/// @return 状态对应的英文名（"Visible"/"Occluded"/"Hidden"）。
-[[nodiscard]] inline auto to_string(WindowState s) -> std::string {
-    switch (s) {
-        case WindowState::Visible:
-            return "Visible";
-        case WindowState::Occluded:
-            return "Occluded";
-        case WindowState::Hidden:
-            return "Hidden";
-    }
-    return "Visible";
-}
+AURORA_ENUM_STRINGIFY(WindowState, WindowState::Visible, WindowState::Occluded, WindowState::Hidden);
 
 /// @brief 窗口几何态（与 `WindowState` 正交的独立维度）。
 ///
@@ -50,23 +37,8 @@ enum class WindowMode : std::uint8_t {
     Minimized,  ///< 最小化（同时使 WindowState=Hidden）
     FullScreen,  ///< 全屏
 };
-
-/// @brief 人类可读名（调试/序列化用）。
-/// @param m 待转名的窗口几何态。
-/// @return 几何态对应的英文名（"Normal"/"Maximized"/"Minimized"/"FullScreen"）。
-[[nodiscard]] inline auto to_string(WindowMode m) -> std::string {
-    switch (m) {
-        case WindowMode::Normal:
-            return "Normal";
-        case WindowMode::Maximized:
-            return "Maximized";
-        case WindowMode::Minimized:
-            return "Minimized";
-        case WindowMode::FullScreen:
-            return "FullScreen";
-    }
-    return "Normal";
-}
+AURORA_ENUM_STRINGIFY(WindowMode, WindowMode::Normal, WindowMode::Maximized, WindowMode::Minimized,
+                      WindowMode::FullScreen);
 
 /// @brief 由「是否最小化」「是否前台激活」「是否在屏上」推导窗口可见性状态（统一各后端映射，可单测）。
 ///

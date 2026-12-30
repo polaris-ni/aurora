@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/i18n/locale.h"
 
 namespace aurora {
@@ -27,6 +28,7 @@ enum class Currency {
     CNY,  ///< 人民币（符号 ¥，默认 2 位小数）
     GBP,  ///< 英镑（符号 £，默认 2 位小数）
 };
+AURORA_ENUM_STRINGIFY(Currency, Currency::USD, Currency::EUR, Currency::JPY, Currency::CNY, Currency::GBP);
 
 namespace detail {
 
@@ -178,6 +180,7 @@ enum class DateStyle {
     Medium,  ///< 中格式：各语言现行 `format_date` 输出（缺省档）
     Long,  ///< 长格式：en `October 25, 2025`、de `25. Oktober 2025`、fr `25 octobre 2025`、zh/ja 同 medium
 };
+AURORA_ENUM_STRINGIFY(DateStyle, DateStyle::Short, DateStyle::Medium, DateStyle::Long);
 
 /// @brief 公历日期值（把 `format_date` 的年/月/日三参数包成强类型，供消息引擎日期占位使用）。
 ///

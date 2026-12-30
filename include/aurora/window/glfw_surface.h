@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
 #include "aurora/render/painter.h"
@@ -236,4 +237,9 @@ class GlfwSurface final : public Surface {
     std::unique_ptr<Impl> pimpl_;  ///< GLFW 窗口/GL 资源/回调状态的 pimpl 实现体（公共头不含平台头）
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(GlfwSurface::RenderMode, GlfwSurface::RenderMode::SoftwareTexture,
+                      GlfwSurface::RenderMode::HardwareGL);
 }  // namespace aurora

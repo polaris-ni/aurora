@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora::render {
 
 /// @brief 文本抗锯齿策略（FreeType 驱动，跨平台一致、确定性）。
@@ -20,3 +22,7 @@ enum class TextAAMode : std::uint8_t {
 };
 
 }  // namespace aurora::render
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(render::TextAAMode, render::TextAAMode::Supersample, render::TextAAMode::ClearType);
+}  // namespace aurora

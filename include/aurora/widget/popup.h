@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/media_query.h"  // media_query_of：浮层离屏放置取视口盒
 #include "aurora/event/focus.h"
@@ -24,6 +25,8 @@ enum class PopupAnchor : std::uint8_t {
     AboveStart,  ///< 锚点上方、起始边对齐。
     AboveEnd,  ///< 锚点上方、结束边对齐。
 };
+AURORA_ENUM_STRINGIFY(PopupAnchor, PopupAnchor::BelowStart, PopupAnchor::BelowEnd, PopupAnchor::AboveStart,
+                      PopupAnchor::AboveEnd);
 
 /// @brief 锚定弹出层：非模态浮层，锚定在指定位置弹出。
 ///

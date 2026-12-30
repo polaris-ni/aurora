@@ -17,10 +17,6 @@ namespace aurora {
 auto Text::serialize_props(Json &props) const -> void {
     Widget::serialize_props(props);
     props_serialize(props);
-    // 键位撞名：基类 `overflow` 是 `OverflowStrategy`（恒写 Visible），本控件 `overflow` 是
-    // `TextOverflow`（属行只在本控件表态时写）。基类先写、props_serialize 未表态时不覆盖，
-    // 会把基类值留给 schema 当默认值 ⇒ 这里无条件以文本溢出策略收口。
-    props.set("overflow", text_overflow_to_json(overflow()));
 }
 
 auto Text::deserialize_props(const Json &props) -> void {
@@ -63,7 +59,7 @@ auto Text::on_layout(const Constraints &c, const BuildContext &ctx) -> Size {
                                       .italic = (font_style() == FontStyle::Italic),
                                       .direction = effective_direction(ctx)};
     line_h_ = render::FontEngine::measure_height(f) * std::max(0.1F, line_height());
-    auto [lines, cp_start] = wrap_lines(s, f, max_w, soft_wrap(), max_lines(), overflow(), opts);
+    auto [lines, cp_start] = wrap_lines(s, f, max_w, soft_wrap(), max_lines(), text_overflow(), opts);
     lines_ = std::move(lines);
     line_cp_start_ = std::move(cp_start);
 

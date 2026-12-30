@@ -90,7 +90,7 @@ Aurora 本质上是一个**把 UI 开发变成「结构化数据描述」问题*
 | SPEC.API.DECLARATIVE-DUAL-API.001 | 声明式双模 API（链式 / 分步 / 配置块等价） | AI 易生成 | [`CODING_STANDARDS.md`](CODING_STANDARDS.md#111-specapideclarative-dual-api001-声明式双模-api链式--分步--配置块等价) §11.1 |
 | SPEC.API.NAMING-CONSISTENCY.001 | 极致命名一致性 + 扁平命名空间 | AI 易补全 | [`CODING_STANDARDS.md`](CODING_STANDARDS.md#112-specapinaming-consistency001-极致命名一致性--扁平命名空间) §11.2 |
 | SPEC.API.MINIMAL-COMPOSITION.001 | 正交可组合的最小核心 API | AI 少幻觉 | [`CODING_STANDARDS.md`](CODING_STANDARDS.md#113-specapiminimal-composition001-正交可组合的最小核心-api) §11.3 |
-| SPEC.API.STRONG-TYPES.001 | 强类型 + 单位标注 + 编译期校验 | 编译即验证 | [`CODING_STANDARDS.md`](CODING_STANDARDS.md#114-specapistrong-types001-强类型--单位标注--编译期校验) §11.4 |
+| SPEC.API.STRONG-TYPES.001 | 强类型 + 单位标注 + 编译期校验；公开 `enum class` 定义处登记 `EnumTraits` 且成员名唯一线格式 | 编译即验证、枚举字符串可往返 | [`CODING_STANDARDS.md`](CODING_STANDARDS.md#114-specapistrong-types001-强类型--单位标注--编译期校验) §11.4 |
 | SPEC.API.SENSIBLE-DEFAULTS.001 | 合理默认值（声明处可见；度量与配色默认值 = 平台风格解算出的整套主题令牌） | AI 少写少错 | [`CODING_STANDARDS.md`](CODING_STANDARDS.md#115-specapisensible-defaults001-合理默认值声明处可见) §11.5 |
 | SPEC.FEAT.STATE.SIGNAL-STATE.001 | 单向数据流 + 细粒度信号状态模型 | AI 易理解状态 | [`02-state.md`](specification/02-state.md#71-specfeatstatesignal-state001-单向数据流与细粒度信号状态模型) §7.1 |
 | SPEC.FEAT.WIDGET.FLAT-COMPONENTS.001 | 扁平组合模型 + 共享所有权组件（命中链解引用一律经 `lock()` 持强引用） | AI 易追踪逻辑 | [`04-widget.md`](specification/04-widget.md#61-specfeatwidgetflat-components001-扁平组合模型--共享所有权组件) §6.1 |
@@ -348,5 +348,13 @@ ctest -R itest_ai_compat
 | 人工用例格式契约 | `ctest -R check_manual_test_format`（`codespec/manual-test/*.md` 的六字段名/顺序/取值域、编号升序、依赖拓扑可解、步骤-预期同号映射、执行记录表列格式） | `check_manual_test_format` |
 | 字面量语言 | `ctest -R check_no_cjk_literals`（[`CODING_STANDARDS.md` §14](CODING_STANDARDS.md#14-字面量语言规范控制台可读性) 的 LIT-1/LIT-2：注释外的 C++/Python/CMake 字符串字面量禁中日韩字符，功能必需的中文数据须 `CJK-LITERAL: <类别> - <原因>` 就地豁免，失效的文件级白名单即红灯） | `check_no_cjk_literals` |
 | 黄金文件 | `ctest -R golden`（确定性渲染基准） | golden 基准图 |
+
+### 12.5 alpha.13 枚举字符串契约破坏性摘要
+
+- 公开 `enum class` 在定义处经 `AURORA_ENUM_STRINGIFY` / `AURORA_ENUM_STRINGIFY_FLAGS` 登记 `EnumTraits<E>`；泛型 `aurora::to_string` / `from_string` 以 C++ 成员名作为唯一线格式（`"Center"` / `"Bold"`，flags 为 `"Underline | LineThrough"`），旧小写、kebab 与 `"700"` 等线名不再被接受。
+- `KeyCode` 23 个小键盘成员标识符 `KP_*` 改名 `Keypad*`，`key_name()` 快捷键线名（`"KP_Insert"` 等）保持不变；`from_string<KeyCode>` 接受成员名，`key_code_from_name` 仍拒 `"Unknown"` 且不认成员名。
+- 删除 `props_io.h` / `button.h` / `divider.h` / `web_view.h` / `chart_common.h` 中 18 对（36 个）公开枚举 JSON 函数；枚举属性写路径统一 `PropCodec<E>::validate`（`EnumPropCodec<E>` 基座 + `AURORA_PROP_ENUM_CODEC`，22 个特化），非法输入拒写并上报 `Diagnostics`，不再静默回落。
+- 非模板 `to_string(ErrorCode)` / `to_string(ErrorDomain)` / `to_string(ErrorKind)` / `to_string(ErrorSeverity)` 移除，改用 `domain_slug` / `kind_slug` / `severity_slug`；`to_string(WindowState)` / `to_string(WindowMode)` 由泛型接管；`AssetKind::to_string` / `cli::ValueKind::to_string` 改名 `asset_kind_text` / `cli_value_kind_text`；`aurora::json::Type` 改名 `aurora::JsonType`；`Text` 的 `overflow()` / `set_overflow()` / JSON 键改为 `text_overflow()` / `set_text_overflow()` / `"text_overflow"`，基类 `overflow` 值由小写改成员名，`props[].type` 对 `overflow` 由 `"string"` 改 `"OverflowStrategy"`。
+- `to_code` 默认 `ns_prefix` 由 `"au"` 改 `"aurora"`；`known_enums` 键 `Curve`→`CurveKind`、删 `ColorPalette`、增 `OverflowStrategy`；`sizeof(Error)` 由 56 增至 72（新增 `static_hint_` 视图，移动后源 `hint()` 为空）；新增错误码 `GeneralInvalidEnumValue`。
 
 「一次通过」终极检验（§11）由 `itest_ai_compat`（`tests/integration/`，运行 `ctest -R itest_ai_compat`） 离线近似承担，不依赖在线 LLM。

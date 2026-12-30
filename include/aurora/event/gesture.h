@@ -6,6 +6,7 @@
 #include <numbers>
 
 #include "aurora/animation/spring.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/event/event.h"
 #include "aurora/state/state.h"
 
@@ -20,6 +21,7 @@ enum class DragAxis : std::uint8_t {
     Horizontal,  ///< 水平拖动
     Vertical,  ///< 垂直拖动
 };
+AURORA_ENUM_STRINGIFY(DragAxis, DragAxis::None, DragAxis::Horizontal, DragAxis::Vertical);
 
 /// @brief 捏合（Pinch）手势识别器：追踪双指距离变化，输出缩放比例。
 ///

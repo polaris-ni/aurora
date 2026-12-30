@@ -8,6 +8,8 @@
 #include <string_view>
 #include <utility>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief 平台无关的逻辑键码（specification/05-event-navigation.md §2.2）。
@@ -25,22 +27,22 @@ namespace aurora {
 ///   * `NumLock` **只建模为修饰位**（`ModifierKey::NumLock`，`event.h`），不建模为键码——它本身
 ///     是切换键、对终端无发送意义，而消费方真正需要的是「本条按键发生时 NumLock 是开还是关」
 ///     这一位；
-///   * **框架不做二次翻译**：`KP_Prior` 恒为 `KP_Prior`，不会因 NumLock 关闭就降级成 `PageUp`。
-///     「NumLock 关闭时 `KP_Prior` 语义 = PageUp」这类降级由消费方按
+///   * **框架不做二次翻译**：`KeypadPrior` 恒为 `KeypadPrior`，不会因 NumLock 关闭就降级成 `PageUp`。
+///     「NumLock 关闭时 `KeypadPrior` 语义 = PageUp」这类降级由消费方按
 ///     `modifiers & ModifierKey::NumLock` 自行决定，宿主只负责「平台原始键 → 语义键码 + 修饰态」
 ///     的一一映射。宿主侧读不到该位时按「关」处理，不会静默假报「开」。
 ///   * 小键盘回车（`KP_Enter`）按既有决定并入 `KeyCode::Enter`，不单列。
 ///   * **跨后端产出的键码集不完全一致，这是平台事实而非疏漏**：
-///     - `KP_0-9` 与运算键（`KP_Add` / `KP_Subtract` / `KP_Multiply` / `KP_Divide` /
-///       `KP_Decimal` / `KP_Separator`）三后端齐备；
-///     - `KP_Insert` / `KP_Delete` / `KP_Begin` / `KP_End` / `KP_Home` / `KP_Prior` /
-///       `KP_Next` **只有 X11 / Wayland 后端产出**（X11 的 KP_* keysym 与主键各占独立码点，
+///     - `Keypad0-9` 与运算键（`KeypadAdd` / `KeypadSubtract` / `KeypadMultiply` / `KeypadDivide` /
+///       `KeypadDecimal` / `KeypadSeparator`）三后端齐备；
+///     - `KeypadInsert` / `KeypadDelete` / `KeypadBegin` / `KeypadEnd` / `KeypadHome` / `KeypadPrior` /
+///       `KeypadNext` **只有 X11 / Wayland 后端产出**（X11 的 KP_* keysym 与主键各占独立码点，
 ///       天然可分）。Win32 在导航区把两边**共用同一组虚拟键码**，实测六个键里只有 `Home`
 ///       真的可分（主键盘扫描码 `0x47` / 小键盘 `E0 4E`），其余五个键两边的
 ///       (VK, scan, extended) 完全相同或仅 extended 位不同，无法可靠判别；GLFW 的键码表
 ///       本身就没有 `GLFW_KEY_KP_INSERT` / `_HOME` 之类的常量。**故消费方在 Win32 与 GLFW
 ///       上不能假定这几项一定命中**，需要时应按平台兜底。
-///   * **主键盘 `Insert`（`Insert = 123`）与 `KP_Insert` 并存是刻意的**，两档不可互换：
+///   * **主键盘 `Insert`（`Insert = 123`）与 `KeypadInsert` 并存是刻意的**，两档不可互换：
 ///     X11 / Wayland 能区分来处（两个 keysym 各占独立码点）就区分；Win32 / GLFW 区分不了就
 ///     **恒给主档 `Insert`**——Win32 两区共用 `VK_INSERT`（判据见 `win32_modifiers.h` 的
 ///     `is_numpad_nav_scan` 对照表），GLFW 键码表没有 `GLFW_KEY_KP_INSERT` 常量。
@@ -83,16 +85,16 @@ enum class KeyCode : int {  // NOLINT(*-enum-size, readability-enum-initial-valu
     Z,  ///< 字母键 Z（物理键位，大小写共用同一键码）。
 
     // 数字 0-9
-    D0,  ///< 主键盘数字行 0（数字小键盘的对应键建模为 `KP_0`，见枚举末尾的 KP_* 段）。
-    D1,  ///< 主键盘数字行 1（数字小键盘的对应键建模为 `KP_1`）。
-    D2,  ///< 主键盘数字行 2（数字小键盘的对应键建模为 `KP_2`）。
-    D3,  ///< 主键盘数字行 3（数字小键盘的对应键建模为 `KP_3`）。
-    D4,  ///< 主键盘数字行 4（数字小键盘的对应键建模为 `KP_4`）。
-    D5,  ///< 主键盘数字行 5（数字小键盘的对应键建模为 `KP_5`）。
-    D6,  ///< 主键盘数字行 6（数字小键盘的对应键建模为 `KP_6`）。
-    D7,  ///< 主键盘数字行 7（数字小键盘的对应键建模为 `KP_7`）。
-    D8,  ///< 主键盘数字行 8（数字小键盘的对应键建模为 `KP_8`）。
-    D9,  ///< 主键盘数字行 9（数字小键盘的对应键建模为 `KP_9`）。
+    D0,  ///< 主键盘数字行 0（数字小键盘的对应键建模为 `Keypad0`，见枚举末尾的 KP_* 段）。
+    D1,  ///< 主键盘数字行 1（数字小键盘的对应键建模为 `Keypad1`）。
+    D2,  ///< 主键盘数字行 2（数字小键盘的对应键建模为 `Keypad2`）。
+    D3,  ///< 主键盘数字行 3（数字小键盘的对应键建模为 `Keypad3`）。
+    D4,  ///< 主键盘数字行 4（数字小键盘的对应键建模为 `Keypad4`）。
+    D5,  ///< 主键盘数字行 5（数字小键盘的对应键建模为 `Keypad5`）。
+    D6,  ///< 主键盘数字行 6（数字小键盘的对应键建模为 `Keypad6`）。
+    D7,  ///< 主键盘数字行 7（数字小键盘的对应键建模为 `Keypad7`）。
+    D8,  ///< 主键盘数字行 8（数字小键盘的对应键建模为 `Keypad8`）。
+    D9,  ///< 主键盘数字行 9（数字小键盘的对应键建模为 `Keypad9`）。
 
     // 功能键
     Escape,  ///< Esc 取消/退出键。
@@ -151,49 +153,67 @@ enum class KeyCode : int {  // NOLINT(*-enum-size, readability-enum-initial-valu
     //
     // 追加在枚举末尾并**写死显式数值**：消费方普遍持有「键码 → 平台原生值」的逐值对齐映射表，
     // 若把新项插进字母 / 数字行之间，那些表会**静默错位**（不报错、只是全盘对不上）。
-    // `KP_Insert = 100` 起顺序固定，新增只许往后接。
+    // `KeypadInsert = 100` 起顺序固定，新增只许往后接。
     //
-    // **框架不做二次翻译**：`KP_Prior`（小键盘 PageUp）在本枚举里恒为 `KP_Prior`，不会因 NumLock
+    // **框架不做二次翻译**：`KeypadPrior`（小键盘 PageUp）在本枚举里恒为 `KeypadPrior`，不会因 NumLock
     // 关闭就降级成 `PageUp`——那层语义归消费方按 `modifiers & ModifierKey::NumLock` 自行决定。
     // 宿主的职责只到这里：「平台原始键 → 语义键码 + 修饰态」的一一映射。
     //
     // 首项写死 100 的理由见枚举声明上方：它是「本段只能追加、不得插在中间」这条纪律的
     // 机器可读锚点。取值 100 与既有段（0..94）留出明确间隔，间隔本身不承载语义、
     // 只承载「这段是后加的」这一事实。
-    KP_Insert = 100,  ///< 小键盘 Insert（导航区；语义等价 Insert，非主键盘 `Delete`）。
-    KP_Delete,  ///< 小键盘 Delete（导航区）。
-    KP_Begin,  ///< 小键盘 5 无 NumLock 时的 Home 键位（仅部分布局存在此物理位）。
-    KP_End,  ///< 小键盘 End 键位。
-    KP_Home,  ///< 小键盘 Home 键位。
-    KP_Prior,  ///< 小键盘 PageUp 键位（NumLock 关闭时消费方通常当光标上移用）。
-    KP_Next,  ///< 小键盘 PageDown 键位（NumLock 关闭时消费方通常当光标下移用）。
-    KP_Add,  ///< 小键盘加号键（NumLock 关闭时部分布局给导航语义）。
-    KP_Subtract,  ///< 小键盘减号键。
-    KP_Multiply,  ///< 小键盘乘号键。
-    KP_Divide,  ///< 小键盘除号键（部分布局兼作此键）。
-    KP_Decimal,  ///< 小键盘小数点键（NumLock 关闭时部分布局给 Delete 语义）。
-    KP_Separator,  ///< 小键盘分隔符键（部分布局的次级分隔位）。
-    KP_0,  ///< 小键盘数字 0（NumLock 关闭时消费方通常映射为 `KP_Insert` 语义）。
-    KP_1,  ///< 小键盘数字 1（NumLock 关闭时消费方通常映射为 `KP_End`）。
-    KP_2,  ///< 小键盘数字 2（NumLock 关闭时消费方通常映射为 `KP_Down`）。
-    KP_3,  ///< 小键盘数字 3（NumLock 关闭时消费方通常映射为 `KP_Next`）。
-    KP_4,  ///< 小键盘数字 4（NumLock 关闭时消费方通常映射为 `KP_Left`）。
-    KP_5,  ///< 小键盘数字 5（NumLock 关闭时消费方通常映射为 `KP_Begin`）。
-    KP_6,  ///< 小键盘数字 6（NumLock 关闭时消费方通常映射为 `KP_Right`）。
-    KP_7,  ///< 小键盘数字 7（NumLock 关闭时消费方通常映射为 `KP_Home`）。
-    KP_8,  ///< 小键盘数字 8（NumLock 关闭时消费方通常映射为 `KP_Up`）。
-    KP_9,  ///< 小键盘数字 9（NumLock 关闭时消费方通常映射为 `KP_Prior`）。
+    KeypadInsert = 100,  ///< 小键盘 Insert（导航区；语义等价 Insert，非主键盘 `Delete`）。
+    KeypadDelete,  ///< 小键盘 Delete（导航区）。
+    KeypadBegin,  ///< 小键盘 5 无 NumLock 时的 Home 键位（仅部分布局存在此物理位）。
+    KeypadEnd,  ///< 小键盘 End 键位。
+    KeypadHome,  ///< 小键盘 Home 键位。
+    KeypadPrior,  ///< 小键盘 PageUp 键位（NumLock 关闭时消费方通常当光标上移用）。
+    KeypadNext,  ///< 小键盘 PageDown 键位（NumLock 关闭时消费方通常当光标下移用）。
+    KeypadAdd,  ///< 小键盘加号键（NumLock 关闭时部分布局给导航语义）。
+    KeypadSubtract,  ///< 小键盘减号键。
+    KeypadMultiply,  ///< 小键盘乘号键。
+    KeypadDivide,  ///< 小键盘除号键（部分布局兼作此键）。
+    KeypadDecimal,  ///< 小键盘小数点键（NumLock 关闭时部分布局给 Delete 语义）。
+    KeypadSeparator,  ///< 小键盘分隔符键（部分布局的次级分隔位）。
+    Keypad0,  ///< 小键盘数字 0（NumLock 关闭时消费方通常映射为 `KeypadInsert` 语义）。
+    Keypad1,  ///< 小键盘数字 1（NumLock 关闭时消费方通常映射为 `KeypadEnd`）。
+    Keypad2,  ///< 小键盘数字 2（NumLock 关闭时消费方通常映射为 `KP_Down`）。
+    Keypad3,  ///< 小键盘数字 3（NumLock 关闭时消费方通常映射为 `KeypadNext`）。
+    Keypad4,  ///< 小键盘数字 4（NumLock 关闭时消费方通常映射为 `KP_Left`）。
+    Keypad5,  ///< 小键盘数字 5（NumLock 关闭时消费方通常映射为 `KeypadBegin`）。
+    Keypad6,  ///< 小键盘数字 6（NumLock 关闭时消费方通常映射为 `KP_Right`）。
+    Keypad7,  ///< 小键盘数字 7（NumLock 关闭时消费方通常映射为 `KeypadHome`）。
+    Keypad8,  ///< 小键盘数字 8（NumLock 关闭时消费方通常映射为 `KP_Up`）。
+    Keypad9,  ///< 小键盘数字 9（NumLock 关闭时消费方通常映射为 `KeypadPrior`）。
 
     // ---- 主键盘 Insert（后补段）----
     //
     // 语义上属于「编辑 / 导航」段（`Home` / `End` / `PageUp` 那一组），却**不**插回该段：
     // 既有段（0..94）靠隐式连号，往中间插一项会让它之后的全部取值整体位移，而消费方普遍
     // 持有「键码 → 平台原生值」的逐值对齐映射表——位移不报错、只会全盘静默错位。故本键取
-    // `KP_9`（122）之后的下一个显式初值位，与 `KP_Insert = 100` 同一条「只许往后接」的纪律。
+    // `Keypad9`（122）之后的下一个显式初值位，与 `KeypadInsert = 100` 同一条「只许往后接」的纪律。
     //
-    // 它与 `KP_Insert` 的关系（两档并存、Win32 / GLFW 恒给本档）见文件头的口径注释。
+    // 它与 `KeypadInsert` 的关系（两档并存、Win32 / GLFW 恒给本档）见文件头的口径注释。
     Insert = 123,  ///< 主键盘 Insert（导航区；NumLock 关闭时小键盘 0 也发同一个平台键）。
 };
+AURORA_ENUM_STRINGIFY(KeyCode, KeyCode::Unknown, KeyCode::A, KeyCode::B, KeyCode::C, KeyCode::D, KeyCode::E, KeyCode::F,
+                      KeyCode::G, KeyCode::H, KeyCode::I, KeyCode::J, KeyCode::K, KeyCode::L, KeyCode::M, KeyCode::N,
+                      KeyCode::O, KeyCode::P, KeyCode::Q, KeyCode::R, KeyCode::S, KeyCode::T, KeyCode::U, KeyCode::V,
+                      KeyCode::W, KeyCode::X, KeyCode::Y, KeyCode::Z, KeyCode::D0, KeyCode::D1, KeyCode::D2,
+                      KeyCode::D3, KeyCode::D4, KeyCode::D5, KeyCode::D6, KeyCode::D7, KeyCode::D8, KeyCode::D9,
+                      KeyCode::Escape, KeyCode::Enter, KeyCode::Tab, KeyCode::Backspace, KeyCode::Delete,
+                      KeyCode::Space, KeyCode::ArrowLeft, KeyCode::ArrowRight, KeyCode::ArrowUp, KeyCode::ArrowDown,
+                      KeyCode::Shift, KeyCode::Control, KeyCode::Alt, KeyCode::Meta, KeyCode::Home, KeyCode::End,
+                      KeyCode::PageUp, KeyCode::PageDown, KeyCode::Minus, KeyCode::Equal, KeyCode::LeftBracket,
+                      KeyCode::RightBracket, KeyCode::Backslash, KeyCode::Semicolon, KeyCode::Quote, KeyCode::Comma,
+                      KeyCode::Period, KeyCode::Slash, KeyCode::Backquote, KeyCode::F1, KeyCode::F2, KeyCode::F3,
+                      KeyCode::F4, KeyCode::F5, KeyCode::F6, KeyCode::F7, KeyCode::F8, KeyCode::F9, KeyCode::F10,
+                      KeyCode::F11, KeyCode::F12, KeyCode::KeypadInsert, KeyCode::KeypadDelete, KeyCode::KeypadBegin,
+                      KeyCode::KeypadEnd, KeyCode::KeypadHome, KeyCode::KeypadPrior, KeyCode::KeypadNext,
+                      KeyCode::KeypadAdd, KeyCode::KeypadSubtract, KeyCode::KeypadMultiply, KeyCode::KeypadDivide,
+                      KeyCode::KeypadDecimal, KeyCode::KeypadSeparator, KeyCode::Keypad0, KeyCode::Keypad1,
+                      KeyCode::Keypad2, KeyCode::Keypad3, KeyCode::Keypad4, KeyCode::Keypad5, KeyCode::Keypad6,
+                      KeyCode::Keypad7, KeyCode::Keypad8, KeyCode::Keypad9, KeyCode::Insert);
 
 namespace detail {
 
@@ -363,51 +383,51 @@ namespace detail {
             return "F12";
         case KeyCode::Insert:
             return "Insert";
-        case KeyCode::KP_Insert:
+        case KeyCode::KeypadInsert:
             return "KP_Insert";
-        case KeyCode::KP_Delete:
+        case KeyCode::KeypadDelete:
             return "KP_Delete";
-        case KeyCode::KP_Begin:
+        case KeyCode::KeypadBegin:
             return "KP_Begin";
-        case KeyCode::KP_End:
+        case KeyCode::KeypadEnd:
             return "KP_End";
-        case KeyCode::KP_Home:
+        case KeyCode::KeypadHome:
             return "KP_Home";
-        case KeyCode::KP_Prior:
+        case KeyCode::KeypadPrior:
             return "KP_Prior";
-        case KeyCode::KP_Next:
+        case KeyCode::KeypadNext:
             return "KP_Next";
-        case KeyCode::KP_Add:
+        case KeyCode::KeypadAdd:
             return "KP_Add";
-        case KeyCode::KP_Subtract:
+        case KeyCode::KeypadSubtract:
             return "KP_Subtract";
-        case KeyCode::KP_Multiply:
+        case KeyCode::KeypadMultiply:
             return "KP_Multiply";
-        case KeyCode::KP_Divide:
+        case KeyCode::KeypadDivide:
             return "KP_Divide";
-        case KeyCode::KP_Decimal:
+        case KeyCode::KeypadDecimal:
             return "KP_Decimal";
-        case KeyCode::KP_Separator:
+        case KeyCode::KeypadSeparator:
             return "KP_Separator";
-        case KeyCode::KP_0:
+        case KeyCode::Keypad0:
             return "KP_0";
-        case KeyCode::KP_1:
+        case KeyCode::Keypad1:
             return "KP_1";
-        case KeyCode::KP_2:
+        case KeyCode::Keypad2:
             return "KP_2";
-        case KeyCode::KP_3:
+        case KeyCode::Keypad3:
             return "KP_3";
-        case KeyCode::KP_4:
+        case KeyCode::Keypad4:
             return "KP_4";
-        case KeyCode::KP_5:
+        case KeyCode::Keypad5:
             return "KP_5";
-        case KeyCode::KP_6:
+        case KeyCode::Keypad6:
             return "KP_6";
-        case KeyCode::KP_7:
+        case KeyCode::Keypad7:
             return "KP_7";
-        case KeyCode::KP_8:
+        case KeyCode::Keypad8:
             return "KP_8";
-        case KeyCode::KP_9:
+        case KeyCode::Keypad9:
             return "KP_9";
     }
     return "Unknown";

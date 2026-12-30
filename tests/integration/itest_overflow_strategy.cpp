@@ -1,6 +1,6 @@
 /// 测试类型: integration
 /// 目标单元: include/aurora/core/enums.h + include/aurora/widget/widget.h（overflow 属性）
-/// 测试说明: OverflowStrategy 枚举 JSON 序列化与未知值回退、Widget overflow 链式属性、
+/// 测试说明: OverflowStrategy 枚举成员名编解码契约（to_string/from_string/PropCodec）、Widget overflow 链式属性、
 /// serialize_props/deserialize_props 往返、四种策略下溢出内容布局+绘制完整走通
 /// （裁剪栈平衡，显式 Modifier 尺寸语义生效）
 
@@ -24,25 +24,39 @@
 namespace aurora::test_cases::itest_overflow_strategy {
 using aurora::testing::require_field;
 
-AURORA_TEST_CASE(overflow_strategy_json_roundtrip_and_fallback) {
-    // to_json：每个枚举值输出同名标准字符串。
-    AURORA_TEST_CHECK_EQ(overflow_strategy_to_json(OverflowStrategy::Visible).as_or<std::string>(""),
+AURORA_TEST_CASE(overflow_strategy_json_roundtrip_and_strict) {
+    const PropDescriptor desc{};
+    // to_json：每个枚举值输出同名标准成员名。
+    AURORA_TEST_CHECK_EQ(PropCodec<OverflowStrategy>::to_json(OverflowStrategy::Visible).as_or<std::string>(""),
                          std::string{"Visible"});
-    AURORA_TEST_CHECK_EQ(overflow_strategy_to_json(OverflowStrategy::Hidden).as_or<std::string>(""),
+    AURORA_TEST_CHECK_EQ(PropCodec<OverflowStrategy>::to_json(OverflowStrategy::Hidden).as_or<std::string>(""),
                          std::string{"Hidden"});
-    AURORA_TEST_CHECK_EQ(overflow_strategy_to_json(OverflowStrategy::Clip).as_or<std::string>(""), std::string{"Clip"});
-    AURORA_TEST_CHECK_EQ(overflow_strategy_to_json(OverflowStrategy::Scroll).as_or<std::string>(""),
+    AURORA_TEST_CHECK_EQ(PropCodec<OverflowStrategy>::to_json(OverflowStrategy::Clip).as_or<std::string>(""),
+                         std::string{"Clip"});
+    AURORA_TEST_CHECK_EQ(PropCodec<OverflowStrategy>::to_json(OverflowStrategy::Scroll).as_or<std::string>(""),
                          std::string{"Scroll"});
 
-    // from_json：标准字符串还原。
-    AURORA_TEST_CHECK_TRUE(json_to_overflow_strategy(Json("Visible")) == OverflowStrategy::Visible);
-    AURORA_TEST_CHECK_TRUE(json_to_overflow_strategy(Json("Hidden")) == OverflowStrategy::Hidden);
-    AURORA_TEST_CHECK_TRUE(json_to_overflow_strategy(Json("Clip")) == OverflowStrategy::Clip);
-    AURORA_TEST_CHECK_TRUE(json_to_overflow_strategy(Json("Scroll")) == OverflowStrategy::Scroll);
+    // validate：标准成员名还原。
+    AURORA_TEST_CHECK_TRUE(
+        PropCodec<OverflowStrategy>::validate(Json("Visible"), desc).value_or(OverflowStrategy::Clip) ==
+        OverflowStrategy::Visible);
+    AURORA_TEST_CHECK_TRUE(
+        PropCodec<OverflowStrategy>::validate(Json("Hidden"), desc).value_or(OverflowStrategy::Visible) ==
+        OverflowStrategy::Hidden);
+    AURORA_TEST_CHECK_TRUE(
+        PropCodec<OverflowStrategy>::validate(Json("Clip"), desc).value_or(OverflowStrategy::Visible) ==
+        OverflowStrategy::Clip);
+    AURORA_TEST_CHECK_TRUE(
+        PropCodec<OverflowStrategy>::validate(Json("Scroll"), desc).value_or(OverflowStrategy::Visible) ==
+        OverflowStrategy::Scroll);
 
-    // 未知值 / 非字符串回退 Visible。
-    AURORA_TEST_CHECK_TRUE(json_to_overflow_strategy(Json("unknown")) == OverflowStrategy::Visible);
-    AURORA_TEST_CHECK_TRUE(json_to_overflow_strategy(Json(42)) == OverflowStrategy::Visible);
+    // 未知值 / 非成员名 / 非字符串一律失败（不再宽容回落 Visible）。
+    AURORA_TEST_CHECK_FALSE(PropCodec<OverflowStrategy>::validate(Json("unknown"), desc).ok());
+    AURORA_TEST_CHECK_FALSE(PropCodec<OverflowStrategy>::validate(Json("visible"), desc).ok());
+    AURORA_TEST_CHECK_FALSE(PropCodec<OverflowStrategy>::validate(Json(42), desc).ok());
+    AURORA_TEST_CHECK_EQ(
+        PropCodec<OverflowStrategy>::validate(Json("unknown"), desc).value_or(OverflowStrategy::Visible),
+        OverflowStrategy::Visible);
 }
 
 AURORA_TEST_CASE(widget_overflow_strategy_chainable) {

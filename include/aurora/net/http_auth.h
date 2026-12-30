@@ -59,6 +59,7 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/headers.h"
 #include "aurora/core/result.h"
 #include "aurora/net/http.h"
@@ -224,3 +225,8 @@ class BearerAuthenticator final : public Authenticator {
 [[nodiscard]] auto basic_credentials(std::string_view user, std::string_view password) -> std::string;
 
 }  // namespace aurora::net::http
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::http::AuthScheme, net::http::AuthScheme::Basic, net::http::AuthScheme::Bearer,
+                      net::http::AuthScheme::Unsupported);
+}  // namespace aurora

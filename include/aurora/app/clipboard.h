@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/image.h"
 #include "aurora/core/result.h"
 #include "aurora/state/subscription.h"
@@ -34,6 +35,8 @@ enum class ClipboardEventKind : std::uint8_t {
     ContentChanged = 1U << 0U,  ///< 系统剪贴板内容发生变化。
     OwnershipLost = 1U << 1U,  ///< 本进程的剪贴板所有权被其它进程夺走。
 };
+AURORA_ENUM_STRINGIFY_FLAGS(ClipboardEventKind, ClipboardEventKind::None, ClipboardEventKind::ContentChanged,
+                            ClipboardEventKind::OwnershipLost);
 
 /// @brief 合并两类通知位。
 /// @param lhs 左操作数

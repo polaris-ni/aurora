@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 
 namespace aurora {
@@ -16,6 +17,8 @@ enum class ScrollSnapAlignment : std::uint8_t {
     Center,  ///< 条目中心贴视口中心
     End,  ///< 条目后沿贴视口后沿（offset = (k+1)·extent − viewport）
 };
+AURORA_ENUM_STRINGIFY(ScrollSnapAlignment, ScrollSnapAlignment::Start, ScrollSnapAlignment::Center,
+                      ScrollSnapAlignment::End);
 
 /// @brief 滚动吸附配置（snap/paging）：收位目标吸附到 `extent` 的整数倍条目。
 ///

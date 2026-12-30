@@ -15,6 +15,7 @@
 #include "aurora/render/rhi/rhi_backend.h"
 #include "aurora/theming/theme.h"
 #include "aurora/theming/theme_scope.h"
+#include "aurora/widget/serialization.h"
 #include "aurora/widget/text.h"
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
@@ -63,8 +64,9 @@ AURORA_TEST_CASE(default_text_state_and_type_name) {
     AURORA_TEST_CHECK_FALSE(props.contains("line_height"));
     // 默认未显式设色 ⇒ 跟随主题 on_surface，「显式才输出」语义下 color 键不落盘。
     AURORA_TEST_CHECK_FALSE(props.contains("color"));
-    // `overflow` 与基类键撞名：本控件恒以文本溢出策略收口（不跟随基类 OverflowStrategy）。
-    AURORA_TEST_CHECK_EQ(require_field<std::string>(props, "overflow"), std::string{"Clip"});
+    // 文本溢出键已与基类 `overflow` 解耦：未表态时只落基类 OverflowStrategy 成员名，不落 `text_overflow`。
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(props, "overflow"), std::string{"Visible"});
+    AURORA_TEST_CHECK_FALSE(props.contains("text_overflow"));
     // 未表态行读回落点，与旧「恒写默认值」的生效值逐项相同。
     // 字号回落点是派生档（作用域主题的 `type_scale.body_medium`）：无作用域时取进程级明色基线 = 14pt。
     AURORA_TEST_CHECK_NEAR(t.font_size(BuildContext{}), 14.0F, 1e-4F);
@@ -181,7 +183,7 @@ AURORA_TEST_CASE(serialize_deserialize_roundtrip) {
         .bold()
         .set_align(TextAlign::Center)
         .set_max_lines(2)
-        .set_overflow(TextOverflow::Ellipsis)
+        .set_text_overflow(TextOverflow::Ellipsis)
         .set_soft_wrap(false)
         .set_line_height(1.25F)
         .set_decoration(TextDecoration::Underline)
@@ -205,8 +207,9 @@ AURORA_TEST_CASE(serialize_deserialize_roundtrip) {
     AURORA_TEST_CHECK_EQ(require_field<std::string>(out, "content"), "source");
     AURORA_TEST_CHECK_EQ(require_child_at(*require_child(out, "color"), 2)->as_or<int>(-1), 3);
     AURORA_TEST_CHECK_EQ(require_child_at(*require_child(out, "background_color"), 0)->as_or<int>(-1), 9);
-    AURORA_TEST_CHECK_EQ(require_field<std::string>(out, "overflow"), require_field<std::string>(props, "overflow"));
-    // decoration 按位组合序列化为字符串数组（props_io.h text_decoration_to_json），非字符串。
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(out, "text_overflow"),
+                         require_field<std::string>(props, "text_overflow"));
+    // decoration 按位组合按统一枚举契约序列化为成员名数组（PropCodec），非字符串。
     AURORA_TEST_CHECK_TRUE(*require_child(out, "decoration") == *require_child(props, "decoration"));
 }
 
@@ -345,6 +348,52 @@ AURORA_TEST_CASE(text_family_follows_theme_when_unset) {
     Json props = Json::object();
     stated.serialize_props(props);
     AURORA_TEST_CHECK_FALSE(props.contains("font_family"));
+}
+
+AURORA_TEST_CASE(text_and_base_overflow_schema_and_dual_key_roundtrip) {
+    serialization::register_core_widgets();
+    const Json schema = serialization::component_schema("Text");
+    const auto *props = require_child(schema, "props");
+    const auto find_row = [&](std::string_view name) -> const Json * {
+        for (const auto &row : *props) {
+            if (row.as_or<std::string_view>("name", std::string_view{}) == name) {
+                return &row;
+            }
+        }
+        return nullptr;
+    };
+    const auto *to_row = find_row("text_overflow");
+    AURORA_TEST_REQUIRE(to_row != nullptr);
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(*to_row, "type"), "TextOverflow");
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(*to_row, "default"), "Clip");
+    AURORA_TEST_CHECK_FALSE(to_row->contains("default_expr"));
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(*to_row, "enum_cpp"), "TextOverflow");
+    AURORA_TEST_CHECK_TRUE(to_row->contains("enum"));
+
+    const auto *base_row = find_row("overflow");
+    AURORA_TEST_REQUIRE(base_row != nullptr);
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(*base_row, "type"), "OverflowStrategy");
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(*base_row, "default"), "Visible");
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(*base_row, "enum_cpp"), "OverflowStrategy");
+    const auto &enum_vals = *require_child(*base_row, "enum");
+    AURORA_TEST_REQUIRE_EQ(enum_vals.size(), 4U);
+    AURORA_TEST_CHECK_EQ(require_child_at(enum_vals, 0)->as_or<std::string>(std::string{}), "Visible");
+    AURORA_TEST_CHECK_EQ(require_child_at(enum_vals, 1)->as_or<std::string>(std::string{}), "Hidden");
+    AURORA_TEST_CHECK_EQ(require_child_at(enum_vals, 2)->as_or<std::string>(std::string{}), "Clip");
+    AURORA_TEST_CHECK_EQ(require_child_at(enum_vals, 3)->as_or<std::string>(std::string{}), "Scroll");
+
+    // 两个键互相独立：默认 Text 只写基类 overflow；显式表态后两键并存、往返互不覆盖。
+    Text src("x");
+    src.overflow_strategy(OverflowStrategy::Hidden);
+    src.set_text_overflow(TextOverflow::Ellipsis);
+    Json props_json = Json::object();
+    src.serialize_props(props_json);
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(props_json, "overflow"), "Hidden");
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(props_json, "text_overflow"), "Ellipsis");
+    Text dst;
+    dst.deserialize_props(props_json);
+    AURORA_TEST_CHECK(dst.overflow_strategy() == OverflowStrategy::Hidden);
+    AURORA_TEST_CHECK(dst.text_overflow() == TextOverflow::Ellipsis);
 }
 
 }  // namespace aurora::test_cases::utest_text

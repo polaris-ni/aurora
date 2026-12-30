@@ -164,7 +164,7 @@ AURORA_TEST_CASE(serialize_deserialize_roundtrip) {
     dst.deserialize_props(props);
     Json out = Json::object();
     dst.serialize_props(out);
-    AURORA_TEST_CHECK_EQ(require_field<std::string>(out, "orientation"), "vertical");
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(out, "orientation"), "Vertical");
     AURORA_TEST_CHECK_NEAR(require_field<float>(out, "thickness"), 2.5F, 1e-4F);
     AURORA_TEST_CHECK_EQ(require_child_at(*require_child(out, "color"), 1)->as<int>().value(), 20);
     AURORA_TEST_CHECK_EQ(require_child_at(*require_child(out, "color"), 3)->as<int>().value(), 40);
@@ -409,23 +409,28 @@ AURORA_TEST_CASE(divider_invalid_json_degrades_to_row_fallback_without_stating) 
 
     AURORA_TEST_CHECK(Diagnostics::count() >= 3);  // 三次降级逐一上报（不是静默吞掉）
 
-    // ④ 枚举名走的是另一条通路（本批如实登记的口径边界）：`PropCodec<Orientation>` 未登记 `validate`，
-    //     未知名字按 `json_to_orientation` 的既定行为退默认档**且照常写入表态位**，不产生降级上报。
-    //     「非法值一律不写入」只约束已登记判据的类型（数值越界 / 形态不符），枚举名不在其列。
+    // ④ 枚举属性走 PropCodec 严格校验：未知名字 / 旧小写线名一律拒写（不表态）并经 Diagnostics 上报。
     const std::size_t reported = Diagnostics::count();
     d.clear(DividerProps::orientation_row());
     Json unknown_enum = Json::object();
     unknown_enum.set("orientation", Json{"diagonal"});
     d.deserialize_props(unknown_enum);
-    AURORA_TEST_CHECK_TRUE(d.present(DividerProps::orientation_row()));  // 宽容通路照样表态
-    AURORA_TEST_CHECK(d.orientation() == Orientation::Horizontal);  // 未知名 ⇒ 该枚举的默认档
-    AURORA_TEST_CHECK(Diagnostics::count() == reported);  // 不报降级（与迁移前的宽容解析逐字一致）
+    AURORA_TEST_CHECK_FALSE(d.present(DividerProps::orientation_row()));  // 非法枚举值不写入
+    AURORA_TEST_CHECK(d.orientation() == Orientation::Horizontal);  // 保持既有值
+    AURORA_TEST_CHECK(Diagnostics::count() == reported + 1);  // 拒写同时上报降级
 
-    // ⑤ 反面对照（防空转）：同一路径灌合法值仍照常写入并表态。
+    const std::size_t after_unknown = Diagnostics::count();
+    Json legacy_case = Json::object();
+    legacy_case.set("orientation", Json{"vertical"});
+    d.deserialize_props(legacy_case);
+    AURORA_TEST_CHECK_FALSE(d.present(DividerProps::orientation_row()));
+    AURORA_TEST_CHECK(Diagnostics::count() == after_unknown + 1);
+
+    // ⑤ 反面对照（防空转）：同一路径灌合法成员名仍照常写入并表态。
     Json good = Json::object();
     good.set("thickness", Json{4.0});
     good.set("indent", Json{2.0});
-    good.set("orientation", Json{"vertical"});
+    good.set("orientation", Json{"Vertical"});
     d.deserialize_props(good);
     AURORA_TEST_CHECK_TRUE(d.present(DividerProps::thickness_row()));
     AURORA_TEST_CHECK_NEAR(d.thickness(light), 4.0F, 1e-4F);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 
 namespace aurora {
 
@@ -12,6 +13,8 @@ enum class TitleBarButtonLayout : std::uint8_t {
     Windows,  ///< WinUI/Windows 11：整高宽矩形自右上角无缝向左排（无外边距、无间距）；顺序同 Adwaita。
     Mac,  ///< macOS「红绿灯」：圆形按钮左缘外收 8dp 垂直居中，左→右 close→min→max（macOS 惯例顺序）。
 };
+AURORA_ENUM_STRINGIFY(TitleBarButtonLayout, TitleBarButtonLayout::Adwaita, TitleBarButtonLayout::Windows,
+                      TitleBarButtonLayout::Mac);
 
 /// @brief CSD 标题栏预设（四套视觉语言 × 明暗两档 = 八套）。
 ///
@@ -36,6 +39,9 @@ enum class CsdPreset : std::uint8_t {
     BreezeLight,  ///< KDE Plasma 6 / Breeze 亮色标题栏（bg=`#EFF0F1`、fg=`#232629`；悬停走强调色，无红色关闭档）
     BreezeDark,  ///< KDE Plasma 6 / Breeze 暗色标题栏（bg=`#202326`、fg=`#FCFCFC`；度量与按钮语言同亮色档）
 };
+AURORA_ENUM_STRINGIFY(CsdPreset, CsdPreset::AdwaitaLight, CsdPreset::AdwaitaDark, CsdPreset::WindowsLight,
+                      CsdPreset::WindowsDark, CsdPreset::MacLight, CsdPreset::MacDark, CsdPreset::BreezeLight,
+                      CsdPreset::BreezeDark);
 
 /// @brief 标题栏度量覆写值（纯数据聚合；**缺省即沿用各视觉语言的推导规则**，故默认零改动）。
 ///

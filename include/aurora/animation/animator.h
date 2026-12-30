@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "aurora/animation/timeline.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/state/state.h"
 
 namespace aurora {
@@ -19,12 +20,15 @@ enum class AnimationStatus : std::uint8_t {
     Reverse,  ///< 反向播放中
     Completed,  ///< 在终点（进度 1）
 };
+AURORA_ENUM_STRINGIFY(AnimationStatus, AnimationStatus::Dismissed, AnimationStatus::Forward, AnimationStatus::Reverse,
+                      AnimationStatus::Completed);
 
 /// @brief 播放模式：端点到达后是停住还是续播（specification/05-event-navigation.md §6.1）。
 enum class PlaybackMode : std::uint8_t {
     Once,  ///< 到端点即钳制并置对应终态（缺省，既有语义）
     Repeat,  ///< 到端点按 `AnimationController::repeat` 的次数与方向规则续播
 };
+AURORA_ENUM_STRINGIFY(PlaybackMode, PlaybackMode::Once, PlaybackMode::Repeat);
 
 /// @brief 时间驱动：在 duration 内把线性进度 0→1（或反向）推进（specification/05-event-navigation.md §6.1）。
 ///

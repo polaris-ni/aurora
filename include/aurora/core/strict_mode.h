@@ -5,6 +5,7 @@
 #include <functional>
 #include <string_view>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/log.h"
 
 namespace aurora {
@@ -18,6 +19,7 @@ namespace aurora {
 /// 把线程级开关设为 On；`Application` 也提供 `set_strict_mode()` / `strict_mode()`。
 /// 旧的全局 `aurora::set_strict_mode()` 仍保留，供无 App 上下文的场景（如单元测试）。
 enum class StrictMode : std::uint8_t { Off = 0, On = 1 };
+AURORA_ENUM_STRINGIFY(StrictMode, StrictMode::Off, StrictMode::On);
 
 namespace detail {
 /// @brief 线程局部（thread_local）当前严格模式取值；各线程独立读写、无数据竞争（detail 内部实现）。

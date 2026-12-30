@@ -72,15 +72,19 @@ class Diagnostics {
     static void warn(const Error &error);
 
     /// @brief 便捷：降级渲染（桥接 Logger::Error，非法输入被替换为安全默认值）。
-    /// 严格模式下（`strict_mode() == On`）升级为硬失败（debug 下 AURORA_ASSERT 触发）。
+    /// 严格模式下（`strict_mode() == On`）升级为硬失败（经 `on_strict_failure`，默认 `std::terminate`，
+    /// Release 构建同样阻断，不依赖 `AURORA_ASSERT`）。
     /// @param message 人类可读描述。
     /// @param context 具名上下文：位置与冻结 slug（slug 用于严格模式判定与解释查询）。
     static void degraded(std::string_view message, DiagnosticContext context = {});
 
     /// @brief 便捷：降级渲染（结构化错误重载，保留完整载荷与表驱动元数据）。
-    /// 严格模式下（`strict_mode() == On`）升级为硬失败。
+    /// 严格模式下（`strict_mode() == On`）升级为硬失败（经 `on_strict_failure`，默认 `std::terminate`，
+    /// Release 构建同样阻断，不依赖 `AURORA_ASSERT`）。
     /// @param error 待上报的结构化错误。
-    static void degraded(const Error &error);
+    /// @param context 具名上下文：非空 `where` 覆写位置；非空 `code` 命中 slug 表时改写 `code_enum`/`severity`，
+    /// 未命中时记作 slug 覆写。
+    static void degraded(const Error &error, DiagnosticContext context = {});
 
     /// @brief 取出并清空累计诊断（测试 / 工具用）。
     /// @return 本次累计的诊断列表（内存收集器随即清空）。
@@ -109,6 +113,11 @@ class Diagnostics {
   private:
     static auto instance() -> Diagnostics &;
     static auto report_string(std::string_view message, DiagnosticContext context, bool is_degraded) -> void;
+    /// @brief 把具名上下文应用到错误对象（位置覆写与冻结 slug 映射），供字符串路径与结构化路径共用。
+    /// @param error 待写入上下文覆写的错误对象。
+    /// @param context 具名上下文：非空 `where` 写入位置覆写；非空 `code` 命中 slug 表时改写
+    ///        `code_enum`/`severity`/`has_code_`，未命中时写入 slug 覆写。
+    static void apply_context(Error &error, DiagnosticContext context);
     static void record(Diagnostic &&diagnostic, bool is_degraded);
 
     std::vector<Diagnostic> log_;  ///< 累计（take 时清空）

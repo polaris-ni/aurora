@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora_assert.h"
 
 namespace aurora {
@@ -149,6 +150,7 @@ enum class LengthKind : std::uint8_t {
     Fixed,  ///< 精准固定尺寸（min == max）
     Fraction,  ///< 占父级比例（min == max == parent * value）
 };
+AURORA_ENUM_STRINGIFY(LengthKind, LengthKind::WrapContent, LengthKind::Expand, LengthKind::Fixed, LengthKind::Fraction);
 
 /// @brief 尺寸意图值：AI 直接写在 width/height 属性上。
 /// @note Thread: thread-safe

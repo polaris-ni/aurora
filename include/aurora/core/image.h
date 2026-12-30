@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora {
@@ -147,4 +148,9 @@ struct Image {
     mutable bool content_hash_value_valid = false;  ///< 摘要缓存有效性；改写 pixels 后由 invalidate 置 false。
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(SvgShape::Kind, SvgShape::Kind::Rect, SvgShape::Kind::Ellipse, SvgShape::Kind::Line,
+                      SvgShape::Kind::Polygon);
 }  // namespace aurora

@@ -4,6 +4,8 @@
 /// @file
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief East Asian Width 中 Ambiguous 类所采用的宽度口径。
@@ -17,6 +19,7 @@ enum class AmbiguousWidthMode : std::uint8_t {
     Narrow,  ///< Ambiguous 类占 1 格（UTF-8 本机与 SSH 场景的通行口径）
     Wide,  ///< Ambiguous 类占 2 格（GB18030/GBK 串口一类场景所需）
 };
+AURORA_ENUM_STRINGIFY(AmbiguousWidthMode, AmbiguousWidthMode::Narrow, AmbiguousWidthMode::Wide);
 
 /// @brief 判定 Unicode 码点在等宽网格里占几格。
 ///

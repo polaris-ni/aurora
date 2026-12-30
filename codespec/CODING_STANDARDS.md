@@ -697,7 +697,16 @@ button.alignment(au::Alignment::Cenetr);   // 编译错误：拼写错误立刻�
 - **子节点合法性采用运行时校验**（容器统一接受任意 `Node`，无编译期白名单）：`au::validate(root)` 把空子节点 / 深度超限 / 未知类型报告为结构化 `Error`；公开 API 不接受裸指针作子节点参数，`Node` 化是唯一入口。
 - **约束：** 模板深度 ≤ 3 层，避免模板元编程导致的编译爆炸与不可读错误。
 
-**验收标准：** 典型误用（错枚举值、裸整数当尺寸、忘写单位）全部在编译期失败并给出可读修复建议。
+**枚举字符串契约（同属强类型要求，`SPEC.API.STRONG-TYPES.001`）：**
+
+- 公开 `enum class` 的成员名满足大驼峰 `^[A-Z][A-Za-z0-9]*$`（禁下划线）；小键盘键位使用 `Keypad0` / `KeypadInsert` 等标识符，`key_name()` 的快捷键线名仍为 `"KP_0"` / `"KP_Insert"`，成员名与领域线名分离。
+- 公开 `enum class` 必须在定义处经 `AURORA_ENUM_STRINGIFY(TYPE, TYPE::Member, ...)` 或 flags 枚举的 `AURORA_ENUM_STRINGIFY_FLAGS` 登记 `EnumTraits<>(TYPE, ...)`；子命名空间与嵌套类枚举在 `namespace aurora` 内用完整相对限定类型（如 `net::http::Method`、`SvgShape::Kind`）登记，声明序与实参逐项一致。私有 / `detail` 豁免枚举零特化，新增公开枚举必须同步 `tools/check/check_enum_traits_sync.py`。
+- `aurora::to_string(E)` 对普通枚举返回 `std::string_view`（编译期 `constexpr`、`noexcept`），flags 返回 `std::string`（`" | "` 分隔、零值 `"None"`）；`aurora::from_string<E>(std::string_view) -> Result<E>` 只接受精确成员名（普通枚举区分大小写、拒数字串与旧线名；flags 按 ` | ` 解析并幂等去重、拒混合 `None | X`）。失败返回 `ErrorCode::GeneralInvalidEnumValue`，携带指向静态存储期候选串的 `static_hint_`（`AURORA_ENUM_STRINGIFY` 生成 `enum_hint_view<E>()`），构造过程不分配 `Detail` 或堆字符串。
+- `Error::hint()` 优先级为 `Detail::hint` → `static_hint_` → 表内默认 `hint`；移动后源对象的 `static_hint_` 清空，`hint()` 返回空视图。`std::string_view` 静态提示必须指向字符串字面量或 `inline constexpr` 静态存储，不得传临时串。
+- 禁止为公开枚举另写非模板 `to_string(E)` 重载或 `xxx_to_json` / `json_to_xxx` 枚举转换函数；枚举属性写入只经 `PropCodec<E>::validate`（失败 `Diagnostics::degraded(error, {.where = key})` 拒写，不静默回落），不新增宽容 `from_json` 通道。
+- `from_string` / `to_string` 归属 `aurora` 命名空间，调用方按需写 `using aurora::to_string;` 或完全限定；不要用 `au::` 硬编码类型限定参与契约生成。
+
+**验收标准：** 典型误用（错枚举值、裸整数当尺寸、忘写单位）全部在编译期失败并给出可读修复建议；枚举字符串化与解析由 `check_enum_traits_sync`、`utest_enum_traits` 与 `itest_known_enums` 持续验证。
 
 ### 11.5 SPEC.API.SENSIBLE-DEFAULTS.001 合理默认值（声明处可见）
 

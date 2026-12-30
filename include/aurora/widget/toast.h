@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/font.h"
 #include "aurora/i18n/locale.h"
 #include "aurora/i18n/localized_string.h"
@@ -16,6 +17,7 @@
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：通知条取主题反色面与配对前景
 #include "aurora/widget/descriptor.h"
+#include "aurora/widget/props.h"
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -25,6 +27,8 @@ enum class ToastPosition : std::uint8_t {
     Bottom,  ///< 底部居中（默认）
     Top,  ///< 顶部居中
 };
+AURORA_ENUM_STRINGIFY(ToastPosition, ToastPosition::Bottom, ToastPosition::Top);
+AURORA_PROP_ENUM_CODEC(ToastPosition);
 
 /// @brief Toast/SnackBar 通知宿主：包裹基础内容并在其上叠加自动消失的通知。
 ///
@@ -69,7 +73,9 @@ class ToastHost : public SingleChild {
                      .type = "ToastPosition",
                      .default_value = "Bottom",
                      .required = false,
-                     .note = "Notification display position"},
+                     .note = "Notification display position",
+                     .enum_values = aurora::detail::enum_name_strings<ToastPosition>(),
+                     .enum_cpp = std::string{EnumTraits<ToastPosition>::cpp_qualifier()}},
                 },
             .events = {},
             .children_policy = "single",
@@ -137,11 +143,18 @@ class ToastHost : public SingleChild {
         return *this;
     }
 
-    /// @brief 序列化：通用属性 + position（"bottom"/"top"）。
+    /// @brief 序列化：通用属性 + position（成员名 `Bottom`/`Top`）。
     /// @param props 目标 JSON 对象。
     auto serialize_props(Json &props) const -> void override {
         Widget::serialize_props(props);  // 先由基类写入通用属性（width/height/show 等）
-        props.set("position", position_ == ToastPosition::Bottom ? "bottom" : "top");
+        props.set("position", Json{std::string{aurora::to_string(position_)}});
+    }
+
+    /// @brief 反序列化：通用属性 + position（仅接受 `Bottom`/`Top` 成员名，非法输入拒写并诊断）。
+    /// @param props 源 JSON 对象。
+    auto deserialize_props(const Json &props) -> void override {
+        SingleChild::deserialize_props(props);
+        detail::read_enum_prop<ToastPosition>(props, "position", [this](ToastPosition v) { position_ = v; });
     }
 
   protected:
