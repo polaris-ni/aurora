@@ -1,0 +1,30 @@
+#!/bin/sh
+# Pre-push guard: verify generated codespec index artifacts are fresh.
+# Catches commits that bypassed the pre-commit hook with --no-verify.
+
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+if [ ! -f tools/gen/gen_codespec_index.py ]; then
+  exit 0
+fi
+
+if command -v python >/dev/null 2>&1; then
+  PY="python"
+elif command -v python3 >/dev/null 2>&1; then
+  PY="python3"
+elif command -v py >/dev/null 2>&1; then
+  PY="py -3"
+else
+  echo "[pre-push] python not found; skip codespec index check" >&2
+  exit 0
+fi
+
+if ! $PY tools/gen/gen_codespec_index.py --check >/dev/null 2>&1; then
+  echo "[pre-push] codespec index is stale; run: python tools/gen/gen_codespec_index.py --write && git add codespec/INDEX.json llms.txt" >&2
+  exit 1
+fi
+
+exit 0

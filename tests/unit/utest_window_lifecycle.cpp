@@ -1,8 +1,8 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/app/application.h, include/aurora/window/window.h
-/// 测试说明: 窗口角色与退出策略（specification/06-app-platform.md §2.4）——三种 ExitPolicy 的收敛行为、
-/// quit() 的强制退出、主窗口切换与访问器跟随、Transient 从属窗口随 owner 连带关闭、关闭回调触发。
-/// 全部以 Headless 多实例驱动（无 OS 窗口），不依赖任何真实后端。
+/// 测试说明: 窗口角色与退出策略（specification/06-app-platform/02-application-scene-2.md §2.4）——三种 ExitPolicy
+/// 的收敛行为、 quit() 的强制退出、主窗口切换与访问器跟随、Transient 从属窗口随 owner 连带关闭、关闭回调触发。 全部以
+/// Headless 多实例驱动（无 OS 窗口），不依赖任何真实后端。
 
 #include <memory>
 #include <string>

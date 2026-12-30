@@ -2,7 +2,7 @@
 //
 // 本文件**不引入任何平台 socket 头**：IPv4 / IPv6 的解析与规范化全部手写，目的是让同一输入
 // 在 Win32 / POSIX / Emscripten 上得到同一结果与同一条诊断（跨平台一致行为判据见
-// codespec/specification/06-app-platform.md §12.2）。交给 inet_pton 就等于把「哪些畸形串被
+// codespec/specification/06-app-platform/12-requirements.md §12.2）。交给 inet_pton 就等于把「哪些畸形串被
 // 谁容忍」交给 libc 实现细节，那是三套行为的起点。
 //
 // 缓冲区一律 `std::array` + `.at()`：地址解析要在不定长位置反复落字节，越界即写坏栈，

@@ -1,6 +1,6 @@
 #pragma once
 
-// 真实后端 DEBUG 能力门面（specification/06-app-platform.md §11）。
+// 真实后端 DEBUG 能力门面（specification/06-app-platform/11-debug-facade.md §11）。
 //
 // 设计要点：
 // - 本头**始终声明** `aurora::debug` 门面函数（capture / surface_state / 输出目录 API），

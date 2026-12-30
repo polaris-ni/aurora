@@ -69,7 +69,7 @@ constexpr auto operator|=(ClipboardEventKind &lhs, ClipboardEventKind rhs) noexc
     return static_cast<std::uint8_t>(flags & kind) != 0U;
 }
 
-/// @brief 剪贴板抽象（specification/06-app-platform.md §8.2）。
+/// @brief 剪贴板抽象（specification/06-app-platform/08-platform-shell-2.md §8.2）。
 ///
 /// - 文本：`set_text`/`get_text`，各平台实现：
 /// - Windows：`SetClipboardData(CF_UNICODETEXT)` / `GetClipboardData(CF_UNICODETEXT)`

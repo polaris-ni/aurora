@@ -25,7 +25,7 @@
 //  4. **延迟与丢样**：环水位 + `ScriptProcessorNode` 块长（2048 帧）决定端到端延迟
 //     约 60–150 ms（WASAPI event-driven 约 20 ms）；欠载即补零并计数（`underruns()`
 //     可观测）。`AudioWorklet` + `SharedArrayBuffer` 才是桌面对位的正解，但它要求
-//     `-pthread` 构建与跨源隔离，见 specification/06-app-platform.md §12.1 线程模型。
+//     `-pthread` 构建与跨源隔离，见 specification/06-app-platform/12-requirements.md §12.1 线程模型。
 //
 // 采集（麦克风）：`getUserMedia` 是**异步权限流**，与本契约的同步 `start() -> bool` 不同形，
 // 折中口径见 `WebAudioCaptureBackend` 类注——`start()` 发起授权并建环即返回 true（宿主无

@@ -19,7 +19,7 @@
 namespace aurora {
 
 /// @brief 窗口宿主：一个「完整可运行单元」 = `Window`（可空） + `Scene` + `FocusManager` + 派发器
-/// + per-window 帧统计（specification/06-app-platform.md §2.4）。
+/// + per-window 帧统计（specification/06-app-platform/02-application-scene-2.md §2.4）。
 ///
 /// 职责边界（与 `Application` 的分工）：
 /// - `WindowHost` **拥有**一个窗口的全部运行期状态：UI 树、焦点序、指针/触控捕获表、帧统计。

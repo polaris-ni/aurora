@@ -380,7 +380,7 @@ GlfwSurface::Impl::Impl(const Config &cfg) {
         return;
     }
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);  // 启用 VSync（帧循环调度，见 specification/06-app-platform.md §3.1）
+    glfwSwapInterval(1);  // 启用 VSync（帧循环调度，见 specification/06-app-platform/03-window-frameloop.md §3.1）
 
     if (want_gpu) {
         // 装载 GL 3.3 core 函数表（经 glfwGetProcAddress）并初始化 GPU 栅格后端；

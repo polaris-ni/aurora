@@ -9,7 +9,7 @@
 
 namespace aurora {
 
-/// @brief OS 级全局热键的注册句柄（specification/06-app-platform.md §9.1）。
+/// @brief OS 级全局热键的注册句柄（specification/06-app-platform/09-preferences-storage.md §9.1）。
 ///
 /// 值语义句柄：只持一个 ID，不持有资源——热键的生命周期由 `OsHotkeyRegistry` 掌管，
 /// 句柄失效（对应热键被 `remove` / 注册表销毁）后仅表现为「ID 查不到」，不会悬垂。

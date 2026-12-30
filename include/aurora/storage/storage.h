@@ -155,7 +155,7 @@ class Storage {
     /// @return Task<vector<string>>：顺序不保证。
     [[nodiscard]] auto async_list() const -> aurora::Task<std::vector<std::string>>;
 
-    /// @brief 跨记录事务（后端契约，见 specification/06-app-platform.md §9.2）。
+    /// @brief 跨记录事务（后端契约，见 specification/06-app-platform/09-preferences-storage.md §9.2）。
     /// 事务体内抑制逐操作通知，提交后统一发 Batch。
     /// @param body 事务体：以门面为参数执行一串操作，返回首个错误或成功。
     /// @return body 的结果（后端支持时失败即回滚）。

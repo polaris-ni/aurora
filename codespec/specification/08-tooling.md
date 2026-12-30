@@ -1,8 +1,8 @@
 # 序列化、检查器与工具链（serialization / inspector / tooling / log）
 
-> 覆盖 `widget/serialization.h`、`widget/codegen.h`、`widget/yaml.h`、`widget/inspect.h`、`inspector/`、`core/log.h`、`core/json.h`（JSON 值容器，契约见 [`01-core.md`](01-core.md) §9）、`debug/`、仓库私有 `tests/support/test_helpers.h` 与 `tools/`。
+> 覆盖 `widget/serialization.h`、`widget/codegen.h`、`widget/yaml.h`、`widget/inspect.h`、`inspector/`、`core/log.h`、`core/json.h`（JSON 值容器，契约见 [`01-core.md`](01-core.md#9-json-值容器corejsonh) §9）、`debug/`、仓库私有 `tests/support/test_helpers.h` 与 `tools/`。
 > 本文件是 UI 树线格式、差分补丁、代码生成、运行时检查、MCP / CLI / LSP 工具链、日志通道与**运行时性能测量口径**的**唯一权威**；`manual-test/17-perf.md` 只保留人工执行记录，`tools/check/perf_gates.json` 只保留阈值，两者都不是口径来源。
-> `WidgetDescriptor` / `PropDescriptor` 结构见 [`04-widget.md`](04-widget.md) §2.1；`Result` 与 `Error` 见 [`01-core.md`](01-core.md) §3。
+> `WidgetDescriptor` / `PropDescriptor` 结构见 [`04-widget.md`](04-widget.md#21-类型标识与自描述) §2.1；`Result` 与 `Error` 见 [`01-core.md`](01-core.md#3-错误与结果) §3。
 
 ---
 
@@ -10,7 +10,7 @@
 
 | 关注点 | 头文件 / 目标 |
 |:---|:---|
-| JSON 值容器 | `core/json.h`（自有 JSON 值与编解码器，契约见 [`01-core.md`](01-core.md) §9） |
+| JSON 值容器 | `core/json.h`（自有 JSON 值与编解码器，契约见 [`01-core.md`](01-core.md#9-json-值容器corejsonh) §9） |
 | 序列化与补丁 | `widget/serialization.h` |
 | 代码生成 | `widget/codegen.h` |
 | YAML 输出 | `widget/yaml.h` |
@@ -36,7 +36,7 @@
 
 **值类型**：UI 树的 JSON 值由自研容器 `au::json::Value`（`core/json.h`）承载；`Json` 是它的别名，
 定义于 `widget/props_io.h` 与 `widget/yaml.h` 两处安装头。容器自身的类型系统、读写契约与错误码见
-[`01-core.md`](01-core.md) §9。
+[`01-core.md`](01-core.md#9-json-值容器corejsonh) §9。
 
 | 第三方单头用法 | 收敛后写法 |
 |:---|:---|
@@ -317,7 +317,7 @@ Column#root { bounds:[0,0,640,480]; visible:true; listeners:[on_click] }
 
 ## 5 InspectorServer（远程 HTTP）
 
-`InspectorServer`（`inspector/inspector_server.h`）是 localhost-only HTTP 服务器，暴露 REST 端点供外部 Inspector 工具远程访问运行时 widget 树。跨平台传输经同步阻塞工具面 `aurora::net::blocking`（建立，§4 归位为「仅供非 UI 线程的工具与测试宿主」，契约见 [`specification/06-app-platform.md`](06-app-platform.md) §8.8 与 §8.8.16；socket 运行时由库侧随句柄钉住，服务器自身不再持有任何「会话」对象；Windows 的 `ws2_32` / POSIX 的 `pthread` 分别由 `aurora` 与 `aurora_inspector_server` 目标传导），CMake 开关 `AURORA_BUILD_INSPECTOR_SERVER`（默认 OFF）。
+`InspectorServer`（`inspector/inspector_server.h`）是 localhost-only HTTP 服务器，暴露 REST 端点供外部 Inspector 工具远程访问运行时 widget 树。跨平台传输经同步阻塞工具面 `aurora::net::blocking`（建立，§4 归位为「仅供非 UI 线程的工具与测试宿主」，契约见 [`088-net-core.md`](06-app-platform/088-net-core.md#88-socket-操作层auroranet) §8.8 与 §8.8.16；socket 运行时由库侧随句柄钉住，服务器自身不再持有任何「会话」对象；Windows 的 `ws2_32` / POSIX 的 `pthread` 分别由 `aurora` 与 `aurora_inspector_server` 目标传导），CMake 开关 `AURORA_BUILD_INSPECTOR_SERVER`（默认 OFF）。
 
 ```cpp
 InspectorServer server{ []() -> au::Node { return build_ui(); } };
@@ -353,7 +353,7 @@ server.stop();        // 停止并 join 工作线程
 | POST | `/api/input/{click\|scroll\|drag\|text\|pointer}` | 交互模拟：以 `path` 命中的控件为派发根与坐标原点合成事件，经 `EventDispatcher` 走真实命中测试 + 冒泡派发。请求体须为对象且 `path` 为字符串（空串=树根）；`scroll`/`drag` 另取数值 `dx`/`dy`（缺省 0；drag 为目标中心起算的拖拽位移），`text` 另取字符串 `text`，`pointer` 另取字符串 `phase`（`press`\|`move`\|`release`，必填）与可选数值 `x`/`y`（控件本地 dp，缺省为该控件中心）——单步派发一个指针动作，供调用方自行合成跨子区域的连续拖拽。前四种为**目标式**（指针取控件中心），`pointer` 为**坐标式**。经主线程 marshal 执行，成功返回 `{status:"ok", action, widget_path}`；路径不存在 404、目标存在但不可派发 400、字段类型不符 400、方法非 POST 405 |
 | GET | `/api/find` | 按 key/type/text 定位控件：`?key=<Node::set_id 标识>&type=<type_name>&text=<文本>`，至少给一个参数（否则 400），多参数 AND。返回 `{matches:[{path, type, id}], count}`——`path` 为索引路径（根为空串），与 `/api/widget/{path}`、`/api/input/*` 同口径，可直接喂给寻址端点；`text` 比对文本类属性启发式（`content\|text\|label\|value\|hint\|placeholder`，与 `TestController::find_by_text` 同源）。遍历走 `child_nodes()` 原存储 const 引用（不构造 `Node` 副本，活树安全）；虚拟化容器（不覆写 `child_nodes()`）的子树不可见（与 `find_node_by_path` 同限：宁可少报、不可错报）。零命中回 200 + 空 `matches`（非错误，由调用方裁决）；方法非 GET 回 405。query 值一律先按 RFC 3986 百分号解码再比对（`%20` → 空格、UTF-8 字节序列 → 中文标签，`+` 保持字面量），故含空格/非 ASCII 的 `label` 可直接经 URL 编码定位；畸形百分号（`%zz`、尾部孤立 `%`）按字面量保留，不升级成错误响应 |
 | GET | `/api/network` | 进程级网络活动快照（`InspectorJson` 面呈现、最新在前）。查询参数：`limit`（0 = 全部，非负整数）、`host`（精确、ASCII 大小写不敏感、空串 400）、`status`（整数 0..65535）；**先过滤再取 `limit`**，`limit` 不影响 `dropped` / `truncated`。非法参数 400；返回 `{available, count, dropped, truncated, entries}`；Release 回 `{available:false, reason:"AURORA_ENABLE_DEBUG not enabled"}`（200） |
-| GET | `/api/network/request?id=<X-Request-Id>` | 同一逻辑请求的多跳展开：返回 `{available, request_id, entry, timelines}`——`entry` 为最新一条活动条目（含 path / host / status / 失败归因），`timelines` 按 `exchange_id` 升序、逐跳带 `StageMark`。缺 `id` 或空串 400；未知 id 404 且**不回显调用方 id**；Release 同上 unavailable。契约与阶段语义见 [`06-app-platform.md`](06-app-platform.md) §8.8.37、§8.8.39 |
+| GET | `/api/network/request?id=<X-Request-Id>` | 同一逻辑请求的多跳展开：返回 `{available, request_id, entry, timelines}`——`entry` 为最新一条活动条目（含 path / host / status / 失败归因），`timelines` 按 `exchange_id` 升序、逐跳带 `StageMark`。缺 `id` 或空串 400；未知 id 404 且**不回显调用方 id**；Release 同上 unavailable。契约与阶段语义见 [`088-net-observe-2.md`](06-app-platform/088-net-observe-2.md#8837-请求时间线与活动条目httpstage--stagemark--httprequesttimeline) §8.8.37、§8.8.39 |
 
 > `/api/input/*` 中 `click`/`scroll`/`drag`/`text` 为「目标式」语义：落点取目标控件中心，故目标须已布局（未布局时尺寸为零、中心退化为自身原点）。`pointer` 是唯一的「坐标式」通道：落点由请求体 `x`/`y` 给定（控件本地 dp），一次只派发一个指针动作，逐步调用即可合成跨子区域的连续拖拽——派发器在 Press 时缓存命中链为 `pointer_capture_`，故后续 `move` 仍会投给被按住的控件，与真实指针一致。失败（路径不存在 / 不可派发 / 参数不符）一律在派发前返回，**不改变任何控件状态**。滚动只派发事件，偏移量不在响应里（控件虽各自序列化 `offset` / `scroll_offset`，但响应体不回传），需要读回偏移请读控件属性或写 C++ 测试。
 
@@ -377,7 +377,7 @@ server.stop();        // 停止并 join 工作线程
 
 `InspectorServer` 内部以 `std::mutex` 保护 widget 树访问，`root_getter` 回调在 HTTP 工作线程中被调用。使用者应确保 `root_getter` 返回的 `Node` 是线程安全的（如每次返回新树，或在回调内加锁）。
 
-调试门面的完整能力见 [`06-app-platform.md`](06-app-platform.md) §11。
+调试门面的完整能力见 [`11-debug-facade.md`](06-app-platform/11-debug-facade.md#11-调试门面auroradebug) §11。
 
 ### 5.4 MCP 如何连到运行中的应用
 
@@ -388,11 +388,11 @@ server.stop();        // 停止并 join 工作线程
   `GET /api/tree` / `GET /api/widget/{path}` / `PUT /api/widget/{path}/{prop}` / `POST /api/patch` / `POST /api/input/*`。
 - `list_network_activity` / `describe_network_request`，分别映射到 §5.1 表的 `GET /api/network` /
   `GET /api/network/request?id=`；工具把 Inspector 的 JSON 原文交回（条目已按 `InspectorJson` 面脱敏），
-  会话发现同上。时间线与阶段语义见 [`06-app-platform.md`](06-app-platform.md) §8.8.37。
+  会话发现同上。时间线与阶段语义见 [`088-net-observe-2.md`](06-app-platform/088-net-observe-2.md#8837-请求时间线与活动条目httpstage--stagemark--httprequesttimeline) §8.8.37。
 - **会话发现按「方案 ③」（不落进程注册表文件）**：优先级为 ① 工具入参 `session`（`"6280"` 或 `"127.0.0.1:6280"`）
   ② 环境变量 `AURORA_INSPECTOR_PORT` ③ 默认 `6280`（与 `InspectorServer::start()` 默认值一致）。
   主机**恒被 pin 到回环**：客户端不做 DNS，只认 `127.0.0.1` / `localhost` / `::1`，且一律连到 `127.0.0.1`。
-- HTTP 客户端只落在 `tools/servers/inspector_client.h`（**不进 `include/` / `src/`**）：该头不再自带平台适配，只余 HTTP 组帧/解析——socket 传输经同步阻塞工具面 `aurora::net::blocking`（见 [`specification/06-app-platform.md`](06-app-platform.md) §8.8 与 §8.8.16）。
+- HTTP 客户端只落在 `tools/servers/inspector_client.h`（**不进 `include/` / `src/`**）：该头不再自带平台适配，只余 HTTP 组帧/解析——socket 传输经同步阻塞工具面 `aurora::net::blocking`（见 [`088-net-core.md`](06-app-platform/088-net-core.md#88-socket-操作层auroranet) §8.8 与 §8.8.16）。
 - 前提：应用需自己 opt-in 启动 `InspectorServer`（CMake 开关 `AURORA_BUILD_INSPECTOR_SERVER`）；
   未启动时 `live_*` 返回传输层错误（连不上）而非空结果。`demo_common.h` 的 `run_demo` 已内置
   该 opt-in（见 §5.5）。
@@ -530,7 +530,7 @@ aurora_cli --version (-V)                      # 显示版本号
 
 退出码：成功 `0`，校验失败 `1`，用法错误 `2`（含缺子命令、未知子命令、未知选项、取值越界）。所有输出默认 JSON（机器可读）。
 `snapshot` / `render` / `preview` 三层把 `-h` 声明给了 `--height`，故内建 help 在**该层**降级为仅 `--help`
-（短名让位，见 [`09-cli.md`](09-cli.md) §4.6）；根层无冲突，`-h` 仍是帮助。
+（短名让位，见 [`09-cli.md`](09-cli.md#46-提前展示通道earlyview与内建---help----version) §4.6）；根层无冲突，`-h` 仍是帮助。
 
 ### 7.3 LSP（`aurora_lsp`）
 
@@ -578,7 +578,7 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 
 | 目标 | 说明 |
 |:---|:---|
-| `generate_error_codes` | 兼容空目标（实际生成已在 configure 阶段完成，供 `--target generate_error_codes` 与依赖边继续使用）。脚本 `cmake/aurora_gen_error_codes.cmake` 的四个路径参数一律必需，缺省即拒绝执行，以免绕过暂存与版本控制流程直写版控文件；产物先落 `<build>/_gen_error_codes_stage/`，按 `.clang-format` 规范形态输出后经 clang-format（配置以 `file:<仓库根绝对路径>` 钉死，口径见 `BUILD_OPTIONS.md` §4.7）兜底并 `copy_if_different` 回源码树 |
+| `generate_error_codes` | 兼容空目标（实际生成已在 configure 阶段完成，供 `--target generate_error_codes` 与依赖边继续使用）。脚本 `cmake/aurora_gen_error_codes.cmake` 的四个路径参数一律必需，缺省即拒绝执行，以免绕过暂存与版本控制流程直写版控文件；产物先落 `<build>/_gen_error_codes_stage/`，按 `.clang-format` 规范形态输出后经 clang-format（配置以 `file:<仓库根绝对路径>` 钉死，口径见 [`BUILD_OPTIONS.md` §4.7](../BUILD_OPTIONS.md#47-aurora_enable_clang_format)）兜底并 `copy_if_different` 回源码树 |
 | `aurora_api_json` | 运行 `gen_api_tools` 直写 `aurora_api.json`（保留 configure 阶段并入的 `error_codes` / `debug` 段，单跑即得完整文件） |
 | `gen_debug_api_json` | 兼容空目标（实际生成已在 configure 阶段由 `cmake/aurora_gen_debug_api.cmake` 完成） |
 | `perf_gates` | 本机时间类门槛**趋势对照**（`tools/check/check_perf_gates.ps1`，仅 Windows，不进 CI）。判定口径：计入项**取不到读数即失败**（显示 `FAIL(no data)`、退出码 1），只作信息项的 G-9~G-11 未给 PROFILING 构建时记 `n/a` 且不计入；`bench_scroll` 的读数按 CSV **表头列名**定位（历史上写死下标取到的是 p95，门槛被放松一个百分位）。空表一律不判通过。独立进程三次取最小值只作趋势对照，**不是统计判定来源**；统计判定由本节的夜间同机交错对照承担 |
@@ -589,11 +589,11 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 
 阈值与读数是两类数据：`tools/check/perf_gates.json` 仍是 G-1 至 G-14 的唯一阈值登记册，本机 `tools/check/check_perf_gates.ps1` 与 `tests/unit/utest_scroll.cpp` 两个读取方及三次取最小值口径都不变；`tools/check/perf_baselines.json` 才是入库的跨提交趋势读数，按测试环境、构建口径、后端与场景分桶，只允许由显式写入动作更新。`tools/check/bench_compare.py` 是零依赖统计判定载体：同一份代码两臂同码对照标定噪声预算，每臂有效重复不少于九次，交错顺序由显式种子决定，相对变化同时超过噪声预算与最小可检出变化后经双样本秩检验与多重比较校正给出「通过 / 回归 / 噪声不足 / 数据缺失」四种结论；小样本无并列值走精确秩分布、否则走带并列与连续性校正的正态近似，因为正态近似在九对九完全分离时给出的 p 值经数百指标同族校正后不再显著，判定会恒为通过；入库基线只作趋势，同次双构建交错对照才作回归判定，任一侧缺失即判数据缺失，不回退静态阈值。九次重复的分辨率有限：同族校正后只有近乎完全分离的差异才会被判红，因此回归告警不等于「没有退化」。
 
-`tools/check/bench_nightly.py` 驱动 `.github/workflows/nightly-bench.yml` 的独立夜间作业：同一运行器内构建父提交与当前提交两套产物，先跑同码标定再跑交错对照，机器可读报告与作业摘要上传为产物；跳过或不可信读数单独列为覆盖缺口，不混入有效读数。该作业不进持续集成测试注册、不进 `tools/check/declared_gates.txt` 现役声明清单，时间类超阈值只产生告警，不改变拉取请求状态与既有作业通过失败语义；计数类确定性判据仍由既有单元测试硬红守护。量化需求见 `SPEC.PERF.RUNTIME.FRAME-BUDGET.001`，运行配方见 `GUIDELINE.md` §14，下游恒开帧监控门面见 `include/aurora/perf/frame_monitor.h`。
+`tools/check/bench_nightly.py` 驱动 `.github/workflows/nightly-bench.yml` 的独立夜间作业：同一运行器内构建父提交与当前提交两套产物，先跑同码标定再跑交错对照，机器可读报告与作业摘要上传为产物；跳过或不可信读数单独列为覆盖缺口，不混入有效读数。该作业不进持续集成测试注册、不进 `tools/check/declared_gates.txt` 现役声明清单，时间类超阈值只产生告警，不改变拉取请求状态与既有作业通过失败语义；计数类确定性判据仍由既有单元测试硬红守护。量化需求见 `SPEC.PERF.RUNTIME.FRAME-BUDGET.001`，运行配方见 [`GUIDELINE.md` §14](../GUIDELINE.md#14-渲染性能测量确定性基准)，下游恒开帧监控门面见 `include/aurora/perf/frame_monitor.h`。
 
 #### 7.4.1 空闲 / 叠加层刷新实测基线与复现
 
-空闲期分两种场景，必须分别度量：**无叠加层**（事件驱动深睡）与**叠加层可见**（每 500 ms 一帧）。所有 CPU 占比均为**占单核百分比**（进程 CPU 时间 ÷ 墙钟时间 × 100），非整机百分比；采样窗口跳过启动与首帧构图，只取稳态区间。两类场景的设计语义（停帧陈旧口径、脏决策三态、HUD 刷新周期）见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §10.1 / §10.2 / §10.4。
+空闲期分两种场景，必须分别度量：**无叠加层**（事件驱动深睡）与**叠加层可见**（每 500 ms 一帧）。所有 CPU 占比均为**占单核百分比**（进程 CPU 时间 ÷ 墙钟时间 × 100），非整机百分比；采样窗口跳过启动与首帧构图，只取稳态区间。两类场景的设计语义（停帧陈旧口径、脏决策三态、HUD 刷新周期）见 [`ARCHITECTURE.md`](../ARCHITECTURE.md#101-framestats) §10.1 / §10.2 / §10.4。
 
 载具与配置：
 
@@ -655,7 +655,7 @@ stdio JSON-RPC 2.0 语言服务，对 `au::<Type>(au::<Type>Props().set_<key>(..
 | 产物 | 内容 | 消费方 |
 |:---|:---|:---|
 | 薄生成头（`.hpp`） | 每 key 一枚 `constexpr MessageId` 常量（`<ns>::id::AURORA_<点分拍平大写>`，值按 bin 内序）+ 一枚**具名形参** `inline` 构造函数（`<ns>::<首段>::<末段>(args…)`，形参名与类型取自 `@key.placeholders` 元数据，顺序按字母序） | 业务源码 `#include` 后写 `<ns>::<segment>::<fn>(args…)`，实参类型或个数误用在编译期即拦下 |
-| `AUM1` 二进制词表（`.bin`） | 全语言合一的紧凑词表（布局见 [`07-environment-modifier.md`](07-environment-modifier.md) §6.3） | 应用侧读成内存字节后 `MessageCatalog::load_binary`；**文件 IO 不在库内**，wasm 同样成立 |
+| `AUM1` 二进制词表（`.bin`） | 全语言合一的紧凑词表（布局见 [`07-environment-modifier.md`](07-environment-modifier.md#63-构建期词表管线与-aum1-布局) §6.3） | 应用侧读成内存字节后 `MessageCatalog::load_binary`；**文件 IO 不在库内**，wasm 同样成立 |
 
 **CLI 契约**：
 
@@ -727,7 +727,7 @@ gen_i18n --import-xliff <in.xlf> <out.json>
 
 各探针的验收范围、逐项期望与退出码语义写在对应源文件头注释内（`tools/verify/*.cpp|.mm`）；真机验收须在**对应平台**手工执行。
 
-**静态分析可见性**：这些探针（含 `inspector/inspector_server.cpp`）此前只被 CI 的构建作业编译、不进任何静态分析口径。lint 门禁扩面后，`AURORA_BUILD_VERIFY_TOOLS=ON` 进了主 Linux 遍的 configure，平台专属探针（`tools/verify/{win32_*,wasapi_audio}_live_probe.cpp` 等）另由 `lint-windows` 与 `macos-lint` 作业（矩阵两遍）在各自平台的编译库里覆盖：Windows 与 macOS 均按平台 token 定向选集只扫平台相关 TU、每周定时跑全量兜底（macOS 两遍 `DEBUG=OFF` / `ON`）——覆盖面与边界见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4.5。
+**静态分析可见性**：这些探针（含 `inspector/inspector_server.cpp`）此前只被 CI 的构建作业编译、不进任何静态分析口径。lint 门禁扩面后，`AURORA_BUILD_VERIFY_TOOLS=ON` 进了主 Linux 遍的 configure，平台专属探针（`tools/verify/{win32_*,wasapi_audio}_live_probe.cpp` 等）另由 `lint-windows` 与 `macos-lint` 作业（矩阵两遍）在各自平台的编译库里覆盖：Windows 与 macOS 均按平台 token 定向选集只扫平台相关 TU、每周定时跑全量兜底（macOS 两遍 `DEBUG=OFF` / `ON`）——覆盖面与边界见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md#45-aurora_enable_clang_tidy) §4.5。
 
 **探针与 E2E 驱动内核（§8.2）的分工**：探针手写的「建窗 / 帧推进 / 像素读回」与内核能力**行为重叠**时，建窗升级为经内核 `e2e::open`（统一 RAII 与失败翻译），探针只保留平台专属判据、断言与退出码；手写段本身即判据本体的保持原样。已升级：`win32_wgpu` / `x11_wgpu`（建窗经 `e2e::open(Backend::Wgpu)`，`WindowSpec` 显式 `Normal` 可见性保持探针窗口可见；WgpuRhi 离屏直驱段是探针核心目的——验证 wgpu 光栅化路径本身，且其读回基底是 RHI 离屏 FBO 而非内核的 `Surface::data()`，保留手写）、`glfw_gpu_features`（建窗经 `open(Backend::Glfw, gpu=true)`；`max_fps=0` 不再显式设置——该字段只作用于 `Application::run` 帧预算，不影响直驱 `present_root` 循环）、`win32_cursor`（Win32/D3D11/Wgpu 三路宿主建窗统一经内核，设备不可用判定由 `open` 失败翻译 + 具体类型 `is_available()` 承担）、`macos_ax`（建窗经 `e2e::open(Backend::MacOS)`，`NoActivate` 可见性使探针窗口不夺前台；无窗口会话由 `open` 失败翻译为退出码 2）、`macos_os_input`（建窗经 `e2e::open(Backend::MacOS)`，`Normal` 可见性是本层硬前提——OS 输入不打进隐藏窗口；无窗口会话同样由 `open` 失败翻译为退出码 2）。保持原样（逐项裁定）：`wayland_wgpu`——内核 `WindowSpec` 无法表达「`WaylandOptions` + `RendererPreference::GpuWgpu` 直达」宿主路由组合；`glfw_cursor`——窗口是裸 `GLFWwindow`，建窗方式与映射镜像同为判据本体（验证 GLFW 环境能力而非 aurora 接线）；`win32_ime`——走正规 `Application` 路径（真实消息泵与焦点序是判据前提），内核 `Session` 无 `Application` 语义；`win32_ua`——建窗带 `RendererPreference::GpuD3D11` 路由，内核无法表达；`wasm_*`——内核 `Backend` 枚举无 Wasm 后端；`wasapi_audio` / `alsa_audio` / `wasm_audio` 为纯音频设备探针、`macos_cursor` 无 aurora 建窗段，天然无重叠；`x11_cursor` / `wayland_cursor` / `x11_ime` / `wayland_ime` / `atspi` 的手写建窗仅为具体类型 `Surface` 的 2–3 行构造（探针自带的不可用判定与降级语义与之等价，平台判据——XFIXES 读回 / 提交事实读回 / IME 状态机 / DBus 协议面——才是本体），经内核建窗后仍须向下转型回具体类型，无行为收益。
 
@@ -765,7 +765,7 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 如实跳过。真 GPU 段每帧报「提交（CPU）」与「端到端（批尾一次排空）」两列：
 后者靠 `WgpuRhi::set_readback_enabled(false)` 关掉逐帧读回、末尾一帧重开并单次 `read_pixels` 排空队列
 （逐帧 `read_pixels` 会让每帧都吃一次平台睡眠量子，Windows 实测把全部场景压成同一地板值，见
-[`specification/03-layout-render.md`](03-layout-render.md) §8.8 运行时契约注意）。基准数为**本机相对量**
+[`specification/03-layout-render.md`](03-layout-render.md#88-gpu-wgpu-栅格后端wgpurhi与-wgpuwin32surface) §8.8 运行时契约注意）。基准数为**本机相对量**
 （不进 CTest，跨机器不可比）。
 
 **无障碍桥签（`RecordingProvider`，`tests/unit/utest_a11y_bridge.cpp`）**：沿 `FakeSink` / `FakeGl`
@@ -780,7 +780,7 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 | 设施 | 说明 |
 |:---|:---|
 | `AURORA_TEST_CASE(<Case>)` | 静态注册用例；全名 `<文件 stem>.<Case>`，套件名由 `__FILE__` 推导、不可自定义 |
-| `AURORA_TEST_CHECK_*` / `AURORA_TEST_REQUIRE_*` | 非致命 / 致命两族断言，谓词清单与语义见 [`CODING_STANDARDS.md`](../CODING_STANDARDS.md) §3.1 |
+| `AURORA_TEST_CHECK_*` / `AURORA_TEST_REQUIRE_*` | 非致命 / 致命两族断言，谓词清单与语义见 [`CODING_STANDARDS.md`](../CODING_STANDARDS.md#31-注册式测试-runner) §3.1 |
 | `AURORA_TEST_F(<Fixture>, <Case>)` | fixture 用例：`SetUp` → 用例体 → `TearDown`（用例抛异常同样清理），每用例重建实例 |
 | `AURORA_TEST_P` + `AURORA_INSTANTIATE_TEST_SUITE_P[_GEN]` | 值参数化：fixture 派生自 `TestWithParam<V>`，体内 `param()` 取值；取值表 `values_of(...)` / `values_in(container)`，`_GEN` 变体带名字生成器 |
 | `AURORA_TYPED_TEST_SUITE` + `AURORA_TYPED_TEST` | 类型参数化：对 `TypeList<...>` 逐类型展开成独立用例 |
@@ -790,7 +790,7 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 | `aurora::testing::ValuePrinter<T>` | 值打印定制点：测试侧显式特化即接管该类型在失败信息里的渲染 |
 | `AURORA_TEST_CHECK_DEATH(stmt, expectation)` | 死亡测试：spawn 子进程重跑同一用例，只有该站点执行语句；`expectation` 为子串或匹配器（校验子进程 stderr），空串=只要求致死 |
 | `aurora::testing::write_report` | 结果报告：`.xml` → JUnit XML，其余 JSON；超时路径同样落盘已完成部分（`tests/framework/reporter.h`） |
-| `aurora_test_runner` | 唯一 `main`（`tests/framework/test_main.cpp`），测试 TU 禁止自定义 `main()`；起手执行 `TestRegistry::finalize()` 统一展开参数化用例，故 `--list` / `--run` 即展开后全集；`--report` / `--shuffle` / `--repeat` / `--timeout`（看门狗，退出码 3）见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §7.1 |
+| `aurora_test_runner` | 唯一 `main`（`tests/framework/test_main.cpp`），测试 TU 禁止自定义 `main()`；起手执行 `TestRegistry::finalize()` 统一展开参数化用例，故 `--list` / `--run` 即展开后全集；`--report` / `--shuffle` / `--repeat` / `--timeout`（看门狗，退出码 3）见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md#71-aurora_test_runner-cli) §7.1 |
 
 ### 8.2 真实后端 E2E 驱动内核（`tools/include/e2e/harness.h`）
 
@@ -804,7 +804,7 @@ mip 链、区域效果 compute vs 片元两路——后者经 `set_compute_effec
 | 分层 | 场景层（`examples/demos/scenes/` 下 header-only 场景头，与 demo 同源）→ 进程内驱动内核（本头）→ 进程外客户端（`InspectorServer` REST，见 §5） |
 | 后端标识 | `e2e::Backend` 枚举器**无条件出现**（不随 `AURORA_BACKEND_*` 裁剪）：未编译的后端请求得到明确的「不可用 + 原因」，而非编译失败。`backend_compiled()` 是纯编译期事实，`open()` 的运行期失败以 `ok()` / `reason()` 如实上报 |
 | 建窗 | `e2e::open(WindowSpec)` 经类型安全的 `create_window(XxxOptions)` 工厂；**不静默降级**——请求的后端未编译或初始化失败即失败。「跳过还是失败」是测试侧策略，落在 `tests/e2e/e2e_expect.h`（`AURORA_E2E_EXPECT` 期望集），内核不裁决 |
-| 窗口可见性 | `WindowSpec::visibility` 默认 `Hidden`（与公共 `WindowOptions::visibility` 的默认 `Normal` 刻意不同）：E2E 默认不把窗口推入用户视野；三档语义与各宿主落地见 [`specification/03-layout-render.md`](03-layout-render.md) §8.3 与 [`specification/06-app-platform.md`](06-app-platform.md) §3.3 |
+| 窗口可见性 | `WindowSpec::visibility` 默认 `Hidden`（与公共 `WindowOptions::visibility` 的默认 `Normal` 刻意不同）：E2E 默认不把窗口推入用户视野；三档语义与各宿主落地见 [`specification/03-layout-render.md`](03-layout-render.md#83-surface) §8.3 与 [`03-window-frameloop.md`](06-app-platform/03-window-frameloop.md#33-事件驱动帧节流) §3.3 |
 | 帧推进 | 帧序复用 `TestController` 已验证的既有序列（泵平台事件 → `Widget::tick` 手势计时 → `Animator::tick` → `Scheduler::tick` → `Window::present_root`）：内核自持 `Animator` / `Scheduler` 并经其 `set_current` 挂为进程内当前实例，使 mount 期注册的动画与定时任务可被逐帧推进。**不新增任何公共单帧 API**（`Application::step_frame()` 保持 `private`） |
 | 收敛与超时 | `pump_until_settled(max_frames)` 以「`Window::is_idle_frame()` 且无运行中动画」收敛；预算内未收敛返回 `RuntimeAsyncTimeout`，消息含已推进帧数、最后脏区状态、idle 帧状态与活跃动画数（可直接作为失败原因）。注意：**自驱动手势滑动**（`Scroll` 收位滑动等，不占 `Animator`，只吃 `scaled_frame_dt` 折算后的步长）不在此判据覆盖内，其收敛协议见下文交互流往返层 |
 | 像素读回 | `capture_frame(const Surface &)` = `Surface::data()` + `Surface::framebuffer_size()` 组合，返回帧缓冲**物理像素**的 RGBA 帧；**未新增 `Surface` 公共读回虚方法**。`data()` 为 `nullptr`（后端未覆写读回，或该后端的读回受 `AURORA_ENABLE_DEBUG` 门控且未生效）时返回 `GeneralNotSupported`，消息沿用 `save_snapshot` 既有的 "framebuffer capture unavailable"；不返回空帧、不伪造内容 |
@@ -861,9 +861,9 @@ sanitizers（asan / asan-graphics / tsan / macos-asan / macos-tsan）、coverage
 | `macos (clang, unified)` 作业 · unified 构建阶段 | `demos-smoke` | 原 core 与 backends 两条 macOS 编译面的 demo 编译统一并入一次 unified 构建阶段 |
 | 其余全部作业 | 不建 | demo 验的是「公开 API 写得出的程序能编能链」，不承担后端覆盖；后端覆盖由 `backends` 矩阵与探针承担 |
 
-smoke 十枚代表：`demo_button` / `demo_text` / `demo_form` / `demo_line_chart` / `demo_animation` / `demo_i18n` / `demo_image_view` / `demo_multi_window` / `demo_command_palette` / `demo_inspector`——控件族（基础控件 / 图表 / 动画）、能力面（i18n 外部词表 / 图像解码 / Inspector）、装配面（多窗口 / 锚定浮层）各有代表。选集判据与改名报错口径见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §2.1。
+smoke 十枚代表：`demo_button` / `demo_text` / `demo_form` / `demo_line_chart` / `demo_animation` / `demo_i18n` / `demo_image_view` / `demo_multi_window` / `demo_command_palette` / `demo_inspector`——控件族（基础控件 / 图表 / 动画）、能力面（i18n 外部词表 / 图像解码 / Inspector）、装配面（多窗口 / 锚定浮层）各有代表。选集判据与改名报错口径见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md#21-demo-构建方式) §2.1。
 
-**线程消毒定点判据**（`tools/check/tsan_gate.sh`，`tsan` 作业）：判定必须同时看 ctest 退出码与 `TSAN_OPTIONS` 的 `log_path` 落盘报告正文，任一非零即红。三条假绿陷阱须同时防住——① data race 是 `WARNING` 级，不令断言失败却令进程退出码非零，只看 `[ RUN ]/[ OK ]` 会误判成测试逻辑挂了；② TSan 默认写 stderr，而 ctest 不回显通过用例的输出，`--output-log` 里命中数恒为零，不用 `log_path` 落盘就是零报告假绿；③ `halt_on_error=1` 也不保证非零退出。另两条纪律：每轮开头先清 `report.*` 残留，否则上轮报告被重复计数；`TSAN_OPTIONS` 绝不可含 `exitcode=0`——那是把红洗成绿的开关，只出现在变异自证里。`ignore_noninstrumented_modules=1` 用于抑制第三方未插桩库（glib / gio / dconf）内部噪声，实测该开关不掩盖本库竞态。项目无对应 CMake 开关，注入参数见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §4。
+**线程消毒定点判据**（`tools/check/tsan_gate.sh`，`tsan` 作业）：判定必须同时看 ctest 退出码与 `TSAN_OPTIONS` 的 `log_path` 落盘报告正文，任一非零即红。三条假绿陷阱须同时防住——① data race 是 `WARNING` 级，不令断言失败却令进程退出码非零，只看 `[ RUN ]/[ OK ]` 会误判成测试逻辑挂了；② TSan 默认写 stderr，而 ctest 不回显通过用例的输出，`--output-log` 里命中数恒为零，不用 `log_path` 落盘就是零报告假绿；③ `halt_on_error=1` 也不保证非零退出。另两条纪律：每轮开头先清 `report.*` 残留，否则上轮报告被重复计数；`TSAN_OPTIONS` 绝不可含 `exitcode=0`——那是把红洗成绿的开关，只出现在变异自证里。`ignore_noninstrumented_modules=1` 用于抑制第三方未插桩库（glib / gio / dconf）内部噪声，实测该开关不掩盖本库竞态。项目无对应 CMake 开关，注入参数见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md#4-aurora_enable_插桩--分析--能力开关) §4。
 
 **覆盖引导模糊测试短跑判据**（`tools/check/fuzz_gate.sh`，独立 `.github/workflows/fuzz.yml`）：五个正式目标覆盖 URI list 往返、JSON 的 DOM 与 SAX 出口、HTTP 响应头与分块装配、WebSocket 解帧、内置 BMP 解码，各跑九十秒、输入长度上限四千零九十六字节；语料只入初始种子，每轮复制进临时目录，避免演化单元写回仓库。判定次序是**先让有效性自证转红**：`fuzz_effectiveness` 故意含一处有符号溢出与一处越界读，必须产生崩溃输入与消毒报告，否则说明 `UBSAN_OPTIONS=halt_on_error=1` 或插桩没接上，其余五个目标的零发现全部无效、作业整体失败。随后每个正式目标同时看退出码、崩溃输入文件、日志中的消毒报告正文与 `Done N runs` 正常收尾行；缺收尾行本身就是红信号（崩溃路径不打印它），通过用例的输出不会自动回显到作业日志，故日志须落盘后逐条 grep。每轮开头先清上轮残留。零发现只对内存错误与未定义行为成立，语义类缺陷（如合法解析出危险路径）不在此覆盖内；BMP 目标在头部校验即拒绝绝大多数输入，边覆盖显著偏低，其零发现置信度须打折。PNG / GIF / WebP 与 JPEG 走第三方解码器，归版本治理而非本仓模糊测试。
 
@@ -1267,8 +1267,8 @@ std::string dump = au::dump_tree_json(root).dump();
 - 不仅人类可用，AI Agent 也能通过 MCP 协议查询组件树、属性、状态快照。
 - 形成「代码 → 运行 → 检查 → 修复」的反馈闭环。
 - UI 树 dump 统一以 `widget/inspect.h` 内的自由函数提供，**不提供 `Widget::dump()` 成员方法**。
-- **网络可观测面同址暴露**：`GET /api/network`（活动快照，按 `limit` / `host` / `status` 过滤，先过滤再截断）与 `GET /api/network/request?id=<X-Request-Id>`（同一逻辑请求的多跳展开）；MCP 侧对应 `list_network_activity` / `describe_network_request`，工具把 Inspector 的 JSON 原文交回、不另开面。契约与阶段语义见 [`06-app-platform.md`](06-app-platform.md) §8.8.36–§8.8.39。Release 构建如实回 `{available:false, reason:"AURORA_ENABLE_DEBUG not enabled"}`，不静默回空表。
-- **导出必过脱敏闸**：`/api/tree`、`/api/debug/tree`、`/api/yaml`、`/api/widget/{path}` 的字符串属性与两枚 network 端点同批量经 `net::present_field` / `present_url`——`Secret` 恒折叠、宿主无权放大，`Sensitive` 默认折叠、按 `(ExportSurface + 键)` 放行，消息体恒不导出；未安装策略时树导出逐字节不变。`/api/to_code`（纯输入变换）、`/api/find` `/api/debug/pick`（只回路径 / 类型 / 边界）、`/api/patch`（只回状态）不在 walk 范围。键词汇、分级与折叠形态见 [`06-app-platform.md`](06-app-platform.md) §8.8.38。
+- **网络可观测面同址暴露**：`GET /api/network`（活动快照，按 `limit` / `host` / `status` 过滤，先过滤再截断）与 `GET /api/network/request?id=<X-Request-Id>`（同一逻辑请求的多跳展开）；MCP 侧对应 `list_network_activity` / `describe_network_request`，工具把 Inspector 的 JSON 原文交回、不另开面。契约与阶段语义见 [`088-net-observe.md`](06-app-platform/088-net-observe.md#8836-网络事件总线与进程级活动存储neteventsink--activityoptions--七枚配置与查询口) §8.8.36–§8.8.39。Release 构建如实回 `{available:false, reason:"AURORA_ENABLE_DEBUG not enabled"}`，不静默回空表。
+- **导出必过脱敏闸**：`/api/tree`、`/api/debug/tree`、`/api/yaml`、`/api/widget/{path}` 的字符串属性与两枚 network 端点同批量经 `net::present_field` / `present_url`——`Secret` 恒折叠、宿主无权放大，`Sensitive` 默认折叠、按 `(ExportSurface + 键)` 放行，消息体恒不导出；未安装策略时树导出逐字节不变。`/api/to_code`（纯输入变换）、`/api/find` `/api/debug/pick`（只回路径 / 类型 / 边界）、`/api/patch`（只回状态）不在 walk 范围。键词汇、分级与折叠形态见 [`088-net-observe-2.md`](06-app-platform/088-net-observe-2.md#8838-凭据分级脱敏与进程级-exportpolicyexportsurface--fieldclass--两段式呈现) §8.8.38。
 
 **验收标准：** 任一运行时 UI 树可经 `dump_tree_json*` 导出且能被 `from_json` 重建；`InspectorPanel` 可浏览与回写属性；网络活动可按 `X-Request-Id` 展开逐跳阶段且四个导出面（`Timeline` / `InspectorJson` / `Log` / `ErrorDetail`）不泄漏凭据原值。
 
@@ -1304,7 +1304,7 @@ std::string dump = au::dump_tree_json(root).dump();
 - 格式为 JSON Schema / OpenAPI 风格接口描述。
 - 不仅包含函数签名，还要包含**类型约束、默认值、组件组合规则**。
 - Schema 从代码**自动生成**（`gen_api_tools`），保证与实现同步。
-- **上面的片段是早期示意，真实产物按 `widgets` 数组（76 型）与一批顶层非条目块组织**，实际消费方须以 `aurora_api.json` 为准。顶层除 `library` / `language` / `include` / `alias` / `widgets` / `enums` / `error_codes` / `debug` / `state_patterns` / `layout_rules` 外另有两枚**一次性常量规则块**：`theme_tokens` 登记五组主题令牌的逐组 `{owner, field, prefix, type, tokens, count}`（69 枚短名，口径见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1），`accessor_rules` 登记「表键词根 → 访问器名与签名」的 15 条规则（读件两形互斥、值写件与换源写件同名重载、已退役名字清单与其适用面），使消费方**不读头文件也能推全公共名**。两枚块与逐键的 `source` 布尔位、provider 条目的 `payload`（`{type, channel}`，`ThemeProvider` / `LocaleProvider` / `MediaQueryProvider` 三枚）同属「代码是唯一天，块只登记规则与集合」这一类；它们登记进 `check_api_schema_sync` 的非条目白名单，一致性由 `check_theme_token_registry`（表 ↔ 字段双向）与 `check_no_theme_display_literals`（源码不得手抄令牌显示串）判定。**两块目前尚无消费端**——MCP / CLI / LSP 仍只读 `widgets` 与 `enums`，接线随后续批。
+- **上面的片段是早期示意，真实产物按 `widgets` 数组（76 型）与一批顶层非条目块组织**，实际消费方须以 `aurora_api.json` 为准。顶层除 `library` / `language` / `include` / `alias` / `widgets` / `enums` / `error_codes` / `debug` / `state_patterns` / `layout_rules` 外另有两枚**一次性常量规则块**：`theme_tokens` 登记五组主题令牌的逐组 `{owner, field, prefix, type, tokens, count}`（69 枚短名，口径见 [`07-environment-modifier.md`](07-environment-modifier.md#51-主题值对象与角色集) §5.1），`accessor_rules` 登记「表键词根 → 访问器名与签名」的 15 条规则（读件两形互斥、值写件与换源写件同名重载、已退役名字清单与其适用面），使消费方**不读头文件也能推全公共名**。两枚块与逐键的 `source` 布尔位、provider 条目的 `payload`（`{type, channel}`，`ThemeProvider` / `LocaleProvider` / `MediaQueryProvider` 三枚）同属「代码是唯一天，块只登记规则与集合」这一类；它们登记进 `check_api_schema_sync` 的非条目白名单，一致性由 `check_theme_token_registry`（表 ↔ 字段双向）与 `check_no_theme_display_literals`（源码不得手抄令牌显示串）判定。**两块目前尚无消费端**——MCP / CLI / LSP 仍只读 `widgets` 与 `enums`，接线随后续批。
 
 **验收标准：** `aurora_api.json` 覆盖全部已注册控件；新增 / 删除 widget 或类型后重跑生成器即可同步，无手工维护项。
 

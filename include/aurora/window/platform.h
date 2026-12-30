@@ -9,7 +9,7 @@
 
 namespace aurora {
 
-/// @brief 平台能力标志（显式查询，跳过 Surface 探测；specification/06-app-platform.md §5）。
+/// @brief 平台能力标志（显式查询，跳过 Surface 探测；specification/06-app-platform/05-platform-query.md §5）。
 struct PlatformCapabilities {
     bool multitouch = false;  ///< 支持多点触控（真实显示 Surface Win32/Glfw 为 true，Headless 为 false）。
     bool high_frequency_pointer = false;  ///< 高频率指针采样（Win32/Glfw 为 true）。
@@ -114,7 +114,7 @@ struct PlatformCapabilities {
     bool run_at_login = false;
 };
 
-/// @brief 平台与运行环境快照（显式查询，跳过 Surface 探测，specification/06-app-platform.md §5）。
+/// @brief 平台与运行环境快照（显式查询，跳过 Surface 探测，specification/06-app-platform/05-platform-query.md §5）。
 /// 平台家族 `PlatformKind` 与设备形态 `DeviceKind` 复用 `MediaQuery` 既有定义，避免重复。
 struct Platform {
     /// @brief 平台家族（Windows/MacOs/Linux/Unknown）；由 `platform()` 按编译期 OS 宏填充。
@@ -251,8 +251,8 @@ struct Platform {
     }
 };
 
-/// @brief 显式查询当前平台与运行环境（编译期 OS + 自动探测 Surface，specification/06-app-platform.md §5）。
-/// 不构造任何 `Window` / `Surface`，保持 widget 不反向依赖 Surface 分层。
+/// @brief 显式查询当前平台与运行环境（编译期 OS + 自动探测 Surface，specification/06-app-platform/05-platform-query.md
+/// §5）。 不构造任何 `Window` / `Surface`，保持 widget 不反向依赖 Surface 分层。
 /// @return Platform 快照：surface 为自动探测结果，kind/device 按编译期 OS 宏推断
 /// （Windows/MacOs/Linux→Desktop，其余→Unknown）。
 [[nodiscard]] inline auto platform() -> Platform {
@@ -274,7 +274,7 @@ struct Platform {
     return p;
 }
 
-/// @brief 显式查询桌面外壳证据（Linux/BSD 的风格解算输入；specification/06-app-platform.md §5）。
+/// @brief 显式查询桌面外壳证据（Linux/BSD 的风格解算输入；specification/06-app-platform/05-platform-query.md §5）。
 ///
 /// 与 `platform()` 的关系：`platform().kind` 表 **OS 家族**（Windows / macOS / Linux / 其余），
 /// 分不出同一台 Linux 机器跑的是 GNOME 还是 KDE，而这两者的观感应当不同——风格轴需要第二枚证据，

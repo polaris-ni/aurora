@@ -13,7 +13,7 @@
 - **部分生成容错**：AI 生成的局部代码片段（单文件 / 单函数）应能独立编译；不要把必须的前置声明 / 类型散落在不可见的上文。`Error` 的 `hint()` 直接给出缺失件。
 - **调试可定位**：`Error::where()` 由 `make_error` / `make_error_raw` 通过 `std::source_location` 默认参数记录调用点 `文件名:行号`，配置路径 / 资源定位等由 `ErrorOverrides.where` 显式覆盖；日志调用点由 `AURORA_LOG_*` 宏自动附加 `文件:行`；`AURORA_CHECK` 常开（所有构建下失败即 abort，用于继续执行必 UB 的硬不变量）；`AURORA_ASSERT` debug-only（NDEBUG 下裁切，用于参数契约与热路径校验）。
 
-错误的设计模型、分类与生成管线见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §12；错误码全量清单见 [`ERROR_CATALOG.md`](ERROR_CATALOG.md)。
+错误的设计模型、分类与生成管线见 [`ARCHITECTURE.md`](ARCHITECTURE.md#12-错误处理架构) §12；错误码全量清单见 [`ERROR_CATALOG.md`](ERROR_CATALOG.md)。
 
 ---
 
@@ -42,7 +42,7 @@
 - **文件夹区分**：demo 与 test 以目录区分——示例在 `examples/`，测试在 `tests/`（单元 `tests/unit/`、集成 `tests/integration/`、真实后端端到端 `tests/e2e/`）；二者不混放。
 - **test 文件前缀**：测试文件统一以 `utest`（单元）/ `itest`（集成）/ `etest`（真实后端端到端）为前缀（`utest_xxx.cpp` / `itest_xxx.cpp` / `etest_xxx.cpp`），与示例的 `demo` 前缀风格一致；每个测试 TU 的用例包裹在 `namespace aurora::test_cases::utest_<名>`（集成用例为 `itest_<名>`，端到端用例为 `etest_<名>`）内。聚合多个不相关控件的「catch-all」测试文件视为反模式，应拆为各 `utest_<控件>.cpp`（正式编号见 §3.2 `TEST-R10`）。
 - **`itest_` 与 `etest_` 的归属判据**：需要真实 OS 窗口 + 真实上屏链路（真实建窗 / 帧推进 / 像素读回）的用例放 `tests/e2e/`（`etest_`，`AURORA_BUILD_TESTS=ALL` 时纳入）；其余跨控件 / 子系统集成——含经离屏后端（`HeadlessSurface`、`WgpuRhi` 离屏模式）验证渲染的——一律放 `tests/integration/`（`itest_`）。判据是**是否依赖真实窗口系统**，不是「测试是否重要」。
-- **E2E 场景纪律**：被 E2E 引用的组件 UI 在 `examples/demos/scenes/` 下建 header-only 场景头，与 `demo_<组件>.cpp` **同源**（单一来源），**禁止**在测试里复制 demo 布局代码（复制品会随 demo 演进静默漂移）；进入 golden 用例集的场景须满足确定性渲染契约：不依赖墙钟时间、不依赖随机数（或固定种子）、动画在捕获前推进到静止态（契约细节见 `specification/08-tooling.md` §8.2）。
+- **E2E 场景纪律**：被 E2E 引用的组件 UI 在 `examples/demos/scenes/` 下建 header-only 场景头，与 `demo_<组件>.cpp` **同源**（单一来源），**禁止**在测试里复制 demo 布局代码（复制品会随 demo 演进静默漂移）；进入 golden 用例集的场景须满足确定性渲染契约：不依赖墙钟时间、不依赖随机数（或固定种子）、动画在捕获前推进到静止态（契约细节见 [`specification/08-tooling.md` §8.2](specification/08-tooling.md#82-真实后端-e2e-驱动内核toolsincludee2eharnessh)）。
 
 ### 3.1 注册式测试 runner
 
@@ -116,7 +116,7 @@
   只有该站点真正执行 statement（其余站点在子进程里被跳过）。`expectation` 给子串或 `matchers::` 匹配器时校验子进程
   stderr，传 `""` 表示只要求致死（宏为变参，`expectation` 含裸逗号同样安全）。约束：**死亡断言必须在用例内**（要靠用例身份重跑子进程）；语句里的副作用会因重跑
   发生一次，故只放无前置依赖的语句；嵌套死亡测试在子进程中被禁用。
-- 诊断开关（见 `BUILD_OPTIONS.md` §7.1）：`--report=<path>` 出 JUnit XML / JSON；`--shuffle[=<seed>]` 暴露顺序依赖；
+- 诊断开关（见 [`BUILD_OPTIONS.md` §7.1](BUILD_OPTIONS.md#71-aurora_test_runner-cli)）：`--report=<path>` 出 JUnit XML / JSON；`--shuffle[=<seed>]` 暴露顺序依赖；
   `--repeat=<n>` 暴露状态泄漏；`--timeout=<ms>` 由看门狗兜住死循环——超时前已完成的用例仍写进报告。
   排查偶发失败时优先 `--shuffle` + `--repeat`，而不是给用例加打印。
 - 新增文件漏写注册宏不会报链接错误；参数化用例漏写 `INSTANTIATE` 会静默不运行——两者都由 CTest 的 `registry_integrity`
@@ -178,7 +178,7 @@
 
 新增或改动像素 / 逻辑 golden 测试时，**一律走共享设施 `tests/framework/golden.h`**（`aurora::testing::golden`），**禁止**在测试文件里再抄一份 `golden_dir()` / `env_value|flag|int` / `compare_or_update*`：
 
-- 该文件提供 `dir()`、`env_value` / `env_flag` / `env_int`、`write_temp_png(painter, tag)`、`compare_or_update(name, current_path, root = nullptr)` 与 `compare_or_update_painter(name, painter)`；判据与四个运行时环境变量见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §8.4.2。
+- 该文件提供 `dir()`、`env_value` / `env_flag` / `env_int`、`write_temp_png(painter, tag)`、`compare_or_update(name, current_path, root = nullptr)` 与 `compare_or_update_painter(name, painter)`；判据与四个运行时环境变量见 [`specification/03-layout-render.md`](specification/03-layout-render.md#842-golden-测试的共享设施) §8.4.2。
 - **尽量传 `root`**（已完成布局的控件树根）：`compare_or_update` 只在失败时才顺带做差异归因，把 `SnapshotDiffReport::to_text()` 附进断言消息 —— 给出差异区域的位置与归因到的控件路径，而不是只有一句「N px, max delta M」。通过路径上零额外开销。
 - 历史原因：这三者曾在 7 个测试文件里各抄一份，导致任何 golden 基础设施的改进都要改 7 处。收敛后已全部迁移，新增用例不得再复制。
 
@@ -188,7 +188,7 @@
 
 - 凡涉及逐块渲染、时钟推进、起播/延迟块位的断言，一律注入 fail-start 桩令上下文静默：`AudioContext ctx{std::make_unique<aurora::testing::FakeAudioDevice>(rate, channels, /*fail_start=*/true)};`（桩在 `tests/support/fake_audio.h`，`utest_audio.cpp` 的 `SilentRig` 即此形态）。
 - 只测拓扑校验 / 非法参数路径的用例同样显式注入，别把「碰巧没声卡」当成通过条件。
-- 确需真实设备的验证不进单测：放 `tools/verify/` 真机探针（条件构建、不进 CTest），见 [`BUILD_OPTIONS.md`](BUILD_OPTIONS.md) §2.4 的 `aurora_verify_*`。
+- 确需真实设备的验证不进单测：放 `tools/verify/` 真机探针（条件构建、不进 CTest），见 [`BUILD_OPTIONS.md`](BUILD_OPTIONS.md#24-aurora_build_verify_tools真机验收探针) §2.4 的 `aurora_verify_*`。
 
 ### 3.7 异步等待与测试替身口径
 
@@ -196,10 +196,10 @@
 
 - **等一个条件**用 `tests/framework/async_wait.h` 的 `wait_until(subject, pred, budget)`；缺省预算取该头的 `AURORA_WAIT_BUDGET`（单一真值，勿在文件内另立数值）。等待是通知驱动或有界轮询，**禁止忙等**（无条件空转的 `while` 圈）、禁止 `sleep_for` 一把然后直接断言、禁止无界等待。
 - **超时必须自报**：`WaitOutcome` 带 `subject` / `elapsed` / `budget` / `polls`，正向判据用 `AURORA_TEST_WAIT_UNTIL(outcome)` 把现场写进红灯文本。辅助本身**不得替调用方判定正反**——凡转发给既有断言点的辅助（`CHECK` / `REQUIRE` / `CHECK_FALSE` 三向都可能），一律返回静默 `bool`，否则「这段时间里不该发生」的负向判据会被反着报成红灯。
-- **等的时候谁来泵**用 `tests/framework/net_wait.h`：宿主驱动形态取 `HostDriven` + `pump_once` / `drive_until` / `pump_idle`，引擎驱动形态取 `EngineGuard`（析构把常驻线程、投递接缝与驱动方开关一并交回缺省态，见 §3.1「用例不得依赖进程隔离兜住全局副作用」）。同一枚事件源不得由引擎与宿主同时等待（[`06-app-platform.md`](specification/06-app-platform.md) §8.8.4 的互斥口径）。
+- **等的时候谁来泵**用 `tests/framework/net_wait.h`：宿主驱动形态取 `HostDriven` + `pump_once` / `drive_until` / `pump_idle`，引擎驱动形态取 `EngineGuard`（析构把常驻线程、投递接缝与驱动方开关一并交回缺省态，见 §3.1「用例不得依赖进程隔离兜住全局副作用」）。同一枚事件源不得由引擎与宿主同时等待（[`06-app-platform/088-net-core-2.md`](specification/06-app-platform/088-net-core-2.md#884-引擎与常驻-poll-线程auroranetengine--capabilities底座) §8.8.4 的互斥口径）。
 - **三类替身各司其职**：`tests/framework/fake_engine.h` 的 `FakeEngine` 只管**时间**（脚本化到期任务），`tests/framework/scripted_peer.h` 的 `ScriptedPeer` 只管**对端字节**，`net_wait.h` 只管**就绪泵**；`FakeEngineScope` 安装替身时钟时同步将 `run_pending` 挂进泵尾巴，否则 `Engine::post` 的立即任务（名字解析、竞速交错）在脚本化时钟下永不推进，红成「超时」而不是「忘了跑」。
 - **零出站**：网络用例只连回环，未监听的端口经「绑定即关闭」取得，并对端做回环校验；用例必须在无出站网络的 CI 上跑通。
-- **竞态类缺陷不得只钉行为计数**：无锁状态下「恰好恢复一次」「端口仍是旧值」这类行为判据仍可能偶然全绿，绿不是修好的证据。验收须以消毒器落盘报告正文 + 测试退出码的组合为准，并真注入一次变异看它转红；判据形态见 [`specification/08-tooling.md`](specification/08-tooling.md) §8.2「线程消毒定点判据」。
+- **竞态类缺陷不得只钉行为计数**：无锁状态下「恰好恢复一次」「端口仍是旧值」这类行为判据仍可能偶然全绿，绿不是修好的证据。验收须以消毒器落盘报告正文 + 测试退出码的组合为准，并真注入一次变异看它转红；判据形态见 [`specification/08-tooling.md`](specification/08-tooling.md#82-真实后端-e2e-驱动内核toolsincludee2eharnessh) §8.2「线程消毒定点判据」。
 
 ## 4 元数据与可观测
 
@@ -225,11 +225,11 @@
 
 遗留 `printf` 风格诊断用 `AURORA_TEST_PRINTF` / `AURORA_TEST_PRINTF_ERR` 桥接宏（先 `snprintf` 入**内存缓冲**再经 `Logger` 输出，非标准输出）。
 
-两通道均可通过 `set_sink` / `set_raw_sink` 重定向到文件或测试捕获。契约见 [`specification/08-tooling.md`](specification/08-tooling.md) §9。
+两通道均可通过 `set_sink` / `set_raw_sink` 重定向到文件或测试捕获。契约见 [`specification/08-tooling.md`](specification/08-tooling.md#9-日志通道) §9。
 
-**凭据一律折叠，四个导出面同口径**：头部、URL（含 userinfo 与令牌查询参数）、消息体与控件属性中的凭据，不得以原值进入任何导出文本——日志行、错误 `detail`、Inspector JSON、活动快照一视同仁。库侧只对自己知情的那半分级（`net::FieldClass`）：`Secret` 恒折叠、宿主无权放行；`Sensitive` 默认折叠、按 `(net::ExportSurface + 键)` 显式放行；`Public` 原样但宿主可再收窄；消息体恒不导出（不折叠，直接不出现）。新增任何 detail 或导出字段必须经 `net::present_field` / `net::present_url`，不得手拼；宿主策略拿不到 `Secret` 原值，故「原样返回」的调试桩也放大不了。分级名单、折叠形态与两段式策略见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §8.8.38。
+**凭据一律折叠，四个导出面同口径**：头部、URL（含 userinfo 与令牌查询参数）、消息体与控件属性中的凭据，不得以原值进入任何导出文本——日志行、错误 `detail`、Inspector JSON、活动快照一视同仁。库侧只对自己知情的那半分级（`net::FieldClass`）：`Secret` 恒折叠、宿主无权放行；`Sensitive` 默认折叠、按 `(net::ExportSurface + 键)` 显式放行；`Public` 原样但宿主可再收窄；消息体恒不导出（不折叠，直接不出现）。新增任何 detail 或导出字段必须经 `net::present_field` / `net::present_url`，不得手拼；宿主策略拿不到 `Secret` 原值，故「原样返回」的调试桩也放大不了。分级名单、折叠形态与两段式策略见 [`06-app-platform/088-net-observe-2.md`](specification/06-app-platform/088-net-observe-2.md#8838-凭据分级脱敏与进程级-exportpolicyexportsurface--fieldclass--两段式呈现) §8.8.38。
 
-**库上跑的宿主回调只许快、不许炸、不许回头咬库**：凡由库在同一调用栈上同步派发的宿主回调（HTTP 交换钩子的两问是当前的例子），契约一律是同一条——**不得阻塞、不得做 I/O、不得抛异常穿越回调、不得持有发起它的那个对象**（引用环让资源永不释放），并自行保证并发安全（不同交换可并发问同一枚实现）。非主线程的回调里不得直接触碰 UI。库侧的两条配套纪律：WARN 与错误 detail 只带序号 / 腿 / 标识这类可公开事实，不带 URL、头值与异常 `what()`（与上一条同源）；回调抛出的异常就地捕获、按该回调的定位决定失败或降级，绝不带出库边界（与协程出口「以 `Result` 表达成败、不抛」同一条纪律）。完整契约与落点见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §8.8.40。
+**库上跑的宿主回调只许快、不许炸、不许回头咬库**：凡由库在同一调用栈上同步派发的宿主回调（HTTP 交换钩子的两问是当前的例子），契约一律是同一条——**不得阻塞、不得做 I/O、不得抛异常穿越回调、不得持有发起它的那个对象**（引用环让资源永不释放），并自行保证并发安全（不同交换可并发问同一枚实现）。非主线程的回调里不得直接触碰 UI。库侧的两条配套纪律：WARN 与错误 detail 只带序号 / 腿 / 标识这类可公开事实，不带 URL、头值与异常 `what()`（与上一条同源）；回调抛出的异常就地捕获、按该回调的定位决定失败或降级，绝不带出库边界（与协程出口「以 `Result` 表达成败、不抛」同一条纪律）。完整契约与落点见 [`06-app-platform/088-net-observe-3.md`](specification/06-app-platform/088-net-observe-3.md#8840-交换钩子客户端级登记链与-send-上的短路交付exchangehook--exchangerequestview--exchangeleg--exchangehookregistration) §8.8.40。
 
 ---
 
@@ -271,7 +271,7 @@
 
 **上游词汇绑定型豁免**（`readability-identifier-naming` 唯一该走豁免而非改名的子类）：当标识符名**逐字取自上游 C API**、且该名字本身就是「读到这里就去查上游文档」的检索锚点，改名即切断可追溯性时，才允许豁免。写法为**区间式**（`NOLINTBEGIN(check)` … `NOLINTEND(check)` 成对覆盖整段）。历史实例是 `inspector_server.cpp` 顶部的 Winsock→POSIX 兼容垫片（`INVALID_SOCKET` / `SOCKET_ERROR` / `SD_BOTH` / `WSAStartup` / `WSACleanup` / `WSAGetLastError` / `MAKEWORD` 七个名字与 Windows 腿逐字同名）——该垫片已随统一 socket 层（`aurora::net`，见 []()）删除，**本仓当前零实例**；此规则作为判据保留，供后续真出现词汇绑定场景时套用。三条纪律：① 点名判据是「词汇绑定」而非「是外部符号」——**仅表达本仓命名约定偏离的**（如 libdbus / X11 的简写常量、缺前缀的 `wl_listener` 对象）一律改名到位，不放宽到命名检查的 `CheckOptions`；② 理由整段写在 `NOLINTBEGIN` **之前**（受上面第 1 类折行失效的同一约束）；③ 名单与 `NOLINTEND` 同行闭合（受上面第 3 类约束）。机理与逐条清单见 []()。
 
-以上四类排版由 CTest 门禁 `check_nolint_layout`（`tools/check/check_nolint_layout.py`）常驻把关——脚本内把违规标为 **规则 1**（上方第 1、2 条：指令与代码之间插入任何行）、**规则 2**（⚠️ 段：散文抄令牌）、**规则 3**（上方第 3 条：清单跨行）。它只看注释行的排布与括号是否在本行闭合，补的正是 clang-tidy 看不见的那一段。实测第 1 类在本仓一次成型 **234 处、涉及 98 个文件**，其中 194 处恰好落在真实告警行上，已全部改写为「理由前置 + 指令紧贴代码」（只动注释行，代码行零改动）。第 3 类实测成型 **4 段大区间**（`painter.cpp`、`painter_simd.inl`、`win32_ua.cpp`、`system_tray.cpp`，合计覆盖约 5 000 行），把名单改对后复跑浮出 **795 条从未被报告的告警**：其中 363 条直接改码消除（补括号 130 + 字面量后缀改大写 233，与全仓其余代码同口径），余下才按实测集合收进区间名单。理由注释的位置约束另见 §8.5 末尾与 `BUILD_OPTIONS.md` §4.7。
+以上四类排版由 CTest 门禁 `check_nolint_layout`（`tools/check/check_nolint_layout.py`）常驻把关——脚本内把违规标为 **规则 1**（上方第 1、2 条：指令与代码之间插入任何行）、**规则 2**（⚠️ 段：散文抄令牌）、**规则 3**（上方第 3 条：清单跨行）。它只看注释行的排布与括号是否在本行闭合，补的正是 clang-tidy 看不见的那一段。实测第 1 类在本仓一次成型 **234 处、涉及 98 个文件**，其中 194 处恰好落在真实告警行上，已全部改写为「理由前置 + 指令紧贴代码」（只动注释行，代码行零改动）。第 3 类实测成型 **4 段大区间**（`painter.cpp`、`painter_simd.inl`、`win32_ua.cpp`、`system_tray.cpp`，合计覆盖约 5 000 行），把名单改对后复跑浮出 **795 条从未被报告的告警**：其中 363 条直接改码消除（补括号 130 + 字面量后缀改大写 233，与全仓其余代码同口径），余下才按实测集合收进区间名单。理由注释的位置约束另见 §8.5 末尾与 [`BUILD_OPTIONS.md` §4.7](BUILD_OPTIONS.md#47-aurora_enable_clang_format)。
 
 判因纪律：告警**跨标准库 / 跨目标三元组**出现差异时，先按真实差异处理，不得为凑门禁口径而放宽配置。已实测的四类真实差异——libc++ 的 `basic_string_view(const char *)` 构造非 `noexcept`（静态初始化期即触发 `bugprone-throwing-static-initialization`，框架侧以 `literal_view` 免掉该构造）、wasm32 的 `long` 为 32 位（`long long` → `difference_type` 是真·窄化）、Emscripten libc++ 的 `std::span` 无 `.at()`、`bugprone-dynamic-static-initializers` **只在浏览器口径命中**（该检查的判据是「初始化能否常量完成」，结论随标准库的 `constexpr` 覆盖面而变：`include/` 下同一批函数内 `static` 在 native 遍 0 条、`--emscripten` 遍 16 条。A/B 复验取单一 TU `tests/unit/utest_image_cache.cpp`、同一份 `.clang-tidy`，分别喂 native 与浏览器两份编译库，前者静默、后者报 `render/image_cache.h:27`）。第四条按逐点豁免处置：函数内 `static` 本就靠惰性构造规避跨 TU 初始化顺序，正是该检查担心面的反面。
 
@@ -283,7 +283,7 @@
 
 ### 5.3 状态句柄与响应式属性
 
-状态模型（`State<T>` / `ReadOnlyState<T>` / `computed` / `effect`）的日常契约见 [`specification/02-state.md`](specification/02-state.md) §2–§3；编码层遵守以下约定：
+状态模型（`State<T>` / `ReadOnlyState<T>` / `computed` / `effect`）的日常契约见 [`specification/02-state.md`](specification/02-state.md#2-能力选型与信号原语) §2–§3；编码层遵守以下约定：
 
 - **按值传、按值捕获**：参数与属性类型直接写 `State<T>` / `ReadOnlyState<T>`，复制即共享来源。不要写 `const State<T>&` 充当只读边界（const 只限制重绑，不撤销写权限），也不要保存 `get()` 的引用或 `[&]` 捕获局部句柄跨作用域使用。
 - **值 setter 与来源 setter 分工**：可编辑模型用 `set_value(T)` 写当前格，确需换线时用独立的 `set_value_source(State<T>)`；展示属性用 `set_xxx(ReadOnlyState<T>)` 换源。不要重载 `set_value(State<T>)` 表达两义，也不给展示属性保留隐式写回。
@@ -296,7 +296,7 @@
 
 ## 6 AI 友好性
 
-本库面向 AI 编码助手友好。以下为**编码规则层**的全部评估条目；架构 / 设计理念层条目见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §13。
+本库面向 AI 编码助手友好。以下为**编码规则层**的全部评估条目；架构 / 设计理念层条目见 [`ARCHITECTURE.md`](ARCHITECTURE.md#13-ai-first-设计原则) §13。
 
 ### 6.1 部分生成容错
 
@@ -344,7 +344,7 @@
 
 ### 6.6 控件可定制性契约
 
-新增 / 改造交互控件必须遵守四条契约（完整定义见 [`specification/04-widget.md`](specification/04-widget.md) §4）：
+新增 / 改造交互控件必须遵守四条契约（完整定义见 [`specification/04-widget.md`](specification/04-widget.md#4-控件可定制性契约) §4）：
 
 1. **强调色主题回退**：`active_color` 类属性用 `std::optional<Color>`，未设置时绘制期经 `inherit_theme(ctx).primary` 解析，且未设置不序列化（保留意图）。
 2. **状态色统一派生**：hover / pressed 用 `Color::shaded(k)` 乘性调暗，淡色底 / 选区用 `Color::with_alpha(a)`；不手写逐通道乘法。所有交互控件提供 `set_enabled(bool)`：禁用态灰化、吞事件不冒泡、不改值。
@@ -390,7 +390,7 @@
 - **版本稳定**：次要版本只增不删（见 §7）；破坏性变更进主版本并写迁移指南。
 - **Playground / REPL**：不提供在线 Playground / REPL（用户明确移出范围）。
 
-契约细节见 [`specification/08-tooling.md`](specification/08-tooling.md) §7。
+契约细节见 [`specification/08-tooling.md`](specification/08-tooling.md#7-工具链) §7。
 
 ### 6.12 组件发现
 
@@ -408,10 +408,20 @@
 
 - **判据**：同一输入重复调用时，该路径的堆分配次数为 0（或为测试内可断言的确定数量）；做不到时须在**代码注释里写明原因与量级**，不能只在提交信息里提。
 - **理由**：这类成本与窗口内容无关，随指针事件频率、控件数量与图层深度线性放大；一次 `std::function` 构造或一次 `std::vector` 新建就是一次堆往返。
-- **例外**：首帧与容量增长（`reserve` 不足）、以及淘汰 / 诊断导出这类冷路径不受此约束，但要让**热路径本身**不再分配。改裁剪、渐变这类像素路径时仍受 §6.8 与 `ARCHITECTURE.md` §10.5 的逐位约束。
+- **例外**：首帧与容量增长（`reserve` 不足）、以及淘汰 / 诊断导出这类冷路径不受此约束，但要让**热路径本身**不再分配。改裁剪、渐变这类像素路径时仍受 §6.8 与 [`ARCHITECTURE.md` §10.5](ARCHITECTURE.md#105-硬约束) 的逐位约束。
 - **几何快路径的自证**：把逐像素计算改为批量写入 / 提前剔除 / 单调推进前，须有一条同画布的逐位对照用例——一条路径走快路径，另一条走与实现正交的逐像素基准（测试内独立采样或 golden 基线），逐像素差异必须为 0；并至少注入一次**会改变输出**的变异（区间放宽、索引不推进、阈值越过边界），确认该用例转红后还原。绿不算证据、转红才算；「退回逐像素」这类等价改写不是有效变异。像素 golden 不得靠放宽容差或重生成基线掩盖差异。
 - **缓存命中返回只读视图**：进程级缓存（schema、描述表一类）在命中路径上返回共享只读视图（`std::shared_ptr<const Json>`）而不是按值深拷贝；按值入口保留给需要独立对象的边界，其实现即对视图解引用。视图的失效语义要写进文档：失效只影响之后的查询，已取得的视图保持当时快照。
 - **登记唯一性不做热路径防御扫描**：以「调用方保证唯一 + Debug 断言」替代每次登记时的线性查重。热路径上反复出现的、为吸收上游重复而做的 O(n) 扫描，应先消除上游的重复来源（预登记标记、身份索引），而不是在入口处再发现一次；唯一性违约在 Release 下不静默去重，在 Debug 下立即中止。
+
+### 6.15 文档层的 AI 可读契约
+
+codespec/ 供人类与 AI 检索，遵守五条：
+
+- **先搜后读**：默认 `ripgrep`（`SPEC.*` 需求、`^#{2,6} .*关键词` 标题、命中后按 path+锚点 Read），勿通读索引；外部 MCP 可选，不进 CI。
+- **可寻址**：跨文档写「链接 + 锚点」（如 [`01-core.md`](specification/01-core.md)）或需求 ID，不写裸 `§N`；`check_codespec_xref` 校验可达。
+- **分层取用**：`INDEX.json` 仅机器缓存；根 `llms.txt` 为薄入口地图（≤ 6144 B）；均由 `tools/gen/gen_codespec_index.py` 生成、禁止手改，`check_codespec_index` 校验新鲜度与体量。
+- **体量预算**：单篇 ≤ 24 KiB；存量按 `tools/check/doc_budget_ceilings.tsv` 只降不升，由 `check_doc_budget` 守护。
+- **编译层边界**：`derived/wiki/` 是 LLM 编译衍生物，非契约、不进判据；勘误只改权威源文档。
 
 ---
 
@@ -439,7 +449,7 @@
 
 - **强制同步**：新增、删除或修改 `third_party/` 下任何第三方组件（含版本升级、子模块增删、补丁改动）时，**必须同步更新** `THIRD_PARTY_LICENSES.md`，保持组件清单与其许可证类型、版权信息、上游来源一致，杜绝「代码有、清单无」或「清单有、已移除」的漂移。
 - **联动项**：若组件的引入 / 移除影响构建（新增 `AURORA_*` 开关、链接库或源码构建目标），一并核对 `BUILD_OPTIONS.md` 相应章节；引入新许可证时确认与项目 MIT 许可兼容。
-- **归类**：此类改动按 `CODING_STANDARDS.md` §10 记为 `build` 类型提交，并在需要时于 `CHANGELOG.md` 备注依赖变化。
+- **归类**：此类改动按 [`CODING_STANDARDS.md` §10](CODING_STANDARDS.md#10-提交信息规范) 记为 `build` 类型提交，并在需要时于 `CHANGELOG.md` 备注依赖变化。
 
 ---
 
@@ -475,7 +485,7 @@
 
 ### 8.6 JS 互操作宏体整块排除排版
 
-`EM_JS` / `EM_ASM` / `MAIN_THREAD_EM_ASM_*` 的宏体是 JavaScript，clang-format 按 C++ 解析会把 `===` 拆成 `== =`、`=>` 拆成 `= >`、并吃掉 `EM_JS` 形参列表的外层括号——排版门禁全绿、WASM 构建才炸。因此**每一处 JS 宏块都用 `// clang-format off` … `// clang-format on` 整块包住**，指令必须裸写（带尾注的 `// clang-format off (理由)` 不生效），理由写在指令上一行。机制细节与实测落点见 `BUILD_OPTIONS.md` §4.7。
+`EM_JS` / `EM_ASM` / `MAIN_THREAD_EM_ASM_*` 的宏体是 JavaScript，clang-format 按 C++ 解析会把 `===` 拆成 `== =`、`=>` 拆成 `= >`、并吃掉 `EM_JS` 形参列表的外层括号——排版门禁全绿、WASM 构建才炸。因此**每一处 JS 宏块都用 `// clang-format off` … `// clang-format on` 整块包住**，指令必须裸写（带尾注的 `// clang-format off (理由)` 不生效），理由写在指令上一行。机制细节与实测落点见 [`BUILD_OPTIONS.md` §4.7](BUILD_OPTIONS.md#47-aurora_enable_clang_format)。
 
 ---
 
@@ -579,7 +589,7 @@ BREAKING CHANGE: 自定义 Widget 的 on_paint 实现须改用全局坐标，
 5. **关联可追溯**：涉及 Issue / PR 时在 footer 写 `Ref #<id>` / `Close #<id>`；API 变更须注明对应 `CHANGELOG.md` 条目。
 6. **与版本策略对齐**：`feat` → 升 MINOR；`fix` / `perf` / `docs` 等 → 升 PATCH；带 `!` 或 `BREAKING CHANGE:` → 升 MAJOR，并写迁移说明。
 7. **不提交无关文件**：仅纳入本次实际改动的业务文件；构建产物（`build*/`）与本地 AI 工具目录（`.codebuddy/` 等）已由 `.gitignore` 忽略，勿 `git add -A` 强行纳入。
-8. **提交前必跑 LINT 且零告警**：**每次提交代码前**必须跑一遍静态检查并确保**零告警**——`cmake --build build --target lint`（配置源为仓库根 `.clang-tidy`，扫描 `compile_commands.json` 中全部非 `third_party` 翻译单元，按 `(file, line, check)` 去重后凡存在 warning 及以上即以退出码 1 失败）。有告警先修；确需抑制时按 §5.2 写明**具体检查名 + 为何不能按建议修复**，不得用裸 `NOLINT` 掩盖。仅做格式化可用 `cmake --build build --target lint-fix` 就地应用 fix-it，但**须人工审阅 diff**，且与逻辑改动分开提交（见 §10.6）。选项、目标与运行器说明见 `BUILD_OPTIONS.md` §4.5。
+8. **提交前必跑 LINT 且零告警**：**每次提交代码前**必须跑一遍静态检查并确保**零告警**——`cmake --build build --target lint`（配置源为仓库根 `.clang-tidy`，扫描 `compile_commands.json` 中全部非 `third_party` 翻译单元，按 `(file, line, check)` 去重后凡存在 warning 及以上即以退出码 1 失败）。有告警先修；确需抑制时按 §5.2 写明**具体检查名 + 为何不能按建议修复**，不得用裸 `NOLINT` 掩盖。仅做格式化可用 `cmake --build build --target lint-fix` 就地应用 fix-it，但**须人工审阅 diff**，且与逻辑改动分开提交（见 §10.6）。选项、目标与运行器说明见 [`BUILD_OPTIONS.md` §4.5](BUILD_OPTIONS.md#45-aurora_enable_clang_tidy)。
 9. **提交前必跑排版校验**：排版校验与 lint 是两道独立门禁，`lint` 通过不代表排版合规。提交前必须 `cmake --build build --target format-check`（依据仓库根 `.clang-format` 校验全部非 `third_party` 源文件，任一文件存在差异即以退出码 1 失败）；需要归一整先用 `cmake --build build --target format` 就地重写（同样须人工审阅 diff）。运行器见 `tools/check/run_clang_format.py`。
 10. **仓库内禁止写死本机路径**：任何受版控文件都不得出现本机专属绝对路径——非系统盘盘符路径（`D:/...`；`C:` 为 Windows 系统盘，其 `Program Files` 等系统位不在此列）、用户主目录（`C:/Users/<name>`、`/home/<name>`、`/Users/<name>`）、以及盘符下的本机特征目录段（`.../Development/...`、`.../Projects/...`、`.../msys64/...`）。需要定位外部工具 / 库时一律**由使用者显式传入**：CMake 选项（`-DAURORA_LIBCLANG_DIR=<目录>`、`-DAURORA_LLD_DIR=<目录>`）或环境变量（`LIBCLANG_PATH`）；CMake 内的自动探测只作兜底，且**不得含盘符**——改用 `%ProgramFiles%`、LLVM 安装器写入的注册表键、`/usr/lib/llvm-*` 等相对量。守护：`check_no_hardcoded_paths`（CTest 用例）扫描全部受版控文本文件，命中即红灯；确属必要的例外须在匹配行或其上 2 行内写明 `HARDPATH_EXEMPT: <原因>`。
 11. **工作流折叠标量内禁写 `#` 注释行**：`env:` 下的 `>` / `>-` 折叠标量里，`#` 是**字面内容**而非 YAML 注释，会随 `${{ env.* }}` 展开进 shell，把该行剩余部分连同续行一起注释掉（轻则丢参、重则 `command not found`）。注释一律写在键外。反面不适用：`run: |` 字面块内的 `#` 是传给 bash 的合法 shell 注释，不得一刀切删除。守护：`check_workflow_yaml`（CTest 用例）只针对 `env:` 折叠标量判红，并另做结构自检；改 `.github/workflows/` 须一并跑该门禁。
@@ -602,7 +612,7 @@ BREAKING CHANGE: 自定义 Widget 的 on_paint 实现须改用全局坐标，
 
 **问题背景：** Fluent API 往往产生长链式调用，AI 容易在链中间遗漏括号或参数顺序错误。
 
-**需求陈述：** 同一控件必须提供三种**语义完全等价**的构建形态，AI 可按复杂度选择——① 链式 setter（简短组件）、② 属性对象链式装入 `XxxProps().set_<key>(...)`（嵌套结构，可分块生成）、③ 对已构造对象逐行赋值（复杂组件）。等价性由「控件继承其 Props」保证：`class Xxx : public XxxProps`，属性声明只有 `XxxProps` 这一处，不再用私有 `m_*` 重复声明同一属性；字段本身是私有的，对外只有逐行的读件与 `set_<键>()` 写件（收口口径见 [`specification/04-widget.md`](specification/04-widget.md) §2.5）。
+**需求陈述：** 同一控件必须提供三种**语义完全等价**的构建形态，AI 可按复杂度选择——① 链式 setter（简短组件）、② 属性对象链式装入 `XxxProps().set_<key>(...)`（嵌套结构，可分块生成）、③ 对已构造对象逐行赋值（复杂组件）。等价性由「控件继承其 Props」保证：`class Xxx : public XxxProps`，属性声明只有 `XxxProps` 这一处，不再用私有 `m_*` 重复声明同一属性；字段本身是私有的，对外只有逐行的读件与 `set_<键>()` 写件（收口口径见 [`specification/04-widget.md`](specification/04-widget.md#25-双模-api-与-props-约定) §2.5）。
 
 ```cpp
 // 形态一：链式 setter（setter 返回引用）
@@ -637,8 +647,8 @@ btn3.set_on_click(fn);
 **需求陈述：**
 
 - **相同语义在所有组件使用完全相同的名称**（`on_click` 在所有可点击控件同名同参），杜绝 `setCaption` / `setValue` / `size().x` 一类同义异名；属性设置器一律为「属性直接赋值」风格。
-- **命名与类型拼写规则**（属性用名词、事件 `on_` 前缀、布尔取 `show` / `enabled` 语义、杜绝缩写、名序与 React / Flutter 对齐、属性对象链式装入 `XxxProps().set_x(...)` 优先、强类型几何、常量前缀等）以 [`CODING_STANDARDS.md`](CODING_STANDARDS.md) §2 为唯一权威。
-- **扁平命名空间**：所有公共组件、类型、自由函数直接位于 `aurora`，禁止深层嵌套（`aurora::widgets::buttons::MaterialButton` 列为反模式）；变体通过属性区分而非类型区分。对外承诺稳定的**公共子命名空间**为：`colors`（具名颜色常量）、`platform`（平台查询 API）、`debug`（`aurora::debug` 调试门面自由函数，受 §11.2 lint 校验）、`ui`（声明式工厂 `ui::`，用户面构造语法糖）、`storage`（数据存储门面 `aurora::storage`）、`image`（图像编解码）、`imperative`（imperative API）、`webview`（原生 Web 嵌入控件 `au::webview::WebView` 与其 `WebViewMode` 等配套类型——它是 76 型里唯一不挂在 `aurora` 直属下的控件，代码生成的产物因此按 `au::webview::…` 发，见 [`specification/08-tooling.md`](specification/08-tooling.md) §2.5.1）；其余如 `render` / `detail` / `preferences` 等为内部或辅助命名空间，**不属对外承诺稳定的公共 API 表面**。
+- **命名与类型拼写规则**（属性用名词、事件 `on_` 前缀、布尔取 `show` / `enabled` 语义、杜绝缩写、名序与 React / Flutter 对齐、属性对象链式装入 `XxxProps().set_x(...)` 优先、强类型几何、常量前缀等）以 [`CODING_STANDARDS.md`](CODING_STANDARDS.md#2-命名) §2 为唯一权威。
+- **扁平命名空间**：所有公共组件、类型、自由函数直接位于 `aurora`，禁止深层嵌套（`aurora::widgets::buttons::MaterialButton` 列为反模式）；变体通过属性区分而非类型区分。对外承诺稳定的**公共子命名空间**为：`colors`（具名颜色常量）、`platform`（平台查询 API）、`debug`（`aurora::debug` 调试门面自由函数，受 §11.2 lint 校验）、`ui`（声明式工厂 `ui::`，用户面构造语法糖）、`storage`（数据存储门面 `aurora::storage`）、`image`（图像编解码）、`imperative`（imperative API）、`webview`（原生 Web 嵌入控件 `au::webview::WebView` 与其 `WebViewMode` 等配套类型——它是 76 型里唯一不挂在 `aurora` 直属下的控件，代码生成的产物因此按 `au::webview::…` 发，见 [`specification/08-tooling.md`](specification/08-tooling.md#251-发射管线一切落点须可核对) §2.5.1）；其余如 `render` / `detail` / `preferences` 等为内部或辅助命名空间，**不属对外承诺稳定的公共 API 表面**。
 - 前缀与别名写法见 [`SPECIFICATIONS.md`](SPECIFICATIONS.md) §命名速查。
 
 **验收标准：** AI 在只见过组件名与属性名的情况下，能凭直觉拼出正确 API；`itest_ai_compat` 不出现因「同义异名」导致的生成失败。
@@ -653,8 +663,8 @@ btn3.set_on_click(fn);
 
 **需求陈述：**
 
-- 核心概念控件与每组件核心方法保持精简（Token 经济优先，避免方法无序膨胀；**不预设硬性数量上限**）。控件总清单见 [`specification/04-widget.md`](specification/04-widget.md) §3。
-- 高级功能通过**组合**而非继承实现：横切能力由 `Modifier` 表达（见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md) §7），布局能力由正交原语表达（见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §3）。
+- 核心概念控件与每组件核心方法保持精简（Token 经济优先，避免方法无序膨胀；**不预设硬性数量上限**）。控件总清单见 [`specification/04-widget.md`](specification/04-widget.md#3-控件清单) §3。
+- 高级功能通过**组合**而非继承实现：横切能力由 `Modifier` 表达（见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md#7-modifier-修饰系统) §7），布局能力由正交原语表达（见 [`specification/03-layout-render.md`](specification/03-layout-render.md#3-flex-分配算法flexlayouter) §3）。
 - 高频模式必须以**可从原语推导的组合配方**形式直接提供：
 
 | 配方 | 由何推导 | 头文件 |
@@ -706,9 +716,9 @@ au::Button(au::ButtonProps().set_label("OK"));
 
 - 默认值文档化在**声明处**：代码中可省略（保持简洁），但 LSP hover 时可见（保持透明），AI 工具无需查阅外部文档。
 - 新增 `XxxProps` 的每个字段必须有合理默认值（规则见 §6.2）。
-- **度量 / 形状 / 配色类默认值以「平台风格解算出的主题令牌」表达，不写字面量**：属性侧用 `std::optional<T>`（空 = 跟随主题），绘制期经 `resolve_xxx(const BuildContext&)` 读 `inherit_theme(ctx)` 的令牌（`shapes.*` / `spacing.*` / `controls.*` / `roles.*` / `conventions.*`），落点清单见 [`specification/04-widget.md`](specification/04-widget.md) §4.1。理由：字面量默认值把「Material 档的取值」误当成「跨风格通用的取值」，同一枚按钮在 KDE 与 macOS 上本该不同的高度和圆角；声明处可见性不受影响——描述符的 `default_value` / `default_expr` 元数据**由该行的回落点派生出发射面**（活令牌档经登记表反查出短名，派生档另可给 `.shows_token<&X::y>()` 由表生成显示串），未显式设置时**不序列化**该键。**串本身不得手抄**：源码里出现 `"theme.` 字面量即为违规，由 `check_no_theme_display_literals` 按裸串 / 转义串 / raw-string 三种拼法各自清点（带定界符的 raw-string 归入 raw-string 档；豁免仅限登记表自身的短名列表、`theme_token_groups()` 的前缀串、就地标了 `THEME-LITERAL:` 的行与名案文件四类）；把串写回源码会让「令牌改名即编译失败」这条防线退化成静默的过期显示串，见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md) §5.1。
+- **度量 / 形状 / 配色类默认值以「平台风格解算出的主题令牌」表达，不写字面量**：属性侧用 `std::optional<T>`（空 = 跟随主题），绘制期经 `resolve_xxx(const BuildContext&)` 读 `inherit_theme(ctx)` 的令牌（`shapes.*` / `spacing.*` / `controls.*` / `roles.*` / `conventions.*`），落点清单见 [`specification/04-widget.md`](specification/04-widget.md#41-主题回退) §4.1。理由：字面量默认值把「Material 档的取值」误当成「跨风格通用的取值」，同一枚按钮在 KDE 与 macOS 上本该不同的高度和圆角；声明处可见性不受影响——描述符的 `default_value` / `default_expr` 元数据**由该行的回落点派生出发射面**（活令牌档经登记表反查出短名，派生档另可给 `.shows_token<&X::y>()` 由表生成显示串），未显式设置时**不序列化**该键。**串本身不得手抄**：源码里出现 `"theme.` 字面量即为违规，由 `check_no_theme_display_literals` 按裸串 / 转义串 / raw-string 三种拼法各自清点（带定界符的 raw-string 归入 raw-string 档；豁免仅限登记表自身的短名列表、`theme_token_groups()` 的前缀串、就地标了 `THEME-LITERAL:` 的行与名案文件四类）；把串写回源码会让「令牌改名即编译失败」这条防线退化成静默的过期显示串，见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md#51-主题值对象与角色集) §5.1。
 - 运行时可查询默认值：各控件提供静态 `defaults()`（如 `au::Button::defaults()` 返回默认 `ButtonProps`）。
-- `defaults()` 是**同名不同主**的两族：`Xxx::defaults()` 出该控件的属性快照，`Theme::defaults()` 出「本机风格档的整套标定主题」（只定风格轴、不定明暗档，见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md) §5.1）。生成代码或文档时按主语选，不要把主题实例当属性快照。
+- `defaults()` 是**同名不同主**的两族：`Xxx::defaults()` 出该控件的属性快照，`Theme::defaults()` 出「本机风格档的整套标定主题」（只定风格轴、不定明暗档，见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md#51-主题值对象与角色集) §5.1）。生成代码或文档时按主语选，不要把主题实例当属性快照。
 
 **验收标准：** 空构造 + 单一必填属性即可得到可用控件；`defaults()` 与头文件声明的默认值一致。
 
@@ -716,11 +726,11 @@ au::Button(au::ButtonProps().set_label("OK"));
 
 ## 12 约束总结
 
-- 架构与运行时不变量见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §11。
+- 架构与运行时不变量见 [`ARCHITECTURE.md`](ARCHITECTURE.md#11-设计不变量) §11。
 - 线程安全边界：`State::set` 与控件树操作只在主线程；异步结果经 `au::async` 回投主线程后再写状态。
 - 强类型几何：尺寸 / 颜色 / 长度使用强类型，禁止裸整数隐式转换。
 - 输出纪律：禁止直接使用标准输出，一律走 `Logger` 双通道（§4.1）。
-- 更多设计原则见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §13（AI-first 设计原则）；「显式优于隐式（含样式继承）」的需求规格见 [`specification/05-event-navigation.md`](specification/05-event-navigation.md) §8.1（SPEC.API.EXPLICIT-FIRST.001）。
+- 更多设计原则见 [`ARCHITECTURE.md`](ARCHITECTURE.md#13-ai-first-设计原则) §13（AI-first 设计原则）；「显式优于隐式（含样式继承）」的需求规格见 [`specification/05-event-navigation.md`](specification/05-event-navigation.md#81-specapiexplicit-first001-显式优于隐式含样式继承) §8.1（SPEC.API.EXPLICIT-FIRST.001）。
 - 注释形态与文档注释齐全度：一律遵守 §13（Doxygen 注释规范），由 `tools/check/check_doc_comments.py` 门禁把关。
 - 字符串字面量的语言：注释之外不得出现中日韩字符，一律遵守 §14（字面量语言规范），由 `tools/check/check_no_cjk_literals.py` 门禁把关。
 
@@ -937,16 +947,16 @@ au::Button(au::ButtonProps().set_label("OK"));
 | `#if` 包住 `AURORA_TEST_CASE` 声明 | 条件编译只能在**用例体内**，声明须无条件可见，否则 `registry_integrity` 单边失踪（§3.1） |
 | 测试文件里自己写 `main()` | `main` 由 `tests/framework/test_main.cpp` 唯一提供（§3.1） |
 | 用 `std::string_view` 或 `"\x03abc"` 形态的字面量承载含 `\0` 的二进制测试输入 | 两条坑叠加：`std::string_view` 从 `const char*` 构造会在首个 `\0` 截断（长度变成 0 而不是预期字节数），而 `\x` 转义**贪婪吞掉后续十六进制数字**（`"\x03abc"` 是一个越界转义，不是「`0x03` 后跟 `abc`」）。二进制输入一律显式带长度（`std::span<const char>(literal, N - 1)` 形态的helper），并把转义与其后的可打印字节用相邻字面量拼接隔开：`"\x03" "abc"` |
-| 在完成回调里写致命断言（`AURORA_TEST_REQUIRE*`） | 回调可能在**析构边界内**派发（如 `~StreamListener` → `close()` → 交付尾批），致命断言抛出的 `CaseAbort` 穿过 `noexcept` 即 `std::terminate`，整条测试进程连带消失、报告里看不见失败原因；回调内只用非致命断言记录失败（[`specification/06-app-platform.md`](specification/06-app-platform.md) §8.8.11） |
-| 在库同步派发的宿主回调（HTTP 交换钩子的两问）里做无界阻塞 I/O，或让钩子持有同一枚 `Client` 自反馈上报 | 回调只许快、不许抛、不许持有发起它的对象（链 → 钩子 → `Client` → 链是引用环）；要在回调里发起交换就换一枚不挂同一组钩子的客户端，把上报挪到回调之外（§4.1 末段与 [`specification/06-app-platform.md`](specification/06-app-platform.md) §8.8.40） |
-| 把 `ConnectivityMonitor::snapshot()` 或订阅回调当作「发不发这次请求」的闸门 | 链路态只是读者可查询的事实与退避提示，**闸一律在 `NetPolicy` 与能力闸两处**。探测口径与真实路径不等价（服务可只在链路本地可达、VPN 路由在探测面外、容器里读不到拓扑），拿它当闸等于把可交付的请求变成库侧自己发起的失败——那类失败对端不留痕、时间线上看不出根因（[`specification/06-app-platform.md`](specification/06-app-platform.md) §8.8.41） |
+| 在完成回调里写致命断言（`AURORA_TEST_REQUIRE*`） | 回调可能在**析构边界内**派发（如 `~StreamListener` → `close()` → 交付尾批），致命断言抛出的 `CaseAbort` 穿过 `noexcept` 即 `std::terminate`，整条测试进程连带消失、报告里看不见失败原因；回调内只用非致命断言记录失败（[`06-app-platform/088-net-core-4.md`](specification/06-app-platform/088-net-core-4.md#8811-异步流传输streamtransport--streamlistener传输族首件) §8.8.11） |
+| 在库同步派发的宿主回调（HTTP 交换钩子的两问）里做无界阻塞 I/O，或让钩子持有同一枚 `Client` 自反馈上报 | 回调只许快、不许抛、不许持有发起它的对象（链 → 钩子 → `Client` → 链是引用环）；要在回调里发起交换就换一枚不挂同一组钩子的客户端，把上报挪到回调之外（§4.1 末段与 [`06-app-platform/088-net-observe-3.md`](specification/06-app-platform/088-net-observe-3.md#8840-交换钩子客户端级登记链与-send-上的短路交付exchangehook--exchangerequestview--exchangeleg--exchangehookregistration) §8.8.40） |
+| 把 `ConnectivityMonitor::snapshot()` 或订阅回调当作「发不发这次请求」的闸门 | 链路态只是读者可查询的事实与退避提示，**闸一律在 `NetPolicy` 与能力闸两处**。探测口径与真实路径不等价（服务可只在链路本地可达、VPN 路由在探测面外、容器里读不到拓扑），拿它当闸等于把可交付的请求变成库侧自己发起的失败——那类失败对端不留痕、时间线上看不出根因（[`06-app-platform/088-net-observe-4.md`](specification/06-app-platform/088-net-observe-4.md#8841-链路态监听同步采集腿不对称状态机与变更订阅networkstate--connectivitysource--connectivitychangecause--connectivityfact--connectivitychange--connectivityoptions--connectivitymonitor--connectivityregistration) §8.8.41） |
 | 把一次连接失败（`Dns` / `Unreachable` / `Proxy` 一类）记成链路负证、据此判离线 | 负证只能来自探测腿的合格读数；连接失败只触发一次合并采样并把码写进 `last_failure`，且**永不计负证**。`Dns` 同时覆盖 NXDOMAIN 与解析器故障、`Unreachable` 同时覆盖 ECONNREFUSED 与 ENETUNREACH、`Proxy` 覆盖 407 与配置读不到，任一类当负证都会造出假离线（§8.8.41） |
 | 新增 `std::cout` / `printf` / `puts` | 走 `AURORA_LOG_*`（stderr）/ `AURORA_LOG_RAW`（stdout 产品输出）/ 测试与工具里的 `AURORA_TEST_PRINTF*`（§4.1） |
-| 把 `Authorization` / `Cookie` / 带令牌的查询串原值直接拼进日志、错误 `detail` 或 Inspector JSON | 一律经 `net::present_field` / `net::present_url`：`Secret` 恒折叠且宿主不可放大、`Sensitive` 按 `(导出面 + 键)` 放行、消息体不导出（§4.1、[`specification/06-app-platform.md`](specification/06-app-platform.md) §8.8.38） |
+| 把 `Authorization` / `Cookie` / 带令牌的查询串原值直接拼进日志、错误 `detail` 或 Inspector JSON | 一律经 `net::present_field` / `net::present_url`：`Secret` 恒折叠且宿主不可放大、`Sensitive` 按 `(导出面 + 键)` 放行、消息体不导出（§4.1、[`06-app-platform/088-net-observe-2.md`](specification/06-app-platform/088-net-observe-2.md#8838-凭据分级脱敏与进程级-exportpolicyexportsurface--fieldclass--两段式呈现) §8.8.38） |
 | 字符串字面量里写中文 | 字面量写英文 + ASCII 标点；确属功能必需中文时就地 `CJK-LITERAL: <类别> - <原因>`（§14） |
 | 只写 `@brief` 就交差 | 按 §13.5.2「命令必选矩阵」补齐 `@param[in/out]`、`@return`、`@tparam`、枚举项/常量说明 |
 | 在代码/文档留 `P0` / `Phase 1` / 旧编号 | 一律改成语义化表述（唯一稳定标识是需求 ID 与文档章节号，见 §11 与 `AGENTS.md` 硬规则 10） |
 | 引用本机路径、临时草稿、构建目录 | 只引用随仓库分发的相对路径 + 真实存在的章节锚点（门禁 `check_no_hardcoded_paths`） |
-| 改完代码不回写文档 | 按 `AGENTS.md` §3.1 回写列与 [`ARCHITECTURE.md`](ARCHITECTURE.md) §15 的出口判据补齐；文档与运行时冲突时以代码为准并回填文档 |
+| 改完代码不回写文档 | 按 `AGENTS.md` §3.1 回写列与 [`ARCHITECTURE.md`](ARCHITECTURE.md#15-试行变更落地的端到端流程) §15 的出口判据补齐；文档与运行时冲突时以代码为准并回填文档 |
 | 把 demo 当成默认构建目标 | `--target demos` 或按名单独构建（demo 是 `EXCLUDE_FROM_ALL`，见 `AGENTS.md` §3） |
 

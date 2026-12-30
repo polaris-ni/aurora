@@ -1,4 +1,4 @@
-// 真实后端 DEBUG 能力门面实现（specification/06-app-platform.md §11）。
+// 真实后端 DEBUG 能力门面实现（specification/06-app-platform/11-debug-facade.md §11）。
 // 见 include/aurora/debug/debug_backend.h 的设计说明。
 
 #include "aurora/debug/debug_backend.h"

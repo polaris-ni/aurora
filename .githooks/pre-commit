@@ -1,0 +1,40 @@
+#!/bin/sh
+# Pre-commit hook: refresh generated codespec index artifacts when staged
+# changes touch indexed documentation or the generator itself.
+#
+# Enable once per clone:
+#   git config core.hooksPath .githooks
+#
+# Output stays ASCII on purpose (repo gate logs must be ASCII).
+
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+staged=$(git diff --cached --name-only --diff-filter=ACMRD -- \
+  codespec tools/gen/gen_codespec_index.py 2>/dev/null)
+
+if [ -z "$staged" ]; then
+  exit 0
+fi
+
+if command -v python >/dev/null 2>&1; then
+  PY="python"
+elif command -v python3 >/dev/null 2>&1; then
+  PY="python3"
+elif command -v py >/dev/null 2>&1; then
+  PY="py -3"
+else
+  echo "[pre-commit] python not found; skip codespec index refresh" >&2
+  exit 0
+fi
+
+if ! $PY tools/gen/gen_codespec_index.py --write >/dev/null; then
+  echo "[pre-commit] failed to regenerate codespec index; fix errors before committing" >&2
+  exit 1
+fi
+
+git add -- codespec/INDEX.json llms.txt
+echo "[pre-commit] refreshed codespec/INDEX.json and llms.txt"
+exit 0

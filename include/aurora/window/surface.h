@@ -201,7 +201,7 @@ class Surface {
     /// @return 等待通道覆盖任意窗口的后端（Windows/GLFW）true；默认 false。
     [[nodiscard]] virtual auto waits_thread_queue() const -> bool { return false; }
 
-    // ---- 父子窗口与模态（多窗口：specification/06-app-platform.md §2.4）----
+    // ---- 父子窗口与模态（多窗口：specification/06-app-platform/02-application-scene-2.md §2.4）----
 
     /// @brief 设定本窗口的 owner（父窗口），建立 OS 层的「从属」关系。
     ///

@@ -197,7 +197,7 @@ def check_backtick_paths(rel, lines, repo, problems):
                 continue  # bare filename: symbol mention, not a path reference
             # Docs cite headers both as include/<path> and as aurora-relative (widget/text.h),
             # so both include/ and include/aurora/ (and their src/ counterparts) are candidates.
-            extra = ("include", "src", "include/aurora", "src/aurora", "third_party")
+            extra = ("codespec/specification", "include", "src", "include/aurora", "src/aurora", "third_party")
             if resolve_path(base_dir, candidate, repo, extra_dirs=extra) is None:
                 problems.append(("R4", rel, lineno, f"backticked path missing: {candidate}"))
 

@@ -27,7 +27,7 @@
 namespace aurora {
 
 // =============================================================================
-// 窗口标识与角色（多窗口：specification/06-app-platform.md §2.4）
+// 窗口标识与角色（多窗口：specification/06-app-platform/02-application-scene-2.md §2.4）
 // -----------------------------------------------------------------------------
 // `WindowId` 是进程内唯一的逻辑句柄，`Window` 与 `WindowHost` 一一对应；它不是 OS 句柄
 // （OS 句柄经 `Surface::native_handle()` 取 native focus use）。
@@ -71,7 +71,7 @@ enum class ExitPolicy : std::uint8_t {
 /// `Surface::close()` 语义并不一致（Win32/X11 经 OS 关闭消息异步置位，Wayland/macOS/GLFW/WASM
 /// 直接置位，Headless 为空实现），只有宿主层的记账位是可信来源。
 ///
-/// 关闭闸门的完整语义见 specification/06-app-platform.md §2.4。
+/// 关闭闸门的完整语义见 specification/06-app-platform/02-application-scene-2.md §2.4。
 /// @note 枚举值序即 ABI 契约，不得重排。
 enum class CloseRequestSource : std::uint8_t {
     OperatingSystem,  ///< OS 关闭钮 / 窗口管理器请求（WM_CLOSE、WM_DELETE_WINDOW、xdg_toplevel.close）
@@ -553,7 +553,7 @@ class Window {
     [[nodiscard]] auto catalog() const -> MessageCatalog * { return catalog_.value_or(nullptr); }
 
     /// @brief pump 平台事件（→ 经 Surface::set_event_handler 上抛给 Application
-    /// 集中派发，specification/06-app-platform.md §3.1）。
+    /// 集中派发，specification/06-app-platform/03-window-frameloop.md §3.1）。
     auto pump_events() const -> void { surface_->poll_platform_events(); }
 
     /// @brief 渲染单帧到后端缓冲（不 swap；present() 才提交）。
@@ -581,10 +581,10 @@ class Window {
     /// （原始占用区仍可经 `Window::content_inset()` 读取）。inset 为零的后端（Win32/X11
     /// 原生非客户区）壳的修饰链为空，与历史行为逐位一致；inset 变化（如进出全屏）整帧重排重绘。
     ///
-    /// 脏区域优化（specification/06-app-platform.md §3.2，默认开启）：脏追踪开启时按「绘制脏 / 布局脏 / 尺寸变化 /
-    /// 根控件变化」 四要素决策本帧——无任一脏、尺寸未变且根未变 → 整帧跳过（idle 零开销，上帧画面仍有效）；
-    /// 仅绘制脏（如文本选区高亮、主题切换）→ 跳过整树 layout，复用已缓存 Node 几何直接 paint；
-    /// 布局脏或尺寸变化 → layout + paint。脏来源：任一控件 `mark_needs_layout` → 布局脏 + 绘制脏；
+    /// 脏区域优化（specification/06-app-platform/03-window-frameloop.md §3.2，默认开启）：脏追踪开启时按「绘制脏 /
+    /// 布局脏 / 尺寸变化 / 根控件变化」 四要素决策本帧——无任一脏、尺寸未变且根未变 → 整帧跳过（idle
+    /// 零开销，上帧画面仍有效）； 仅绘制脏（如文本选区高亮、主题切换）→ 跳过整树 layout，复用已缓存 Node 几何直接
+    /// paint； 布局脏或尺寸变化 → layout + paint。脏来源：任一控件 `mark_needs_layout` → 布局脏 + 绘制脏；
     /// `mark_needs_paint`（含 `State` 变更）→ 仅绘制脏。二者经 `Widget::request_frame` 沿布局父链
     /// 上溯到根，由本窗口安装在根上的唯一汇聚点接收（见 `install_dirty_sink`）。
     ///
@@ -756,7 +756,7 @@ class Window {
     /// 差异判定走 `resolved_font_scale()` 而非裸字段，故宿主反复写入同一非法值（0 / NaN）
     /// 归一化后恒等于 1.0，不会被误判为换档。
     AccessibilitySettings last_accessibility_fold_{};
-    DirtyRegionTracker dirty_;  ///< 绘制脏追踪器（specification/06-app-platform.md §3.2）。
+    DirtyRegionTracker dirty_;  ///< 绘制脏追踪器（specification/06-app-platform/03-window-frameloop.md §3.2）。
     bool dirty_tracking_ = true;  ///< 脏追踪开关（默认开启：idle 跳帧 + layout/paint 分离）。
     bool layout_dirty_ = true;  ///< 布局脏：尺寸/结构/约束变化或 mark_needs_layout 触发，下一帧需重排。
     std::vector<std::weak_ptr<Widget>> dirty_boundaries_;  ///< 脏 relayout boundary 集合（局部重排用，避免整树重排）。

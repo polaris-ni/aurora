@@ -16,6 +16,8 @@
 utest_simd_parity
 registry_integrity
 check_codespec_xref
+check_codespec_index
+check_doc_budget
 check_code_doc_sync
 check_doc_comments
 check_nolint_layout

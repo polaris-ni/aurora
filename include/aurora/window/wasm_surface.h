@@ -19,7 +19,7 @@
 ///   `wait_events` 因此无需实现（保持空体，rAF 模式下帧循环根本不调用它）。
 /// - 关闭语义：window 级 beforeunload 回调（全局注册一次）置位页面级关闭请求，所有
 ///   Surface 的 `should_close()` 同时为真——浏览器整页卸载即全部窗口关闭，语义天然一致。
-/// - 多窗口路由（specification/06-app-platform.md §2.4 已知限制收口）：新建窗口即接管键盘
+/// - 多窗口路由（specification/06-app-platform/02-application-scene-2.md §2.4 已知限制收口）：新建窗口即接管键盘
 ///   焦点（同桌面「新建即激活」）；`focus_window()` 切路由指针；`raise()` 经「把本 canvas 移到
 ///   其父节点末子」实现——浏览器无 z 序 API，**DOM 顺序即层叠顺序**（末位在上）。
 /// - 页面标题（同 §2.4）：`document.title` 是**页面单值**，而每窗口各有一份标题，故按桌面

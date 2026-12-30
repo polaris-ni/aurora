@@ -1,4 +1,4 @@
-// 运行时信息导出门面实现（specification/06-app-platform.md §11.2）。
+// 运行时信息导出门面实现（specification/06-app-platform/11-debug-facade.md §11.2）。
 // 双门控：AURORA_ENABLE_DEBUG 下实现真实逻辑；Release 下所有函数返回 unavailable/空，零调试代码。
 
 #include "aurora/debug/debug_runtime.h"

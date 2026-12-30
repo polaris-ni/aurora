@@ -224,7 +224,7 @@ inline auto start_demo_inspector(std::function<au::Node()> get_root,
 // 创建失败则回退无头 PNG 渲染，保证各 demo 均可编译可验证。
 // 返回 0 表示正常结束。
 // ---------------------------------------------------------------------------
-inline auto run_demo(au::Node root, const std::string &title, float w, float h,
+inline auto run_demo(const au::Node &root, const std::string &title, float w, float h,
                      std::function<void()> on_ready = nullptr) -> int {
     au::enable_dpi_awareness();  // 必须在 AllocConsole/建窗前，否则 DPI 感知失败（scale=1.0，高分屏发虚）
     au::init_console();  // 最早设置 UTF-8 控制台代码页，避免中文乱码

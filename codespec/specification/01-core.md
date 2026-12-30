@@ -1,7 +1,7 @@
 # 核心基础层（core）
 
 > 覆盖 `include/aurora/core/`（38 个头文件）与根级 `todo.h`、`commands.h`。
-> 本文件是错误、诊断、日志、异步底座、基础几何类型与 JSON 值容器的**唯一权威**；错误码全量清单见 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)（生成物），编码层面的错误写法规则见 [`CODING_STANDARDS.md`](../CODING_STANDARDS.md) §1。
+> 本文件是错误、诊断、日志、异步底座、基础几何类型与 JSON 值容器的**唯一权威**；错误码全量清单见 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)（生成物），编码层面的错误写法规则见 [`CODING_STANDARDS.md`](../CODING_STANDARDS.md#1-错误处理) §1。
 
 ---
 
@@ -91,7 +91,7 @@ struct Constraints {
 
 `operator==` 逐字段比较（含 `loose_*`），用作布局缓存键。`min ≤ max` 逐轴成立是布局求解的前提不变量；畸形区间（`min > max`，可由反序列化 / 派生构造产生）在 `constrain()` 中按该轴有效上界抬到 `min` 降级处理（结果稳定为 `min`），不走 `std::clamp` 的前置条件违例路径。
 
-`loose_width` / `loose_height` 是上限的**供给性质**标注，由 `FlexLayouter` 在给孩子施加约束时写入（语义与 Flutter 对照见 [`03-layout-render.md`](03-layout-render.md) §2.3）：`true` 轴的 `max` 只表示「还能给你这么多」，因此「展开自身占满父级」的修饰（`Modifier::align`）必须跳过该轴，否则会吞掉同轴兄弟的空间；纯几何 clamp（`constrain`）与 `fill_max_*` 不看该标记。
+`loose_width` / `loose_height` 是上限的**供给性质**标注，由 `FlexLayouter` 在给孩子施加约束时写入（语义与 Flutter 对照见 [`03-layout-render.md`](03-layout-render.md#23-两阶段布局协议) §2.3）：`true` 轴的 `max` 只表示「还能给你这么多」，因此「展开自身占满父级」的修饰（`Modifier::align`）必须跳过该轴，否则会吞掉同轴兄弟的空间；纯几何 clamp（`constrain`）与 `fill_max_*` 不看该标记。
 
 ---
 
@@ -112,9 +112,9 @@ struct Constraints {
 
 `find_error_by_slug(slug)` 通过生成期按 slug 排序的索引表做 O(log N) 查找并返回对应的 `const ErrorMeta*`（未知返回 `nullptr`）；`Diagnostics` 的 code 元数据注入与 `explain_diagnostic()` 均走该入口，不再线性扫描 `AURORA_ERROR_TABLE`。
 
-`domain()`（`ErrorDomain`）答「去哪个子系统排查」、`kind()`（`ErrorKind`）答「坏了什么、因此下一步做什么」，两轴正交且互不派生；维度定义与取值清单见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §12.3。
+`domain()`（`ErrorDomain`）答「去哪个子系统排查」、`kind()`（`ErrorKind`）答「坏了什么、因此下一步做什么」，两轴正交且互不派生；维度定义与取值清单见 [`ARCHITECTURE.md`](../ARCHITECTURE.md#123-分类维度) §12.3。
 
-其中 `retryable()` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`06-app-platform.md`](06-app-platform.md) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
+其中 `retryable()` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`088-net-core.md`](06-app-platform/088-net-core.md#88-socket-操作层auroranet) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
 
 `Error::to_json()` 输出单行 JSON，字符串字段做完整 RFC 8259 转义（引号、反斜杠与全部控制字符，与 `json::dump` 共用实现）；`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 恒输出，`where` / `hint` 非空才输出；不再输出 `suggestion` / `docs`。
 
@@ -272,11 +272,11 @@ auto widget = restored.value();
 
 拷贝与移动均被删除。
 
-**延迟排空（deferred）模式**：`AURORA_COMPILE_TIME_DEFERRED` 仅在 Emscripten 且未启用 pthreads（`__EMSCRIPTEN_PTHREADS__` 未定义）时为 true——浏览器单线程下 `std::thread` 不可用，池不启动 worker，任务只入队，由宿主在安全点 `pump()` 于当前线程排空。宿主接线点是 `Application::step_frame()` 的**帧尾**（`pump_deferred_work()`，见 [`06-app-platform.md`](06-app-platform.md) §2.4），刻意**不放在 `present()` 上屏路径**：空闲帧被脏区决策整段跳过就没有 present，挂那里会让续体饿死。故 `au::async` / 协程续体在浏览器下随帧回写、不开线程也不丢任务；真并行经构建开关 `AURORA_ENABLE_WASM_PTHREADS`（`-pthread`，见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md)）回到普通 worker 池语义，但宿主页面须跨源隔离（该开关的取舍与前提同条）。注意：deferred 下 `submit()` 的 `future.get()` 不可与 `pump()` 同线程互等（会自锁），消费续体应经 `Task::then` / 协程或帧尾泵。deferred 池析构同样排空剩余队列，与 worker 池「drain-until-empty」语义对齐。`is_deferred()` 是运行期口径的唯一查询面（消费者勿散写 `#ifdef`）。
+**延迟排空（deferred）模式**：`AURORA_COMPILE_TIME_DEFERRED` 仅在 Emscripten 且未启用 pthreads（`__EMSCRIPTEN_PTHREADS__` 未定义）时为 true——浏览器单线程下 `std::thread` 不可用，池不启动 worker，任务只入队，由宿主在安全点 `pump()` 于当前线程排空。宿主接线点是 `Application::step_frame()` 的**帧尾**（`pump_deferred_work()`，见 [`02-application-scene-2.md`](06-app-platform/02-application-scene-2.md#24-多窗口) §2.4），刻意**不放在 `present()` 上屏路径**：空闲帧被脏区决策整段跳过就没有 present，挂那里会让续体饿死。故 `au::async` / 协程续体在浏览器下随帧回写、不开线程也不丢任务；真并行经构建开关 `AURORA_ENABLE_WASM_PTHREADS`（`-pthread`，见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md)）回到普通 worker 池语义，但宿主页面须跨源隔离（该开关的取舍与前提同条）。注意：deferred 下 `submit()` 的 `future.get()` 不可与 `pump()` 同线程互等（会自锁），消费续体应经 `Task::then` / 协程或帧尾泵。deferred 池析构同样排空剩余队列，与 worker 池「drain-until-empty」语义对齐。`is_deferred()` 是运行期口径的唯一查询面（消费者勿散写 `#ifdef`）。
 
 ### 6.2 使用约定
 
-禁止裸 `std::thread` 执行后台工作，也禁止在 `on_click` 等 UI 回调中直接阻塞。所有耗时操作经 `au::async` / `au::co_async` 提交到默认池（契约见 [`02-state.md`](02-state.md) §5）。
+禁止裸 `std::thread` 执行后台工作，也禁止在 `on_click` 等 UI 回调中直接阻塞。所有耗时操作经 `au::async` / `au::co_async` 提交到默认池（契约见 [`02-state.md`](02-state.md#5-异步与协程) §5）。
 
 `core/thread.h` 提供单线程 UI 契约的配套守卫：`MainThreadOnly<T>`（`thread.h`）包装一个值，debug 下断言读写均发生在构造它的线程，模板参数 `Check = false` 时为零开销特化（不存 owner 线程、不断言）；宏 `AURORA_MAIN_THREAD` 为函数标注「必须在主线程调用」（clang `annotate` 属性，供静态分析 / 文档工具识别；GCC 下为 no-op，运行期契约仍由 `MainThreadOnly` 兜底）。
 
@@ -286,7 +286,7 @@ auto widget = restored.value();
 
 | 头文件 | 能力 |
 |:---|:---|
-| `color.h` | `Color` 结构（`color.h`）与具名颜色（`aurora::colors` 子命名空间），加全库唯一的感知亮度对：`relative_luminance` / `contrast_ratio`（WCAG 2.x 定义，sRGB 线性化后加权求和 / 亮度商；**alpha 不参与**，半透明层的对比度只在合成之后有定义）。阈值不在函数里——3:1 / 4.5:1 是「哪一类配对」的属性，判档见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1；无障碍配对断言、色角色对比度门禁与派生实现共读这一份，不得另写第二套公式 |
+| `color.h` | `Color` 结构（`color.h`）与具名颜色（`aurora::colors` 子命名空间），加全库唯一的感知亮度对：`relative_luminance` / `contrast_ratio`（WCAG 2.x 定义，sRGB 线性化后加权求和 / 亮度商；**alpha 不参与**，半透明层的对比度只在合成之后有定义）。阈值不在函数里——3:1 / 4.5:1 是「哪一类配对」的属性，判档见 [`07-environment-modifier.md`](07-environment-modifier.md#51-主题值对象与角色集) §5.1；无障碍配对断言、色角色对比度门禁与派生实现共读这一份，不得另写第二套公式 |
 | `time.h` / `duration.h` | 时间表示与时长 |
 | `event_stream.h` | 事件流 |
 | `file_watcher.h` | 文件监听 |
@@ -314,7 +314,7 @@ btn.set_on_click(au::TODO("handle_click"));   // 编译通过，运行时留可�
 
 ### 7.2 无障碍基础（a11y）
 
-无障碍能力按**依赖方向**分居两层：`core/` 提供平台中立的**类型与指针级钩子**，需要遍历控件树的构建与快照逻辑落在 `widget/`（见 [`04-widget.md`](04-widget.md) §1）。以下四头全部**平台中立**（不含任何平台头，不依赖 GUI 后端）：
+无障碍能力按**依赖方向**分居两层：`core/` 提供平台中立的**类型与指针级钩子**，需要遍历控件树的构建与快照逻辑落在 `widget/`（见 [`04-widget.md`](04-widget.md#1-模块范围) §1）。以下四头全部**平台中立**（不含任何平台头，不依赖 GUI 后端）：
 
 | 头文件 | 内容 |
 |:---|:---|
@@ -359,7 +359,7 @@ btn.set_on_click(au::TODO("handle_click"));   // 编译通过，运行时留可�
 
 `AccessibilityEventKind` 含 `Announcement`（动态播报 / Live Region）：`announce_accessibility(text, target)` 走独立事件通道，**不经**语义树 diff——toast / 状态提示 / 异步结果这类临时文本没有焦点或取值变化，只有此通道能被读屏感知。
 
-**三枚开关的消费点是唯一物化点，不在本层**。`reduce_motion` / `high_contrast` / `font_scale` 作为输入折进主题快照的那一处（`Theme::with_accessibility`，口径与逐开关折法见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）之后即退场：控件与图表读的是折好的令牌，不再回读这些位，因此本类型与 `Theme` 之间不存在并行的第二条通道。三处口径：
+**三枚开关的消费点是唯一物化点，不在本层**。`reduce_motion` / `high_contrast` / `font_scale` 作为输入折进主题快照的那一处（`Theme::with_accessibility`，口径与逐开关折法见 [`07-environment-modifier.md`](07-environment-modifier.md#51-主题值对象与角色集) §5.1）之后即退场：控件与图表读的是折好的令牌，不再回读这些位，因此本类型与 `Theme` 之间不存在并行的第二条通道。三处口径：
 
 - 读取入口统一为 `resolved_accessibility_settings(ctx)`——上下文注入优先，缺失回落进程级单例 `current_accessibility_settings()`。链上没有 `BuildContext` 的子系统（动画驱动器由控件墙钟 tick 推进）传 `BuildContext{}` 走兜底档，那是同一入口的缺省腿而非旁路。
 - `resolved_font_scale()` 是倍率的唯一取用形态：非正 / 非有限值归一化为 1.0，故宿主反复写入同一非法值不会被窗口误判成换档。裸字段 `font_scale` 不参与比较与解算。
@@ -421,7 +421,7 @@ auto node = au::find_node_by_path(root, path);  // widget/inspect.h，位于 aur
 
 **验收标准：** 全部后台工作都可在无 GUI 环境（headless）下完成并回到主线程；`ThreadPool` 存活期间不出现新建的游离 `std::thread`；超时与取消路径只改变结果的投递去向，绝不中断用户函数。
 
-> 异步 API 契约（`au::async`、`Task<T>::then`、`co_async`、`CoroTask<T>`、`launch`）见 [`02-state.md`](02-state.md) §5；定时与周期任务由 `Scheduler` / `Timer` 承担，见 [`06-app-platform.md`](06-app-platform.md)。
+> 异步 API 契约（`au::async`、`Task<T>::then`、`co_async`、`CoroTask<T>`、`launch`）见 [`02-state.md`](02-state.md#5-异步与协程) §5；定时与周期任务由 `Scheduler` / `Timer` 承担，见 [`06-app-platform.md`](06-app-platform.md)。
 
 **主线程队列与值班租约**（`core/main_queue.h` 的 `MainQueue`，不变量）
 
@@ -485,7 +485,7 @@ lease->release();
 > 覆盖 `include/aurora/core/json.h`（公共轻头）与 `src/aurora/core/json/`（`value.cpp` / `parse.cpp` /
 > `sax.cpp` / `pointer.cpp` / `dump.cpp`）。
 > 本模块是 Aurora 自有 JSON **值容器与编解码器**的唯一权威；UI 树线格式、差分补丁与工具链侧的
-> 序列化契约见 [`08-tooling.md`](08-tooling.md) §2，复制即用配方见 [`GUIDELINE.md`](../GUIDELINE.md)。
+> 序列化契约见 [`08-tooling.md`](08-tooling.md#2-序列化) §2，复制即用配方见 [`GUIDELINE.md`](../GUIDELINE.md)。
 
 ### 9.1 定位与边界
 
@@ -657,7 +657,7 @@ auto dump_into(const Value &v, std::string &out, DumpOptions opts = {}) -> Resul
 
 `widget/` 层的序列化接口（`to_json` / `from_json` / `diff` / `apply_patch` 等）以 `Json` 别名作为
 值类型，该别名即 `aurora::json::Value`（定义于 `widget/props_io.h` 与 `widget/yaml.h`，见
-[`08-tooling.md`](08-tooling.md) §2.1）。历史上由第三方单头 JSON 库承载，已全量收敛至本
+[`08-tooling.md`](08-tooling.md#21-线格式) §2.1）。历史上由第三方单头 JSON 库承载，已全量收敛至本
 模块：库内、工具、测试改写完毕，第三方单头与迁移期对拍脚手架均已删除。
 
 本模块的覆盖用例分三处（套件名恒等于文件 stem）：`tests/unit/utest_json.cpp`——语法合规矩阵、
@@ -965,7 +965,7 @@ initial bias 72 / initial n 0x80，前缀 `xn--`、定界符 `-`。
 
 ### 12.1 定位与边界
 
-`aurora::compression` 回答两个问题：**「把一份按某种格式压缩的字节流还原成原始字节」**与**「应用如何换掉或新增某个格式的实现」**。它是 core 层共用基础件（与 `Headers` / `Url` 同格局），首个消费者是网络栈 HTTP 发起侧的 `Content-Encoding` 透明解压（见 `06-app-platform.md` §8.8.20）；任何需要「按格式压缩 / 解压」的模块复用本能力，不各自 vendored 一份 inflate。
+`aurora::compression` 回答两个问题：**「把一份按某种格式压缩的字节流还原成原始字节」**与**「应用如何换掉或新增某个格式的实现」**。它是 core 层共用基础件（与 `Headers` / `Url` 同格局），首个消费者是网络栈 HTTP 发起侧的 `Content-Encoding` 透明解压（见 [`088-net-tls-http-4.md` §8.8.20](06-app-platform/088-net-tls-http-4.md#8820-http-发起侧客户端clientsend6--12-发起侧核心闭环)）；任何需要「按格式压缩 / 解压」的模块复用本能力，不各自 vendored 一份 inflate。
 
 四条形态约束：
 

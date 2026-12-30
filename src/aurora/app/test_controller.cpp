@@ -1,7 +1,7 @@
 // ============================================================================
 // test_controller.cpp — 无头 widget 测试驱动实现（见 include/aurora/app/test_controller.h）。
 //
-// 帧序对齐 `Application::run`（specification/06-app-platform.md §3）：
+// 帧序对齐 `Application::run`（specification/06-app-platform/03-window-frameloop.md §3）：
 //   排空回投（take_batch）→ tick 手势计时 → Animator::tick(dt) → Scheduler::tick(dt) → Window::present_root
 // 与真实帧循环的差异（皆为「无窗口系统」所需）：
 //   ① dt 取固定步长而非真实时钟（保证用例确定性）；

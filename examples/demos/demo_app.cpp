@@ -1,4 +1,4 @@
-// au::App() 流式构建器演示（specification/06-app-platform.md §4）。
+// au::App() 流式构建器演示（specification/06-app-platform/04-app-builder.md §4）。
 // 用 `au::App().title(...).size(...).view(root).run()` 一行式启动应用，
 // 无需手动构造 Application / Scene / Window。
 #include "aurora/window/platform.h"

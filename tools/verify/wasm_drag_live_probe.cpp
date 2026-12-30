@@ -1,7 +1,7 @@
 // ============================================================
 // wasm_drag_live_probe — WASM/HTML5 DataTransfer 拖放桥浏览器真机探针
 // ------------------------------------------------------------
-// 证明对象（specification/06-app-platform.md §8.9）：
+// 证明对象（specification/06-app-platform/08-platform-shell-5.md §8.9）：
 //   ① `dragenter` / `dragover` / `dragleave` / `drop` 经 EM_JS 监听器投进
 //      `SystemDropEvent` 四态，并从 `DataTransfer.types` 折出规范 MIME；
 //   ② `dropEffect` 回写目标写定的 `allowed`（accept 查询 → 折算器）；合成事件另记折算名到页面

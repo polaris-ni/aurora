@@ -4,6 +4,7 @@
 # 本文件只做「工程声明 + 核心库目标 + 模块编排」；具体逻辑按职责拆分在 cmake/ 下：
 #   cmake/AuroraThirdParty.cmake      — FreeType/HarfBuzz 源码构建
 #   cmake/AuroraUtils.cmake           — 配置期日志（aurora_log/warn/error）+ 消费者目标统一配置
+#   cmake/AuroraDevHooks.cmake        — 克隆后首次 configure 自动启用 .githooks 本地钩子
 #   cmake/AuroraCompiler.cmake        — 编译器专用设置分发入口（跨家族 GCC 风格旗标 + 家族函数分发）
 #   cmake/AuroraMSVC.cmake            — MSVC 专用前置设置（/utf-8 /bigobj、Debug 去 /RTC1）
 #   cmake/AuroraMSVCTargets.cmake     — MSVC 专用目标设置（Debug /O2 + NDEBUG）
@@ -68,6 +69,7 @@ set(AURORA_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL
 # 模块搜索路径随之前移：下方 ASan 分支即开始调用 aurora_log/warn。
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(AuroraUtils)
+include(AuroraDevHooks)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

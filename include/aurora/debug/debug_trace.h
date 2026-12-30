@@ -1,6 +1,6 @@
 #pragma once
 
-// why_trace 热路径埋点声明（specification/06-app-platform.md §11.2 / why_trace）。
+// why_trace 热路径埋点声明（specification/06-app-platform/11-debug-facade.md §11.2 / why_trace）。
 //
 // 设计要点：
 // - 极轻量：仅前向声明枚举与记录函数，**不 include `widget.h`**，避免与 `Widget` 形成

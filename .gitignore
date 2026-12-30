@@ -1,7 +1,8 @@
-# 通用规则：忽略所有以 . 开头的文件夹，.github 与 .git 除外
+# 通用规则：忽略所有以 . 开头的文件夹，.github、.git 与 .githooks 除外
 .*
 !/.github/
 !/.git/
+!/.githooks/
 
 # 构建产物
 *build*/**

@@ -70,6 +70,15 @@
         add_test(NAME check_codespec_xref
                 COMMAND ${PYTHON3_EXE} "${_check_dir}/check_codespec_xref.py"
                 WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
+        # codespec 机器可读索引（codespec/INDEX.json 与根 llms.txt）新鲜度与结构守护：索引由
+        # tools/gen/gen_codespec_index.py 生成，文档变更后须重新生成；结构保证锚点唯一、需求落点可达。
+        add_test(NAME check_codespec_index
+                COMMAND ${PYTHON3_EXE} "${_check_dir}/check_codespec_index.py"
+                WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
+        # codespec 文档体量预算（ratchet）：新文档 <= 24 KiB；存量超限文档按基线只降不升。
+        add_test(NAME check_doc_budget
+                COMMAND ${PYTHON3_EXE} "${_check_dir}/check_doc_budget.py"
+                WORKING_DIRECTORY "${AURORA_SOURCE_DIR}")
         # 代码注释 ↔ 文档一致性守护（架构/规格 § 引用 + 测试头部目标单元路径）。
         add_test(NAME check_code_doc_sync
                 COMMAND ${PYTHON3_EXE} "${_check_dir}/check_code_doc_sync.py"
