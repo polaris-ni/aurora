@@ -87,5 +87,5 @@ auto main() -> int {
         std::move(toggle),
     };
     au::Node root = Card{au::LocaleProvider{locale, std::move(content)}};
-    return run_demo(std::move(root), "i18n · Aurora Demo", 560.0F, 420.0F);
+    return run_demo(root, "i18n · Aurora Demo", 560.0F, 420.0F);
 }

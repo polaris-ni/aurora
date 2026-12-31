@@ -30,5 +30,5 @@ auto main() -> int {
         gap(8),
         au::Node{std::shared_ptr<au::Widget>(drawer)},
     };
-    return run_demo(std::move(root), "Drawer · Aurora Demo", 560.0F, 420.0F);
+    return run_demo(root, "Drawer · Aurora Demo", 560.0F, 420.0F);
 }

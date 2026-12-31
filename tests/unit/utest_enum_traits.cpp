@@ -183,10 +183,11 @@ AURORA_TEST_CASE(font_weight_plain_enum_exact_names_and_failures) {
 }
 
 AURORA_TEST_CASE(error_layout_static_hint_lifecycle_and_sizes) {
-    static_assert(sizeof(Error) <= 72, "Error size budget is 72 bytes on 64-bit targets");
+    static_assert(sizeof(Error) - sizeof(std::string) <= 40,
+                  "Error fixed payload budget is 40 bytes beyond std::string");
     static_assert(sizeof(Diagnostic) == sizeof(Error));
     if (sizeof(void *) == 8) {
-        AURORA_TEST_CHECK_EQ(sizeof(Error), 72U);
+        AURORA_TEST_CHECK_EQ(sizeof(Error) - sizeof(std::string), 40U);
     }
 
     const Error base = make_error_static_hint(ErrorCode::GeneralInvalidEnumValue, detail::enum_hint_view<FontWeight>());

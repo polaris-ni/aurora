@@ -63,7 +63,8 @@ class QuietLogger {
 }  // namespace
 
 AURORA_TEST_CASE(diagnostic_reuses_error_payload_and_stays_compact) {
-    static_assert(sizeof(Error) <= 72, "Error should stay compact");
+    static_assert(sizeof(Error) - sizeof(std::string) <= 40,
+                  "Error fixed payload should stay <= 40 bytes beyond message");
     static_assert(sizeof(Diagnostic) == sizeof(Error), "Diagnostic must not add storage over Error");
 
     Diagnostic d;

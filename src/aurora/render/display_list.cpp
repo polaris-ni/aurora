@@ -125,7 +125,7 @@ auto DisplayList::replay(Painter &p) const -> void {
     // 裁剪栈作用范围与现有行为一致。单条文本不批量（走原逐条路径，避免多余的片段构造与字符串副本）。
     rhi::SoftwareRhi software{p};
 
-    std::array<render::TextRun, AURORA_TEXT_REPLAY_BATCH> runs{};
+    std::array<render::TextRun, AURORA_TEXT_REPLAY_BATCH> runs;
     std::size_t run_count = 0;
     const DrawCmd *batch_head = nullptr;
     // 层捕获栈深度：`SoftwareRhi` 捕获期间的命令只入栈顶缓冲、不即时落笔，

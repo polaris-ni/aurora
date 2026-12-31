@@ -144,9 +144,12 @@ struct EnumTraitsModel {
     /// @brief Flat enum short name used for props[].type (last segment of cpp_qualifier).
     /// @return Unqualified type name view.
     [[nodiscard]] static constexpr auto short_name() noexcept -> std::string_view {
-        constexpr std::string_view q = Qual.view();
+        std::string_view q = Qual.view();
         const auto sep = q.rfind("::");
-        return sep == std::string_view::npos ? q : q.substr(sep + 2);
+        if (sep != std::string_view::npos) {
+            q.remove_prefix(sep + 2);
+        }
+        return q;
     }
 };
 
@@ -165,9 +168,13 @@ template <typename E>
     return n;
 }
 
+// NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index)
 /// @brief Build the static candidate-list hint literal for enum E.
 /// @tparam E Registered enum type.
 /// @tparam M Storage size in characters including trailing NUL.
+/// @note 字符总数由 hint_storage_size 在编译期精确预留，pos 不会越过 M-1；此处刻意用
+///       operator[]（不抛）而非 at()，以满足 noexcept 契约（at() 的越界抛出会触发
+///       bugprone-exception-escape）。
 template <typename E, std::size_t M>
 [[nodiscard]] consteval auto make_hint_literal() noexcept -> FixedString<M> {
     FixedString<M> out{};
@@ -175,22 +182,23 @@ template <typename E, std::size_t M>
     const auto &tbl = EnumTraits<E>::entries();
     std::size_t pos = 0;
     for (const char ch : prefix) {
-        out.text.at(pos++) = ch;
+        out.text[pos++] = ch;
     }
     bool first = true;
     for (const auto &entry : tbl) {
         if (!first) {
-            out.text.at(pos++) = ',';
-            out.text.at(pos++) = ' ';
+            out.text[pos++] = ',';
+            out.text[pos++] = ' ';
         }
         first = false;
         for (const char ch : entry.name) {
-            out.text.at(pos++) = ch;
+            out.text[pos++] = ch;
         }
     }
-    out.text.at(pos) = '\0';
+    out.text[pos] = '\0';
     return out;
 }
+// NOLINTEND(cppcoreguidelines-pro-bounds-constant-array-index)
 
 /// @brief Compile-time candidate hint literal storage for enum E (static storage duration).
 /// @tparam E Registered enum type.

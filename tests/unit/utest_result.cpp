@@ -129,7 +129,8 @@ AURORA_TEST_CASE(result_void_success_and_error_paths) {
 
 AURORA_TEST_CASE(error_compact_layout_keeps_common_payload_small) {
     // 瘦身后的载荷应保持紧凑：常见错误只存 message + 调用点 + 元数据，不携带多份动态字符串。
-    static_assert(sizeof(Error) <= 72, "Error should stay compact");
+    static_assert(sizeof(Error) - sizeof(std::string) <= 40,
+                  "Error fixed payload should stay <= 40 bytes beyond message");
 }
 
 AURORA_TEST_CASE(make_error_renders_template_and_fills_table_metadata) {

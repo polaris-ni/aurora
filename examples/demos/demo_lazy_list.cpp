@@ -23,5 +23,5 @@ auto main() -> int {
         gap(8),
         std::move(list),
     };
-    return run_demo(std::move(root), "LazyList · Aurora Demo", 480.0F, 480.0F);
+    return run_demo(root, "LazyList · Aurora Demo", 480.0F, 480.0F);
 }

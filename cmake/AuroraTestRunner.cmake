@@ -45,6 +45,13 @@
     # 用例记超时失败（FAIL）而非挂死，job 可继续编排后续用例。
     set(AURORA_WATCHDOG_CASES "itest_gl_golden" CACHE STRING
             "Semicolon-separated itest_/utest_ stems that need runner --timeout watchdog (real-GL/GPU window init can hang on headless CI sessions)")
+    # Emscripten 单线程构建没有 std::thread（TimeoutWatchdog 构造会抛 system_error 直接终止 runner），
+    # 且 wasm 无真实 GLFW 窗口挂起问题，故 wasm ctest 不注入 --timeout。
+    if (EMSCRIPTEN)
+        set(_aurora_watchdog_cases "")
+    else ()
+        set(_aurora_watchdog_cases "${AURORA_WATCHDOG_CASES}")
+    endif ()
 
     # runner 目标统一配置（分片共享）：链接 aurora + C++20 + 消费者 PCH + 告警；
     # tests/ 供框架头解析，
@@ -266,7 +273,7 @@
                 add_test(NAME ${tname} COMMAND aurora_test_runner --run=${tname}
                         --timeout=${AURORA_E2E_TIMEOUT_MS})
                 set_tests_properties(${tname} PROPERTIES LABELS "e2e")
-            elseif (tname IN_LIST AURORA_WATCHDOG_CASES)
+            elseif (tname IN_LIST _aurora_watchdog_cases)
                 add_test(NAME ${tname} COMMAND aurora_test_runner --run=${tname}
                         --timeout=${AURORA_E2E_TIMEOUT_MS})
             else ()
@@ -302,7 +309,7 @@
                     add_test(NAME ${tname}_s${k} COMMAND ${_tgt} --run=${tname}
                             --timeout=${AURORA_E2E_TIMEOUT_MS})
                     set_tests_properties(${tname}_s${k} PROPERTIES LABELS "e2e")
-                elseif (tname IN_LIST AURORA_WATCHDOG_CASES)
+                elseif (tname IN_LIST _aurora_watchdog_cases)
                     add_test(NAME ${tname}_s${k} COMMAND ${_tgt} --run=${tname}
                             --timeout=${AURORA_E2E_TIMEOUT_MS})
                 else ()

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <sstream>
 #include <string_view>
 
 #ifdef __FILE_NAME__
@@ -18,10 +17,11 @@ namespace aurora::detail {
 /// @brief AURORA_CHECK 失败时的终止通道（由 `log.cpp` 实现：以 Fatal 级别写日志后 `std::abort()`）。
 ///
 /// 断言头只声明此函数而不包含完整日志头，避免 `enum_traits.h → result.h → aurora_assert.h → log.h`
-/// 反向形成包含环。
+/// 反向形成包含环。诊断消息的拼接留在实现内完成，使 AURORA_CHECK 可在 `constexpr` 函数中使用
+/// （宏体内不出现非字面量局部对象）。
 /// @param file 调用点文件名（`AURORA_FILE_NAME`）。
 /// @param line_no 调用点行号。
-/// @param message 已拼接完成的失败消息。
+/// @param message 断言失败消息（未拼接前缀）。
 [[noreturn]] void assert_fatal(const char *file, int line_no, std::string_view message);
 
 }  // namespace aurora::detail
@@ -39,13 +39,11 @@ namespace aurora::detail {
 /// （见 CODING_STANDARDS.md §1 错误处理，应返回 aurora::Result<T>）。
 /// @param cond 须恒成立的硬不变量；为假（`!(cond)`）即记 FATAL 日志并 `std::abort()`。
 /// @param msg 失败诊断消息，随 FATAL 日志一并写出。
-#define AURORA_CHECK(cond, msg)                                                                   \
-    do {                                                                                          \
-        if (!(cond)) {                                                                            \
-            std::ostringstream aurora_assert_oss_;                                                \
-            aurora_assert_oss_ << "AURORA_CHECK failed: " << (msg);                               \
-            ::aurora::detail::assert_fatal(AURORA_FILE_NAME, __LINE__, aurora_assert_oss_.str()); \
-        }                                                                                         \
+#define AURORA_CHECK(cond, msg)                                                \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ::aurora::detail::assert_fatal(AURORA_FILE_NAME, __LINE__, (msg)); \
+        }                                                                      \
     } while (0)
 
 /// @brief 前置条件断言（debug-only，对标 Chromium `DCHECK` / C 标准 `assert`）：

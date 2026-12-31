@@ -35,5 +35,5 @@ auto main() -> int {
         GradientTitle{"MenuBar"},
         au::Text{"Click top menu to expand dropdown"},
     };
-    return run_demo(std::move(root), "MenuBar · Aurora Demo", 520.0F, 360.0F);
+    return run_demo(root, "MenuBar · Aurora Demo", 520.0F, 360.0F);
 }

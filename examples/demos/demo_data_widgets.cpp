@@ -33,5 +33,5 @@ auto main() -> int {
         GradientTitle{"DataTable / TreeView / ListView"}, gap(12), std::move(table), gap(12),
         au::Row{std::move(tree), std::move(list)},
     };
-    return run_demo(std::move(root), "DataWidgets · Aurora Demo", 560.0F, 480.0F);
+    return run_demo(root, "DataWidgets · Aurora Demo", 560.0F, 480.0F);
 }

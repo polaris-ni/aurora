@@ -28,5 +28,5 @@ auto main() -> int {
         gap(8),
         std::move(statusbar),
     };
-    return run_demo(std::move(root), "ToolBar · Aurora Demo", 560.0F, 360.0F);
+    return run_demo(root, "ToolBar · Aurora Demo", 560.0F, 360.0F);
 }

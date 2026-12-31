@@ -28,8 +28,8 @@ class LifecycleReadout : public au::LeafWidget {
     void on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &ctx) override {
         const auto *ws = ctx.environment<au::WindowState>();
         const auto *wm = ctx.environment<au::WindowMode>();
-        const std::string s = (ws != nullptr) ? au::to_string(*ws) : "Visible";
-        const std::string m = (wm != nullptr) ? au::to_string(*wm) : "Normal";
+        const std::string s = (ws != nullptr) ? std::string{au::to_string(*ws)} : std::string{"Visible"};
+        const std::string m = (wm != nullptr) ? std::string{au::to_string(*wm)} : std::string{"Normal"};
         // 两行读数快照走「写入位置不变」协议：状态名均 ≤15 字符（落在 SSO 内联缓冲、永不
         // 重分配），赋值前先清尾，故 HTTP 线程的并发读最多读到半更新的名字，不会触及堆指针。
         last_state_.assign(s);

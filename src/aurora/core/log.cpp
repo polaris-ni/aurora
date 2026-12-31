@@ -116,7 +116,9 @@ auto Logger::default_raw_sink() -> LogSink {
 namespace detail {
 
 auto assert_fatal(const char *file, int line_no, std::string_view message) -> void {
-    Logger::instance().log(file, line_no, LogLevel::Fatal, "assert", message);
+    std::ostringstream oss;
+    oss << "AURORA_CHECK failed: " << message;
+    Logger::instance().log(file, line_no, LogLevel::Fatal, "assert", oss.str());
     std::abort();
 }
 
