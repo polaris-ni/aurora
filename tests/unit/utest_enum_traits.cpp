@@ -42,6 +42,22 @@
 #include "aurora/window/glfw_surface.h"
 #include "framework/aurora_test.h"
 
+// 零堆分配断言依赖全局 operator new 钩子；MSVC STL 调试模式会为每个容器分配
+// iterator-debug proxy，ASan/TSan/MSan 会接管或改写分配器，故这些构建下跳过钩子。
+#if (defined(_ITERATOR_DEBUG_LEVEL) && _ITERATOR_DEBUG_LEVEL > 0)
+#define AURORA_UTEST_ENUM_ALLOC_HOOK 0
+#elif defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_MEMORY__)
+#define AURORA_UTEST_ENUM_ALLOC_HOOK 0
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define AURORA_UTEST_ENUM_ALLOC_HOOK 0
+#endif
+#endif
+#ifndef AURORA_UTEST_ENUM_ALLOC_HOOK
+#define AURORA_UTEST_ENUM_ALLOC_HOOK 1
+#endif
+
+#if AURORA_UTEST_ENUM_ALLOC_HOOK
 namespace {
 thread_local bool g_count_allocations = false;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 thread_local std::size_t g_allocation_count = 0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
@@ -76,6 +92,7 @@ void operator delete[](void *ptr, std::size_t) noexcept { std::free(ptr); }
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
+#endif
 
 namespace aurora::test_cases::utest_enum_traits {
 
@@ -86,6 +103,7 @@ auto raw_enum(int raw) -> E {
     return static_cast<E>(raw);  // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
 }
 
+#if AURORA_UTEST_ENUM_ALLOC_HOOK
 template <typename Fn>
 auto count_allocations(Fn &&fn) -> std::size_t {
     g_allocation_count = 0;
@@ -94,6 +112,7 @@ auto count_allocations(Fn &&fn) -> std::size_t {
     g_count_allocations = false;
     return g_allocation_count;
 }
+#endif
 
 template <typename E>
 void check_roundtrip(E value) {
@@ -229,6 +248,9 @@ AURORA_TEST_CASE(error_layout_static_hint_lifecycle_and_sizes) {
 }
 
 AURORA_TEST_CASE(from_string_failure_allocates_nothing) {
+#if !AURORA_UTEST_ENUM_ALLOC_HOOK
+    AURORA_TEST_SKIP("allocation hook unavailable under debug STL or sanitizer");
+#else
     bool failed_as_expected = false;
     const auto allocs = count_allocations([&]() {
         const auto res = aurora::from_string<FontWeight>("bogus");
@@ -244,6 +266,7 @@ AURORA_TEST_CASE(from_string_failure_allocates_nothing) {
     });
     AURORA_TEST_CHECK(direct_ok);
     AURORA_TEST_CHECK_MSG(direct_allocs == 0, "static hint Error construction must not allocate heap memory");
+#endif
 }
 
 AURORA_TEST_CASE(text_decoration_flags_contract) {
