@@ -42,8 +42,10 @@
 #include "aurora/window/glfw_surface.h"
 #include "framework/aurora_test.h"
 
+namespace {
 // 零堆分配断言依赖全局 operator new 钩子；MSVC STL 调试模式会为每个容器分配
 // iterator-debug proxy，ASan/TSan/MSan 会接管或改写分配器，故这些构建下跳过钩子。
+// NOLINTBEGIN(cppcoreguidelines-macro-usage)
 #if (defined(_ITERATOR_DEBUG_LEVEL) && _ITERATOR_DEBUG_LEVEL > 0)
 #define AURORA_UTEST_ENUM_ALLOC_HOOK 0
 #elif defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_MEMORY__)
@@ -56,12 +58,15 @@
 #ifndef AURORA_UTEST_ENUM_ALLOC_HOOK
 #define AURORA_UTEST_ENUM_ALLOC_HOOK 1
 #endif
+// NOLINTEND(cppcoreguidelines-macro-usage)
 
 #if AURORA_UTEST_ENUM_ALLOC_HOOK
-namespace {
 thread_local bool g_count_allocations = false;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 thread_local std::size_t g_allocation_count = 0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+#endif
 }  // namespace
+
+#if AURORA_UTEST_ENUM_ALLOC_HOOK
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
