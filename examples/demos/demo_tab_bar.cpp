@@ -17,6 +17,7 @@ namespace {
 
 auto make_tabs(int count, bool closable) -> std::vector<au::Tab> {
     std::vector<au::Tab> tabs;
+    tabs.reserve(count);
     for (int i = 0; i < count; ++i) {
         tabs.push_back(
             au::Tab{.label = "Tab " + std::to_string(i),
@@ -73,7 +74,7 @@ auto main() -> int {
         "tab_height 28 vs 48; active_color / bar_background / tab_background / text_color explicit vs theme fallback"));
     auto p_small = styled_bar(3, 0, 28.0F, 1.0F, 12.0F, 8.0F, false);
     auto p_tall = styled_bar(3, 0, 48.0F, 4.0F, 18.0F, 18.0F, true);
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         demo_prop_specimen("tab_height=28 thickness=1 font=12 padding=8 theme fallback colors", au::Node{p_small}),
         demo_prop_specimen("tab_height=48 thickness=4 font=18 padding=18 explicit colors", au::Node{p_tall})});
     au::Node props_body = demo_group(std::move(props), 6.0F);

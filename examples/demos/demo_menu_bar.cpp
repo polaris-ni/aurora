@@ -13,18 +13,20 @@
 
 namespace {
 
-auto simple_menu(const std::string &title, std::shared_ptr<au::State<au::LocalizedString>> status,
+auto simple_menu(const std::string &title, const std::shared_ptr<au::State<au::LocalizedString>> &status,
                  const std::string &action) -> au::Menu {
     au::Menu m;
     m.title = title;
     m.items.emplace_back(
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         action, [status, action]() -> void { status->set(au::LocalizedString{"last menu action: " + action}); });
     return m;
 }
 
-auto make_bar(int count, float height, bool explicit_color, std::shared_ptr<au::State<au::LocalizedString>> status)
-    -> std::shared_ptr<au::MenuBar> {
+auto make_bar(int count, float height, bool explicit_color,
+              const std::shared_ptr<au::State<au::LocalizedString>> &status) -> std::shared_ptr<au::MenuBar> {
     std::vector<au::Menu> menus;
+    menus.reserve(count);
     for (int i = 0; i < count; ++i) {
         menus.push_back(simple_menu("Menu " + std::to_string(i), status, "Action " + std::to_string(i)));
     }
@@ -71,11 +73,11 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(demo_prop_label(
         "menu_titles: derived from vector<Menu> titles (no setter); 2 menus vs 5 menus via ctor / add_menu"));
-    props.push_back(au::Row{demo_prop_specimen("2 menus", au::Node{make_bar(2, 30.0F, false, dummy_status)}),
-                            demo_prop_specimen("5 menus", au::Node{make_bar(5, 30.0F, false, dummy_status)})});
+    props.emplace_back(au::Row{demo_prop_specimen("2 menus", au::Node{make_bar(2, 30.0F, false, dummy_status)}),
+                               demo_prop_specimen("5 menus", au::Node{make_bar(5, 30.0F, false, dummy_status)})});
     props.push_back(demo_prop_label(
         "bar_height: set_bar_height 24 vs 44 dp; text_color inherited theme.on_surface vs explicit accent"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         demo_prop_specimen("bar_height=24 theme text", au::Node{make_bar(3, 24.0F, false, dummy_status)}),
         demo_prop_specimen("bar_height=44 explicit accent text", au::Node{make_bar(3, 44.0F, true, dummy_status)})});
     auto open_bar = make_bar(3, 32.0F, false, dummy_status);

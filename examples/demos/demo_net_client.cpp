@@ -12,6 +12,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -19,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -82,6 +84,8 @@ class Stub {
     ~Stub() { stop(); }
     Stub(const Stub &) = delete;
     auto operator=(const Stub &) -> Stub & = delete;
+    Stub(Stub &&) = delete;
+    auto operator=(Stub &&) -> Stub & = delete;
     [[nodiscard]] auto port() const -> std::uint16_t { return port_; }
     [[nodiscard]] auto flaky_hits() const -> int { return flaky_hits_.load(); }
 
@@ -123,7 +127,8 @@ class Stub {
                     const auto head = lower(req.substr(0, header_end));
                     const auto pos = head.find("content-length:");
                     if (pos != std::string::npos) {
-                        content_length = static_cast<std::size_t>(std::strtoull(head.c_str() + pos + 15, nullptr, 10));
+                        const std::string digits{std::string_view{head}.substr(pos + 15U)};
+                        content_length = static_cast<std::size_t>(std::strtoull(digits.c_str(), nullptr, 10));
                     }
                 }
             }
@@ -148,7 +153,7 @@ class Stub {
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 9999\r\n\r\n{\"partial\":";
             (void)sock.write_all(std::span<const char>{half});
             std::this_thread::sleep_for(std::chrono::milliseconds{20});
-        } else if (path.rfind("/flaky", 0) == 0) {
+        } else if (path.starts_with("/flaky")) {
             const int hit = ++flaky_hits_;
             if (hit % 3 == 0) {
                 send_reply(sock, "200 OK", "application/json", R"({"flaky":"recovered","attempt":3})");
@@ -167,7 +172,7 @@ class Stub {
                        std::string{body.find("name=\"avatar\"") != std::string::npos ? "true" : "false"};
             summary += ",\"body_bytes\":" + std::to_string(body.size()) + "}";
             send_reply(sock, "200 OK", "application/json", summary);
-        } else if (path.rfind("/search", 0) == 0) {
+        } else if (path.starts_with("/search")) {
             if (path.find("fail=1") != std::string::npos) {
                 send_reply(sock, "500 Internal Server Error", "text/plain", "search failed");
             } else {
@@ -204,12 +209,13 @@ auto describe_result(const au::Result<net_http::Response> &r) -> std::string {
 }
 
 void launch(const net_http::Client &client, net_http::Request req, const au::net::Cancellation &cancel,
-            std::shared_ptr<au::State<au::LocalizedString>> out, const std::string &prefix,
-            std::function<std::string(const au::Result<net_http::Response> &)> extra = {}) {
+            const std::shared_ptr<au::State<au::LocalizedString>> &out, const std::string &prefix,
+            const std::function<std::string(const au::Result<net_http::Response> &)> &extra = {}) {
     auto task = std::make_shared<au::Task<net_http::Response>>(net_http::deliver<net_http::Response>(
         client, std::move(req),
         [](const net_http::Response &r) -> au::Result<net_http::Response> { return au::Result<net_http::Response>{r}; },
         cancel));
+    // NOLINTNEXTLINE(bugprone-exception-escape)
     task->then([task, out, prefix, extra](const au::Result<net_http::Response> &r) -> void {
         std::string text = prefix + " -> " + describe_result(r);
         if (extra) {
@@ -221,6 +227,7 @@ void launch(const net_http::Client &client, net_http::Request req, const au::net
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     Stub stub;
     auto default_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"net: press GET /ok"});
@@ -251,40 +258,40 @@ auto main() -> int {
 
     // 2 Options
     props.push_back(demo_prop_label("2 Options - Client chain configuration (net/http_client.h)"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"Client& tls_context(TlsContext) - TLS minimum version / ALPN / custom provider; "
                  "policy(NetPolicy{allow_cleartext_hosts, min_tls_version, require_proxy}) gates every hop"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Client& retry_policy(RetryPolicy{attempts(includes first, 1=off), base backoff, max_backoff, "
                  "jitter[0,1], budget}) - retries retryable conditions within budget"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Client& max_body_bytes(optional<uint64_t>) - materialized response body cap (exceeding -> body too "
                  "large error); max_decompressed_bytes separate knob"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Client& proxy(ProxyEnvironment) - per-target proxy decision + NO_PROXY; policy(NetPolicy) "
                  "require_proxy; cache(CacheOptions) RFC 9111 minimal in-memory cache (off by default)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Client& pool(PoolOptions) - connection pool size/idle policy; sse(SseOptions) - SSE reconnect / "
                  "Last-Event-ID / idle options"});
     props.push_back(demo_prop_label("Request / binding / multipart"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"Request::get(url) / Request::post(url), header/set_header(name,value), body(vector<char>) or "
                  "body(BodySource&), timeout(...), max_redirects(...); Request::method(Method::Post) etc."});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "http_binding.h: deliver<T>(client, request, projection, cancellation) -> Task<T>; deliver(client, request, "
         "cancel) -> Task<Response>; non-2xx is still successful Response (status inspected by caller)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"bind_resource<T>(client, request, projection, ResourceOptions) / bind_resource(client, request) -> "
                  "Resource<T>: constructs and sends immediately; must be called while MainQueue is on duty (on_ready / "
                  "button callback); reload() truly cancels prior connection"});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "net/http_multipart.h: class MultipartWriter final : public BodySource (non-copyable); .field(name,value) text "
         "part, .file(name,path) file part, .boundary(value) custom boundary; pass writer to Request::body(source)"});
     props.push_back(demo_prop_label("Current build network capability (read-only, compile-time macros)"));
 #ifdef AURORA_ENABLE_NET
     props.push_back(au::Text{"AURORA_ENABLE_NET = ON (macro observed by this demo translation unit)"});
 #else
-    props.push_back(
+    props.emplace_back(
         au::Text{"AURORA_ENABLE_NET not defined in this demo TU; HTTP facade headers still compile/run in this build "
                  "(net library always built)."});
 #endif
@@ -292,15 +299,15 @@ auto main() -> int {
     props.push_back(au::Text{
         "AURORA_ENABLE_NET_TLS_SYSTEM = ON : platform TLS stack (Schannel on Windows / SecureTransport on macOS)"});
 #else
-    props.push_back(
+    props.emplace_back(
         au::Text{"AURORA_ENABLE_NET_TLS_SYSTEM not defined in this demo TU (CMake defines it PRIVATE to aurora target; "
                  "public headers have zero #ifdef)"});
 #endif
-    props.push_back(
+    props.emplace_back(
         au::Text{"TLS backends are chosen by build matrix: AURORA_ENABLE_NET_TLS_SYSTEM / "
                  "AURORA_ENABLE_NET_TLS_OPENSSL / AURORA_ENABLE_NET_TLS_MBEDTLS and provider config; see tls_backend.h "
                  "/ cmake/AuroraNetTls.cmake for exact enabled stack"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Connectivity/link change monitoring: see net/connectivity.h and dedicated acceptance probe "
                  "aurora_verify_net_connectivity (not an environment-dependent UI demo)"});
     auto props_body = demo_group(std::move(props), 4.0F);
@@ -308,7 +315,7 @@ auto main() -> int {
     // 3 Combinations
     comb.push_back(demo_prop_label(
         "3 Combinations 1 - status, error branch and cancellation stage (/ok /not-found /slow /close-early)"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("GET /ok",
                [&stub, client, comb_out]() {
                    launch(client, net_http::Request::get(url_of(stub, "/ok")), au::net::Cancellation{}, comb_out,
@@ -338,13 +345,13 @@ auto main() -> int {
                           comb_out, "GET /close-early");
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*comb_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*comb_out)});
+    comb.emplace_back(
         au::Text{"Non-2xx (404) is delivered as successful Response with status 404; /close-early yields protocol "
                  "error slug (Result error side)."});
 
     comb.push_back(demo_prop_label("3 Combinations 2 - retry_policy x /flaky and max_body_bytes x /large"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("retry ON (attempts=3) GET /flaky",
                [&stub, comb_out]() {
                    auto c = make_client(true, 65536);
@@ -374,23 +381,23 @@ auto main() -> int {
                           "large cap 64KB");
                }),
     });
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"Stub /flaky counts requests: first 2 return 503, 3rd returns 200. Retry ON succeeds with hits "
                  "increased by 3; OFF returns 503 immediately. /large returns 4096 bytes: cap 256B errors, cap 64KB "
                  "returns full body_bytes=4096."});
 
     comb.push_back(
         demo_prop_label("3 Combinations 3 - MultipartWriter mixed upload + bind_resource search three states"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("POST /upload multipart (username/note/avatar file)",
                [&stub, comb_out]() {
                    auto c = make_client(false, 65536);
                    const auto png_path = std::filesystem::temp_directory_path() / "aurora_demo_upload_avatar.png";
                    {
                        std::ofstream f(png_path, std::ios::binary);
-                       const unsigned char png[] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A,
-                                                    0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D};
-                       f.write(reinterpret_cast<const char *>(png), sizeof(png));
+                       const char png[] = {
+                           static_cast<char>(0x89), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D};
+                       f.write(png, static_cast<std::streamsize>(sizeof(png)));
                    }
                    auto writer = std::make_shared<net_http::MultipartWriter>();
                    writer->field("username", "polaris")
@@ -442,10 +449,10 @@ auto main() -> int {
                                            "carries status; reload() retries and cancels prior connection"});
                }),
     });
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"bind_resource must be called in button/on_ready (MainQueue active); Resource phases: Loading -> "
                  "Ready(value) / Failed(error), reload() re-sends."});
-    comb.push_back(au::Text{
+    comb.emplace_back(au::Text{
         "All client instances are configured copies; each request uses local loopback stub only, no remote network."});
 
     return run_sections_demo(std::move(default_body), std::move(props_body), demo_group(std::move(comb), 5.0F),

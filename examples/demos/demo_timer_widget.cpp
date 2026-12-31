@@ -5,13 +5,15 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "demo_common.h"
 
 namespace {
 
-auto tick_line(au::ReadOnlyState<int> tick, const std::string &prefix) -> au::Node {
+auto tick_line(const au::ReadOnlyState<int> &tick, const std::string &prefix) -> au::Node {
     const auto line = au::computed(
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         [tick, prefix]() -> au::LocalizedString { return au::LocalizedString{prefix + std::to_string(tick.get())}; });
     return au::Text{au::TextProps().set_content(line)};
 }
@@ -26,7 +28,7 @@ auto main() -> int {
         gap(12),
         au::Text{"Default Timer(500ms) updates its TickBuilder child through ReadOnlyState<int>."},
         au::Node{au::Timer{std::chrono::milliseconds(500),
-                           [](au::ReadOnlyState<int> tick) -> au::Node { return tick_line(tick, "ticks = "); }}},
+                           [](const au::ReadOnlyState<int> &tick) -> au::Node { return tick_line(tick, "ticks = "); }}},
     };
 
     // =================== 2 Properties ===================
@@ -34,11 +36,11 @@ auto main() -> int {
     props.push_back(demo_group(
         {demo_prop_label("period (steady_clock duration): 200ms vs 1200ms tick cadence"),
          au::Row{demo_prop_specimen("200ms", au::Node{au::Timer{std::chrono::milliseconds(200),
-                                                                [](au::ReadOnlyState<int> tick) -> au::Node {
+                                                                [](const au::ReadOnlyState<int> &tick) -> au::Node {
                                                                     return tick_line(tick, "200ms ticks = ");
                                                                 }}}),
                  demo_prop_specimen("1200ms", au::Node{au::Timer{std::chrono::milliseconds(1200),
-                                                                 [](au::ReadOnlyState<int> tick) -> au::Node {
+                                                                 [](const au::ReadOnlyState<int> &tick) -> au::Node {
                                                                      return tick_line(tick, "1200ms ticks = ");
                                                                  }}})}},
         4.0F));
@@ -50,10 +52,10 @@ auto main() -> int {
     props.push_back(demo_prop_specimen(
         "on_tick(int): imperative callback receives the same count (starting at 1)",
         au::Column{
-            au::Node{
-                au::Timer{std::chrono::milliseconds(700),
-                          [](au::ReadOnlyState<int> tick) -> au::Node { return tick_line(tick, "child ticks = "); },
-                          [callback_count](int n) -> void { callback_count->set(n); }}},
+            au::Node{au::Timer{
+                std::chrono::milliseconds(700),
+                [](const au::ReadOnlyState<int> &tick) -> au::Node { return tick_line(tick, "child ticks = "); },
+                [callback_count](int n) -> void { callback_count->set(n); }}},
             au::Text{au::TextProps().set_content(callback_line)},
         }));
 
@@ -67,7 +69,7 @@ auto main() -> int {
     props.push_back(demo_prop_label("ticks(): ReadOnlyState<int> starts at 0 before the first tick"));
     props.push_back(demo_prop_specimen(
         "TickBuilder called once with ticks(); child re-derives through computed(...)",
-        au::Node{au::Timer{std::chrono::milliseconds(400), [](au::ReadOnlyState<int> tick) -> au::Node {
+        au::Node{au::Timer{std::chrono::milliseconds(400), [](const au::ReadOnlyState<int> &tick) -> au::Node {
                                return tick_line(tick, "derived ticks = ");
                            }}}));
 
@@ -92,7 +94,7 @@ auto main() -> int {
                             }))}},
                     au::Text{au::TextProps().set_content(last_line)},
                     au::Show{*running, au::Node{au::Timer{std::chrono::milliseconds(500),
-                                                          [](au::ReadOnlyState<int> tick) -> au::Node {
+                                                          [](const au::ReadOnlyState<int> &tick) -> au::Node {
                                                               return tick_line(tick, "live ticks = ");
                                                           },
                                                           [last_tick](int n) -> void { last_tick->set(n); }}}}},
@@ -103,10 +105,10 @@ auto main() -> int {
         {demo_prop_label("two mounted Timers (200ms / 700ms) run concurrently with independent ticks()"),
          au::Row{au::Node{au::Timer{
                      std::chrono::milliseconds(200),
-                     [](au::ReadOnlyState<int> tick) -> au::Node { return tick_line(tick, "fast 200ms: "); }}},
+                     [](const au::ReadOnlyState<int> &tick) -> au::Node { return tick_line(tick, "fast 200ms: "); }}},
                  au::Node{au::Timer{
                      std::chrono::milliseconds(700),
-                     [](au::ReadOnlyState<int> tick) -> au::Node { return tick_line(tick, "slow 700ms: "); }}}}},
+                     [](const au::ReadOnlyState<int> &tick) -> au::Node { return tick_line(tick, "slow 700ms: "); }}}}},
         8.0F));
 
     // Linkage 3: switch the active period by replacing the mounted Timer branch.
@@ -133,12 +135,12 @@ auto main() -> int {
         {demo_prop_label("branch switch changes period (ctor-only): 150ms vs 1000ms with reset count"),
          au::Row{au::Node{choose_fast}, au::Node{choose_slow}}, au::Text{au::TextProps().set_content(switched_line)},
          au::Show{*fast_on, au::Node{au::Timer{std::chrono::milliseconds(150),
-                                               [](au::ReadOnlyState<int> tick) -> au::Node {
+                                               [](const au::ReadOnlyState<int> &tick) -> au::Node {
                                                    return tick_line(tick, "150ms branch ticks = ");
                                                },
                                                callback}}},
          au::Show{*slow_on, au::Node{au::Timer{std::chrono::milliseconds(1000),
-                                               [](au::ReadOnlyState<int> tick) -> au::Node {
+                                               [](const au::ReadOnlyState<int> &tick) -> au::Node {
                                                    return tick_line(tick, "1000ms branch ticks = ");
                                                },
                                                callback}}}},

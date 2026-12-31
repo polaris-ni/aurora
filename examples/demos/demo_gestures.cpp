@@ -27,45 +27,45 @@ namespace {
 class DragPanel : public au::Widget {
   public:
     DragPanel(std::string caption, double slop, float w, float h) : caption_(std::move(caption)), w_(w), h_(h) {
-        rec_ = std::make_shared<au::DragRecognizer>();
-        rec_->slop = slop;
-        out_ = std::make_shared<au::State<au::LocalizedString>>(
+        rec = std::make_shared<au::DragRecognizer>();
+        rec->slop = slop;
+        out = std::make_shared<au::State<au::LocalizedString>>(
             au::LocalizedString{"DragRecognizer: idle (slop=" + std::to_string(static_cast<int>(slop)) + "dp)"});
     }
-    std::shared_ptr<au::DragRecognizer> rec_;
-    std::shared_ptr<au::State<au::LocalizedString>> out_;
+    std::shared_ptr<au::DragRecognizer> rec;
+    std::shared_ptr<au::State<au::LocalizedString>> out;
     [[nodiscard]] auto type_name() const -> const char * override { return "DragPanel"; }
     void refresh() {
-        const au::Point d = rec_->delta();
-        out_->set(au::LocalizedString{
-            std::string{"dragging="} + (rec_->is_dragging() ? "true" : "false") + " axis=" +
-            std::string{au::to_string(rec_->axis())} + " delta=(" + std::to_string(static_cast<int>(d.x)) + "," +
-            std::to_string(static_cast<int>(d.y)) + ")" + " slop=" + std::to_string(static_cast<int>(rec_->slop))});
+        const au::Point d = rec->delta();
+        out->set(au::LocalizedString{
+            std::string{"dragging="} + (rec->is_dragging() ? "true" : "false") + " axis=" +
+            std::string{au::to_string(rec->axis())} + " delta=(" + std::to_string(static_cast<int>(d.x)) + "," +
+            std::to_string(static_cast<int>(d.y)) + ")" + " slop=" + std::to_string(static_cast<int>(rec->slop))});
         mark_needs_paint();
     }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = w_, .height = h_});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 8.0F, pal::AURORA_BG);
         p.draw_rounded_border(b, 8.0F, 1.0F, pal::AURORA_BORDER);
         p.draw_text(au::Rect{.origin = au::Point{.x = b.origin.x + 8.0F, .y = b.origin.y + 6.0F},
                              .size = au::Size{.width = b.size.width - 16.0F, .height = 16.0F}},
                     caption_, au::Font{.size_pt = 10.0F}, pal::AURORA_MUTED);
-        const au::Point d = rec_->delta();
-        float cx = b.origin.x + (b.size.width - 96.0F) / 2.0F + std::clamp(d.x * 0.5F, -40.0F, 40.0F);
+        const au::Point d = rec->delta();
+        float cx = b.origin.x + ((b.size.width - 96.0F) / 2.0F) + std::clamp(d.x * 0.5F, -40.0F, 40.0F);
         float cy = b.origin.y + 34.0F + std::clamp(d.y * 0.5F, -8.0F, std::max(-8.0F, b.size.height - 76.0F));
         cx = std::clamp(cx, b.origin.x + 4.0F, b.origin.x + b.size.width - 100.0F);
         const au::Rect card{.origin = au::Point{.x = cx, .y = cy}, .size = au::Size{.width = 96.0F, .height = 40.0F}};
-        p.fill_rounded_rect(card, 8.0F, rec_->is_dragging() ? pal::AURORA_ACCENT : pal::AURORA_PRIMARY);
+        p.fill_rounded_rect(card, 8.0F, rec->is_dragging() ? pal::AURORA_ACCENT : pal::AURORA_PRIMARY);
         p.draw_text(au::Rect{.origin = au::Point{.x = cx + 8.0F, .y = cy + 11.0F},
                              .size = au::Size{.width = 80.0F, .height = 18.0F}},
-                    rec_->is_dragging() ? "drag" : "drag me", au::Font{.size_pt = 11.0F}, pal::AURORA_TEXT);
+                    rec->is_dragging() ? "drag" : "drag me", au::Font{.size_pt = 11.0F}, pal::AURORA_TEXT);
     }
     auto on_pointer_event(au::MouseEvent &e) -> void override {
-        rec_->on_mouse(e);
+        rec->on_mouse(e);
         refresh();
         e.is_handled = true;
     }
@@ -82,19 +82,19 @@ class TouchDots : public au::Widget {
     [[nodiscard]] auto type_name() const -> const char * override { return "TouchDots"; }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 320.0F, .height = 190.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 8.0F, pal::AURORA_BG);
         p.draw_rounded_border(b, 8.0F, 1.0F, pal::AURORA_BORDER);
         if (pts_->size() >= 2) {
             const au::Point a{.x = b.origin.x + (*pts_)[0].position.x, .y = b.origin.y + (*pts_)[0].position.y};
             const au::Point c{.x = b.origin.x + (*pts_)[1].position.x, .y = b.origin.y + (*pts_)[1].position.y};
-            const float steps = 24.0F;
-            for (float i = 0.0F; i <= steps; i += 1.0F) {
-                const float t = i / steps;
-                p.fill_rect(au::Rect{.origin = au::Point{.x = a.x + (c.x - a.x) * t, .y = a.y + (c.y - a.y) * t},
+            constexpr int steps = 24;
+            for (int i = 0; i <= steps; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(steps);
+                p.fill_rect(au::Rect{.origin = au::Point{.x = a.x + ((c.x - a.x) * t), .y = a.y + ((c.y - a.y) * t)},
                                      .size = au::Size{.width = 2.0F, .height = 2.0F}},
                             pal::AURORA_MUTED);
             }
@@ -137,7 +137,7 @@ class DismissSurface : public au::Widget {
     }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 360.0F, .height = 120.0F});
     }
     void on_mount(const au::BuildContext &ctx) override {
@@ -156,7 +156,7 @@ class DismissSurface : public au::Widget {
         timer_.cancel();
         au::Widget::on_unmount(ctx);
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 8.0F, pal::AURORA_BG);
         p.draw_rounded_border(b, 8.0F, 1.0F, pal::AURORA_BORDER);
         p.draw_text(au::Rect{.origin = au::Point{.x = b.origin.x + 10.0F, .y = b.origin.y + 6.0F},
@@ -173,7 +173,7 @@ class DismissSurface : public au::Widget {
         const float dx = static_cast<float>(prog) * 250.0F;
         const au::Rect card{.origin = au::Point{.x = b.origin.x + 16.0F + dx, .y = b.origin.y + 38.0F},
                             .size = au::Size{.width = 120.0F, .height = 58.0F}};
-        const auto alpha = static_cast<std::uint8_t>(255.0 * (1.0 - prog * 0.7));
+        const auto alpha = static_cast<std::uint8_t>(255.0 * (1.0 - (prog * 0.7)));
         p.fill_rounded_rect(card, 10.0F, pal::AURORA_PRIMARY.with_alpha(alpha));
         p.draw_text(au::Rect{.origin = au::Point{.x = card.origin.x + 8.0F, .y = card.origin.y + 18.0F},
                              .size = au::Size{.width = 104.0F, .height = 20.0F}},
@@ -231,10 +231,10 @@ class DismissSurface : public au::Widget {
 auto feed_two_fingers(au::PinchRecognizer &pinch, au::RotationRecognizer &rot, std::vector<au::TouchPoint> &pts,
                       float angle_rad, float radius) -> void {
     const au::Point center{.x = 160.0F, .y = 95.0F};
-    const float x1 = center.x + radius * std::cos(angle_rad);
-    const float y1 = center.y + radius * std::sin(angle_rad);
-    const float x2 = center.x - radius * std::cos(angle_rad);
-    const float y2 = center.y - radius * std::sin(angle_rad);
+    const float x1 = center.x + (radius * std::cos(angle_rad));
+    const float y1 = center.y + (radius * std::sin(angle_rad));
+    const float x2 = center.x - (radius * std::cos(angle_rad));
+    const float y2 = center.y - (radius * std::sin(angle_rad));
     au::TouchEvent e;
     e.points.push_back(au::TouchPoint{.id = 1,
                                       .position = au::Point{.x = x1, .y = y1},
@@ -260,7 +260,7 @@ auto main() -> int {
         GradientTitle{"Gesture recognizers"},
         au::Text{"1 Default - press and drag the card; position follows once travel exceeds default slop (8dp)"},
         au::Node{def_panel},
-        au::Text{au::TextProps().set_content(*def_panel->out_)},
+        au::Text{au::TextProps().set_content(*def_panel->out)},
     };
 
     // 2 Options
@@ -270,7 +270,7 @@ auto main() -> int {
     for (double slop : {4.0, 20.0, 40.0}) {
         auto panel = std::make_shared<DragPanel>("DragRecognizer slop=" + std::to_string(static_cast<int>(slop)), slop,
                                                  300.0F, 116.0F);
-        props.push_back(au::Row{au::Node{panel}, au::Text{au::TextProps().set_content(*panel->out_)}});
+        props.emplace_back(au::Row{au::Node{panel}, au::Text{au::TextProps().set_content(*panel->out)}});
     }
     props.push_back(
         demo_prop_label("PinchRecognizer.scale() / RotationRecognizer.angle_delta() synthetic touch result"));
@@ -279,19 +279,19 @@ auto main() -> int {
     std::vector<au::TouchPoint> sample_pts;
     feed_two_fingers(sample_pinch, sample_rot, sample_pts, 0.0F, 40.0F);
     feed_two_fingers(sample_pinch, sample_rot, sample_pts, 0.5F, 80.0F);
-    props.push_back(
+    props.emplace_back(
         au::Text{"synthetic pinch: 40dp -> 80dp => scale()=" + std::to_string(sample_pinch.scale()) +
                  " is_active=" + (sample_pinch.is_active() ? "true" : "false") +
                  " | synthetic rotation 0 -> 0.5rad => angle_delta()=" + std::to_string(sample_rot.angle_delta()) +
                  " is_active=" + (sample_rot.is_active() ? "true" : "false")});
     props.push_back(demo_prop_label("DragToDismiss(DragAxis, travel_distance_dp, SpringDescription)"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"DragAxis enum: None | Horizontal | Vertical; constructor: DragToDismiss(axis, travel_distance_dp, "
                  "SpringDescription{stiffness=170, damping=26, mass=1})"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"methods: set_travel(double) | progress() const State<double>& | on_release() | on_dismissed(cb) | "
                  "tick(dt_seconds) | is_animating() | is_dragging() | axis()"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"sample instances: DragToDismiss(Horizontal, 80, spring) and (Horizontal, 160, spring); Vertical -> "
                  "None axis only changes travel projection"});
     au::Node props_body = demo_group(std::move(props), 6.0F);
@@ -300,7 +300,7 @@ auto main() -> int {
     auto slop_state = std::make_shared<au::State<double>>(30.0);
     auto slop_panel = std::make_shared<DragPanel>("slop slider control", 8.0, 340.0F, 126.0F);
     auto slop_apply = [slop_state, slop_panel]() -> void {
-        slop_panel->rec_->slop = 4.0 + slop_state->get() * 0.36;
+        slop_panel->rec->slop = 4.0 + (slop_state->get() * 0.36);
         slop_panel->refresh();
     };
     auto slop_slider = std::make_shared<au::Slider>(*slop_state, [slop_apply](double) -> void { slop_apply(); });
@@ -308,7 +308,7 @@ auto main() -> int {
     auto reset_drag =
         std::make_shared<au::Button>(au::ButtonProps().set_label("reset DragRecognizer (slop reset display)"));
     reset_drag->on_click = [slop_panel]() -> void {
-        slop_panel->rec_->reset();
+        (*slop_panel->rec).reset();
         slop_panel->refresh();
     };
 
@@ -332,8 +332,8 @@ auto main() -> int {
     auto active_timer = std::make_shared<au::TimerHandle>();
     auto start_sim = [=](int mode) -> void {  // mode 0 open, 1 close, 2 rotate cw
         active_timer->cancel();
-        pinch_rec->reset();
-        rot_rec->reset();
+        (*pinch_rec).reset();
+        (*rot_rec).reset();
         const int total_steps = 12;
         auto step = std::make_shared<int>(0);
         auto *sched = au::Scheduler::current();
@@ -352,9 +352,9 @@ auto main() -> int {
             float radius = 40.0F;
             float angle = 0.0F;
             if (mode == 0) {
-                radius = 40.0F + 40.0F * t;
+                radius = 40.0F + (40.0F * t);
             } else if (mode == 1) {
-                radius = 80.0F - 40.0F * t;
+                radius = 80.0F - (40.0F * t);
             } else {
                 angle = 1.0472F * t;
             }
@@ -387,7 +387,7 @@ auto main() -> int {
         demo_prop_label("3 Combinations 1 - slop slider (4..40dp) + axis/delta/is_dragging readout"),
         au::Row{au::Node{slop_slider}, au::Node{reset_drag}},
         au::Node{slop_panel},
-        au::Text{au::TextProps().set_content(*slop_panel->out_)},
+        au::Text{au::TextProps().set_content(*slop_panel->out)},
         demo_prop_label(
             "3 Combinations 2 - synthetic two-finger TouchEvent sequences drive Pinch/Rotation + scale/rotate card"),
         au::Row{au::Node{btn_open}, au::Node{btn_close}, au::Node{btn_rot}},

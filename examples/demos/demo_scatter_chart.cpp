@@ -68,7 +68,7 @@ auto main() -> int {
         small_scatter(au::ScatterChartProps()
                           .set_series({sample_series('A', 8.0F, true), sample_series('B', 4.0F, false)})
                           .set_legend(au::ChartLegendSpec{.visible = true, .position = au::LegendPosition::Top}));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("single series default palette radius=3", au::Node{p_one}),
                 demo_prop_specimen("two series explicit A color, radius A=8 B=4, legend Top", au::Node{p_multi})});
 
@@ -99,8 +99,9 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("show_crosshair false vs true; axis_x/axis_y ChartAxisSpec visible, label, tick_count, min/max "
                         "fixed 0..50 vs auto, show_grid_lines, include_zero"));
-    props.push_back(au::Row{demo_prop_specimen("crosshair=false, auto domain include_zero=true", au::Node{p_axis1}),
-                            demo_prop_specimen("crosshair=true, fixed 0..50 include_zero=false", au::Node{p_axis2})});
+    props.emplace_back(
+        au::Row{demo_prop_specimen("crosshair=false, auto domain include_zero=true", au::Node{p_axis1}),
+                demo_prop_specimen("crosshair=true, fixed 0..50 include_zero=false", au::Node{p_axis2})});
 
     auto leg_specs =
         au::ScatterChartProps().set_series({sample_series('A', 5.0F, true), sample_series('B', 4.0F, false)});
@@ -115,10 +116,10 @@ auto main() -> int {
                           .set_padding(au::EdgeInsets{.left = 22.0F, .top = 16.0F, .right = 22.0F, .bottom = 16.0F}));
     props.push_back(
         demo_prop_label("legend positions Top / Bottom / Right, visible=false, padding EdgeInsets{22,16,22,16}"));
-    props.push_back(au::Row{demo_prop_specimen("legend Top", au::Node{p_leg_top}),
-                            demo_prop_specimen("legend Bottom", au::Node{p_leg_bottom})});
-    props.push_back(au::Row{demo_prop_specimen("legend Right", au::Node{p_leg_right}),
-                            demo_prop_specimen("legend hidden + padding", au::Node{p_leg_hidden})});
+    props.emplace_back(au::Row{demo_prop_specimen("legend Top", au::Node{p_leg_top}),
+                               demo_prop_specimen("legend Bottom", au::Node{p_leg_bottom})});
+    props.emplace_back(au::Row{demo_prop_specimen("legend Right", au::Node{p_leg_right}),
+                               demo_prop_specimen("legend hidden + padding", au::Node{p_leg_hidden})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages.

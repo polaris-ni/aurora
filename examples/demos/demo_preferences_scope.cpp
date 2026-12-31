@@ -34,10 +34,10 @@ class BoolView : public au::Widget {
     auto collect_signals(au::StateSink &out) -> void override { out.push(src_); }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 280.0F, .height = 54.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         const bool dark = src_.get();
         p.fill_rounded_rect(b, 8.0F, dark ? au::Color{30, 41, 59} : pal::AURORA_PRIMARY_SOFT);
         p.draw_rounded_border(b, 8.0F, 1.0F, dark ? au::Color{148, 163, 184} : pal::AURORA_PRIMARY);
@@ -61,6 +61,7 @@ auto demo_file_path() -> std::filesystem::path {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     auto prefs = std::make_shared<au::preferences::Preferences>();
@@ -97,53 +98,54 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(
         demo_prop_label("2 Options - Preferences API (preferences/preferences.h; class Preferences + nested Group)"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"Constructors: Preferences() memory-only | Preferences(path) file mode loads on construct | "
                  "Preferences::at(path) | with_location(name, dir) auto .json"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"get<T>(key, fallback) / set<T>(key, value) : T = bool, integers, double, std::string, vectors, JSON "
                  "object; missing or type mismatch returns fallback"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"group(name) returns Group view: group.get/set/watch/contains/keys/remove/clear + nested "
                  "group('editor'); prefix stored as nested object, independent of flat keys"});
     {
         au::preferences::Preferences p;
         p.group("group_a").set("theme", "light");
         p.group("group_b").set("theme", "dark");
-        const std::string a = p.group("group_a").get<std::string>("theme", "default");
-        const std::string b = p.group("group_b").get<std::string>("theme", "default");
+        const auto a = p.group("group_a").get<std::string>("theme", "default");
+        const auto b = p.group("group_b").get<std::string>("theme", "default");
         const int missing_int = p.get<int>("no_such_int", 42);
-        const std::string missing_str = p.get<std::string>("no_such_str", "fallback");
+        const auto missing_str = p.get<std::string>("no_such_str", "fallback");
         const bool has_a = p.group("group_a").contains("theme");
         const auto keys = p.group("group_a").keys();
         p.group("group_a").remove("theme");
-        const std::string a_after = p.group("group_a").get<std::string>("theme", "default");
-        const std::string b_after = p.group("group_b").get<std::string>("theme", "dark");
+        const auto a_after = p.group("group_a").get<std::string>("theme", "default");
+        const auto b_after = p.group("group_b").get<std::string>("theme", "dark");
         p.group("group_a").set("x", 1);
         p.group("group_a").set("y", 2);
         p.group("group_a").clear();
-        props.push_back(au::Text{"group isolation: group_a.theme='" + a + "' group_b.theme='" + b +
-                                 "' -> remove(group_a.theme) -> group_a='" + a_after + "' group_b stays '" + b_after +
-                                 "'"});
-        props.push_back(au::Text{"fallback: get<int>(missing,42)=" + std::to_string(missing_int) +
-                                 " get<string>(missing,'fallback')=" + missing_str + "; group_a contains(theme)=" +
-                                 (has_a ? "true" : "false") + " keys.size=" + std::to_string(keys.size()) +
-                                 " after clear group_a keys.size=" + std::to_string(p.group("group_a").keys().size())});
+        props.emplace_back(au::Text{"group isolation: group_a.theme='" + a + "' group_b.theme='" + b +
+                                    "' -> remove(group_a.theme) -> group_a='" + a_after + "' group_b stays '" +
+                                    b_after + "'"});
+        props.emplace_back(au::Text{
+            "fallback: get<int>(missing,42)=" + std::to_string(missing_int) +
+            " get<string>(missing,'fallback')=" + missing_str +
+            "; group_a contains(theme)=" + (has_a ? "true" : "false") + " keys.size=" + std::to_string(keys.size()) +
+            " after clear group_a keys.size=" + std::to_string(p.group("group_a").keys().size())});
     }
     props.push_back(demo_prop_label("watch / flush / reload / file mode"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"watch<T>(key, fallback) / group.watch<T> returns ReadOnlyState<T>; same key+type reuses same source "
                  "and gets pushed on set/reload/remove; UI subscribes via collect_signals"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"set() only updates memory JSON + State (no disk IO); flush() writes through with process file lock; "
                  "reload() rereads file and pushes all watched States; memory mode returns error on flush/reload"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"remove/clear use tombstone reliable deletion (persisted via flush, propagate across processes); "
                  "clear(group) only affects that subtree"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Instance registry: instance(name), instance(name, dir), instance_at(name, file) lazily create "
                  "singletons; default config dir prefers XDG_CONFIG_HOME / LOCALAPPDATA / HOME/.config"});
-    props.push_back(au::Text{"Options{auto_create_dir=true} creates missing parent directories on flush/reload"});
+    props.emplace_back(au::Text{"Options{auto_create_dir=true} creates missing parent directories on flush/reload"});
     au::Node props_body = demo_group(std::move(props), 4.0F);
 
     // 3 Combinations
@@ -154,11 +156,11 @@ auto main() -> int {
     auto view_a = std::make_shared<BoolView>("View A (writes dark)", shared_prefs->watch<bool>("dark", false));
     auto view_b =
         std::make_shared<BoolView>("View B (same storage, watch push)", shared_prefs->watch<bool>("dark", false));
-    comb.push_back(
+    comb.emplace_back(
         au::Row{mk_btn("View A toggles dark",
                        [shared_prefs]() { shared_prefs->set("dark", !shared_prefs->get<bool>("dark", false)); }),
                 mk_btn("force View B refresh by set(false)", [shared_prefs]() { shared_prefs->set("dark", false); })});
-    comb.push_back(au::Row{au::Node{view_a}, au::Node{view_b}});
+    comb.emplace_back(au::Row{au::Node{view_a}, au::Node{view_b}});
 
     // 3.2 scope isolation
     comb.push_back(demo_prop_label(
@@ -175,7 +177,7 @@ auto main() -> int {
     prof->group("profile").group("default").set("font_size", 14);
     prof->group("profile").group("admin").set("font_size", 20);
     prof_refresh();
-    comb.push_back(
+    comb.emplace_back(
         au::Row{mk_btn("write both 14 / 20",
                        [prof, prof_refresh]() {
                            prof->group("profile").group("default").set("font_size", 14);
@@ -186,14 +188,14 @@ auto main() -> int {
                     prof->group("profile").group("default").remove("font_size");
                     prof_refresh();
                 })});
-    comb.push_back(au::Text{au::TextProps().set_content(*prof_out)});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*prof_out)});
 
     // 3.3 reopen + cleanup
     comb.push_back(
         demo_prop_label("3 Combinations 3 - close & reopen same temp file (true persistence) and cleanup demo file"));
     auto file_out =
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"persistence: press write+flush"});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("write dark=true, language=zh and flush()",
                [file_out]() {
                    au::preferences::Preferences disk(demo_file_path());
@@ -224,8 +226,8 @@ auto main() -> int {
                        reopened.get<std::string>("language", "en") + " (removed=" + (ec ? "io-error" : "ok") + ")"});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*file_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*file_out)});
+    comb.emplace_back(
         au::Text{"Isolation guarantee: this demo only touches the dedicated temp file "
                  "aurora_demo_preferences_scope.json, never user application config or demo_preferences.json."});
 

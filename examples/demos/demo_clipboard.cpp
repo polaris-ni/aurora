@@ -38,18 +38,20 @@ auto test_image() -> au::Image {
     au::Image img;
     img.width = 4;
     img.height = 4;
-    img.pixels.resize(4 * 4 * 4);
-    for (int i = 0; i < 16; ++i) {
-        img.pixels[static_cast<std::size_t>(i * 4 + 0)] = static_cast<std::uint8_t>(i * 16);
-        img.pixels[static_cast<std::size_t>(i * 4 + 1)] = 128;
-        img.pixels[static_cast<std::size_t>(i * 4 + 2)] = 200;
-        img.pixels[static_cast<std::size_t>(i * 4 + 3)] = 255;
+    img.pixels.resize(static_cast<std::size_t>(img.width) * static_cast<std::size_t>(img.height) * 4U);
+    for (std::size_t i = 0; i < 16U; ++i) {
+        const std::size_t base = i * 4U;
+        img.pixels[base] = static_cast<std::uint8_t>(i * 16U);
+        img.pixels[base + 1U] = 128;
+        img.pixels[base + 2U] = 200;
+        img.pixels[base + 3U] = 255;
     }
     return img;
 }
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     auto input = std::make_shared<au::TextInput>(au::TextInputProps().set_value("Hello from Aurora clipboard"));
@@ -98,7 +100,7 @@ auto main() -> int {
         std::string readback =
             r.ok() ? ("Ok(" + std::to_string(r.value().width) + "x" + std::to_string(r.value().height) + " px)")
                    : ("Err(" + err_text(r.error()) + ")");
-#if defined(AURORA_PLATFORM_WINDOWS)
+#ifdef AURORA_PLATFORM_WINDOWS
         const std::string note = "image channel (Windows CF_DIB supported): ";
 #else
         const std::string note = "image channel (non-Windows: image channel unsupported, use set_payload image/png): ";
@@ -117,8 +119,7 @@ auto main() -> int {
         log("payload channel " + mime + ": set_payload=" + bool_res(w) + " get_payload=" + readback);
     });
     auto opt_files = mk_btn("set_files / get_files", [log]() {
-        const std::vector<std::string> paths = {"aurora-demo-clipboard.txt",
-                                                "D:/Projects/CLionProjects/aurora/README.md"};
+        const std::vector<std::string> paths = {"aurora-demo-clipboard.txt", "aurora-demo-readme.md"};
         const auto w = au::Clipboard::set_files(paths);
         const auto r = au::Clipboard::get_files();
         std::string readback =
@@ -191,27 +192,27 @@ auto main() -> int {
         }
     });
 
-    props.push_back(
+    props.emplace_back(
         au::Text{"Text channel: set_text(const std::string&) -> Result<bool> / get_text() -> Result<std::string>"});
-    props.push_back(au::Row{opt_text, opt_image});
-    props.push_back(
+    props.emplace_back(au::Row{opt_text, opt_image});
+    props.emplace_back(
         au::Text{"Image channel: set_image(const Image&) / get_image() -> Result<Image>; Windows only, other platforms "
                  "return unsupported"});
-    props.push_back(au::Row{opt_payload, opt_files});
-    props.push_back(
+    props.emplace_back(au::Row{opt_payload, opt_files});
+    props.emplace_back(
         au::Text{"Custom payload: set_payload(mime, bytes) / get_payload(mime); file list: set_files(paths) / "
                  "get_files(); html: set_html/get_html"});
-    props.push_back(au::Row{opt_html, opt_formats, opt_clear});
-    props.push_back(
+    props.emplace_back(au::Row{opt_html, opt_formats, opt_clear});
+    props.emplace_back(
         au::Text{"Lazy offer: ClipboardOffer{formats, provide}; event flags: ContentChanged / OwnershipLost via "
                  "on_event(kinds, cb); clear() empties all formats"});
-    props.push_back(au::Row{opt_offer, opt_events});
-    props.push_back(au::Text{au::TextProps().set_content(*offer_status)});
-    props.push_back(au::Text{au::TextProps().set_content(*event_status)});
-    props.push_back(
+    props.emplace_back(au::Row{opt_offer, opt_events});
+    props.emplace_back(au::Text{au::TextProps().set_content(*offer_status)});
+    props.emplace_back(au::Text{au::TextProps().set_content(*event_status)});
+    props.emplace_back(
         au::Text{"Platform notes: Linux text requires xclip or xsel; rich formats need an owner window; empty writes "
                  "are no-op while clear() actively empties"});
-    props.push_back(au::Text{au::TextProps().set_content(*props_out)});
+    props.emplace_back(au::Text{au::TextProps().set_content(*props_out)});
 
     // 3 Combinations
     std::vector<au::Node> comb;
@@ -319,9 +320,9 @@ auto main() -> int {
                 setc("on_event=Err(" + err_text(r.error()) + ") (ClipboardListenUnsupported degraded)");
             }
         }));
-    comb.push_back(au::Text{au::TextProps().set_content(*event_status)});
-    comb.push_back(au::Text{au::TextProps().set_content(*combo_status)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*event_status)});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*combo_status)});
+    comb.emplace_back(
         au::Text{"Copy empty string is no-op; clear() erases clipboard; lazy ClipboardOffer::provide only called when "
                  "another app or get_payload requests a format."});
 

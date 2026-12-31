@@ -42,6 +42,7 @@ auto form_rows(const std::string &prefix) -> std::vector<au::FormRow> {
 
 auto list_items(int count, const std::string &prefix) -> std::vector<au::Node> {
     std::vector<au::Node> items;
+    items.reserve(count);
     for (int i = 0; i < count; ++i) {
         items.push_back(text_node(prefix + " item " + std::to_string(i + 1)));
     }
@@ -50,11 +51,12 @@ auto list_items(int count, const std::string &prefix) -> std::vector<au::Node> {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     std::vector<au::Node> def;
-    def.push_back(GradientTitle{"Recipes"});
-    def.push_back(
+    def.emplace_back(GradientTitle{"Recipes"});
+    def.emplace_back(
         au::Text{"1 Default - six free-function recipes from aurora/widget/recipes.h "
                  "(form_layout/toolbar/sidebar/menu_bar/list_view/tab_view) with default parameters"});
     def.push_back(demo_prop_label("form_layout(rows, label_width=120)"));
@@ -76,15 +78,15 @@ auto main() -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - parameters of each recipe"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"form_layout(vector<FormRow>{label, field}, label_width=120.0F): left label Text width = label_width; "
                  "right field fills remaining row; each row padding 4dp."});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::form_layout(form_rows("80"), 80.0F),
         au::form_layout(form_rows("120"), 120.0F),
         au::form_layout(form_rows("180"), 180.0F),
     });
-    props.push_back(
+    props.emplace_back(
         au::Text{"form_layout + FormField validation error text: FormField(input, value_provider, "
                  "validators::required()) shows error_text under field; Form wraps fields with submit callback."});
     {
@@ -96,7 +98,7 @@ auto main() -> int {
             au::validators::required("Name is required"));
         auto form_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"validation not run"});
         props.push_back(au::form_layout({au::FormRow{.label = "Name", .field = au::Node{field}}}));
-        props.push_back(au::Row{
+        props.emplace_back(au::Row{
             mk_btn("validate FormField",
                    [field, name_state, form_out]() {
                        const bool ok = field->validate();
@@ -112,9 +114,9 @@ auto main() -> int {
                                                          field->error_text() + "\""});
                    }),
         });
-        props.push_back(au::Text{au::TextProps().set_content(*form_out)});
+        props.emplace_back(au::Text{au::TextProps().set_content(*form_out)});
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"toolbar(vector<Node> actions): Row with fill_max_width + light gray background + 4dp padding. 2 "
                  "actions vs 5 mixed actions:"});
     {
@@ -125,21 +127,21 @@ auto main() -> int {
                          au::Node{std::make_shared<au::TextInput>(au::TextInputProps().set_placeholder("Search..."))},
                          sep(1), mk_btn("Share", []() {}), mk_btn("Export", []() {}), mk_btn("Settings", []() {})}));
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"sidebar(vector<Node> items, width=200.0F): Column with width + light gray background + 4dp padding. "
                  "140 narrow / 200 default / 260 wide:"});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::sidebar({text_node("Narrow"), text_node("Item A"), text_node("Item B")}, 140.0F),
         au::sidebar({text_node("Default"), text_node("Item A"), text_node("Item B")}, 200.0F),
         au::sidebar({text_node("Wide"), text_node("Item A"), text_node("Item B")}, 260.0F),
     });
-    props.push_back(
+    props.emplace_back(
         au::Text{"menu_bar(vector<Node> items): Row fill_max_width with darker gray background + 2dp padding. 2 items "
                  "vs 4 long names:"});
     props.push_back(au::menu_bar({text_node("File"), text_node("Help")}));
     props.push_back(
         au::menu_bar({text_node("File"), text_node("Edit"), text_node("View"), text_node("Very Long Help Menu Name")}));
-    props.push_back(
+    props.emplace_back(
         au::Text{"list_view(vector<Node> items): Scroll(step 16dp) wrapping Column(items). Short 3-row list vs 20-row "
                  "scrollable list (fixed demo height 180):"});
     {
@@ -149,9 +151,9 @@ auto main() -> int {
         auto long_lv = std::make_shared<au::Scroll>(au::Node{au::Column{list_items(20, "Scroll")}},
                                                     au::ScrollProps().set_step(16.0F));
         long_lv->set_modifier(au::Modifier{}.size(220.0F, 180.0F));
-        props.push_back(au::Row{au::Node{short_lv}, au::Node{long_lv}});
+        props.emplace_back(au::Row{au::Node{short_lv}, au::Node{long_lv}});
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"tab_view(vector<TabPage>{title, content}): row of Button tabs + internal detail::TabBody showing "
                  "only selected page (State<int> selected shared). 2 pages vs 4 pages:"});
     props.push_back(au::tab_view({
@@ -164,7 +166,7 @@ auto main() -> int {
         au::TabPage{.title = "Three", .content = au::Node{au::Column{text_node("Page Three")}}},
         au::TabPage{.title = "Four", .content = au::Node{au::Column{text_node("Page Four")}}},
     }));
-    props.push_back(
+    props.emplace_back(
         au::Text{"Recipes are plain free functions returning Node: use them as starting blocks; for "
                  "stateful/interactive versions use ToolBar, Form, ListView/Scroll, TabBar widgets directly."});
 
@@ -180,7 +182,7 @@ auto main() -> int {
     };
     std::vector<au::Node> comb;
     comb.push_back(demo_prop_label("3 Combinations - complete desktop skeleton built from recipes"));
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"menu_bar + toolbar + sidebar/list_view master-detail + tab_view with local State inputs:"});
     comb.push_back(au::menu_bar({text_node("File"), text_node("Edit"), text_node("View"), text_node("Help")}));
     comb.push_back(au::toolbar({
@@ -206,14 +208,14 @@ auto main() -> int {
                }),
         mk_btn("Settings", [detail_text]() { detail_text->set(au::LocalizedString{"selected category: Settings"}); }),
     }));
-    comb.push_back(au::Text{au::TextProps().set_content(*comb_out)});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*comb_out)});
     {
         auto side = au::sidebar({text_node("Home"), text_node("Documents"), text_node("Settings")}, 180.0F);
         auto list_col = std::make_shared<au::Scroll>(au::Node{au::Column{list_items(12, "Filtered")}},
                                                      au::ScrollProps().set_step(16.0F));
         list_col->set_modifier(au::Modifier{}.size(260.0F, 150.0F));
         au::Node detail = au::Node{au::Column{au::Text{au::TextProps().set_content(*detail_text)}, au::Node{list_col}}};
-        comb.push_back(au::Row(std::vector<au::Node>{std::move(side), std::move(detail)}));
+        comb.emplace_back(au::Row(std::vector<au::Node>{std::move(side), std::move(detail)}));
     }
     {
         auto s_a = std::make_shared<au::State<std::string>>(std::string{"kept text A"});
@@ -231,7 +233,7 @@ auto main() -> int {
             au::TabPage{.title = "Tab D", .content = au::Node{au::Column{text_node("Page D static")}}},
         }));
     }
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"tab_view keeps all page Node subtrees alive in detail::TabBody (only selected page is laid "
                  "out/painted), so per-page State inputs retain text across switches. Undo/redo toolbar actions update "
                  "the shared State readout above."});

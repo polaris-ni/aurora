@@ -79,8 +79,8 @@ auto main() -> int {
                         "ReadOnlyState<Theme>, child subtree reads ctx.environment<Theme>()"));
     au::ThemeProvider typed_provider{light, au::Node{ThemedBox{"ThemeProvider (type_name ThemeProvider)"}}};
     au::ThemeScope scope_light{light, au::Node{ThemedBox{"ThemeScope (type_name ThemeScope)"}}};
-    props.push_back(au::Node{std::move(typed_provider)});
-    props.push_back(au::Node{std::move(scope_light)});
+    props.emplace_back(std::move(typed_provider));
+    props.emplace_back(std::move(scope_light));
     props.push_back(
         demo_prop_label("ThemeScope derives from Provider<Theme> and exposes the domain name/constructor; both inject "
                         "the same Theme environment slot"));

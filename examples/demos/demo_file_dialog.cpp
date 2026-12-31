@@ -57,7 +57,7 @@ auto call_open_list() -> std::string {
     const std::string before =
         au::file_dialog::headless_open_result.empty() ? "<empty>" : au::file_dialog::headless_open_result[0];
     (void)before;
-    au::file_dialog::headless_open_result = {"D:/Projects/aurora/docs/guide.md", "D:/Projects/aurora/notes.txt"};
+    au::file_dialog::headless_open_result = {"aurora-demo/docs/guide.md", "aurora-demo/notes.txt"};
     const auto r = au::file_dialog::open_file(opts);
     std::string out;
     if (r.ok()) {
@@ -79,7 +79,7 @@ auto call_open_list() -> std::string {
 
 auto call_save() -> std::string {
     const auto opts = demo_options();
-    au::file_dialog::headless_save_result = "D:/Projects/aurora/out/report.txt";
+    au::file_dialog::headless_save_result = "aurora-demo/out/report.txt";
     const auto r = au::file_dialog::save_file(opts);
     std::string out = r.ok() ? ("save_file => Ok('" + r.value() + "')")
                              : ("save_file => Err(" + std::string{r.error().code()} + ": " + r.error().message + ")");
@@ -93,7 +93,7 @@ auto call_save() -> std::string {
 
 auto call_folder() -> std::string {
     const auto opts = demo_options();
-    au::file_dialog::headless_folder_result = "D:/Projects/aurora";
+    au::file_dialog::headless_folder_result = "aurora-demo";
     const auto r = au::file_dialog::open_folder(opts);
     std::string out = r.ok() ? ("open_folder => Ok('" + r.value() + "')")
                              : ("open_folder => Err(" + std::string{r.error().code()} + ": " + r.error().message + ")");
@@ -108,6 +108,7 @@ auto call_folder() -> std::string {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     auto def_out =
@@ -130,39 +131,39 @@ auto main() -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - API surface (namespace aurora::file_dialog; app/file_dialog.h)"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"struct Filter { std::string name; std::vector<std::string> extensions; } e.g. Filter{\"Text\", "
                  "{\"*.txt\",\"*.md\"}}"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"struct Options { title; initial_dir; suggested_name; default_extension; std::vector<Filter> filters; "
                  "} -- all strings UTF-8 narrow; empty = no intent"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Result<std::vector<std::string>> open_file(const Options& = {}) : multi-select; cancel = Ok({}) not "
                  "Err; Err only for COM/dialog creation failure"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Result<std::string> save_file(const Options& = {}) : suggested_name + default_extension consumed; "
                  "cancel = Ok(\"\"); open_file/open_folder do not consume save-only fields"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Result<std::string> open_folder(const Options& = {}) : directory mode; "
                  "filters/suggested_name/default_extension ignored; cancel = Ok(\"\")"});
     props.push_back(demo_prop_label("Automation & platform hooks (inline globals in app/file_dialog.h):"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"headless_open_result (vector<string>) | headless_save_result (string) | headless_folder_result "
                  "(string) preset return values; empty = enter real/cancel path"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"headless_last_options (optional<Options>) records last passed Options in all entries BEFORE hook "
                  "checks; reset() distinguishes never-called vs called-empty"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"interactive bool default true: false => hooks empty returns bare Ok empty without opening any dialog "
                  "(non-interactive / CI protection)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Priority everywhere: headless hook non-empty -> return it; else interactive=false -> Ok empty; else "
                  "real system/self-drawn dialog."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Platform backends: Windows COM IFileDialog (SetTitle/SetFolder/SetFileName/SetDefaultExtension); "
                  "macOS AppKit NS panel; Linux or macOS non-AppKit self-drawn modal Dialog+ListView+TextInput via "
                  "Application::run_modal; other platforms inline fallback hooks only."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Threading: main-thread only; callbacks/options are consumed synchronously; restore hooks to empty "
                  "after tests."});
     au::Node props_body = demo_group(std::move(props), 4.0F);
@@ -173,7 +174,7 @@ auto main() -> int {
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"3 Combinations log: run a step"});
 
     comb.push_back(demo_prop_label("3 Combinations 1 - automation fixed-return drill + Options five-field echo"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("automation: open_file with options",
                [def_out = combo_out]() { def_out->set(au::LocalizedString{call_open_list()}); }),
         mk_btn("automation: save_file suggested_name+ext",
@@ -226,7 +227,7 @@ auto main() -> int {
         "3 Combinations 3 - real interactive dialogs (only when you click; restores hooks + interactive=true)"));
     auto real_out =
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"real dialog result: none yet"});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("real open_file (multi-select + filters)",
                [real_out]() {
                    au::file_dialog::headless_open_result.clear();
@@ -278,9 +279,9 @@ auto main() -> int {
                               ")")});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*real_out)});
-    comb.push_back(au::Text{au::TextProps().set_content(*combo_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*real_out)});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*combo_out)});
+    comb.emplace_back(
         au::Text{"Platform note: Windows uses COM IFileDialog; Linux uses self-drawn modal via Application::run_modal; "
                  "save_file inspects default_extension auto-completion when filename has no dot; open_folder never "
                  "shows a filter dropdown."});

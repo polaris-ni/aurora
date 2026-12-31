@@ -31,9 +31,10 @@ auto make_drawer(au::DrawerSide side, float width, bool permanent, bool open) ->
 
 auto make_pages(int count) -> std::vector<au::Node> {
     std::vector<au::Node> pages;
+    pages.reserve(count);
     for (int i = 0; i < count; ++i) {
-        pages.push_back(au::Node{au::Column{au::Text{au::LocalizedString{"Page " + std::to_string(i + 1)}},
-                                            au::Text{au::LocalizedString{"page body " + std::to_string(i + 1)}}}});
+        pages.emplace_back(au::Column{au::Text{au::LocalizedString{"Page " + std::to_string(i + 1)}},
+                                      au::Text{au::LocalizedString{"page body " + std::to_string(i + 1)}}});
     }
     return pages;
 }
@@ -63,13 +64,14 @@ auto main() -> int {
         demo_prop_label("Drawer.side / panel_width: ctor only; Left 120dp vs Right 260dp; is_permanent false"));
     auto d_left = make_drawer(au::DrawerSide::Left, 120.0F, false, true);
     auto d_right = make_drawer(au::DrawerSide::Right, 260.0F, false, true);
-    props.push_back(au::Row{demo_prop_specimen("side=Left panel_width=120 open=true modal overlay", au::Node{d_left}),
-                            demo_prop_specimen("side=Right panel_width=260 open=true", au::Node{d_right})});
+    props.emplace_back(
+        au::Row{demo_prop_specimen("side=Left panel_width=120 open=true modal overlay", au::Node{d_left}),
+                demo_prop_specimen("side=Right panel_width=260 open=true", au::Node{d_right})});
     props.push_back(demo_prop_label(
         "Drawer.permanent (set_permanent true vs false) and open (set_open / is_open / open_state State<bool>)"));
     auto d_perm = make_drawer(au::DrawerSide::Left, 140.0F, true, true);
     auto d_closed = make_drawer(au::DrawerSide::Left, 140.0F, false, false);
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("permanent=true: panel always visible, content yields width", au::Node{d_perm}),
                 demo_prop_specimen("open=false closed modal drawer (frame only)", au::Node{d_closed})});
 
@@ -92,10 +94,10 @@ auto main() -> int {
     auto pd_closed = std::make_shared<au::ProgressDialog>("Closed dialog (is_open=false)", true);
     pd_closed->close();
     pd_closed->set_modifier(au::Modifier{}.width(240.0F).height(120.0F));
-    props.push_back(au::Row{demo_prop_specimen("progress=-1 indeterminate; open=true", au::Node{pd_indet}),
-                            demo_prop_specimen("message updated + progress=0.35", au::Node{pd_mid})});
-    props.push_back(au::Row{demo_prop_specimen("progress=1.0 completed", au::Node{pd_done}),
-                            demo_prop_specimen("open=false via close() (no overlay)", au::Node{pd_closed})});
+    props.emplace_back(au::Row{demo_prop_specimen("progress=-1 indeterminate; open=true", au::Node{pd_indet}),
+                               demo_prop_specimen("message updated + progress=0.35", au::Node{pd_mid})});
+    props.emplace_back(au::Row{demo_prop_specimen("progress=1.0 completed", au::Node{pd_done}),
+                               demo_prop_specimen("open=false via close() (no overlay)", au::Node{pd_closed})});
 
     props.push_back(
         demo_prop_label("PageView.current (ctor initial / go_to / current() State<int>) / show_indicator true vs false "
@@ -108,8 +110,8 @@ auto main() -> int {
     pv_noind->set_show_indicator(false);
     pv_noind->set_modifier(
         au::Modifier{}.width(240.0F).height(90.0F).background(pal::AURORA_SURFACE).border(1.0F, pal::AURORA_BORDER));
-    props.push_back(au::Row{demo_prop_specimen("4 pages initial=2 show_indicator=true", au::Node{pv_init}),
-                            demo_prop_specimen("2 pages initial=0 show_indicator=false", au::Node{pv_noind})});
+    props.emplace_back(au::Row{demo_prop_specimen("4 pages initial=2 show_indicator=true", au::Node{pv_init}),
+                               demo_prop_specimen("2 pages initial=0 show_indicator=false", au::Node{pv_noind})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages: Drawer toggle + on_toggle.

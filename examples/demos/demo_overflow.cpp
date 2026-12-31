@@ -99,14 +99,14 @@ auto main() -> int {
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"overflow readback: press a button"});
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - OverflowStrategy (core/enums.h) all 4 values"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"enum OverflowStrategy { Visible, Hidden, Clip, Scroll }. Widget::overflow_strategy(OverflowStrategy) "
                  "-> Widget& (chainable, marks layout+paint dirty); getter overflow_strategy() const returns current "
                  "policy. Default is Visible."});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "Visible: child paints outside fixed 150x60 box. Hidden: overflow clipped, not hit-testable outside box. Clip: "
         "same clipping as Hidden with distinct scroll semantics; both leave scroll_offset_y == 0."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Scroll: clips content, becomes wheel scroll target (wants_scroll()==true); scroll_by(delta_y) / "
                  "on_scroll use ScrollViewport with wheel step 16dp; offset clamped to [0, content_h - viewport_h]; "
                  "scroll_offset_y() reads current offset."});
@@ -121,8 +121,8 @@ auto main() -> int {
         for (const auto &[st, name] : cases) {
             row.push_back(make_overflow_box(st, name));
         }
-        props.push_back(au::Text{"All four strategies (150x60 green containers with 260x120 red child):"});
-        props.push_back(au::Row(std::move(row)));
+        props.emplace_back(au::Text{"All four strategies (150x60 green containers with 260x120 red child):"});
+        props.emplace_back(au::Row(std::move(row)));
     }
     auto hidden_box = std::make_shared<au::Column>(std::vector<au::Node>{});
     auto clip_box = std::make_shared<au::Column>(std::vector<au::Node>{});
@@ -142,14 +142,14 @@ auto main() -> int {
     fill_box(hidden_box, au::OverflowStrategy::Hidden);
     fill_box(clip_box, au::OverflowStrategy::Clip);
     fill_box(scroll_box, au::OverflowStrategy::Scroll);
-    props.push_back(
+    props.emplace_back(
         au::Text{"Hidden / Clip / Scroll programmatic scroll_by(-16) readback (negative delta scrolls down):"});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{hidden_box},
         au::Node{clip_box},
         au::Node{scroll_box},
     });
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         mk_btn("scroll_by(-16) on each",
                [hidden_box, clip_box, scroll_box, options_out]() {
                    const bool h = hidden_box->scroll_by(-16.0F);
@@ -177,8 +177,8 @@ auto main() -> int {
                        " offset=" + std::to_string(scroll_box->scroll_offset_y()) + " (clamped to 0)"});
                }),
     });
-    props.push_back(au::Text{au::TextProps().set_content(*options_out)});
-    props.push_back(
+    props.emplace_back(au::Text{au::TextProps().set_content(*options_out)});
+    props.emplace_back(
         au::Text{"Size constraints: container must have a fixed/constrained height smaller than content height for "
                  "Scroll range to exist; with unbounded height content fits and max offset is 0."});
 
@@ -187,8 +187,8 @@ auto main() -> int {
     comb.push_back(demo_prop_label("3 Combinations - strategy switching and nested constrained Scroll"));
     auto switch_box = std::make_shared<au::Column>(std::vector<au::Node>{});
     fill_box(switch_box, au::OverflowStrategy::Visible);
-    comb.push_back(au::Node{switch_box});
-    comb.push_back(au::Row{
+    comb.emplace_back(switch_box);
+    comb.emplace_back(au::Row{
         mk_btn("set Visible",
                [switch_box, options_out]() {
                    switch_box->overflow_strategy(au::OverflowStrategy::Visible);
@@ -221,10 +221,10 @@ auto main() -> int {
         outer->set_modifier(
             au::Modifier{}.size(320.0F, 90.0F).background(pal::AURORA_SURFACE).border(1.0F, pal::AURORA_BORDER));
         outer->overflow_strategy(au::OverflowStrategy::Hidden);
-        comb.push_back(
+        comb.emplace_back(
             au::Text{"Fixed 320x90 outer (Hidden) wrapping 150x60 Scroll inner: outer constrains width/height; inner "
                      "scroll remains wheel target."});
-        comb.push_back(au::Node{outer});
+        comb.emplace_back(outer);
     }
 
     return run_sections_demo(std::move(default_body), demo_group(std::move(props), 6.0F),

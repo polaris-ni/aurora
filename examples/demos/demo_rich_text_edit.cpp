@@ -80,9 +80,9 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("direction: set_direction(std::optional<TextDirection>) - nullopt (auto inherit), LTR, RTL (no "
                         "Auto enum value)"));
-    props.push_back(au::Row{demo_prop_specimen("nullopt (auto)", au::Node{e_dir_auto}),
-                            demo_prop_specimen("LTR", au::Node{e_dir_ltr}),
-                            demo_prop_specimen("RTL", au::Node{e_dir_rtl})});
+    props.emplace_back(au::Row{demo_prop_specimen("nullopt (auto)", au::Node{e_dir_auto}),
+                               demo_prop_specimen("LTR", au::Node{e_dir_ltr}),
+                               demo_prop_specimen("RTL", au::Node{e_dir_rtl})});
     auto e_color_inherit = small_editor(64.0F);
     auto e_color_explicit = small_editor(64.0F);
     e_color_explicit->set_current_color(pal::AURORA_ACCENT);
@@ -111,7 +111,7 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("public supplements: set_current_font(Font), set_current_underline(bool), "
                         "toggle_bold/italic/underline; operations affect subsequently typed text or the selection"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         demo_prop_specimen("format buttons targeting the small editor", au::Node{e_format}),
         demo_group({au::Row{au::Node{font24_btn}, au::Node{bold_btn}, au::Node{italic_btn}, au::Node{underline_btn}},
                     au::Text{au::TextProps().set_content(*input_label)}},

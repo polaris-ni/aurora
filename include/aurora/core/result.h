@@ -224,6 +224,7 @@ class [[nodiscard]] Result {
     /// @brief 取值或回退（左值/常量视图）：成功返回值的拷贝，失败返回 fallback。
     /// @param fallback 失败时的回退值（move 入返回值）。
     /// @return 成功值的拷贝，或 fallback。
+    /// NOLINTNEXTLINE(performance-unnecessary-value-param): 以值接收 fallback，失败分支可 move 返回
     [[nodiscard]] auto value_or(T fallback) const & { return ok() ? value() : std::move(fallback); }
 
     /// @brief 取值或回退（右值视图）：成功 move 出值，失败返回 fallback。

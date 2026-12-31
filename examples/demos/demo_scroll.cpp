@@ -14,8 +14,9 @@ namespace {
 
 auto build_scroll(au::ScrollProps props, float w, float h, int lines_n = 20) -> std::shared_ptr<au::Scroll> {
     std::vector<au::Node> lines;
+    lines.reserve(lines_n);
     for (int i = 0; i < lines_n; ++i) {
-        lines.push_back(au::Text{au::LocalizedString{"row " + std::to_string(i)}});
+        lines.emplace_back(au::Text{au::LocalizedString{"row " + std::to_string(i)}});
     }
     auto s = std::make_shared<au::Scroll>(au::Node{au::Column{std::move(lines)}}, std::move(props));
     s->set_modifier(au::Modifier{}.size(w, h).background(pal::AURORA_SURFACE).border(1.0F, pal::AURORA_BORDER));
@@ -37,11 +38,11 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(
         demo_prop_label("Scroll(Node, ScrollProps): all viewports below have fixed height and visible border"));
-    props.push_back(au::Row{scroll_specimen("step = 20", au::ScrollProps().set_step(20.0F)),
-                            scroll_specimen("step = 120", au::ScrollProps().set_step(120.0F))});
-    props.push_back(au::Row{scroll_specimen("overscan = 0", au::ScrollProps().set_overscan(0.0F)),
-                            scroll_specimen("overscan = 200", au::ScrollProps().set_overscan(200.0F))});
-    props.push_back(
+    props.emplace_back(au::Row{scroll_specimen("step = 20", au::ScrollProps().set_step(20.0F)),
+                               scroll_specimen("step = 120", au::ScrollProps().set_step(120.0F))});
+    props.emplace_back(au::Row{scroll_specimen("overscan = 0", au::ScrollProps().set_overscan(0.0F)),
+                               scroll_specimen("overscan = 200", au::ScrollProps().set_overscan(200.0F))});
+    props.emplace_back(
         au::Row{scroll_specimen("restore_key = empty", au::ScrollProps().set_restore_key("")),
                 scroll_specimen("restore_key = \"main-scroll\"", au::ScrollProps().set_restore_key("main-scroll"))});
     props.push_back(demo_group(

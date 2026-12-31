@@ -31,8 +31,9 @@ class IntReader : public au::LeafWidget {
         const std::string text = prefix_ + (v != nullptr ? std::to_string(*v) : std::string{"<none>"});
         p.fill_rect(b, pal::AURORA_SURFACE);
         p.draw_rect(b, pal::AURORA_BORDER);
-        p.draw_text({b.origin.x + 8.0F, b.origin.y + 8.0F, b.size.width - 16.0F, 20.0F}, text,
-                    au::Font{.size_pt = 14.0F}, pal::AURORA_TEXT);
+        p.draw_text({.origin = {.x = b.origin.x + 8.0F, .y = b.origin.y + 8.0F},
+                     .size = {.width = b.size.width - 16.0F, .height = 20.0F}},
+                    text, au::Font{.size_pt = 14.0F}, pal::AURORA_TEXT);
     }
 
   private:
@@ -57,8 +58,9 @@ class StringReader : public au::LeafWidget {
         const std::string text = prefix_ + (v != nullptr ? *v : std::string{"<none>"});
         p.fill_rect(b, pal::AURORA_PRIMARY_SOFT);
         p.draw_rect(b, pal::AURORA_BORDER);
-        p.draw_text({b.origin.x + 8.0F, b.origin.y + 8.0F, b.size.width - 16.0F, 20.0F}, text,
-                    au::Font{.size_pt = 14.0F}, pal::AURORA_TEXT);
+        p.draw_text({.origin = {.x = b.origin.x + 8.0F, .y = b.origin.y + 8.0F},
+                     .size = {.width = b.size.width - 16.0F, .height = 20.0F}},
+                    text, au::Font{.size_pt = 14.0F}, pal::AURORA_TEXT);
     }
 
   private:

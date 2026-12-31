@@ -72,11 +72,13 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("DataTable.columns: ctor vector<DataColumn>{label, width, sortable}; no set_columns"));
     auto t_widths =
-        table_node({au::DataColumn{"Narrow", 60.0F, false}, au::DataColumn{"Wide", 220.0F, true}},
+        table_node({au::DataColumn{.label = "Narrow", .width = 60.0F, .sortable = false},
+                    au::DataColumn{.label = "Wide", .width = 220.0F, .sortable = true}},
                    {{"alpha", "long cell text that may wrap or clip inside fixed column width"}, {"beta", "short"}});
     props.push_back(demo_prop_specimen(
         "DataTable columns width 60 / 220 and sortable false / true; row_count derived = 2", au::Node{t_widths}));
-    auto t_selected = table_node({au::DataColumn{"Item", 160.0F, true}, au::DataColumn{"Qty", 80.0F, true}},
+    auto t_selected = table_node({au::DataColumn{.label = "Item", .width = 160.0F, .sortable = true},
+                                  au::DataColumn{.label = "Qty", .width = 80.0F, .sortable = true}},
                                  {{"Pen", "4"}, {"Book", "12"}, {"Lamp", "2"}});
     t_selected->select_row(1);
     props.push_back(demo_prop_specimen(
@@ -103,7 +105,7 @@ auto main() -> int {
     auto l_multi = list_node({"One", "Two", "Three"}, true);
     l_multi->select(0);
     l_multi->select(2);
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         demo_prop_specimen("ListView multi_select=false, select(1) => selection [1]", au::Node{l_single}),
         demo_prop_specimen("ListView multi_select=true, select(0)+select(2); append/remove/clear_selection available",
                            au::Node{l_multi})});
@@ -112,7 +114,8 @@ auto main() -> int {
     // 3 Linkages: DataTable sort + select + rows refresh.
     auto sort_label =
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"sort column: none | selected row: none"});
-    auto sort_table = table_node({au::DataColumn{"Name", 140.0F, true}, au::DataColumn{"Score", 90.0F, true}},
+    auto sort_table = table_node({au::DataColumn{.label = "Name", .width = 140.0F, .sortable = true},
+                                  au::DataColumn{.label = "Score", .width = 90.0F, .sortable = true}},
                                  {{"Alice", "90"}, {"Bob", "25"}, {"Carol", "70"}, {"Dan", "50"}});
     sort_table->set_on_sort([sort_label](int col, au::SortOrder order) -> void {
         sort_label->set(au::LocalizedString{"on_sort col=" + std::to_string(col) + " order=" +
@@ -244,7 +247,7 @@ auto main() -> int {
     auto add_item = std::make_shared<au::Button>(au::ButtonProps().set_label("append \"Delta\""));
     add_item->on_click = [master, items_state, detail]() -> void {
         auto items = items_state->get();
-        items.push_back("Delta details: newly appended item");
+        items.emplace_back("Delta details: newly appended item");
         items_state->set(items);
         master->append("Delta");
         detail->set(au::LocalizedString{"appended Delta; click it to view its detail"});

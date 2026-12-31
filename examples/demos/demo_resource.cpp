@@ -22,7 +22,8 @@ using StrList = std::vector<std::string>;
 
 namespace {
 
-auto make_loader(std::shared_ptr<int> mode, std::shared_ptr<int> pages) -> std::function<au::Task<StrList>()> {
+auto make_loader(const std::shared_ptr<int> &mode, const std::shared_ptr<int> &pages)
+    -> std::function<au::Task<StrList>()> {
     return [mode, pages]() -> au::Task<StrList> {
         const int m = *mode;
         const int count = *pages;

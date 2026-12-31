@@ -71,8 +71,8 @@ auto main() -> int {
                          au::ChartSeries{.name = "g", .values = {5.0, 4.0, 7.0, 6.0}, .color = pal::AURORA_OK},
                          au::ChartSeries{.name = "b", .values = {7.0, 8.0, 6.0, 9.0}, .color = pal::AURORA_PRIMARY}})
             .set_categories({"Mon", "Tue", "Wed", "Thu"}));
-    props.push_back(au::Row{demo_prop_specimen("single series default color", au::Node{p_single}),
-                            demo_prop_specimen("three series explicit colors", au::Node{p_three})});
+    props.emplace_back(au::Row{demo_prop_specimen("single series default color", au::Node{p_single}),
+                               demo_prop_specimen("three series explicit colors", au::Node{p_three})});
 
     auto p_nodots = small_line(au::LineChartProps()
                                    .set_series({au::ChartSeries{.name = "w", .values = {2.0, 5.0, 3.0, 8.0, 6.0}}})
@@ -87,8 +87,8 @@ auto main() -> int {
                                  .set_dot_radius(6.0F));
     props.push_back(demo_prop_label(
         "show_dots false vs true; line_width 1.5 vs 3.0; dot_radius default-ish 2? explicit 6 (with show_dots=true)"));
-    props.push_back(au::Row{demo_prop_specimen("dots off, width=1.5", au::Node{p_nodots}),
-                            demo_prop_specimen("dots on, width=3.0, dot_radius=6", au::Node{p_dots})});
+    props.emplace_back(au::Row{demo_prop_specimen("dots off, width=1.5", au::Node{p_nodots}),
+                               demo_prop_specimen("dots on, width=3.0, dot_radius=6", au::Node{p_dots})});
 
     auto p_cross_off = small_line(au::LineChartProps()
                                       .set_series({au::ChartSeries{.name = "v", .values = {4.0, 9.0, 5.0, 7.0}}})
@@ -113,8 +113,9 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("show_crosshair false vs true; axis_x visible/label/tick_count=4/show_grid_lines=false; axis_y "
                         "fixed min=0 max=100 include_zero=true; dot_radius=2"));
-    props.push_back(au::Row{demo_prop_specimen("crosshair=false dots radius=2", au::Node{p_cross_off}),
-                            demo_prop_specimen("crosshair=true, axis labels + fixed y 0..100", au::Node{p_cross_on})});
+    props.emplace_back(
+        au::Row{demo_prop_specimen("crosshair=false dots radius=2", au::Node{p_cross_off}),
+                demo_prop_specimen("crosshair=true, axis labels + fixed y 0..100", au::Node{p_cross_on})});
 
     auto leg_data = []() -> au::LineChartProps {
         return au::LineChartProps()
@@ -134,10 +135,10 @@ auto main() -> int {
                        .set_padding(au::EdgeInsets{.left = 24.0F, .top = 18.0F, .right = 24.0F, .bottom = 18.0F}));
     props.push_back(demo_prop_label(
         "legend positions Top / Bottom / Right and visible=false with padding EdgeInsets{24,18,24,18}"));
-    props.push_back(au::Row{demo_prop_specimen("legend Top", au::Node{p_leg_top}),
-                            demo_prop_specimen("legend Bottom", au::Node{p_leg_bottom})});
-    props.push_back(au::Row{demo_prop_specimen("legend Right", au::Node{p_leg_right}),
-                            demo_prop_specimen("legend hidden + padding", au::Node{p_leg_hidden})});
+    props.emplace_back(au::Row{demo_prop_specimen("legend Top", au::Node{p_leg_top}),
+                               demo_prop_specimen("legend Bottom", au::Node{p_leg_bottom})});
+    props.emplace_back(au::Row{demo_prop_specimen("legend Right", au::Node{p_leg_right}),
+                               demo_prop_specimen("legend hidden + padding", au::Node{p_leg_hidden})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages.

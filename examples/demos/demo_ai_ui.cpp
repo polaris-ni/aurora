@@ -32,6 +32,7 @@ auto jdump(const au::Json &j) -> std::string { return au::json::dump(j).value_or
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     auto def_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"ai_ui: press generate"});
@@ -63,27 +64,27 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(
         demo_prop_label("2 Options - app/generate_ui.h / app/ui_prompt.h / app/validate_ui.h / app/validate.h"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"generate_ui(description)->Result<Json>; validate_generate_ui(desc)->bool quick check (non-empty, "
                  "tokenizes, let's test live)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"UiPromptOptions: include_children_policy=true, include_defaults=true, include_examples=false, "
                  "max_types=0(all); build_ui_prompt(types, opt)->markdown compact schema projection; library makes NO "
                  "network requests"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"ui_prompt_for(description)->std::string convenience prompt for an external LLM; "
                  "GenerateUiFn=std::function<Json(const std::string& prompt, const vector<ValidationError>& errors)> "
                  "adapts caller-owned model"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"ui_registered_types()->vector<string> / ui_is_registered(type)->bool / ui_resolve_type(name)->string "
                  "lowercase/alias resolution (label->Text, btn->Button, pic->ImageView, dropdown->Dropdown)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"validate_ui_tree(Json)->vector<ValidationError>{path,message,suggestion}; "
                  "validate_ui_tree_json(Json)->Json report; ValidationError::to_json omits empty suggestion"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"validate(const Node&, max_depth=64)->Result<bool> runtime validation of instantiated widget tree "
                  "(child count / depth / misc)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"repair_ui_tree(Json)->Json deterministic machine repair; generate_ui_repair(desc, GenerateUiFn llm, "
                  "...)->UiRepairResult{ok,tree,history:UiRepairStep{attempt,generated,errors,machine_fixed},attempts_"
                  "used}; steps expose to_json()"});
@@ -93,13 +94,13 @@ auto main() -> int {
         const bool dup = au::validate_generate_ui("button and text input");
         const bool empty = au::validate_generate_ui("");
         const std::string resolved = au::detail::ui_resolve_type("btn");
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "live: build_ui_prompt({Button,Text}) bytes=" + std::to_string(prompt.size()) +
             " registered_types=" + std::to_string(au::detail::ui_registered_types().size()) +
             " validate_generate_ui(nonempty)=" + std::string{dup ? "true" : "false"} +
             " validate_generate_ui(empty)=" + std::string{empty ? "true" : "false"} + " resolve_type('btn')='" +
             resolved + "' registered(btn)=" + std::string{au::detail::ui_is_registered("Button") ? "true" : "false"}});
-        props.push_back(au::Text{"build_ui_prompt preview: " + prompt.substr(0, 420) + "..."});
+        props.emplace_back(au::Text{"build_ui_prompt preview: " + prompt.substr(0, 420) + "..."});
     }
     auto props_body = demo_group(std::move(props), 4.0F);
 
@@ -107,7 +108,7 @@ auto main() -> int {
     std::vector<au::Node> comb;
     auto comb_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"ai_ui combinations: press"});
     comb.push_back(demo_prop_label("3 Combinations 1 - generate -> validate tree"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("generate 'label with checkbox and slider and btn' + validate",
                [comb_out]() {
                    const auto r = au::generate_ui("label with checkbox and slider and btn");
@@ -128,7 +129,7 @@ auto main() -> int {
     });
 
     comb.push_back(demo_prop_label("3 Combinations 2 - malformed tree errors + deterministic repair_ui_tree"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("validate invalid Json tree",
                [comb_out]() {
                    au::Json bad = au::Json::object();
@@ -152,7 +153,7 @@ auto main() -> int {
     });
 
     comb.push_back(demo_prop_label("3 Combinations 3 - runtime validate(Node) + alias resolution"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("validate live Node tree",
                [comb_out]() {
                    auto root = std::make_shared<au::Column>(
@@ -177,7 +178,7 @@ auto main() -> int {
                                                      "; compact prompt bytes=" + std::to_string(p.size())});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*comb_out)});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*comb_out)});
 
     return run_sections_demo(std::move(default_body), std::move(props_body), demo_group(std::move(comb), 5.0F),
                              "AI UI · Aurora Demo", 1040.0F, 1120.0F, "ai_ui");

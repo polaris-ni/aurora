@@ -83,11 +83,11 @@ auto main() -> int {
     props.push_back(demo_prop_specimen("SpaceEvenly", row_main(au::MainAxisAlignment::SpaceEvenly)));
     props.push_back(demo_prop_label(
         "cross_axis_alignment: all five values with mixed font sizes (Stretch uses fixed height frame)"));
-    props.push_back(au::Row{demo_prop_specimen("Start", row_cross(au::CrossAxisAlignment::Start)),
-                            demo_prop_specimen("Center", row_cross(au::CrossAxisAlignment::Center)),
-                            demo_prop_specimen("End", row_cross(au::CrossAxisAlignment::End))});
-    props.push_back(au::Row{demo_prop_specimen("Stretch", row_cross(au::CrossAxisAlignment::Stretch)),
-                            demo_prop_specimen("Baseline", row_cross(au::CrossAxisAlignment::Baseline))});
+    props.emplace_back(au::Row{demo_prop_specimen("Start", row_cross(au::CrossAxisAlignment::Start)),
+                               demo_prop_specimen("Center", row_cross(au::CrossAxisAlignment::Center)),
+                               demo_prop_specimen("End", row_cross(au::CrossAxisAlignment::End))});
+    props.emplace_back(au::Row{demo_prop_specimen("Stretch", row_cross(au::CrossAxisAlignment::Stretch)),
+                               demo_prop_specimen("Baseline", row_cross(au::CrossAxisAlignment::Baseline))});
     props.push_back(demo_prop_pair("main_axis_size with finite 260dp parent width: Min shrinks vs Max fills",
                                    row_size(au::MainAxisSize::Min), row_size(au::MainAxisSize::Max)));
     props.push_back(demo_group(

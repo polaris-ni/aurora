@@ -41,27 +41,27 @@ struct SourceItem {
 class DragStage : public au::Widget {
   public:
     DragStage() {
-        sources_.push_back({"text: Hello Aurora", au::DragData::text("Hello Aurora")});
+        sources_.push_back({.label = "text: Hello Aurora", .data = au::DragData::text("Hello Aurora")});
         au::Json card = au::Json::object();
         card.set("id", au::Json(7));
         card.set("title", "Card A");
         au::DragData json;
         json.mime_type = "application/json";
         json.payload = card;
-        sources_.push_back({"json: Card A", json});
+        sources_.push_back({.label = "json: Card A", .data = json});
         au::Json custom_card = au::Json::object();
         custom_card.set("id", au::Json(3));
         custom_card.set("title", "Custom B");
         au::DragData custom;
         custom.mime_type = "application/x-aurora-card";
         custom.payload = custom_card;
-        sources_.push_back({"custom: Custom B", custom});
+        sources_.push_back({.label = "custom: Custom B", .data = custom});
         au::Json broken = au::Json::object();
         broken.set("id", au::Json(99));
         au::DragData bad;
         bad.mime_type = "application/json";
         bad.payload = broken;
-        sources_.push_back({"broken json: no title", bad});
+        sources_.push_back({.label = "broken json: no title", .data = bad});
 
         targetA_.mime = "text/plain";
         targetA_.title = "Target A accepts text/plain";
@@ -108,7 +108,7 @@ class DragStage : public au::Widget {
         if (source_index >= sources_.size() || target_index >= 3) {
             return;
         }
-        Target &t = *targets_mut()[target_index];
+        Target &t = *targets_mut().at(target_index);
         const bool accepted = t.enter ? t.enter(sources_[source_index].data) : false;
         if (!accepted) {
             push_log("simulated drop rejected by " + t.title + " (mime " + sources_[source_index].data.mime_type + ")");
@@ -122,20 +122,20 @@ class DragStage : public au::Widget {
     }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 860.0F, .height = 360.0F});
     }
 
     auto source_rect(std::size_t i) const -> au::Rect {
-        return au::Rect{.origin = au::Point{.x = 8.0F, .y = 38.0F + static_cast<float>(i) * 62.0F},
+        return au::Rect{.origin = au::Point{.x = 8.0F, .y = 38.0F + (static_cast<float>(i) * 62.0F)},
                         .size = au::Size{.width = 210.0F, .height = 48.0F}};
     }
     auto target_rect(std::size_t i) const -> au::Rect {
-        return au::Rect{.origin = au::Point{.x = 248.0F + static_cast<float>(i) * 200.0F, .y = 38.0F},
+        return au::Rect{.origin = au::Point{.x = 248.0F + (static_cast<float>(i) * 200.0F), .y = 38.0F},
                         .size = au::Size{.width = 190.0F, .height = 150.0F}};
     }
 
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 10.0F, pal::AURORA_BG);
         p.draw_text(au::Rect{.origin = au::Point{.x = b.origin.x + 8.0F, .y = b.origin.y + 10.0F},
                              .size = au::Size{.width = 500.0F, .height = 20.0F}},
@@ -150,14 +150,14 @@ class DragStage : public au::Widget {
                                  .size = au::Size{.width = r.size.width - 16.0F, .height = 20.0F}},
                         sources_[i].label, au::Font{.size_pt = 11.0F}, pal::AURORA_TEXT);
         }
-        const Target *ts[3] = {&targetA_, &targetB_, &targetC_};
+        const std::array<const Target *, 3> ts = {&targetA_, &targetB_, &targetC_};
         for (std::size_t i = 0; i < 3; ++i) {
             au::Rect r = target_rect(i);
             r.origin.x += b.origin.x;
             r.origin.y += b.origin.y;
             au::Color fill = pal::AURORA_SURFACE;
             au::Color border = pal::AURORA_BORDER;
-            if (session_.is_active() && hover_ == static_cast<int>(i)) {
+            if (session_.is_active() && std::cmp_equal(hover_, i)) {
                 if (hover_accept_) {
                     fill = pal::AURORA_PRIMARY_SOFT;
                     border = (i == 1) ? pal::AURORA_ACCENT : pal::AURORA_OK;
@@ -169,9 +169,9 @@ class DragStage : public au::Widget {
             p.draw_rounded_border(r, 8.0F, 2.0F, border);
             p.draw_text(au::Rect{.origin = au::Point{.x = r.origin.x + 8.0F, .y = r.origin.y + 10.0F},
                                  .size = au::Size{.width = r.size.width - 16.0F, .height = 34.0F}},
-                        ts[i]->title, au::Font{.size_pt = 11.0F}, pal::AURORA_TEXT);
+                        ts.at(i)->title, au::Font{.size_pt = 11.0F}, pal::AURORA_TEXT);
             const char *state = "idle";
-            if (session_.is_active() && hover_ == static_cast<int>(i)) {
+            if (session_.is_active() && std::cmp_equal(hover_, i)) {
                 state = hover_accept_ ? "ACCEPT (highlight)" : "REJECT (blocked)";
             }
             p.draw_text(au::Rect{.origin = au::Point{.x = r.origin.x + 8.0F, .y = r.origin.y + 62.0F},
@@ -269,7 +269,7 @@ class DragStage : public au::Widget {
         return p.x >= r.origin.x && p.y >= r.origin.y && p.x <= r.origin.x + r.size.width &&
                p.y <= r.origin.y + r.size.height;
     }
-    auto push_log(const std::string &s) -> void {
+    auto push_log(const std::string &s) const -> void {
         log->push_back(s);
         if (log->size() > 12) {
             log->erase(log->begin());
@@ -294,8 +294,11 @@ class DragStage : public au::Widget {
     void wire_targets() {
         auto bind = [this](Target &t) -> void {
             const std::string mime = t.mime;
+            // NOLINTNEXTLINE(bugprone-exception-escape)
             t.enter = [mime](const au::DragData &d) -> bool { return d.mime_type == mime; };
+            // NOLINTNEXTLINE(bugprone-exception-escape)
             t.leave = [this, mime]() -> void { push_log("drag_leave " + mime + " -> border restored"); };
+            // NOLINTNEXTLINE(bugprone-exception-escape)
             t.drop = [this, mime](const au::DragData &d, au::Point local) -> void {
                 const std::string msg = describe_drop(d, local);
                 push_log(msg);
@@ -332,10 +335,10 @@ class SystemDropPanel : public au::Widget {
     auto feed(au::SystemDropEvent &e) -> void { on_system_drop(e); }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 360.0F, .height = 44.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 6.0F, pal::AURORA_PRIMARY_SOFT);
         p.draw_rounded_border(b, 6.0F, 1.0F, pal::AURORA_PRIMARY);
         p.draw_text(au::Rect{.origin = au::Point{.x = b.origin.x + 8.0F, .y = b.origin.y + 12.0F},
@@ -364,6 +367,7 @@ class SystemDropPanel : public au::Widget {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     auto stage = std::make_shared<DragStage>();
@@ -385,30 +389,31 @@ auto main() -> int {
     const au::DragData dt = au::DragData::text("hello");
     const au::DragData dw = au::DragData::widget_tree(au::Json::object());
     const auto dumped = au::json::dump(dt.payload);
-    props.push_back(au::Text{std::string{"DragData::text -> mime_type=\""} + dt.mime_type +
-                             "\" payload=" + (dumped.ok() ? dumped.value() : std::string{"<dump err>"}) +
-                             " empty=" + (dt.empty() ? "true" : "false")});
-    props.push_back(au::Text{std::string{"DragData::widget_tree -> mime_type=\""} + dw.mime_type +
-                             "\" (aurora/widget serialized JSON); empty DragData().empty()=true"});
+    props.emplace_back(au::Text{std::string{"DragData::text -> mime_type=\""} + dt.mime_type +
+                                "\" payload=" + (dumped.ok() ? dumped.value() : std::string{"<dump err>"}) +
+                                " empty=" + (dt.empty() ? "true" : "false")});
+    props.emplace_back(au::Text{std::string{"DragData::widget_tree -> mime_type=\""} + dw.mime_type +
+                                "\" (aurora/widget serialized JSON); empty DragData().empty()=true"});
     au::DragSession session;
     session.begin(au::DragData::text("probe"), au::Point{.x = 12.0F, .y = 34.0F});
     const bool active_mid = session.is_active();
     const std::string mid_mime = session.data().mime_type;
     const au::Point org = session.origin();
     session.end();
-    props.push_back(au::Text{std::string{"DragSession probe: begin(12,34) active="} +
-                             std::string{active_mid ? "true" : "false"} + " data.mime=" + mid_mime + " origin=(" +
-                             std::to_string(static_cast<int>(org.x)) + "," + std::to_string(static_cast<int>(org.y)) +
-                             ") -> end() active=" + (session.is_active() ? "true" : "false") +
-                             " data.empty=" + (session.data().empty() ? "true" : "false")});
+    props.emplace_back(au::Text{
+        std::string{"DragSession probe: begin(12,34) active="} + std::string{active_mid ? "true" : "false"} +
+        " data.mime=" + mid_mime + " origin=(" + std::to_string(static_cast<int>(org.x)) + "," +
+        std::to_string(static_cast<int>(org.y)) + ") -> end() active=" + (session.is_active() ? "true" : "false") +
+        " data.empty=" + (session.data().empty() ? "true" : "false")});
     au::DropTargetCallbacks cb;
     cb.on_drag_enter = [](const au::DragData &d) -> bool { return d.mime_type == "text/plain"; };
     cb.on_drag_leave = []() -> void {};
     cb.on_drop = [](const au::DragData &, au::Point) -> void {};
-    props.push_back(au::Text{std::string{"DropTargetCallbacks: on_drag_enter(bool(const DragData&)) -> accept yes/no; "
-                                         "on_drag_leave(); on_drop(const DragData&, Point local_pos); enter(text)="} +
-                             (cb.on_drag_enter(dt) ? "true" : "false") +
-                             " enter(widget_tree)=" + (cb.on_drag_enter(dw) ? "true" : "false")});
+    props.emplace_back(
+        au::Text{std::string{"DropTargetCallbacks: on_drag_enter(bool(const DragData&)) -> accept yes/no; "
+                             "on_drag_leave(); on_drop(const DragData&, Point local_pos); enter(text)="} +
+                 (cb.on_drag_enter(dt) ? "true" : "false") +
+                 " enter(widget_tree)=" + (cb.on_drag_enter(dw) ? "true" : "false")});
     const std::string bytes_src = "hello system drag";
     const auto payload =
         au::DragPayload::from_bytes({{"text/plain", std::vector<std::uint8_t>(bytes_src.begin(), bytes_src.end())}});
@@ -422,14 +427,14 @@ auto main() -> int {
     sev.payload = payload;
     const auto sev_text = sev.text();
     const auto sev_bytes = payload->bytes("text/plain");
-    props.push_back(au::Text{"SystemDropEvent: SystemDropPhase::" + std::string{au::to_string(sev.phase)} +
-                             " position=(" + std::to_string(static_cast<int>(sev.position.x)) + "," +
-                             std::to_string(static_cast<int>(sev.position.y)) + ") formats=[" + sev.formats[0] +
-                             "] proposed=" + std::string{au::to_string(sev.proposed)} +
-                             " allowed=" + std::string{au::to_string(sev.allowed)} +
-                             " payload->text()=" + (sev_text.ok() ? "'" + sev_text.value() + "'" : "err") +
-                             " bytes.size=" + std::to_string(sev_bytes.ok() ? sev_bytes.value().size() : 0U)});
-    props.push_back(
+    props.emplace_back(au::Text{"SystemDropEvent: SystemDropPhase::" + std::string{au::to_string(sev.phase)} +
+                                " position=(" + std::to_string(static_cast<int>(sev.position.x)) + "," +
+                                std::to_string(static_cast<int>(sev.position.y)) + ") formats=[" + sev.formats[0] +
+                                "] proposed=" + std::string{au::to_string(sev.proposed)} +
+                                " allowed=" + std::string{au::to_string(sev.allowed)} +
+                                " payload->text()=" + (sev_text.ok() ? "'" + sev_text.value() + "'" : "err") +
+                                " bytes.size=" + std::to_string(sev_bytes.ok() ? sev_bytes.value().size() : 0U)});
+    props.emplace_back(
         au::Text{"DragPayload::from_lazy(formats, fetch) declares formats and fetches bytes only on read; has(mime) "
                  "tests availability"});
     au::DragOffer offer;
@@ -440,12 +445,12 @@ auto main() -> int {
     };
     offer.default_action = au::DragAction::Copy;
     const auto provided = offer.provide("text/plain");
-    props.push_back(
+    props.emplace_back(
         au::Text{"DragOffer: formats=[text/plain,text/uri-list] provide(text/plain) -> '" +
                  (provided.ok() ? std::string(provided.value().begin(), provided.value().end()) : std::string{"err"}) +
                  "' default_action=Copy; optional files (DragOfferFile{name,size,contents}) and icon/icon_hotspot, "
                  "on_end move confirm"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"SystemDropPhase: Enter -> Over -> Drop | Leave; DragAction: None Copy Move Link; "
                  "ModifierKey::Control underlines copy vs move cursor"});
     au::Node props_body = demo_group(std::move(props), 5.0F);
@@ -497,7 +502,7 @@ auto main() -> int {
 
     std::vector<au::Node> comb;
     comb.push_back(demo_prop_label("3 Combinations 1 - MIME matrix + JSON payload validation fallback"));
-    comb.push_back(au::Text{
+    comb.emplace_back(au::Text{
         "MIME admission matrix: Target A text/plain | Target B application/json | Target C application/x-aurora-card | "
         "text/uri-list, image/png, aurora/widget fall through to reject highlight"});
     comb.push_back(mk_btn("simulate text source -> Target A (accept)", [stage]() { stage->simulate_drop(0, 0); }));
@@ -512,11 +517,11 @@ auto main() -> int {
                           [stage]() { stage->simulate_drop(3, 1); }));
     comb.push_back(
         demo_prop_label("3 Combinations 2 - SystemDropEvent delivery (Enter/Drop/Leave) and drag-out offer"));
-    comb.push_back(au::Node{sys_panel});
-    comb.push_back(au::Row{sim_enter, sim_drop, sim_leave});
-    comb.push_back(au::Row{offer_probe});
-    comb.push_back(au::Text{au::TextProps().set_content(*sys_out)});
-    comb.push_back(
+    comb.emplace_back(sys_panel);
+    comb.emplace_back(au::Row{sim_enter, sim_drop, sim_leave});
+    comb.emplace_back(au::Row{offer_probe});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*sys_out)});
+    comb.emplace_back(
         au::Text{"Note: on_provide_drag/begin_system_drag runs a real OS drag session only on a live native window; "
                  "this panel simulates the drop side."});
 

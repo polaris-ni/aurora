@@ -29,10 +29,10 @@ class ShortcutPanel : public au::Widget {
     [[nodiscard]] auto type_name() const -> const char * override { return "ShortcutPanel"; }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 360.0F, .height = 76.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 8.0F, pal::AURORA_PRIMARY_SOFT);
         p.draw_rounded_border(b, 8.0F, 1.0F, pal::AURORA_PRIMARY);
         p.draw_text(au::Rect{.origin = au::Point{.x = b.origin.x + 10.0F, .y = b.origin.y + 12.0F},
@@ -110,16 +110,16 @@ auto main() -> int {
     for (const char *s : samples) {
         const auto parsed = au::KeyCombo::from(s);
         if (parsed.has_value()) {
-            props.push_back(au::Text{"KeyCombo::from(\"" + std::string{s} +
-                                     "\") => modifiers mask=" + std::to_string(static_cast<int>(parsed->modifiers)) +
-                                     " key=" + std::string{au::key_name(parsed->key)} + " to_string()=\"" +
-                                     parsed->to_string() + "\""});
+            props.emplace_back(au::Text{"KeyCombo::from(\"" + std::string{s} +
+                                        "\") => modifiers mask=" + std::to_string(static_cast<int>(parsed->modifiers)) +
+                                        " key=" + std::string{au::key_name(parsed->key)} + " to_string()=\"" +
+                                        parsed->to_string() + "\""});
         } else {
-            props.push_back(au::Text{"KeyCombo::from(\"" + std::string{s} +
-                                     "\") => nullopt (malformed; never falls back to a fake valid combo)"});
+            props.emplace_back(au::Text{"KeyCombo::from(\"" + std::string{s} +
+                                        "\") => nullopt (malformed; never falls back to a fake valid combo)"});
         }
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"ModifierKey bits: None Shift Control Alt Meta NumLock (matches ignores NumLock lock bit); KeyCode: "
                  "A..Z, D0..D9, Enter, Escape, F keys"});
     props.push_back(
@@ -139,7 +139,7 @@ auto main() -> int {
     lifecycle.remove(b);
     (void)lifecycle.handle(key_event(au::ModifierKey::Alt, au::KeyCode::D2), true);
     lifecycle.clear();
-    props.push_back(
+    props.emplace_back(
         au::Text{"lifecycle trace: add#1 add#2 -> set_enabled(#1,false) -> handle(Alt+1)=skip, "
                  "handle(Alt+2,has_focus)=+10 -> remove(#2) -> handle(Alt+2)=false -> clear(); count=" +
                  std::to_string(lifecycle.count()) + " lc_hits=" + std::to_string(lc_hits)});
@@ -159,11 +159,11 @@ auto main() -> int {
         const char *desc;
     };
     const BindDef defs[] = {
-        {au::ModifierKey::Alt, au::KeyCode::D1, "Action One"},
-        {au::ModifierKey::Alt, au::KeyCode::D2, "Action Two"},
-        {au::ModifierKey::Control | au::ModifierKey::Shift, au::KeyCode::P, "Command Palette"},
-        {au::ModifierKey::Alt, au::KeyCode::F1, "Refresh View"},
-        {au::ModifierKey::Alt, au::KeyCode::D0, "Reset Counter"},
+        {.mods = au::ModifierKey::Alt, .key = au::KeyCode::D1, .desc = "Action One"},
+        {.mods = au::ModifierKey::Alt, .key = au::KeyCode::D2, .desc = "Action Two"},
+        {.mods = au::ModifierKey::Control | au::ModifierKey::Shift, .key = au::KeyCode::P, .desc = "Command Palette"},
+        {.mods = au::ModifierKey::Alt, .key = au::KeyCode::F1, .desc = "Refresh View"},
+        {.mods = au::ModifierKey::Alt, .key = au::KeyCode::D0, .desc = "Reset Counter"},
     };
     std::vector<int> table_ids;
     auto refresh_table = [=]() -> void {
@@ -177,9 +177,10 @@ auto main() -> int {
         out += "last action: " + *last_action;
         table_out->set(au::LocalizedString{out});
     };
-    for (std::size_t i = 0; i < sizeof(defs) / sizeof(defs[0]); ++i) {
+    std::size_t i = 0;
+    for (const BindDef &def : defs) {
         const int id = reg_table->add(
-            au::KeyCombo(defs[i].mods, defs[i].key),
+            au::KeyCombo(def.mods, def.key),
             [=]() -> void {
                 (*hit_counts)[i] += 1;
                 *last_action = (*action_names)[i];
@@ -187,6 +188,7 @@ auto main() -> int {
             },
             au::ShortcutScope::Global, (*action_names)[i]);
         table_ids.push_back(id);
+        ++i;
     }
     auto table_panel = std::make_shared<ShortcutPanel>("Shortcut table capture panel (focus + press bound combo)");
     table_panel->on_key_cb = [reg_table](const au::KeyEvent &e) -> void { (void)reg_table->handle(e, true); };

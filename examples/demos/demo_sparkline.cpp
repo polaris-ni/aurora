@@ -17,7 +17,8 @@
 
 namespace {
 
-auto small_spark(std::vector<double> values, float w = 220.0F, float h = 40.0F) -> std::shared_ptr<au::Sparkline> {
+auto small_spark(const std::vector<double> &values, float w = 220.0F, float h = 40.0F)
+    -> std::shared_ptr<au::Sparkline> {
     auto s = std::make_shared<au::Sparkline>(au::SparklineProps().set_values(values));
     s->set_modifier(au::Modifier{}.width(w).height(h));
     return s;
@@ -60,9 +61,9 @@ auto main() -> int {
     auto p_up = small_spark({1.0, 2.0, 3.0, 4.0, 5.0});
     auto p_wave = small_spark({1.0, 4.0, 2.0, 5.0, 1.0, 4.0, 2.0, 5.0});
     auto p_walk = small_spark({5.0, 6.0, 4.0, 7.0, 6.5, 8.0, 5.0, 9.0});
-    props.push_back(au::Row{demo_prop_specimen("ascending", au::Node{p_up}),
-                            demo_prop_specimen("periodic wave", au::Node{p_wave}),
-                            demo_prop_specimen("random walk", au::Node{p_walk})});
+    props.emplace_back(au::Row{demo_prop_specimen("ascending", au::Node{p_up}),
+                               demo_prop_specimen("periodic wave", au::Node{p_wave}),
+                               demo_prop_specimen("random walk", au::Node{p_walk})});
     props.push_back(
         demo_prop_label("color: default palette[0] fallback (no set_color) vs explicit theme colors green/red/muted"));
     auto p_default_color = small_spark({2.0, 5.0, 3.0, 7.0, 6.0});
@@ -70,9 +71,9 @@ auto main() -> int {
     p_green->set_color(pal::AURORA_OK);
     auto p_red = small_spark({7.0, 5.0, 6.0, 3.0, 2.0});
     p_red->set_color(pal::AURORA_DANGER);
-    props.push_back(au::Row{demo_prop_specimen("default palette[0]", au::Node{p_default_color}),
-                            demo_prop_specimen("explicit green", au::Node{p_green}),
-                            demo_prop_specimen("explicit red", au::Node{p_red})});
+    props.emplace_back(au::Row{demo_prop_specimen("default palette[0]", au::Node{p_default_color}),
+                               demo_prop_specimen("explicit green", au::Node{p_green}),
+                               demo_prop_specimen("explicit red", au::Node{p_red})});
     props.push_back(
         demo_prop_label("line_width 1 vs 3; show_end_dot=false vs true; dot_radius 2 vs 6 (with show_end_dot=true)"));
     auto p_thin = small_spark({3.0, 6.0, 4.0, 8.0, 5.0});
@@ -86,10 +87,10 @@ auto main() -> int {
     auto p_bigdot = small_spark({3.0, 6.0, 4.0, 8.0, 5.0});
     p_bigdot->set_show_end_dot(true);
     p_bigdot->set_dot_radius(2.0F);
-    props.push_back(au::Row{demo_prop_specimen("width=1 end_dot default", au::Node{p_thin}),
-                            demo_prop_specimen("width=3 show_end_dot=true dot_radius=6", au::Node{p_thick})});
-    props.push_back(au::Row{demo_prop_specimen("show_end_dot=false", au::Node{p_nodot}),
-                            demo_prop_specimen("show_end_dot=true dot_radius=2", au::Node{p_bigdot})});
+    props.emplace_back(au::Row{demo_prop_specimen("width=1 end_dot default", au::Node{p_thin}),
+                               demo_prop_specimen("width=3 show_end_dot=true dot_radius=6", au::Node{p_thick})});
+    props.emplace_back(au::Row{demo_prop_specimen("show_end_dot=false", au::Node{p_nodot}),
+                               demo_prop_specimen("show_end_dot=true dot_radius=2", au::Node{p_bigdot})});
     auto p_pad_default = small_spark({1.0, 5.0, 2.0, 8.0, 3.0, 9.0});
     p_pad_default->set_show_end_dot(true);
     auto p_pad_roomy = small_spark({1.0, 5.0, 2.0, 8.0, 3.0, 9.0});
@@ -97,8 +98,8 @@ auto main() -> int {
     p_pad_roomy->set_padding(au::EdgeInsets{.left = 8.0F, .top = 12.0F, .right = 8.0F, .bottom = 12.0F});
     props.push_back(
         demo_prop_label("padding: compact default vs EdgeInsets{8,12,8,12} keeps peaks and end dot away from edges"));
-    props.push_back(au::Row{demo_prop_specimen("compact padding", au::Node{p_pad_default}),
-                            demo_prop_specimen("padding top/bottom=12", au::Node{p_pad_roomy})});
+    props.emplace_back(au::Row{demo_prop_specimen("compact padding", au::Node{p_pad_default}),
+                               demo_prop_specimen("padding top/bottom=12", au::Node{p_pad_roomy})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages: dashboard cards.
@@ -141,7 +142,7 @@ auto main() -> int {
         ++tick;
         for (std::size_t i = 0; i < metrics.size(); ++i) {
             auto &m = metrics[i];
-            const double delta = i == 0 ? ((tick % 4) * 3.0 - 2.0) : (i == 1 ? 4.0 : ((tick % 3) * 5.0 - 4.0));
+            const double delta = i == 0 ? (((tick % 4) * 3.0) - 2.0) : (i == 1 ? 4.0 : (((tick % 3) * 5.0) - 4.0));
             m.history.push_back(std::max(1.0, m.history.back() + delta));
             if (m.history.size() > 12) {
                 m.history.erase(m.history.begin());

@@ -33,6 +33,7 @@ auto count_items(const std::vector<au::MenuModel> &ms) -> int {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     auto def_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"native_menu: ready"});
@@ -48,9 +49,9 @@ auto main() -> int {
         au::MenuItem quit("Quit", []() {});
         quit.id = "file.quit";
         file.children = {new_item, open, au::MenuItem::separator_item(), quit};
-        au::Menu file_menu{"File", {new_item, open, au::MenuItem::separator_item(), quit}};
-        au::Menu edit_menu{"Edit", {au::MenuItem("Copy"), au::MenuItem("Paste")}};
-        au::Menu help_menu{"Help", {au::MenuItem("About")}};
+        au::Menu file_menu{.title = "File", .items = {new_item, open, au::MenuItem::separator_item(), quit}};
+        au::Menu edit_menu{.title = "Edit", .items = {au::MenuItem("Copy"), au::MenuItem("Paste")}};
+        au::Menu help_menu{.title = "Help", .items = {au::MenuItem("About")}};
         (void)file;
         return {file_menu, edit_menu, help_menu};
     };
@@ -94,30 +95,30 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(
         demo_prop_label("2 Options - MenuItem / MenuModel / NativeMenuBar (app/menu.h, app/native_menu_bar.h)"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"MenuItem fields: label string; label_source LocalizedString + has_label_source bool "
                  "(MenuItem::localized(text, action) sets both; label initially resolved with default catalog); "
                  "on_click callback; children vector<MenuItem>; separator bool; checkable/checked bool; enabled bool; "
                  "shortcut_text display only; icon reserved; id stable routing key"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"MenuItem::separator_item() returns separator=true with empty label/callback; MenuItem::is_submenu() "
                  "true when children non-empty"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Menu struct: {std::string title; std::vector<MenuItem> items;} (title is top-level menu heading, "
                  "items dropdown entries)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"MenuModel pure data: id, label, enabled, checkable, checked, shortcut_text, separator, children "
                  "(recursive); behavior on_click and icon do not enter model"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"to_menu_model(MenuItem)->MenuModel recursive; to_menu_model(Menu)->MenuModel; "
                  "to_menu_models(vector<Menu>)->vector<MenuModel>; overloads with (MessageCatalog&, Locale) resolve "
                  "localized labels; from_menu_model(MenuModel)->MenuItem converts back (data only, no on_click)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"NativeMenuBar::instance() process-wide singleton, non-copyable/movable: "
                  "set_command_registry(CommandRegistry*) (Application registers its commands automatically), "
                  "install(vector<MenuModel>)->Result<void> replaces old tree (process-wide single menu bar), "
                  "uninstall() idempotent, is_installed()"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Click routing: menu item id looked up in CommandRegistry and invoked; empty/unknown id logs WARN "
                  "without crash. Capability: PlatformCapabilities::native_menu_bar (Win32 HMENU / macOS NSMenu true; "
                  "Linux/Wasm/Headless false -> install returns native-menu-unsupported). Install failure code "
@@ -131,7 +132,7 @@ auto main() -> int {
         item.enabled = false;
         const auto model = au::to_menu_model(item);
         const au::MenuItem back = au::from_menu_model(model);
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "live localized: label=" + item.label + " has_source=" + (item.has_label_source ? "true" : "false") +
             " -> model id=" + model.id + " label=" + model.label + " enabled=" + (model.enabled ? "true" : "false") +
             " checkable=" + (model.checkable ? "true" : "false") + " checked=" + (model.checked ? "true" : "false") +
@@ -146,7 +147,7 @@ auto main() -> int {
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"menu combinations: press inspect"});
     comb.push_back(demo_prop_label(
         "3 Combinations - nested submenu + separator placement + disabled + checkable + shortcut metadata"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("build complex menu & inspect models",
                [comb_out]() {
                    au::MenuItem view("View");
@@ -169,8 +170,9 @@ auto main() -> int {
                    disabled.enabled = false;
                    view.children = {zoom, au::MenuItem::separator_item(), theme, au::MenuItem::separator_item(),
                                     disabled};
-                   au::Menu view_menu{
-                       "View", {zoom, au::MenuItem::separator_item(), theme, au::MenuItem::separator_item(), disabled}};
+                   au::Menu view_menu{.title = "View",
+                                      .items = {zoom, au::MenuItem::separator_item(), theme,
+                                                au::MenuItem::separator_item(), disabled}};
                    view_menu.title = "View";
                    const auto models = au::to_menu_models({view_menu});
                    const auto &top = models.front();
@@ -204,7 +206,7 @@ auto main() -> int {
                    au::MenuItem theme("Dark Theme");
                    theme.checkable = true;
                    theme.checked = true;
-                   au::Menu view{"View", {zoom, au::MenuItem::separator_item(), theme}};
+                   au::Menu view{.title = "View", .items = {zoom, au::MenuItem::separator_item(), theme}};
                    const auto models = au::to_menu_models({view});
                    const auto r = au::NativeMenuBar::instance().install(models);
                    comb_out->set(
@@ -213,8 +215,8 @@ auto main() -> int {
                                                         " (expected on unsupported platform/headless)"});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*comb_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*comb_out)});
+    comb.emplace_back(
         au::Text{"NativeMenuBar is process-level single instance: repeated install replaces, empty vector clears (Ok), "
                  "uninstall is idempotent. Routing depends on id + CommandRegistry."});
 

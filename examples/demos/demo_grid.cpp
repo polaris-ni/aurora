@@ -18,6 +18,7 @@ auto cell(int i) -> au::Node {
 
 auto grid_stage(int columns, float gap, float w = 300.0F, int count = 12) -> au::Node {
     std::vector<au::Node> cells;
+    cells.reserve(count);
     for (int i = 0; i < count; ++i) {
         cells.push_back(cell(i));
     }
@@ -49,15 +50,15 @@ auto main() -> int {
 
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("columns: set_columns(1 / 2 / 3 / 4 / 6), 12 numbered cells in a 300dp frame"));
-    props.push_back(au::Row{demo_prop_specimen("columns = 1", grid_stage(1, 4.0F, 190.0F)),
-                            demo_prop_specimen("columns = 2", grid_stage(2, 4.0F, 220.0F)),
-                            demo_prop_specimen("columns = 3", grid_stage(3, 4.0F, 250.0F))});
-    props.push_back(au::Row{demo_prop_specimen("columns = 4", grid_stage(4, 4.0F, 300.0F)),
-                            demo_prop_specimen("columns = 6", grid_stage(6, 4.0F, 300.0F))});
+    props.emplace_back(au::Row{demo_prop_specimen("columns = 1", grid_stage(1, 4.0F, 190.0F)),
+                               demo_prop_specimen("columns = 2", grid_stage(2, 4.0F, 220.0F)),
+                               demo_prop_specimen("columns = 3", grid_stage(3, 4.0F, 250.0F))});
+    props.emplace_back(au::Row{demo_prop_specimen("columns = 4", grid_stage(4, 4.0F, 300.0F)),
+                               demo_prop_specimen("columns = 6", grid_stage(6, 4.0F, 300.0F))});
     props.push_back(demo_prop_label("gap: set_gap(0 / 8 / 24) row and column spacing"));
-    props.push_back(au::Row{demo_prop_specimen("gap = 0", grid_stage(3, 0.0F, 210.0F)),
-                            demo_prop_specimen("gap = 8", grid_stage(3, 8.0F, 210.0F)),
-                            demo_prop_specimen("gap = 24", grid_stage(3, 24.0F, 210.0F))});
+    props.emplace_back(au::Row{demo_prop_specimen("gap = 0", grid_stage(3, 0.0F, 210.0F)),
+                               demo_prop_specimen("gap = 8", grid_stage(3, 8.0F, 210.0F)),
+                               demo_prop_specimen("gap = 24", grid_stage(3, 24.0F, 210.0F))});
     au::Node props_body = demo_group(std::move(props), 8.0F);
 
     auto count = std::make_shared<au::State<int>>(4);

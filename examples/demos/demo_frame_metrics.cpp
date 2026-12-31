@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@ auto mk_btn(const std::string &label, std::function<void()> fn) -> au::Node {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     auto last_out =
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"frames: waiting for subscription"});
@@ -62,34 +64,34 @@ auto main() -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - FrameMonitor (perf/frame_monitor.h) static facade"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"subscribe(std::function<void(const FrameBatch&)>)->uint64 handle (zero if empty callback); "
                  "unsubscribe(handle)->bool (idempotent for zero/stale handles); callbacks snapshot subscriber list at "
                  "dispatch, unsubscribing inside callback affects next batch"});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "FrameSample: frame_delta seconds (same as FrameStats::record), index monotonic frame number, idle bool (no "
         "actual render); FrameBatch: samples pointer + count (max_batch_frames), valid only during callback"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"register_metric(name)->uint64 handle: unique name, non-empty and no control chars; duplicate returns "
                  "0 and keeps old reading; last_metric_error() -> MetricError{None,DuplicateName,InvalidName}; "
                  "unregister_metric(handle)->bool; metric_value(handle)->double (0 if invalid); "
                  "set_metric(handle,value)->bool"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"begin_scope(name)->uint64 + end_scope(handle): downstream named timing; zero subscribers -> "
                  "immediate 0 handle (no clock read); same-name scopes aggregate total time and call count in "
                  "snapshot; end_scope is idempotent"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"snapshot_json()->std::string: JSON object containing subscriber count, named metrics, scope "
                  "aggregates and diagnostics counters; diagnostics() returns MonitorDiagnostics fields copy; "
                  "max_batch_frames() fixed capacity"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Release builds always available (independent of AURORA_ENABLE_PROFILING); all entry points called on "
                  "UI thread only (no locks)."});
     {
         auto dup_out =
             std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"metrics: none registered"});
         auto metric = std::make_shared<std::uint64_t>(0);
-        props.push_back(au::Row{
+        props.emplace_back(au::Row{
             mk_btn("register custom.metric + duplicate + invalid",
                    [dup_out, metric]() {
                        *metric = au::FrameMonitor::register_metric("custom.metric");
@@ -123,9 +125,9 @@ auto main() -> int {
                                                         " (0 when no subscribers: zero-overhead path)"});
                    }),
         });
-        props.push_back(au::Text{au::TextProps().set_content(*dup_out)});
+        props.emplace_back(au::Text{au::TextProps().set_content(*dup_out)});
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"Snapshot JSON keys include subscribers, metrics, scopes, diagnostics "
                  "(hook_registrations/heap_allocations/clock_reads/bytes_emitted/dropped_batches/subscriber_count)."});
     auto props_body = demo_group(std::move(props), 4.0F);
@@ -136,7 +138,7 @@ auto main() -> int {
         demo_prop_label("3 Combinations - live frame subscription + per-frame metric updates + JSON snapshot"));
     auto comb_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"snapshot: press refresh"});
     auto custom = std::make_shared<std::uint64_t>(au::FrameMonitor::register_metric("demo.frame_counter"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("refresh snapshot_json",
                [comb_out]() {
                    const std::string js = au::FrameMonitor::snapshot_json();
@@ -161,7 +163,7 @@ auto main() -> int {
                        "demo.frame_counter=100; next app frame batch updates it automatically in subscriber callback"});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*comb_out)});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*comb_out)});
 
     auto ready = [sub_handle, last_out, batch_count, custom]() {
         *sub_handle =
@@ -169,7 +171,7 @@ auto main() -> int {
                 if (batch.samples == nullptr || batch.count == 0) {
                     return;
                 }
-                const au::FrameSample &last = batch.samples[batch.count - 1];
+                const au::FrameSample &last = std::span<const au::FrameSample>{batch.samples, batch.count}.back();
                 *batch_count += static_cast<int>(batch.count);
                 const auto t = au::FrameMonitor::begin_scope("demo.callback");
                 au::FrameMonitor::end_scope(t);

@@ -58,8 +58,9 @@ auto main() -> int {
                                 " -> new=" + (ni >= 0 ? "item " + std::to_string(ni + 1) : "none")});
     });
     std::vector<au::Node> def_nodes;
+    def_nodes.reserve(def_btns.size());
     for (auto &b : def_btns) {
-        def_nodes.push_back(au::Node{b});
+        def_nodes.emplace_back(b);
     }
     auto def_root = std::make_shared<au::Column>(def_nodes);
     fm_default.set_root(def_root.get());
@@ -80,14 +81,14 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(demo_prop_label(
         "2 Options - FocusManager: request_focus(widget), clear(), move_focus(FocusDirection), set_on_change(cb)"));
-    props.push_back(au::Text{"FocusDirection all 6 values: Forward | Backward | Up | Down | Left | Right"});
-    props.push_back(
+    props.emplace_back(au::Text{"FocusDirection all 6 values: Forward | Backward | Up | Down | Left | Right"});
+    props.emplace_back(
         au::Text{"Widget focus properties: set_focusable(bool) (default true for Button/TextInput); set_tab_index(int) "
                  "controls Tab order; focus ring arrives by Keyboard vs Programmatic/Pointer/ScopeEntry"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Focus scope stack: push_scope(Widget* subtree) | pop_scope() | scope_depth() | scope_subtree() "
                  "(focus trap primitive behind modal Dialog/Popup)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"on_change(old,new) callback reports both sides; clear() sends old -> nullptr; request_focus(w) sets "
                  "Programmatic arrival; move_focus uses Keyboard arrival"});
     props.push_back(demo_prop_label("Standalone FocusManager mini stage (B1..B3)"));
@@ -111,8 +112,8 @@ auto main() -> int {
     };
     fm_props.set_root(props_root.get());
     fm_props.set_on_change([refresh_props](au::Widget *, au::Widget *) -> void { refresh_props(); });
-    props.push_back(au::Node{props_root});
-    props.push_back(au::Row{
+    props.emplace_back(props_root);
+    props.emplace_back(au::Row{
         mk_action("request_focus(B3)", [&fm_props, p3]() -> void { fm_props.request_focus(p3.get()); }),
         mk_action("clear()", [&fm_props]() -> void { fm_props.clear(); }),
         mk_action("Forward", [&fm_props]() -> void { (void)fm_props.move_focus(au::FocusDirection::Forward); }),
@@ -122,11 +123,11 @@ auto main() -> int {
         mk_action("Left", [&fm_props]() -> void { (void)fm_props.move_focus(au::FocusDirection::Left); }),
         mk_action("Right", [&fm_props]() -> void { (void)fm_props.move_focus(au::FocusDirection::Right); }),
     });
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         mk_action("push_scope(B1..B3)", [&fm_props, &props_root]() -> void { fm_props.push_scope(props_root.get()); }),
         mk_action("pop_scope()", [&fm_props]() -> void { fm_props.pop_scope(); }),
     });
-    props.push_back(au::Text{au::TextProps().set_content(*props_label)});
+    props.emplace_back(au::Text{au::TextProps().set_content(*props_label)});
     refresh_props();
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
@@ -139,9 +140,9 @@ auto main() -> int {
         for (int c = 0; c < 3; ++c) {
             auto b = mk_button("Cell " + std::to_string(r) + "," + std::to_string(c));
             grid_btns.push_back(b);
-            row_nodes.push_back(au::Node{b});
+            row_nodes.emplace_back(b);
         }
-        grid_rows.push_back(au::Row{std::move(row_nodes)});
+        grid_rows.emplace_back(au::Row{std::move(row_nodes)});
     }
     auto grid_root = std::make_shared<au::Column>(grid_rows);
     auto grid_label = std::make_shared<au::State<au::LocalizedString>>(
@@ -164,8 +165,8 @@ auto main() -> int {
     fm_grid.set_root(grid_root.get());
     fm_grid.set_on_change([refresh_grid](au::Widget *, au::Widget *) -> void { refresh_grid(); });
     fm_grid.request_focus(grid_btns[4].get());
-    for (std::size_t i = 0; i < grid_btns.size(); ++i) {
-        grid_btns[i]->on_click = [&fm_grid, &grid_btns, i]() -> void { fm_grid.request_focus(grid_btns[i].get()); };
+    for (auto &grid_btn : grid_btns) {
+        grid_btn->on_click = [&fm_grid, &grid_btns, &grid_btn]() -> void { fm_grid.request_focus(grid_btn.get()); };
     }
     auto mk_dir = [&fm_grid](const char *label, au::FocusDirection d) -> au::Node {
         return mk_action(label, [&fm_grid, d]() -> void { (void)fm_grid.move_focus(d); });
@@ -181,7 +182,7 @@ auto main() -> int {
     i2->set_tab_index(2);
     i3->set_tab_index(3);
     i1->set_tab_index(1);
-    for (auto &inp : {i4, i2, i3, i1}) {
+    for (const auto &inp : {i4, i2, i3, i1}) {
         inp->set_modifier(au::Modifier{}.width(260.0F));
     }
     auto inputs_root = std::make_shared<au::Column>(
@@ -241,9 +242,9 @@ auto main() -> int {
     fm_scope.set_root(scope_root.get());
     fm_scope.set_on_change([refresh_scope](au::Widget *, au::Widget *) -> void { refresh_scope(); });
     fm_scope.request_focus(o1.get());
-    for (std::size_t i = 0; i < scope_btns.size(); ++i) {
-        scope_btns[i]->on_click = [&fm_scope, &scope_btns, i]() -> void {
-            fm_scope.request_focus(scope_btns[i].get());
+    for (auto &scope_btn : scope_btns) {
+        scope_btn->on_click = [&fm_scope, &scope_btns, &scope_btn]() -> void {
+            fm_scope.request_focus(scope_btn.get());
         };
     }
     auto enter_scope = mk_action("enter dialog scope: push_scope(dialog)",

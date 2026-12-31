@@ -24,6 +24,10 @@ struct PageTask {
             h.cancel();
         }
     }
+    PageTask(const PageTask &) = delete;
+    auto operator=(const PageTask &) -> PageTask & = delete;
+    PageTask(PageTask &&) = delete;
+    auto operator=(PageTask &&) -> PageTask & = delete;
     void start() {
         if (auto *sch = au::Scheduler::current()) {
             auto c = count;
@@ -50,7 +54,7 @@ auto main() -> int {
             return;
         }
         if (auto *sch = au::Scheduler::current()) {
-            auto c = def_count;
+            const auto &c = def_count;
             *def_handle = sch->set_interval(std::chrono::milliseconds(1000), [c]() -> void { c->set(c->get() + 1); });
             def_running->set(au::LocalizedString{"1s periodic task: running"});
         } else {
@@ -122,8 +126,8 @@ auto main() -> int {
     auto h500 = std::make_shared<au::TimerHandle>();
     auto h1000 = std::make_shared<au::TimerHandle>();
     auto h2000 = std::make_shared<au::TimerHandle>();
-    auto make_toggle = [](const std::string &name, int ms, std::shared_ptr<au::State<int>> counter,
-                          std::shared_ptr<au::TimerHandle> handle) -> std::shared_ptr<au::Button> {
+    auto make_toggle = [](const std::string &name, int ms, const std::shared_ptr<au::State<int>> &counter,
+                          const std::shared_ptr<au::TimerHandle> &handle) -> std::shared_ptr<au::Button> {
         auto b = std::make_shared<au::Button>(au::ButtonProps().set_label("toggle " + name));
         b->on_click = [ms, counter, handle]() -> void {
             if (handle->active()) {
@@ -162,9 +166,9 @@ auto main() -> int {
             for (int i = 0; i < 5; ++i) {
                 ++(*deb_input_changes);
                 deb_pending->cancel();
-                auto runs = deb_query_runs;
-                auto inp = deb_input_changes;
-                auto msg = deb_text;
+                const auto &runs = deb_query_runs;
+                const auto &inp = deb_input_changes;
+                const auto &msg = deb_text;
                 *deb_pending = sch->set_timeout(std::chrono::milliseconds(500), [runs, inp, msg]() -> void {
                     ++(*runs);
                     msg->set(au::LocalizedString{"debounce done: input_changes=" + std::to_string(*inp) +

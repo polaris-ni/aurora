@@ -65,7 +65,7 @@ auto constraint_builder() -> BuilderFn {
         for (int i = 0; i < cols; ++i) {
             au::Column card{au::Text{"card " + std::to_string(i + 1)}};
             card.set_modifier(au::Modifier{}.width(88.0F).padding(8.0F).background(au::Color{226, 232, 240}));
-            cards.push_back(au::Node{std::move(card)});
+            cards.emplace_back(std::move(card));
         }
         au::Row row{std::move(cards)};
         row.set_gap(8.0F);

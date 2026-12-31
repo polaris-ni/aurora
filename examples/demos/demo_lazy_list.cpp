@@ -19,6 +19,7 @@ auto make_lazy(int count, float extent, float h, const std::string &prefix = "it
     -> std::shared_ptr<au::LazyList> {
     auto list = std::make_shared<au::LazyList>(
         count,
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         [prefix](int i) -> au::Node {
             au::Text item{prefix + std::to_string(i)};
             item.set_modifier(au::Modifier{}.padding(6.0F));
@@ -57,34 +58,34 @@ auto main() -> int {
     // 2 Properties.
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("count: ctor/list set_count(int): 20 rows vs 500 rows"));
-    props.push_back(au::Row{demo_prop_specimen("count = 20", as_node(make_lazy(20, 32.0F, 84.0F))),
-                            demo_prop_specimen("count = 500", as_node(make_lazy(500, 32.0F, 84.0F)))});
+    props.emplace_back(au::Row{demo_prop_specimen("count = 20", as_node(make_lazy(20, 32.0F, 84.0F))),
+                               demo_prop_specimen("count = 500", as_node(make_lazy(500, 32.0F, 84.0F)))});
     props.push_back(
         demo_prop_label("item_extent: ctor third parameter only (no set_item_extent): compact 36dp vs loose 72dp"));
-    props.push_back(au::Row{demo_prop_specimen("item_extent = 36 (ctor)", as_node(make_lazy(20, 36.0F, 84.0F))),
-                            demo_prop_specimen("item_extent = 72 (ctor)", as_node(make_lazy(20, 72.0F, 84.0F)))});
+    props.emplace_back(au::Row{demo_prop_specimen("item_extent = 36 (ctor)", as_node(make_lazy(20, 36.0F, 84.0F))),
+                               demo_prop_specimen("item_extent = 72 (ctor)", as_node(make_lazy(20, 72.0F, 84.0F)))});
     props.push_back(demo_prop_label(
         "scroll_offset: set_scroll_offset / scroll_to(offset, animate) / scroll_to_item(index, animate)"));
     auto off1 = make_lazy(100, 30.0F, 76.0F);
     off1->set_scroll_offset(120.0F);
     auto off2 = make_lazy(100, 30.0F, 76.0F);
     off2->scroll_to_item(12, false);
-    props.push_back(au::Row{demo_prop_specimen("set_scroll_offset(120)", as_node(off1)),
-                            demo_prop_specimen("scroll_to_item(12, false)", as_node(off2))});
+    props.emplace_back(au::Row{demo_prop_specimen("set_scroll_offset(120)", as_node(off1)),
+                               demo_prop_specimen("scroll_to_item(12, false)", as_node(off2))});
     auto cache_list = make_lazy(100, 30.0F, 76.0F);
     cache_list->set_cache_extent(0.0F);
     auto cache_big = make_lazy(100, 30.0F, 76.0F);
     cache_big->set_cache_extent(200.0F);
     props.push_back(demo_prop_label("cache_extent: set_cache_extent(0) vs 200dp off-screen build buffer"));
-    props.push_back(au::Row{demo_prop_specimen("cache_extent = 0", as_node(cache_list)),
-                            demo_prop_specimen("cache_extent = 200", as_node(cache_big))});
+    props.emplace_back(au::Row{demo_prop_specimen("cache_extent = 0", as_node(cache_list)),
+                               demo_prop_specimen("cache_extent = 200", as_node(cache_big))});
     auto rk1 = make_lazy(40, 30.0F, 72.0F);
     rk1->set_restore_key("");
     auto rk2 = make_lazy(40, 30.0F, 72.0F);
     rk2->set_restore_key("lazy-main");
     props.push_back(demo_prop_label("restore_key: empty vs \"lazy-main\" (ScrollStorage position restore key)"));
-    props.push_back(au::Row{demo_prop_specimen("restore_key empty", as_node(rk1)),
-                            demo_prop_specimen("restore_key \"lazy-main\"", as_node(rk2))});
+    props.emplace_back(au::Row{demo_prop_specimen("restore_key empty", as_node(rk1)),
+                               demo_prop_specimen("restore_key \"lazy-main\"", as_node(rk2))});
     auto snap_start = make_lazy(40, 40.0F, 76.0F);
     snap_start->set_snap(au::ScrollSnap{.paging = true, .extent = 0.0F, .alignment = au::ScrollSnapAlignment::Start});
     auto snap_center = make_lazy(40, 40.0F, 76.0F);
@@ -96,10 +97,10 @@ auto main() -> int {
         au::ScrollSnap{.paging = false, .extent = 80.0F, .alignment = au::ScrollSnapAlignment::Start});
     props.push_back(
         demo_prop_label("snap_extent / snap_paging / snap_alignment: all through set_snap(ScrollSnap{...})"));
-    props.push_back(au::Row{demo_prop_specimen("paging=true Start", as_node(snap_start)),
-                            demo_prop_specimen("paging=true Center", as_node(snap_center))});
-    props.push_back(au::Row{demo_prop_specimen("paging=true End", as_node(snap_end)),
-                            demo_prop_specimen("paging=false extent=80", as_node(snap_extent))});
+    props.emplace_back(au::Row{demo_prop_specimen("paging=true Start", as_node(snap_start)),
+                               demo_prop_specimen("paging=true Center", as_node(snap_center))});
+    props.emplace_back(au::Row{demo_prop_specimen("paging=true End", as_node(snap_end)),
+                               demo_prop_specimen("paging=false extent=80", as_node(snap_extent))});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages.

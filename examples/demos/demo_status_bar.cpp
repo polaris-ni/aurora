@@ -11,6 +11,17 @@
 
 namespace {
 
+auto divider_thickness_at(int index) -> float {
+    switch (index) {
+        case 0:
+            return 0.0F;
+        case 1:
+            return 2.0F;
+        default:
+            return 6.0F;
+    }
+}
+
 auto status_text(const std::string &text) -> au::Node {
     return au::Text{au::TextProps().set_content(au::LocalizedString{text}).set_font_size(12.0F)};
 }
@@ -43,9 +54,11 @@ auto main() -> int {
     props.push_back(demo_prop_pair("gap between children: default 16 / explicit 40",
                                    make_status([](au::StatusBar &) {}),
                                    make_status([](au::StatusBar &bar) { bar.set_gap(40.0F); })));
-    props.push_back(demo_prop_pair(
-        "padding EdgeInsets: default {16,2,16,10} / explicit {24,12,24,12}", make_status([](au::StatusBar &) {}),
-        make_status([](au::StatusBar &bar) { bar.set_padding(au::EdgeInsets{24.0F, 12.0F, 24.0F, 12.0F}); })));
+    props.push_back(demo_prop_pair("padding EdgeInsets: default {16,2,16,10} / explicit {24,12,24,12}",
+                                   make_status([](au::StatusBar &) {}), make_status([](au::StatusBar &bar) {
+                                       bar.set_padding(au::EdgeInsets{
+                                           .left = 24.0F, .top = 12.0F, .right = 24.0F, .bottom = 12.0F});
+                                   })));
     props.push_back(demo_prop_pair(
         "background_color: inherited (theme surface) / explicit pale blue", make_status([](au::StatusBar &) {}),
         make_status([](au::StatusBar &bar) { bar.set_background_color(au::Color{219, 234, 254}); })));
@@ -103,14 +116,14 @@ auto main() -> int {
     auto live_bar = std::make_shared<au::StatusBar>();
     live_bar->set_children({status_text("live StatusBar"), status_text("surface follows theme")});
     live_bar->set_bar_height(32.0F);
-    live_bar->set_padding(au::EdgeInsets{16.0F, 4.0F, 16.0F, 4.0F});
+    live_bar->set_padding(au::EdgeInsets{.left = 16.0F, .top = 4.0F, .right = 16.0F, .bottom = 4.0F});
     auto compact = std::make_shared<bool>(false);
     auto height_btn = std::make_shared<au::Button>(au::ButtonProps().set_label("toggle compact 32 / 52"));
     height_btn->on_click = [compact, bar = live_bar.get()]() -> void {
         *compact = !(*compact);
         bar->set_bar_height(*compact ? 52.0F : 32.0F);
-        bar->set_padding(*compact ? au::EdgeInsets{24.0F, 14.0F, 24.0F, 12.0F}
-                                  : au::EdgeInsets{16.0F, 4.0F, 16.0F, 4.0F});
+        bar->set_padding(*compact ? au::EdgeInsets{.left = 24.0F, .top = 14.0F, .right = 24.0F, .bottom = 12.0F}
+                                  : au::EdgeInsets{.left = 16.0F, .top = 4.0F, .right = 16.0F, .bottom = 4.0F});
     };
     auto theme_state = std::make_shared<au::State<au::Theme>>(au::Theme::light());
     auto theme_btn = std::make_shared<au::Button>(au::ButtonProps().set_label("toggle light / dark theme"));
@@ -132,21 +145,19 @@ auto main() -> int {
     // Linkage 3: divider thickness 0/2/6 and explicit vs inherited divider color.
     auto div_bar = std::make_shared<au::StatusBar>();
     div_bar->set_children({status_text("divider_thickness"), status_text("0 / 2 / 6")});
-    div_bar->set_padding(au::EdgeInsets{16.0F, 8.0F, 16.0F, 8.0F});
-    static constexpr float THICKNESS[] = {0.0F, 2.0F, 6.0F};
+    div_bar->set_padding(au::EdgeInsets{.left = 16.0F, .top = 8.0F, .right = 16.0F, .bottom = 8.0F});
     auto thickness_idx = std::make_shared<au::State<int>>(1);
     auto explicit_color = std::make_shared<au::State<bool>>(false);
     const auto thick_label = au::computed([thickness_idx, explicit_color]() -> au::LocalizedString {
         return au::LocalizedString{
-            "divider_thickness = " +
-            std::to_string(static_cast<int>(THICKNESS[static_cast<std::size_t>(thickness_idx->get())])) +
+            "divider_thickness = " + std::to_string(static_cast<int>(divider_thickness_at(thickness_idx->get()))) +
             ", divider_color = " + (explicit_color->get() ? "explicit amber" : "inherited")};
     });
     auto cycle_thickness = std::make_shared<au::Button>(au::ButtonProps().set_label("cycle divider_thickness"));
     cycle_thickness->on_click = [thickness_idx, bar = div_bar.get()]() -> void {
         const int next = (thickness_idx->get() + 1) % 3;
         thickness_idx->set(next);
-        bar->set_divider_thickness(THICKNESS[static_cast<std::size_t>(next)]);
+        bar->set_divider_thickness(divider_thickness_at(next));
     };
     auto toggle_color = std::make_shared<au::Button>(au::ButtonProps().set_label("toggle explicit divider_color"));
     toggle_color->on_click = [explicit_color, bar = div_bar.get()]() -> void {
@@ -154,7 +165,7 @@ auto main() -> int {
         explicit_color->set(next);
         bar->set_divider_color(next ? au::Color{217, 119, 6} : au::Color{100, 116, 139});
     };
-    div_bar->set_divider_thickness(THICKNESS[static_cast<std::size_t>(thickness_idx->get())]);
+    div_bar->set_divider_thickness(divider_thickness_at(thickness_idx->get()));
     auto div_box = std::make_shared<au::Column>(std::vector<au::Node>{au::Node{div_bar}});
     div_box->set_modifier(au::Modifier{}.width(440.0F));
     linkages.push_back(

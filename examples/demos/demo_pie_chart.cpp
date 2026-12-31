@@ -6,6 +6,7 @@
 //                  false/true, section_gap 0 vs 6, legend visible + Top/Bottom/Right, padding.
 //   3 Linkages   - on_section_tapped shows section name + percentage + callback index; toggle solid/doughnut,
 //                  section_gap, start_angle, legend cycle; skew data (85%/small/zero) shows labels and count.
+#include <array>
 #include <memory>
 #include <string>
 #include <utility>
@@ -23,15 +24,16 @@ auto small_pie(au::PieChartProps props, float w = 290.0F, float h = 160.0F) -> s
 
 auto base_sections(int count, bool explicit_color) -> std::vector<au::PieSection> {
     std::vector<au::PieSection> out;
-    static const char *names[] = {"mobile", "desktop", "tablet", "other", "wearable"};
+    static const std::array<const char *, 5> NAMES = {"mobile", "desktop", "tablet", "other", "wearable"};
     for (int i = 0; i < count; ++i) {
+        const auto idx = static_cast<std::size_t>(i % 5);
         au::PieSection s;
-        s.name = names[i % 5];
+        s.name = NAMES.at(idx);
         s.value = static_cast<double>((i + 1) * 10);
         if (explicit_color) {
-            static const au::Color cols[] = {pal::AURORA_PRIMARY, pal::AURORA_ACCENT, pal::AURORA_OK, pal::AURORA_WARN,
-                                             pal::AURORA_DANGER};
-            s.color = cols[i % 5];
+            static const std::array<au::Color, 5> COLS = {pal::AURORA_PRIMARY, pal::AURORA_ACCENT, pal::AURORA_OK,
+                                                          pal::AURORA_WARN, pal::AURORA_DANGER};
+            s.color = COLS.at(idx);
         }
         out.push_back(s);
     }
@@ -85,8 +87,8 @@ auto main() -> int {
                                 .set_sections(base_sections(5, true))
                                 .set_show_percentage_labels(true)
                                 .set_legend(au::ChartLegendSpec{.visible = false}));
-    props.push_back(au::Row{demo_prop_specimen("3 sections, default palette", au::Node{p_three}),
-                            demo_prop_specimen("5 sections, explicit colors", au::Node{p_five})});
+    props.emplace_back(au::Row{demo_prop_specimen("3 sections, default palette", au::Node{p_three}),
+                               demo_prop_specimen("5 sections, explicit colors", au::Node{p_five})});
 
     auto p_zero = small_pie(au::PieChartProps()
                                 .set_sections({
@@ -102,8 +104,8 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("value=0 boundary section skipped from ratio; center_space_ratio 0.0 (solid, also default) vs "
                         "0.55 (doughnut)"));
-    props.push_back(au::Row{demo_prop_specimen("solid + value=0 section (3 entries, 2 positive)", au::Node{p_zero}),
-                            demo_prop_specimen("center_space_ratio=0.55", au::Node{p_hole})});
+    props.emplace_back(au::Row{demo_prop_specimen("solid + value=0 section (3 entries, 2 positive)", au::Node{p_zero}),
+                               demo_prop_specimen("center_space_ratio=0.55", au::Node{p_hole})});
 
     auto p_angle0 = small_pie(au::PieChartProps()
                                   .set_sections(base_sections(4, false))
@@ -117,8 +119,8 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("start_angle 0 vs 90 (degrees; first section edge rotates); show_percentage_labels false vs "
                         "true; section_gap 0 vs 6"));
-    props.push_back(au::Row{demo_prop_specimen("start_angle=0 labels=false gap=0", au::Node{p_angle0}),
-                            demo_prop_specimen("start_angle=90 labels=true gap=6", au::Node{p_angle90})});
+    props.emplace_back(au::Row{demo_prop_specimen("start_angle=0 labels=false gap=0", au::Node{p_angle0}),
+                               demo_prop_specimen("start_angle=90 labels=true gap=6", au::Node{p_angle90})});
 
     auto p_leg_top =
         small_pie(au::PieChartProps()
@@ -138,10 +140,10 @@ auto main() -> int {
                       .set_legend(au::ChartLegendSpec{.visible = false})
                       .set_padding(au::EdgeInsets{.left = 24.0F, .top = 16.0F, .right = 24.0F, .bottom = 16.0F}));
     props.push_back(demo_prop_label("legend Top / Bottom / Right and visible=false; padding EdgeInsets{24,16,24,16}"));
-    props.push_back(au::Row{demo_prop_specimen("legend Top", au::Node{p_leg_top}),
-                            demo_prop_specimen("legend Bottom", au::Node{p_leg_bottom})});
-    props.push_back(au::Row{demo_prop_specimen("legend Right", au::Node{p_leg_right}),
-                            demo_prop_specimen("legend hidden + padding", au::Node{p_leg_hidden})});
+    props.emplace_back(au::Row{demo_prop_specimen("legend Top", au::Node{p_leg_top}),
+                               demo_prop_specimen("legend Bottom", au::Node{p_leg_bottom})});
+    props.emplace_back(au::Row{demo_prop_specimen("legend Right", au::Node{p_leg_right}),
+                               demo_prop_specimen("legend hidden + padding", au::Node{p_leg_hidden})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages.

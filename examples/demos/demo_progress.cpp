@@ -6,6 +6,7 @@
 //   3 Linkages   - shared State across two thicknesses + value label + set_value_source switch, semantic colors vs
 //   theme fallback,
 //                  boundary values (-0.5 / 1.5) and corner_radius at small 0.2 progress.
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -47,40 +48,41 @@ auto main() -> int {
     std::vector<au::Node> values;
     for (double v : {0.0, 0.25, 0.6, 1.0}) {
         auto bar = make_bar(v, 280.0F);
-        values.push_back(au::Text{au::LocalizedString{"set_value(" + std::to_string(v).substr(0, 4) + ")"}});
-        values.push_back(au::Node{bar});
+        values.emplace_back(au::Text{au::LocalizedString{"set_value(" + std::to_string(v).substr(0, 4) + ")"}});
+        values.emplace_back(bar);
     }
     props.push_back(demo_group(std::move(values), 2.0F));
     auto color_inherit = make_bar(0.55, 260.0F);
     auto color_explicit = make_bar(0.55, 260.0F);
     color_explicit->set_color(pal::AURORA_OK);
-    props.push_back(au::Row{demo_prop_specimen("color inherited theme.primary", au::Node{color_inherit}),
-                            demo_prop_specimen("color explicit green", au::Node{color_explicit})});
+    props.emplace_back(au::Row{demo_prop_specimen("color inherited theme.primary", au::Node{color_inherit}),
+                               demo_prop_specimen("color explicit green", au::Node{color_explicit})});
     auto track_inherit = make_bar(0.55, 260.0F);
     track_inherit->set_color(pal::AURORA_PRIMARY);
     auto track_explicit = make_bar(0.55, 260.0F);
     track_explicit->set_color(pal::AURORA_PRIMARY);
     track_explicit->set_track_color(pal::AURORA_PRIMARY_SOFT);
-    props.push_back(au::Row{demo_prop_specimen("track_color inherited theme.surface_variant", au::Node{track_inherit}),
-                            demo_prop_specimen("track_color explicit soft blue", au::Node{track_explicit})});
+    props.emplace_back(
+        au::Row{demo_prop_specimen("track_color inherited theme.surface_variant", au::Node{track_inherit}),
+                demo_prop_specimen("track_color explicit soft blue", au::Node{track_explicit})});
     std::vector<au::Node> thick;
     for (float t : {2.0F, 6.0F, 16.0F}) {
         auto bar = make_bar(0.6, 200.0F);
         bar->set_thickness(t);
-        thick.push_back(au::Node{bar});
+        thick.emplace_back(bar);
     }
     props.push_back(demo_prop_label("thickness: set_thickness 2 / 6 / 16 dp"));
-    props.push_back(au::Row{demo_group({au::Text{"2dp"}, thick[0]}, 2.0F),
-                            demo_group({au::Text{"6dp"}, thick[1]}, 2.0F),
-                            demo_group({au::Text{"16dp"}, thick[2]}, 2.0F)});
+    props.emplace_back(au::Row{demo_group({au::Text{"2dp"}, thick[0]}, 2.0F),
+                               demo_group({au::Text{"6dp"}, thick[1]}, 2.0F),
+                               demo_group({au::Text{"16dp"}, thick[2]}, 2.0F)});
     auto r0 = make_bar(0.45, 200.0F);
     r0->set_corner_radius(0.0F);
     r0->set_thickness(12.0F);
     auto r8 = make_bar(0.45, 200.0F);
     r8->set_corner_radius(8.0F);
     r8->set_thickness(12.0F);
-    props.push_back(au::Row{demo_prop_specimen("corner_radius=0 square ends", au::Node{r0}),
-                            demo_prop_specimen("corner_radius=8 rounded ends", au::Node{r8})});
+    props.emplace_back(au::Row{demo_prop_specimen("corner_radius=0 square ends", au::Node{r0}),
+                               demo_prop_specimen("corner_radius=8 rounded ends", au::Node{r8})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages.
@@ -93,7 +95,7 @@ auto main() -> int {
     thick_bar->set_thickness(14.0F);
     thick_bar->set_modifier(au::Modifier{}.width(300.0F));
     auto pct = au::computed([shared]() -> au::LocalizedString {
-        const int p = static_cast<int>(shared->get() * 100.0 + 0.5);
+        const int p = static_cast<int>(std::lround(shared->get() * 100.0));
         return au::LocalizedString{"shared source = " + std::to_string(p) + "%"};
     });
     auto plus = std::make_shared<au::Button>(au::ButtonProps().set_label("advance +0.2"));

@@ -48,7 +48,7 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(demo_prop_label(
         "gradient_linear: 2-colour overload (from,to,angle) and multi-stop overload (colors,stops,angle)"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{card_node(
             "linear 2c 0deg",
             au::Modifier{}.size(130.0F, 50.0F).gradient_linear(pal::AURORA_PRIMARY, pal::AURORA_ACCENT, 0.0F))},
@@ -69,7 +69,7 @@ auto main() -> int {
                                  std::vector<float>{0.0F, 0.15F, 0.8F}, 0.0F))},
     });
     props.push_back(demo_prop_label("gradient_radial(center_color, edge_color)"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{card_node(
             "radial center light",
             au::Modifier{}.size(150.0F, 56.0F).gradient_radial(au::Color(255, 255, 255), pal::AURORA_PRIMARY))},
@@ -79,7 +79,7 @@ auto main() -> int {
     });
     props.push_back(demo_prop_label(
         "border(BorderSpec): width, radius, color vs colors/stops/angle_deg (gradient wins when colors non-empty)"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{card_node("solid border w2 r8",
                            au::Modifier{}
                                .size(140.0F, 48.0F)
@@ -112,7 +112,7 @@ auto main() -> int {
     });
     props.push_back(demo_prop_label(
         "ShadowSpec fields: offset_x/offset_y/blur/spread/corner_radius/color + shadow vs inner_shadow"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{card_node("default spec", au::Modifier{}
                                                .size(130.0F, 60.0F)
                                                .background(pal::AURORA_PRIMARY_SOFT)
@@ -146,7 +146,7 @@ auto main() -> int {
                                                                                 .corner_radius = 12.0F,
                                                                                 .color = au::Color(0, 0, 0, 120)}))},
     });
-    props.push_back(
+    props.emplace_back(
         au::Text{"ShadowSpec.inner: shadow() forces inner=false, inner_shadow() forces inner=true; default color "
                  "{0,0,0,64}; default blur=4 offset_y=2 spread=0."});
     au::Node props_body = demo_group(std::move(props), 6.0F);
@@ -160,10 +160,10 @@ auto main() -> int {
     auto shadow_card = std::make_shared<au::Text>("Live shadow card");
     auto shadow_summary = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{""});
     auto apply_shadow = [sx, sy, sblur, sspread, sradius, shadow_card, shadow_summary]() -> void {
-        const float ox = -10.0F + static_cast<float>(sx->get()) * 0.4F;
-        const float oy = -10.0F + static_cast<float>(sy->get()) * 0.4F;
+        const float ox = -10.0F + (static_cast<float>(sx->get()) * 0.4F);
+        const float oy = -10.0F + (static_cast<float>(sy->get()) * 0.4F);
         const float bl = static_cast<float>(sblur->get()) * 0.4F;
-        const float sp = -10.0F + static_cast<float>(sspread->get()) * 0.3F;
+        const float sp = -10.0F + (static_cast<float>(sspread->get()) * 0.3F);
         const float cr = static_cast<float>(sradius->get()) * 0.3F;
         const au::ShadowSpec spec{.offset_x = ox,
                                   .offset_y = oy,
@@ -178,7 +178,7 @@ auto main() -> int {
             " blur=" + std::to_string(static_cast<int>(bl)) + " spread=" + std::to_string(static_cast<int>(sp)) +
             " corner_radius=" + std::to_string(static_cast<int>(cr))});
     };
-    auto mk_slider = [](std::shared_ptr<au::State<double>> st, std::function<void()> apply) -> au::Node {
+    auto mk_slider = [](const std::shared_ptr<au::State<double>> &st, const std::function<void()> &apply) -> au::Node {
         auto sl = std::make_shared<au::Slider>(*st, [apply](double) -> void { apply(); });
         sl->set_modifier(au::Modifier{}.width(190.0F));
         return au::Node{sl};

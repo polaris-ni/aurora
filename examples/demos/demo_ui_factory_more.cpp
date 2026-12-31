@@ -15,13 +15,13 @@
 
 namespace {
 
-auto dummy_icon = [](au::Painter &p, const au::Rect &r, bool selected) {
+const auto AURORA_DUMMY_ICON = [](au::Painter &p, const au::Rect &r, bool selected) {
     p.fill_rounded_rect(r, 4.0F, selected ? pal::AURORA_PRIMARY : pal::AURORA_MUTED);
 };
 
 auto nav_item(const std::string &label) -> au::BottomNavItem {
     au::BottomNavItem item;
-    item.icon = dummy_icon;
+    item.icon = AURORA_DUMMY_ICON;
     item.label = label;
     item.key = label;
     return item;
@@ -29,6 +29,7 @@ auto nav_item(const std::string &label) -> au::BottomNavItem {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     au::Column def_root;
@@ -45,22 +46,22 @@ auto main() -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - remaining 9 factories from include/aurora/ui/factories.h"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"make_add<T>(parent, args...) -> T* : base helper of every factory; constructs widget in place into "
                  "parent Container and returns raw non-owning pointer (parent owns it)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"vbox(parent, ColumnProps={}) -> Column* vertical container; hbox(parent, RowProps={}) -> Row* "
                  "horizontal container; both return raw pointer for further chained factory calls"});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "stack(parent, Alignment=TopLeft) -> Stack* layers children on top of each other with alignment; grid(parent, "
         "GridProps{columns, gap}) -> Grid*; scroll(parent, Node child, ScrollProps={}) -> Scroll*"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"lazy_list(parent, count, LazyList::ItemBuilder, item_extent=48) -> LazyList* / lazy_list(parent, "
                  "LazyListProps) ; builder(index)->Node only materializes visible rows"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"lazy_row(parent, count, LazyRow::ItemBuilder, item_extent=96) -> LazyRow* / lazy_row(parent, "
                  "LazyRowProps); horizontal lazy list"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"bottom_nav_bar(parent, vector<BottomNavItem>, BottomNavBarProps={}) -> BottomNavBar*; items have "
                  "icon Painter callback + label + optional stable key (BottomNavItem::localized)"});
     {
@@ -97,11 +98,11 @@ auto main() -> int {
         if (added != nullptr) {
             added->set_accessibility_label("make_add probe");
         }
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "live build: vbox/hbox/stack/grid(2 cols, 4 cells)/scroll/lazy_list(100)/lazy_row(20)/bottom_nav_bar(3 "
             "items)/make_add<Text> all constructed"});
         auto node = au::Node{std::make_shared<au::Column>(std::move(live))};
-        props.push_back(au::Text{au::dump_tree_rich(node).substr(0, 300) + "..."});
+        props.emplace_back(au::Text{au::dump_tree_rich(node).substr(0, 300) + "..."});
     }
     auto props_body = demo_group(std::move(props), 4.0F);
 
@@ -129,12 +130,13 @@ auto main() -> int {
         au::ui::bottom_nav_bar(root, {nav_item("Home"), nav_item("Feed"), nav_item("Me")});
         auto node = au::Node{std::make_shared<au::Column>(std::move(root))};
         const std::string rich = au::dump_tree_rich(node);
-        comb.push_back(au::Text{"assembled hbox header + hbox(vbox(grid + lazy_list) + stack badge) + bottom_nav_bar"});
-        comb.push_back(au::Text{"dump_tree_rich length=" + std::to_string(rich.size()) +
-                                " lines=" + std::to_string(1 + std::count(rich.begin(), rich.end(), '\n')) +
-                                " (AI-readable structural dump)"});
+        comb.emplace_back(
+            au::Text{"assembled hbox header + hbox(vbox(grid + lazy_list) + stack badge) + bottom_nav_bar"});
+        comb.emplace_back(au::Text{"dump_tree_rich length=" + std::to_string(rich.size()) +
+                                   " lines=" + std::to_string(1 + std::count(rich.begin(), rich.end(), '\n')) +
+                                   " (AI-readable structural dump)"});
     }
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"Factory pattern: parents own children; raw pointers are for immediate configuration only, never "
                  "store across rebuilds. mix freely with au::Node{shared_ptr} declarative style."});
 

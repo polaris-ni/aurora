@@ -95,7 +95,8 @@ auto make_page(const std::string &name, const std::string &detail, au::Color fil
 
 auto make_ticker(au::Animator &anim) -> au::Node {
     auto ticker = std::make_shared<au::Timer>(
-        std::chrono::milliseconds(16), [](au::ReadOnlyState<int>) -> au::Node { return au::Node{au::Text{""}}; },
+        std::chrono::milliseconds(16),
+        [](const au::ReadOnlyState<int> &) -> au::Node { return au::Node{au::Text{""}}; },
         [&anim](int) -> void { anim.tick(1.0 / 60.0); });
     return au::Node{ticker};
 }
@@ -109,7 +110,7 @@ auto path_text(const au::Navigator &nav) -> std::string {
     return s + "]";
 }
 
-auto make_route(const std::string &name, const std::string &detail, au::Color fill, au::RouteTransition tr = {})
+auto make_route(const std::string &name, const std::string &detail, au::Color fill, const au::RouteTransition &tr = {})
     -> au::Route {
     return au::PageRouteBuilder(make_page(name, detail, fill), name)
         .set_animated(tr.animated)
@@ -121,6 +122,7 @@ auto make_route(const std::string &name, const std::string &detail, au::Color fi
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     au::Animator anim_def;
     au::Animator anim_opt;
@@ -143,7 +145,9 @@ auto main() -> int {
                                             " can_pop=" + (def_host->navigator().can_pop() ? "true" : "false")});
     };
     def_host->set_on_route_changed(def_refresh);
-    def_host->push(default_router.build("home").value());
+    if (const auto home = default_router.build("home"); home.has_value()) {
+        def_host->push(*home);
+    }
     def_refresh();
     au::Node default_body = au::Column{
         GradientTitle{"Navigator / Router / Route"},
@@ -187,13 +191,14 @@ auto main() -> int {
         const bool can_pop_root = nav.can_pop();
         nav.pop_to_root();
         nav.open_uri("home/detail/", [&](const std::string &n) { return mk(n); });
-        props.push_back(au::Text{std::string{"push(home)->depth="} + std::to_string(d1) +
-                                 "; push(detail)+push_replacement(settings)->depth=" + std::to_string(d2) +
-                                 " current='" + cur + "' stack.size=" + std::to_string(st.size())});
-        props.push_back(au::Text{std::string{"pop()="} + (popped ? "true" : "false") + "->depth=" + std::to_string(d3) +
-                                 " can_pop=" + (can_pop_after ? "true" : "false") + "; pop at root=" +
-                                 (pop_root ? "true" : "false") + " can_pop=" + (can_pop_root ? "true" : "false")});
-        props.push_back(
+        props.emplace_back(au::Text{std::string{"push(home)->depth="} + std::to_string(d1) +
+                                    "; push(detail)+push_replacement(settings)->depth=" + std::to_string(d2) +
+                                    " current='" + cur + "' stack.size=" + std::to_string(st.size())});
+        props.emplace_back(au::Text{std::string{"pop()="} + (popped ? "true" : "false") +
+                                    "->depth=" + std::to_string(d3) + " can_pop=" + (can_pop_after ? "true" : "false") +
+                                    "; pop at root=" + (pop_root ? "true" : "false") +
+                                    " can_pop=" + (can_pop_root ? "true" : "false")});
+        props.emplace_back(
             au::Text{"pop_to_root + open_uri('home/detail/') -> path=" + path_text(nav) +
                      " depth=" + std::to_string(nav.depth()) +
                      "; restore(names, build) rebuilds stack; set_max_depth / max_depth guard deep stacks"});
@@ -214,7 +219,7 @@ auto main() -> int {
                                .set_curve(au::Curves::ease_out())
                                .set_duration(0.4)
                                .build();
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "Route(root, name, transition): name='" + r.name() + "' empty=" + (r.empty() ? "true" : "false") +
             "; default Route().empty=" + (empty.empty() ? "true" : "false") + "; PageRouteBuilder build -> name='" +
             built.name() + "' animated=" + (built.transition().animated ? "true" : "false") +
@@ -225,11 +230,11 @@ auto main() -> int {
                        au::TransitionKind::Zoom, au::TransitionKind::ContainersTransform}) {
             kinds += (kinds.empty() ? "" : ", ") + std::string{au::to_string(k)};
         }
-        props.push_back(au::Text{"RouteTransition{animated, kind, curve, duration_seconds}: animated=" +
-                                 std::string{tr.animated ? "true" : "false"} +
-                                 " kind=" + std::string{au::to_string(tr.kind)} +
-                                 " duration_seconds=" + std::to_string(tr.duration_seconds) +
-                                 " curve=Curves::ease_in_out(); TransitionKind all: " + kinds});
+        props.emplace_back(au::Text{"RouteTransition{animated, kind, curve, duration_seconds}: animated=" +
+                                    std::string{tr.animated ? "true" : "false"} +
+                                    " kind=" + std::string{au::to_string(tr.kind)} +
+                                    " duration_seconds=" + std::to_string(tr.duration_seconds) +
+                                    " curve=Curves::ease_in_out(); TransitionKind all: " + kinds});
     }
     props.push_back(demo_prop_label("2 Options - Router named table vs RouteRegistry map"));
     {
@@ -250,18 +255,18 @@ auto main() -> int {
         reg["user"] = [](const std::string &q) { return au::Route(au::Node{au::Text{"route " + q}}, q); };
         const bool reg_has_user = reg.contains("user");
         const auto reg_route = reg.at("home")("home");
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "Router: register_route('home'), register_route('detail'), with('settings'): has(home)=" +
             std::string{has_home ? "true" : "false"} + " has(missing)=" + std::string{has_missing ? "true" : "false"} +
             " build(detail).has_value=" + (built_opt.has_value() ? "true" : "false") +
             " build(missing)->nullopt=" + (missing_null ? "true" : "false") +
             " build_root(missing) empty=" + (static_cast<bool>(missing_root) ? "false" : "true")});
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "Router{} with settings: has(settings)=" + std::string{router2.has("settings") ? "true" : "false"} +
             "; RouteRegistry is std::map<string, function<Route(const string&)>>: contains(user)=" +
             (reg_has_user ? "true" : "false") + " home builder -> route.name='" + reg_route.name() + "'"});
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"open_uri splits '/' and skips empty segments; missing names are skipped by Navigator::open_uri(uri, "
                  "registry); restore() replaces the stack"});
     au::Node props_body = demo_group(std::move(props), 5.0F);
@@ -300,9 +305,9 @@ auto main() -> int {
                                                   std::to_string(stage_host->navigator().depth())});
         }
     });
-    comb.push_back(au::Row{push_param, replace_settings, pop_stage});
-    comb.push_back(au::Text{au::TextProps().set_content(*stage_status)});
-    comb.push_back(au::Node{std::make_shared<FixedBox>(au::Node{stage_host}, 560.0F, 160.0F)});
+    comb.emplace_back(au::Row{push_param, replace_settings, pop_stage});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*stage_status)});
+    comb.emplace_back(std::make_shared<FixedBox>(au::Node{stage_host}, 560.0F, 160.0F));
 
     // 3.2 transition stage
     comb.push_back(demo_prop_label("3 Combinations 2 - RouteTransition kind/duration/animated on home <-> detail"));
@@ -347,10 +352,10 @@ auto main() -> int {
         }
         tr_refresh();
     });
-    comb.push_back(au::Row{toggle_animated, cycle_kind, toggle_duration});
-    comb.push_back(au::Row{tr_go});
-    comb.push_back(au::Text{au::TextProps().set_content(*tr_status)});
-    comb.push_back(au::Node{std::make_shared<FixedBox>(au::Node{tr_host}, 560.0F, 150.0F)});
+    comb.emplace_back(au::Row{toggle_animated, cycle_kind, toggle_duration});
+    comb.emplace_back(au::Row{tr_go});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*tr_status)});
+    comb.emplace_back(std::make_shared<FixedBox>(au::Node{tr_host}, 560.0F, 150.0F));
 
     // 3.3 missing route and manual params
     comb.push_back(demo_prop_label(
@@ -388,7 +393,7 @@ auto main() -> int {
                                              "' -> push Route named detail with received param display "
                                              "(Router/RouteRegistry are name-only; no :id template engine exists)"});
     }));
-    comb.push_back(au::Text{au::TextProps().set_content(*miss_status)});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*miss_status)});
     comb.push_back(make_ticker(anim_opt));
 
     return run_sections_demo(std::move(default_body), std::move(props_body), demo_group(std::move(comb), 6.0F),

@@ -45,19 +45,19 @@ auto main() -> int {
 
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("alignment (ctor parameter): all 9 Alignment values in a 3x3 grid"));
-    props.push_back(au::Row{align_stage(au::Alignment::TopLeft, "TopLeft"),
-                            align_stage(au::Alignment::TopCenter, "TopCenter"),
-                            align_stage(au::Alignment::TopRight, "TopRight")});
-    props.push_back(au::Row{align_stage(au::Alignment::CenterLeft, "CenterLeft"),
-                            align_stage(au::Alignment::Center, "Center"),
-                            align_stage(au::Alignment::CenterRight, "CenterRight")});
-    props.push_back(au::Row{align_stage(au::Alignment::BottomLeft, "BottomLeft"),
-                            align_stage(au::Alignment::BottomCenter, "BottomCenter"),
-                            align_stage(au::Alignment::BottomRight, "BottomRight")});
+    props.emplace_back(au::Row{align_stage(au::Alignment::TopLeft, "TopLeft"),
+                               align_stage(au::Alignment::TopCenter, "TopCenter"),
+                               align_stage(au::Alignment::TopRight, "TopRight")});
+    props.emplace_back(au::Row{align_stage(au::Alignment::CenterLeft, "CenterLeft"),
+                               align_stage(au::Alignment::Center, "Center"),
+                               align_stage(au::Alignment::CenterRight, "CenterRight")});
+    props.emplace_back(au::Row{align_stage(au::Alignment::BottomLeft, "BottomLeft"),
+                               align_stage(au::Alignment::BottomCenter, "BottomCenter"),
+                               align_stage(au::Alignment::BottomRight, "BottomRight")});
     props.push_back(
         demo_prop_label("fit: set_fit(StackFit) Loose / Expand / Passthrough with big background + small foreground"));
-    props.push_back(au::Row{fit_stage(au::StackFit::Loose, "Loose"), fit_stage(au::StackFit::Expand, "Expand"),
-                            fit_stage(au::StackFit::Passthrough, "Passthrough")});
+    props.emplace_back(au::Row{fit_stage(au::StackFit::Loose, "Loose"), fit_stage(au::StackFit::Expand, "Expand"),
+                               fit_stage(au::StackFit::Passthrough, "Passthrough")});
     au::Node props_body = demo_group(std::move(props), 8.0F);
 
     auto taps = std::make_shared<au::State<int>>(0);
@@ -71,7 +71,7 @@ auto main() -> int {
         demo_tile("bottom illustration block", pal::AURORA_PRIMARY, 260.0F, 96.0F, au::Color{255, 255, 255}, 13.0F));
     layered.push_back(
         demo_tile("semi-transparent scrim", au::Color{15, 23, 42, 96}, 260.0F, 96.0F, au::Color{255, 255, 255}, 12.0F));
-    layered.push_back(au::Node{top_btn});
+    layered.emplace_back(top_btn);
     au::Stack layered_stack(std::move(layered), au::Alignment::Center);
 
     std::vector<au::Node> linkages;

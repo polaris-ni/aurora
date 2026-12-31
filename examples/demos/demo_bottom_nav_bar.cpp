@@ -17,12 +17,13 @@ auto icon_fn(int shape, au::Color selected_color, au::Color idle_color)
     -> std::function<void(au::Painter &, const au::Rect &, bool)> {
     return [shape, selected_color, idle_color](au::Painter &p, const au::Rect &r, bool selected) -> void {
         const au::Color c = selected ? selected_color : idle_color;
-        const float cx = r.origin.x + r.size.width * 0.5F;
-        const float cy = r.origin.y + r.size.height * 0.5F;
+        const float cx = r.origin.x + (r.size.width * 0.5F);
+        const float cy = r.origin.y + (r.size.height * 0.5F);
         const float s = std::min(r.size.width, r.size.height) * 0.32F;
         switch (shape) {
             case 0: {  // home: circle (filled when selected, outline when idle)
-                const au::Rect rr{.origin = {cx - s, cy - s}, .size = {2.0F * s, 2.0F * s}};
+                const au::Rect rr{.origin = {.x = cx - s, .y = cy - s},
+                                  .size = {.width = 2.0F * s, .height = 2.0F * s}};
                 if (selected) {
                     p.fill_ellipse(rr, c);
                 } else {
@@ -31,16 +32,18 @@ auto icon_fn(int shape, au::Color selected_color, au::Color idle_color)
                 break;
             }
             case 1: {  // search: square ring + handle bar
-                const au::Rect rr{.origin = {cx - s, cy - s}, .size = {1.5F * s, 1.5F * s}};
+                const au::Rect rr{.origin = {.x = cx - s, .y = cy - s},
+                                  .size = {.width = 1.5F * s, .height = 1.5F * s}};
                 p.draw_rect(rr, c);
-                const au::Rect handle{.origin = {cx + 0.3F * s, cy + 0.3F * s}, .size = {s, 3.0F}};
+                const au::Rect handle{.origin = {.x = cx + (0.3F * s), .y = cy + (0.3F * s)},
+                                      .size = {.width = s, .height = 3.0F}};
                 p.fill_rect(handle, c);
                 break;
             }
             default: {  // tabs 2/3: three horizontal bars, filled accent when selected
                 for (int k = 0; k < 3; ++k) {
-                    const float y = cy - s + static_cast<float>(k) * (s * 0.8F);
-                    const au::Rect bar{.origin = {cx - s, y}, .size = {2.0F * s, 3.0F}};
+                    const float y = cy - s + (static_cast<float>(k) * (s * 0.8F));
+                    const au::Rect bar{.origin = {.x = cx - s, .y = y}, .size = {.width = 2.0F * s, .height = 3.0F}};
                     if (selected) {
                         p.fill_rect(bar, c);
                     } else {

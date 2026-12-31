@@ -74,8 +74,8 @@ auto main() -> int {
                          au::ChartSeries{.name = "blue", .values = {4.0, 9.0, 3.0}, .color = pal::AURORA_PRIMARY}})
             .set_categories({"A", "B", "C"})
             .set_legend(au::ChartLegendSpec{.visible = true, .position = au::LegendPosition::Top}));
-    props.push_back(au::Row{demo_prop_specimen("single series, default palette", au::Node{s_single}),
-                            demo_prop_specimen("two series, explicit colors, legend Top", au::Node{s_multi})});
+    props.emplace_back(au::Row{demo_prop_specimen("single series, default palette", au::Node{s_single}),
+                               demo_prop_specimen("two series, explicit colors, legend Top", au::Node{s_multi})});
 
     auto s_group = small_bar(au::BarChartProps()
                                  .set_series({au::ChartSeries{.name = "A", .values = {8.0, 14.0, 10.0}},
@@ -89,8 +89,8 @@ auto main() -> int {
                                  .set_stacked(true));
     props.push_back(demo_prop_label(
         "stacked=false (side-by-side groups) vs stacked=true (accumulated bars) with same data/categories"));
-    props.push_back(au::Row{demo_prop_specimen("stacked=false", au::Node{s_group}),
-                            demo_prop_specimen("stacked=true", au::Node{s_stack})});
+    props.emplace_back(au::Row{demo_prop_specimen("stacked=false", au::Node{s_group}),
+                               demo_prop_specimen("stacked=true", au::Node{s_stack})});
 
     auto s_narrow = small_bar(au::BarChartProps()
                                   .set_series({au::ChartSeries{.name = "w", .values = {5.0, 9.0, 6.0, 11.0}}})
@@ -104,8 +104,8 @@ auto main() -> int {
                                 .set_bar_corner_radius(8.0F));
     props.push_back(demo_prop_label(
         "bar_width_ratio 0.4 vs 0.85 and bar_corner_radius 0 vs 8; show_crosshair default true vs false"));
-    props.push_back(au::Row{demo_prop_specimen("ratio=0.4 radius=0", au::Node{s_narrow}),
-                            demo_prop_specimen("ratio=0.85 radius=8", au::Node{s_wide})});
+    props.emplace_back(au::Row{demo_prop_specimen("ratio=0.4 radius=0", au::Node{s_narrow}),
+                               demo_prop_specimen("ratio=0.85 radius=8", au::Node{s_wide})});
 
     auto s_ax1 = small_bar(au::BarChartProps()
                                .set_series({au::ChartSeries{.name = "v", .values = {2.0, 4.0, 6.0}}})
@@ -126,7 +126,7 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("axis_x/axis_y ChartAxisSpec: visible=false hides axis x; y label \"fixed 0..100\" min/max "
                         "explicit, tick_count=3, show_grid_lines=true, include_zero=true; show_crosshair off vs on"));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("crosshair=false, auto y domain", au::Node{s_ax1}),
                 demo_prop_specimen("crosshair=true, axis_x visible=false, y fixed 0..100", au::Node{s_ax2})});
 
@@ -157,10 +157,10 @@ auto main() -> int {
                       .set_padding(au::EdgeInsets{.left = 24.0F, .top = 16.0F, .right = 24.0F, .bottom = 16.0F}));
     props.push_back(demo_prop_label(
         "legend.visible true with positions Top / Bottom / Right vs visible=false + padding EdgeInsets{24,16,24,16}"));
-    props.push_back(au::Row{demo_prop_specimen("legend Top", au::Node{s_leg_top}),
-                            demo_prop_specimen("legend Bottom", au::Node{s_leg_bottom})});
-    props.push_back(au::Row{demo_prop_specimen("legend Right", au::Node{s_leg_right}),
-                            demo_prop_specimen("legend hidden + padding 24/16", au::Node{s_leg_hidden})});
+    props.emplace_back(au::Row{demo_prop_specimen("legend Top", au::Node{s_leg_top}),
+                               demo_prop_specimen("legend Bottom", au::Node{s_leg_bottom})});
+    props.emplace_back(au::Row{demo_prop_specimen("legend Right", au::Node{s_leg_right}),
+                               demo_prop_specimen("legend hidden + padding 24/16", au::Node{s_leg_hidden})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages.
@@ -228,7 +228,7 @@ auto main() -> int {
             tap_info->set(au::LocalizedString{"already 5 categories (max demo size)"});
             return;
         }
-        data->categories.push_back("Q5");
+        data->categories.emplace_back("Q5");
         data->series[0].values.push_back(19.0);
         data->series[1].values.push_back(5.0);
         live->set_series(data->series);

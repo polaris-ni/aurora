@@ -15,7 +15,7 @@
 
 namespace {
 
-auto effect_panel(const std::string &text, au::Modifier m, float w = 280.0F, float h = 40.0F) -> au::Node {
+auto effect_panel(const std::string &text, const au::Modifier &m, float w = 280.0F, float h = 40.0F) -> au::Node {
     auto t = std::make_shared<au::Text>(au::LocalizedString{text});
     t->set_modifier(m.size(w, h));
     return au::Node{t};
@@ -28,7 +28,7 @@ auto stripes(float h) -> au::Node {
     for (const auto &c : cols) {
         auto cell = std::make_shared<au::Text>(au::LocalizedString{""});
         cell->set_modifier(au::Modifier{}.size(56.0F, h).background(c));
-        cells.push_back(au::Node{cell});
+        cells.emplace_back(cell);
     }
     return au::Node{std::make_shared<au::Row>(std::move(cells))};
 }
@@ -40,6 +40,7 @@ auto glass_stack(const au::Modifier &m, const std::string &label, float h = 72.0
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default: exact original first-screen nodes.
     au::Text blend{au::LocalizedString{"blend_mode: Multiply + blue tint"}};
@@ -74,16 +75,16 @@ auto main() -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - all Modifier visual effects"));
-    props.push_back(au::Text{"1) blur(float radius): gaussian blur of the element content (radius dp)."});
+    props.emplace_back(au::Text{"1) blur(float radius): gaussian blur of the element content (radius dp)."});
     props.push_back(effect_panel("blur(2.0) - soft text",
                                  au::Modifier{}.background(au::Color{255, 235, 190, 255}).blur(2.0F), 280.0F, 40.0F));
     props.push_back(effect_panel("blur(0) - no blur",
                                  au::Modifier{}.background(au::Color{255, 235, 190, 255}).blur(0.0F), 280.0F, 40.0F));
-    props.push_back(
+    props.emplace_back(
         au::Text{"2) backdrop_filter(float radius) and backdrop_filter(const BackdropFilterSpec&). Spec fields: "
                  "blur_radius=0, adjust(ColorAdjust{saturation=1, brightness=0, contrast=1}), tint, tint_strength=0, "
                  "tint_mode=BlendMode::Overlay, corner_radius=0, respect_shape=true. Requires colorful backdrop."});
-    props.push_back(au::Text{"backdrop_filter(6.0F) over stripes:"});
+    props.emplace_back(au::Text{"backdrop_filter(6.0F) over stripes:"});
     props.push_back(glass_stack(au::Modifier{}.backdrop_filter(6.0F), "backdrop_filter(6.0F)", 64.0F));
     {
         au::BackdropFilterSpec spec;
@@ -94,12 +95,12 @@ auto main() -> int {
         spec.tint_mode = au::BlendMode::Overlay;
         spec.corner_radius = 20.0F;
         spec.respect_shape = true;
-        props.push_back(
+        props.emplace_back(
             au::Text{"backdrop_filter(BackdropFilterSpec{blur_radius=5, saturation=0.6, brightness=0.1, contrast=1.2, "
                      "blue tint 0.35 Overlay, corner_radius=20, respect_shape=true}):"});
         props.push_back(glass_stack(au::Modifier{}.backdrop_filter(spec), "spec glass", 72.0F));
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"3) refraction(RefractionSpec{corner_radius=0, edge_width=14, strength=10, chromatic_shift=0, "
                  "respect_shape=true}): edge displacement lens."});
     {
@@ -111,11 +112,11 @@ auto main() -> int {
         refr.respect_shape = true;
         props.push_back(glass_stack(au::Modifier{}.refraction(refr), "refraction lens", 72.0F));
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"4) color_matrix(ColorMatrix matrix, float strength = 1.0F): ColorMatrix has array<float,20> m "
                  "(row-major 4x5) and static factories identity(), saturation(s), brightness(b), contrast(c). "
                  "Saturation 0=grayscale, 1=identity. strength interpolates identity->matrix (0.0 / 0.5 / 1.0)."});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         effect_panel(
             "matrix saturation(0) strength 0.0",
             au::Modifier{}.background(pal::AURORA_ACCENT).color_matrix(au::ColorMatrix::saturation(0.0F), 0.0F), 190.0F,
@@ -135,8 +136,8 @@ auto main() -> int {
         custom.m[6] = 0.8F;  // G gain
         custom.m[12] = 0.6F;  // B gain
         custom.m[4] = 0.05F;  // R offset
-        props.push_back(au::Text{"custom 4x5 matrix example (R*1.2+0.05, G*0.8, B*0.6) + brightness(0.15):"});
-        props.push_back(au::Row{
+        props.emplace_back(au::Text{"custom 4x5 matrix example (R*1.2+0.05, G*0.8, B*0.6) + brightness(0.15):"});
+        props.emplace_back(au::Row{
             effect_panel("custom matrix", au::Modifier{}.background(pal::AURORA_ACCENT).color_matrix(custom, 1.0F),
                          160.0F, 40.0F),
             effect_panel(
@@ -149,10 +150,10 @@ auto main() -> int {
                 160.0F, 40.0F),
         });
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"5) noise(NoiseSpec{intensity [0,1], cell_size=1.0, seed=0 deterministic <=16777215, "
                  "mode=BlendMode::Overlay}): intensity 0 matches original bit-for-bit; same seed reproducible."});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         effect_panel(
             "noise intensity 0",
             au::Modifier{}
@@ -172,7 +173,7 @@ auto main() -> int {
                 .noise(au::NoiseSpec{.intensity = 0.5F, .cell_size = 3.0F, .seed = 42, .mode = au::BlendMode::Screen}),
             190.0F, 40.0F),
     });
-    props.push_back(
+    props.emplace_back(
         au::Text{"6) blend_mode(BlendMode, Color tint, float strength=1.0): all 8 BlendMode values on a white panel "
                  "with blue tint strength 0.8."});
     {
@@ -189,12 +190,12 @@ auto main() -> int {
                 au::Modifier{}.background(au::Color{255, 255, 255}).blend_mode(mode, au::Color::blue(), 0.8F), 120.0F,
                 34.0F));
         }
-        props.push_back(au::Row{std::move(row)});
+        props.emplace_back(au::Row{std::move(row)});
     }
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "7) shader_mask(ShaderMaskKind, float strength=1.0): all 3 ShaderMaskKind values (LinearFade top bright -> "
         "bottom fade, LinearRise bottom bright -> top fade, RadialFade center bright -> edge fade)."});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         effect_panel("LinearFade",
                      au::Modifier{}.background(pal::AURORA_ACCENT).shader_mask(au::ShaderMaskKind::LinearFade, 1.0F),
                      150.0F, 48.0F),
@@ -205,7 +206,7 @@ auto main() -> int {
                      au::Modifier{}.background(pal::AURORA_ACCENT).shader_mask(au::ShaderMaskKind::RadialFade, 1.0F),
                      150.0F, 48.0F),
     });
-    props.push_back(
+    props.emplace_back(
         au::Text{"8) cache_layer(): no-arg offscreen layer cache. Reused while size/content unchanged; dynamic "
                  "property changes (color/opacity/text) invalidate the cache and re-record the layer; "
                  "transforms/scroll outside the cache do not invalidate it."});
@@ -217,7 +218,7 @@ auto main() -> int {
     // 3 Combinations
     std::vector<au::Node> comb;
     comb.push_back(demo_prop_label("3 Combinations - stacked effects"));
-    comb.push_back(au::Text{"backdrop_filter(spec glass) + noise(0.2, seed 99) + shader_mask(RadialFade, 0.85):"});
+    comb.emplace_back(au::Text{"backdrop_filter(spec glass) + noise(0.2, seed 99) + shader_mask(RadialFade, 0.85):"});
     {
         au::BackdropFilterSpec spec;
         spec.blur_radius = 4.0F;
@@ -229,7 +230,7 @@ auto main() -> int {
             au::Modifier{}.backdrop_filter(spec).noise(noise).shader_mask(au::ShaderMaskKind::RadialFade, 0.85F),
             "stacked glass+noise+mask", 80.0F));
     }
-    comb.push_back(au::Text{"refraction(chromatic_shift=2.5) + blend_mode(Screen, white, 0.6) + cache_layer():"});
+    comb.emplace_back(au::Text{"refraction(chromatic_shift=2.5) + blend_mode(Screen, white, 0.6) + cache_layer():"});
     {
         au::RefractionSpec refr;
         refr.edge_width = 12.0F;
@@ -241,7 +242,7 @@ auto main() -> int {
                                        .cache_layer(),
                                    "refraction+screen+cache", 76.0F));
     }
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"color_matrix(saturation(0.2) -> strength 1) + blur(1.5) + shader_mask(LinearFade) on accent card:"});
     comb.push_back(effect_panel("desaturated + blurred + faded",
                                 au::Modifier{}

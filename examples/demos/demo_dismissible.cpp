@@ -52,7 +52,7 @@ auto main() -> int {
                                                       au::DragAxis::Horizontal);
     td_large->travel_distance = 80.0;
     td_large->set_modifier(au::Modifier{}.size(300.0F, 40.0F));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("160dp card: calibrated travel ~= main-axis width", au::Node{td_small}),
                 demo_prop_specimen("300dp card: calibrated travel ~= main-axis width", au::Node{td_large})});
     props.push_back(demo_prop_label(
@@ -102,7 +102,7 @@ auto main() -> int {
     auto large_result =
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"300dp card: not dismissed"});
     auto make_demo_card = [](float w, const std::string &label, au::Color fill,
-                             std::shared_ptr<au::State<au::LocalizedString>> out) -> au::Node {
+                             const std::shared_ptr<au::State<au::LocalizedString>> &out) -> au::Node {
         auto d = std::make_shared<au::Dismissible>(au::Node{au::Text{label}}, au::DragAxis::Horizontal);
         d->set_modifier(au::Modifier{}.size(w, 40.0F).background(fill));
         d->on_dismissed([out, w]() -> void {
@@ -125,7 +125,7 @@ auto main() -> int {
     auto visible0 = std::make_shared<au::State<bool>>(true);
     auto visible1 = std::make_shared<au::State<bool>>(true);
     auto visible2 = std::make_shared<au::State<bool>>(true);
-    auto make_todo = [remaining, remaining_label](const std::string &text, std::shared_ptr<au::State<bool>> vis,
+    auto make_todo = [remaining, remaining_label](const std::string &text, const std::shared_ptr<au::State<bool>> &vis,
                                                   au::Color fill) -> au::Node {
         auto d = std::make_shared<au::Dismissible>(au::Node{au::Text{text}}, au::DragAxis::Horizontal);
         d->set_modifier(au::Modifier{}.size(280.0F, 36.0F).background(fill));

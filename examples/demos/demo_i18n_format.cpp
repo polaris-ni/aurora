@@ -23,8 +23,8 @@
 
 namespace {
 
-constexpr std::uint32_t kPluralId = 1024;
-constexpr std::uint32_t kGreetingId = 1025;
+constexpr std::uint32_t AURORA_K_PLURAL_ID = 1024;
+constexpr std::uint32_t AURORA_K_GREETING_ID = 1025;
 
 auto locale_of(const char *tag) -> au::Locale { return au::Locale::from_tag(tag); }
 
@@ -33,8 +33,8 @@ auto locale_of(const char *tag) -> au::Locale { return au::Locale::from_tag(tag)
 // NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     au::MessageCatalog catalog;
-    (void)catalog.register_vocabulary(kPluralId, {"demo.plural.items", "demo.greeting"});
-    (void)catalog.set_default_locale(locale_of("en"));
+    (void)catalog.register_vocabulary(AURORA_K_PLURAL_ID, {"demo.plural.items", "demo.greeting"});
+    catalog.set_default_locale(locale_of("en"));
     (void)catalog.add(locale_of("en"), "demo.plural.items", "{count, plural, one{# item} other{# items}}");
     (void)catalog.add(locale_of("ru"), "demo.plural.items",
                       "{count, plural, one{# predmet} few{# predmeta} many{# predmetov} other{# predmeta}}");
@@ -50,14 +50,15 @@ auto main() -> int {
     (void)catalog.add(locale_of("ru"), "demo.greeting", "Privet {name}, count={count}");
 
     auto resolve_plural = [&catalog](const char *tag, int n) -> std::string {
-        const au::LocalizedString ls = au::LocalizedString::tr(au::MessageId{.value = kPluralId},
+        const au::LocalizedString ls = au::LocalizedString::tr(au::MessageId{.value = AURORA_K_PLURAL_ID},
                                                                {au::MessageArg("count", static_cast<std::int64_t>(n))});
         return ls.resolve(&catalog, locale_of(tag));
     };
     auto resolve_greeting = [&catalog](const char *tag, const std::string &name,
                                        const std::string &count_text) -> std::string {
-        const au::LocalizedString ls = au::LocalizedString::tr(
-            au::MessageId{.value = kGreetingId}, {au::MessageArg("name", name), au::MessageArg("count", count_text)});
+        const au::LocalizedString ls =
+            au::LocalizedString::tr(au::MessageId{.value = AURORA_K_GREETING_ID},
+                                    {au::MessageArg("name", name), au::MessageArg("count", count_text)});
         return ls.resolve(&catalog, locale_of(tag));
     };
 
@@ -115,8 +116,9 @@ auto main() -> int {
             " " + au::format_date(2026, 12, 31, loc, style) + " | greeting=" + greeting;
         opt_out->set(au::LocalizedString{summary});
     };
-    auto mk_cycle = [](std::shared_ptr<au::State<int>> st, int mod, std::shared_ptr<au::State<au::LocalizedString>> out,
-                       std::function<void()> refresh, const char *label) -> au::Node {
+    auto mk_cycle = [](const std::shared_ptr<au::State<int>> &st, int mod,
+                       std::shared_ptr<au::State<au::LocalizedString>> out, std::function<void()> refresh,
+                       const char *label) -> au::Node {
         auto b = std::make_shared<au::Button>(au::ButtonProps().set_label(label));
         b->on_click = [st, mod, out = std::move(out), refresh = std::move(refresh)]() -> void {
             st->set((st->get() + 1) % mod);
@@ -132,22 +134,22 @@ auto main() -> int {
     props.push_back(mk_cycle(style_state, 3, opt_out, refresh_opt, "cycle DateStyle (Short Medium Long)"));
     props.push_back(
         mk_cycle(arg_state, 3, opt_out, refresh_opt, "cycle interpolation args (normal / empty / special chars)"));
-    props.push_back(au::Text{au::TextProps().set_content(*opt_out)});
+    props.emplace_back(au::Text{au::TextProps().set_content(*opt_out)});
     const auto ops_i = au::plural_operands_from_int(21);
     const auto ops_d = au::plural_operands_from_double(21.50);
     const auto ops_s = au::plural_operands_from_decimal("21.500");
-    props.push_back(au::Text{"operands int21: n=" + std::to_string(ops_i.n) + " i=" + std::to_string(ops_i.i) +
-                             " v=" + std::to_string(ops_i.v) + " | double21.50: n=" + std::to_string(ops_d.n) +
-                             " v=" + std::to_string(ops_d.v) + " f=" + std::to_string(ops_d.f) +
-                             " | decimal21.500: v=" + std::to_string(ops_s.v) + " w=" + std::to_string(ops_s.w) +
-                             " f=" + std::to_string(ops_s.f) + " t=" + std::to_string(ops_s.t)});
-    props.push_back(
+    props.emplace_back(au::Text{"operands int21: n=" + std::to_string(ops_i.n) + " i=" + std::to_string(ops_i.i) +
+                                " v=" + std::to_string(ops_i.v) + " | double21.50: n=" + std::to_string(ops_d.n) +
+                                " v=" + std::to_string(ops_d.v) + " f=" + std::to_string(ops_d.f) +
+                                " | decimal21.500: v=" + std::to_string(ops_s.v) + " w=" + std::to_string(ops_s.w) +
+                                " f=" + std::to_string(ops_s.f) + " t=" + std::to_string(ops_s.t)});
+    props.emplace_back(
         au::Text{"ordinal plural_category_ordinal(1..4) en: " +
                  std::string{au::to_string(au::plural_category_ordinal(au::plural_operands_from_int(1), en))} + "," +
                  std::string{au::to_string(au::plural_category_ordinal(au::plural_operands_from_int(2), en))} + "," +
                  std::string{au::to_string(au::plural_category_ordinal(au::plural_operands_from_int(3), en))} + "," +
                  std::string{au::to_string(au::plural_category_ordinal(au::plural_operands_from_int(4), en))}});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Currency enum: USD EUR JPY CNY GBP; DateStyle enum: Short Medium Long; PluralCategory: Zero One Two "
                  "Few Many Other"});
     au::Node props_body = demo_group(std::move(props), 5.0F);
@@ -165,7 +167,7 @@ auto main() -> int {
             line +=
                 " | " + std::string{lang} + ":" + std::string{au::to_string(cat)} + " => " + resolve_plural(lang, n);
         }
-        link.push_back(au::Text{line});
+        link.emplace_back(au::Text{line});
     }
 
     auto loc_state = std::make_shared<au::State<int>>(0);
@@ -185,7 +187,7 @@ auto main() -> int {
         const int n = comb_count->get();
         const std::string name = comb_name->get() == 0 ? "Aurora" : "A&B <tag> \"quoted\"";
         au::LocalizedString ls =
-            au::LocalizedString::tr(au::MessageId{.value = kGreetingId},
+            au::LocalizedString::tr(au::MessageId{.value = AURORA_K_GREETING_ID},
                                     {au::MessageArg("name", name), au::MessageArg("count", std::to_string(n))});
         const std::string greeting = ls.resolve(&catalog, loc);
         comb_out->set(
@@ -233,7 +235,7 @@ auto main() -> int {
         comb_name->set(comb_name->get() == 0 ? 1 : 0);
         refresh_comb();
     }));
-    link.push_back(au::Text{au::TextProps().set_content(*comb_out)});
+    link.emplace_back(au::Text{au::TextProps().set_content(*comb_out)});
     au::Node linkages_body = demo_group(std::move(link), 5.0F);
 
     digits_state->set(2);

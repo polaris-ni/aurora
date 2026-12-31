@@ -35,6 +35,7 @@ namespace aurora {
 /// 适合图库 / 数据卡片网格。当前为固定行高 + 等宽列模式；可变尺寸作为后续增强。
 /// @note Thread: main-thread only
 /// @note Rebuildable: yes, via from_json（标量属性回填；条目须宿主经 `set_item_builder` 挂上）
+/// NOLINTNEXTLINE(bugprone-exception-escape): 构造/复制路径的异常（bad_alloc / 宿主 builder 异常）沿栈交给调用方，本库不捕获
 class GridView : public Widget {
   public:
     /// @brief 单元格构建器：按一维索引产出节点（运行时回调，不参与序列化）。

@@ -24,7 +24,7 @@ auto dialog_stage(au::Node dialog, float height = 190.0F) -> au::Node {
     return au::Node{host};
 }
 
-auto open_stage(std::shared_ptr<au::Dialog> dialog, float height = 190.0F) -> au::Node {
+auto open_stage(const std::shared_ptr<au::Dialog> &dialog, float height = 190.0F) -> au::Node {
     return dialog_stage(au::Node{dialog}, height);
 }
 

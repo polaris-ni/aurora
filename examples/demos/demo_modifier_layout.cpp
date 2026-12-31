@@ -42,13 +42,13 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(
         demo_prop_label("2 Options - padding(float / EdgeInsets), background(color, radius), border overloads"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{mk_text("padding 12", au::Modifier{}.padding(12.0F).background(pal::AURORA_PRIMARY_SOFT))},
         au::Node{mk_text("EdgeInsets L20 T4 R6 B12",
                          au::Modifier{}
                              .padding(au::EdgeInsets{.left = 20.0F, .top = 4.0F, .right = 6.0F, .bottom = 12.0F})
                              .background(pal::AURORA_BG))}});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{mk_text("bg radius 0", au::Modifier{}.padding(8.0F).background(pal::AURORA_ACCENT))},
         au::Node{mk_text("bg radius 14", au::Modifier{}.padding(8.0F).background(pal::AURORA_ACCENT, 14.0F))},
         au::Node{mk_text("border(width,color)", au::Modifier{}.padding(8.0F).border(2.0F, pal::AURORA_PRIMARY))},
@@ -62,9 +62,9 @@ auto main() -> int {
     auto clip_round = mk_text("clip_rounded(12) cut at rounded edge",
                               au::Modifier{}.size(110.0F, 34.0F).background(pal::AURORA_BG).clip_rounded(12.0F));
     (void)overflow_child;
-    props.push_back(au::Row{au::Node{clip_plain}, au::Node{clip_round}});
+    props.emplace_back(au::Row{au::Node{clip_plain}, au::Node{clip_round}});
     props.push_back(demo_prop_label("size / width / height; offset; align inside fixed frame"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{mk_text("size(120,36)", au::Modifier{}.size(120.0F, 36.0F).background(pal::AURORA_PRIMARY_SOFT))},
         au::Node{mk_text("width(90)", au::Modifier{}.width(90.0F).background(pal::AURORA_PRIMARY_SOFT))},
         au::Node{mk_text("height(48)", au::Modifier{}.height(48.0F).background(pal::AURORA_PRIMARY_SOFT))},
@@ -74,34 +74,34 @@ auto main() -> int {
         au::Modifier{}.align(au::Alignment::Center).size(120.0F, 40.0F).background(pal::AURORA_PRIMARY_SOFT))}});
     frame->width(au::Length::fixed(300.0F));
     frame->height(au::Length::fixed(64.0F));
-    props.push_back(au::Node{frame});
+    props.emplace_back(frame);
     props.push_back(demo_prop_label("fill_max_width / fill_max_height / fill_max_size inside 240-wide container"));
     auto fill_parent = std::make_shared<au::Column>(std::initializer_list<au::Node>{
         au::Node{mk_text("fill_max_width", au::Modifier{}.fill_max_width().background(pal::AURORA_PRIMARY_SOFT))}});
     fill_parent->width(au::Length::fixed(240.0F));
-    props.push_back(au::Node{fill_parent});
+    props.emplace_back(fill_parent);
     auto fill_h = std::make_shared<au::Column>(std::initializer_list<au::Node>{
         au::Node{mk_text("fill_max_height", au::Modifier{}.fill_max_height().background(pal::AURORA_BG))}});
     fill_h->width(au::Length::fixed(240.0F));
     fill_h->height(au::Length::fixed(50.0F));
-    props.push_back(au::Node{fill_h});
+    props.emplace_back(fill_h);
     auto fill_s = std::make_shared<au::Column>(std::initializer_list<au::Node>{
         au::Node{mk_text("fill_max_size", au::Modifier{}.fill_max_size().background(pal::AURORA_PRIMARY_SOFT))}});
     fill_s->width(au::Length::fixed(240.0F));
     fill_s->height(au::Length::fixed(50.0F));
-    props.push_back(au::Node{fill_s});
+    props.emplace_back(fill_s);
     props.push_back(demo_prop_label("expand(1)/expand(2) + then(Padding node); flex_weight() is a read-only getter"));
     auto exp_row = std::make_shared<au::Row>(std::initializer_list<au::Node>{
         au::Node{mk_text("e1", au::Modifier{}.expand(1.0F).background(pal::AURORA_PRIMARY_SOFT))},
         au::Node{mk_text("e2", au::Modifier{}.expand(2.0F).background(pal::AURORA_ACCENT))}});
     exp_row->width(au::Length::fixed(320.0F));
-    props.push_back(au::Node{exp_row});
-    props.push_back(au::Text{"flex_weight inspect: expand(2).flex_weight()=" +
-                             std::to_string(au::Modifier{}.expand(2.0F).flex_weight())});
+    props.emplace_back(exp_row);
+    props.emplace_back(au::Text{"flex_weight inspect: expand(2).flex_weight()=" +
+                                std::to_string(au::Modifier{}.expand(2.0F).flex_weight())});
     au::Modifier then_m;
     then_m.then(au::Padding{10.0F});
     then_m = then_m.background(pal::AURORA_PRIMARY_SOFT);
-    props.push_back(au::Node{mk_text("then(Padding{10}) appended node", then_m)});
+    props.emplace_back(mk_text("then(Padding{10}) appended node", then_m));
     props.push_back(
         demo_prop_label("Widget base properties: width/height Length::fixed vs Modifier size (two layers)"));
     auto base_t = std::make_shared<au::Text>("base width/height Fixed 190x40");
@@ -109,8 +109,8 @@ auto main() -> int {
     base_t->set_modifier(au::Modifier{}.background(pal::AURORA_BG).padding(6.0F));
     auto mod_t = mk_text("Modifier size(190,40) + padding 6",
                          au::Modifier{}.size(190.0F, 40.0F).padding(6.0F).background(pal::AURORA_PRIMARY_SOFT));
-    props.push_back(au::Row{au::Node{base_t}, au::Node{mod_t}});
-    props.push_back(
+    props.emplace_back(au::Row{au::Node{base_t}, au::Node{mod_t}});
+    props.emplace_back(
         au::Text{"base width/height sets the outer widget Length intent; Modifier nodes wrap content one by one "
                  "(padding enlarges the outside of the 190x40 content box)."});
     au::Node props_body = demo_group(std::move(props), 5.0F);

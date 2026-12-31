@@ -53,18 +53,18 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(
         demo_prop_label("main_axis_alignment: fixed height 108dp frame with all six MainAxisAlignment values"));
-    props.push_back(au::Row{demo_prop_specimen("Start", axis_column(au::MainAxisAlignment::Start)),
-                            demo_prop_specimen("Center", axis_column(au::MainAxisAlignment::Center)),
-                            demo_prop_specimen("End", axis_column(au::MainAxisAlignment::End))});
-    props.push_back(au::Row{demo_prop_specimen("SpaceBetween", axis_column(au::MainAxisAlignment::SpaceBetween)),
-                            demo_prop_specimen("SpaceAround", axis_column(au::MainAxisAlignment::SpaceAround)),
-                            demo_prop_specimen("SpaceEvenly", axis_column(au::MainAxisAlignment::SpaceEvenly))});
+    props.emplace_back(au::Row{demo_prop_specimen("Start", axis_column(au::MainAxisAlignment::Start)),
+                               demo_prop_specimen("Center", axis_column(au::MainAxisAlignment::Center)),
+                               demo_prop_specimen("End", axis_column(au::MainAxisAlignment::End))});
+    props.emplace_back(au::Row{demo_prop_specimen("SpaceBetween", axis_column(au::MainAxisAlignment::SpaceBetween)),
+                               demo_prop_specimen("SpaceAround", axis_column(au::MainAxisAlignment::SpaceAround)),
+                               demo_prop_specimen("SpaceEvenly", axis_column(au::MainAxisAlignment::SpaceEvenly))});
     props.push_back(
         demo_prop_label("cross_axis_alignment: fixed width 92dp frame with all five CrossAxisAlignment values"));
-    props.push_back(au::Row{demo_prop_specimen("Start", cross_column(au::CrossAxisAlignment::Start)),
-                            demo_prop_specimen("Center", cross_column(au::CrossAxisAlignment::Center)),
-                            demo_prop_specimen("End", cross_column(au::CrossAxisAlignment::End))});
-    props.push_back(
+    props.emplace_back(au::Row{demo_prop_specimen("Start", cross_column(au::CrossAxisAlignment::Start)),
+                               demo_prop_specimen("Center", cross_column(au::CrossAxisAlignment::Center)),
+                               demo_prop_specimen("End", cross_column(au::CrossAxisAlignment::End))});
+    props.emplace_back(
         au::Row{demo_prop_specimen("Stretch", cross_column(au::CrossAxisAlignment::Stretch)),
                 demo_prop_specimen("Baseline (mixed sizes)", cross_column(au::CrossAxisAlignment::Baseline))});
     props.push_back(demo_prop_pair("main_axis_size with fixed parent height 84dp: Min wraps content vs Max fills",

@@ -40,14 +40,14 @@ class ProbeDataSink final : public nh::DataSink {
     auto on_data(std::span<const char> body) -> nh::SinkFlow override {
         chunks_ += body.size();
         *log_ += "on_data(" + std::to_string(body.size()) + " bytes); ";
-        if (stop_after_ > 0 && chunks_ >= stop_after_) {
+        if (stop_after > 0 && chunks_ >= stop_after) {
             *log_ += "-> Stop; ";
             return nh::SinkFlow::Stop;
         }
         return nh::SinkFlow::Continue;
     }
     auto on_end() -> void override { *log_ += "on_end; "; }
-    std::size_t stop_after_{0};
+    std::size_t stop_after{0};
 
   private:
     std::shared_ptr<std::string> log_;
@@ -96,6 +96,7 @@ class ProbeWsSink final : public nws::WebSocketSink {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     auto def_log = std::make_shared<std::string>();
     auto def_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"stream sink: press simulate"});
@@ -112,9 +113,9 @@ auto main() -> int {
                        const std::string head = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n";
                        const std::string body = "hello world";
                        (void)sink.on_head(nh::Response{200, "OK", {}, {}});
-                       const char *p = body.data();
-                       (void)sink.on_data(std::span<const char>{p, 5});
-                       (void)sink.on_data(std::span<const char>{p + 5, 6});
+                       const std::span<const char> body_span{body.data(), body.size()};
+                       (void)sink.on_data(body_span.first(5));
+                       (void)sink.on_data(body_span.subspan(5, 6));
                        sink.on_end();
                        def_out->set(au::LocalizedString{"callback order: " + *def_log +
                                                         "(head text length=" + std::to_string(head.size()) + ")"});
@@ -136,61 +137,61 @@ auto main() -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - SinkFlow and callback contracts"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"SinkFlow: Continue = accept this piece and keep delivering; Stop = stop reading/delivering remaining "
                  "bytes, exchange returns success outcome (not an error). "});
-    props.push_back(
+    props.emplace_back(
         au::Text{"DataSink: on_head(const Response&)->SinkFlow (default Continue; head.body() empty; returning Stop "
                  "means on_data never called), on_data(span<const char>)->SinkFlow pure virtual (non-empty plaintext "
                  "chunk), on_end()->void (exactly once for full body or Stop; not called on failure)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Callbacks are invoked on main thread serially by one coroutine (no concurrency/reentrancy); sink is "
                  "held by reference, lifetime must outlive coroutine completion."});
     props.push_back(demo_prop_label("SSE - http_sse.h / http.h / http_client.h"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"SseEvent fields: type (string_view, default 'message' when no event:), data (string_view, multi-line "
                  "data joined by LF, always non-empty), id (string_view, last event id for resume, empty if never "
                  "set). Views valid only during callback."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"SseSink order: on_open(const Response&)->SinkFlow (once per stream including each reconnect) -> "
                  "on_comment(string_view)->void (heartbeat comment frames, interleaved) and on_event(const "
                  "SseEvent&)->SinkFlow pure virtual -> on_end()->void (at most once; failure outcome skips on_end)."});
     {
         nh::SseOptions o{};
-        props.push_back(au::Text{"SseOptions defaults: reconnect=" + std::string{o.reconnect ? "true" : "false"} +
-                                 " max_reconnects=" + std::to_string(o.max_reconnects) +
-                                 " (excludes first; 0=unlimited) retry_default=" +
-                                 std::to_string(o.retry_default.count()) + "ms (server retry: overrides thereafter)"});
+        props.emplace_back(au::Text{
+            "SseOptions defaults: reconnect=" + std::string{o.reconnect ? "true" : "false"} +
+            " max_reconnects=" + std::to_string(o.max_reconnects) + " (excludes first; 0=unlimited) retry_default=" +
+            std::to_string(o.retry_default.count()) + "ms (server retry: overrides thereafter)"});
     }
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "Client::open_sse(Request, SseSink&, Cancellation) -> CoroTask<Result<SseOutcome>>; main-thread bridge "
         "deliver_sse(client, request, options) -> StreamResource<SseRecord> (http_binding.h) commits each record."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"SseOutcome: last event id for resume, reconnect attempts / reconnect_exhausted flag, final response "
                  "status; reconnect exhaustion returns last real failure or flagged clean end."});
     props.push_back(demo_prop_label("WebSocket - websocket.h"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"WebSocketSink: on_message(WsMessageKind kind, string_view payload)->SinkFlow pure virtual "
                  "(fragmented message dispatched once after final fragment); on_ping(string_view)->void (auto pong by "
                  "library; observation only); on_pong(string_view)->void (resets pong_timeout); on_closed(const "
                  "WsCloseInfo&)->void exactly once, terminal call."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"WsMessageKind: Text | Binary. Returning Stop from on_message stops dispatch only; the session itself "
                  "keeps running."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"WsCloseInfo: code optional<uint16_t> (wire close code), reason string, by_peer bool (peer "
                  "initiated), failure Error (GeneralUnknown with empty text = clean close)."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"WebSocketOptions: subprotocols vector<string>; require_subprotocol=false; max_frame_bytes=1MiB; "
                  "max_message_bytes=4MiB; max_queued_bytes=1MiB; max_queued_frames=256; heartbeat_interval=nullopt (no "
                  "active ping); pong_timeout=nullopt"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"WebSocket handle: move-only, self-driven read loop; default-constructed is empty (calls report "
                  "ws-closed); methods is_open(), subprotocol(), queued_bytes(), send/send_binary with WsSent callback, "
                  "close(); destructor best-effort close(1000) then cuts; close() from inside callback is legal. "
                  "Created by Client::connect_websocket(Request, WebSocketSink&, WebSocketOptions={}, Cancellation={}) "
                  "-> CoroTask<Result<WebSocket>>; bridge deliver_ws also exists."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Cancellation token covers the handshake only; after handshake the session is owned by the WebSocket "
                  "handle (close()/destructor terminates it). Requires engine streaming capability; wasm returns "
                  "net-platform-unavailable."});
@@ -202,15 +203,16 @@ auto main() -> int {
     auto comb_out = std::make_shared<au::State<au::LocalizedString>>(
         au::LocalizedString{"streams combinations: press trace buttons"});
     comb.push_back(demo_prop_label("3 Combinations 1 - DataSink Stop early vs Continue full"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("DataSink Continue all chunks",
                [comb_log, comb_out]() {
                    comb_log->clear();
                    ProbeDataSink sink(comb_log);
                    const std::string body = "abcdefghij";
                    (void)sink.on_head(nh::Response{200, "OK", {}, {}});
-                   (void)sink.on_data(std::span<const char>{body.data(), 4});
-                   (void)sink.on_data(std::span<const char>{body.data() + 4, 6});
+                   const std::span<const char> body_span{body.data(), body.size()};
+                   (void)sink.on_data(body_span.first(4));
+                   (void)sink.on_data(body_span.subspan(4, 6));
                    sink.on_end();
                    comb_out->set(au::LocalizedString{"Continue -> " + *comb_log +
                                                      "outcome stopped_by_sink=false delivered_bytes=10"});
@@ -219,22 +221,23 @@ auto main() -> int {
                [comb_log, comb_out]() {
                    comb_log->clear();
                    ProbeDataSink sink(comb_log);
-                   sink.stop_after_ = 4;
+                   sink.stop_after = 4;
                    const std::string body = "abcdefghij";
                    (void)sink.on_head(nh::Response{200, "OK", {}, {}});
-                   const auto flow = sink.on_data(std::span<const char>{body.data(), 4});
+                   const std::span<const char> body_span{body.data(), body.size()};
+                   const auto flow = sink.on_data(body_span.first(4));
                    if (flow == nh::SinkFlow::Continue) {
-                       (void)sink.on_data(std::span<const char>{body.data() + 4, 6});
+                       (void)sink.on_data(body_span.subspan(4, 6));
                    }
                    sink.on_end();
                    comb_out->set(au::LocalizedString{
                        "Stop -> " + *comb_log + "remaining bytes not delivered; outcome success stopped_by_sink=true"});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*comb_out)});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*comb_out)});
 
     comb.push_back(demo_prop_label("3 Combinations 2 - SSE events + heartbeat comments + end"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("simulate SSE trace",
                [comb_log, comb_out]() {
                    comb_log->clear();
@@ -258,7 +261,7 @@ auto main() -> int {
     });
 
     comb.push_back(demo_prop_label("3 Combinations 3 - WebSocket text/binary/ping/pong/closed + options copy"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("simulate WebSocket sink trace",
                [comb_log, comb_out]() {
                    comb_log->clear();
@@ -287,7 +290,7 @@ auto main() -> int {
                     " queued_frames=" + std::to_string(o.max_queued_frames) + " heartbeat=unset pong_timeout=unset"});
             }),
     });
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"This demo exercises sink interfaces directly (deterministic, no remote network). Pair with "
                  "demo_net_client loopback stub for full exchange plumbing."});
 

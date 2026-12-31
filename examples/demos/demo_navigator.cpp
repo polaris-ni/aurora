@@ -109,21 +109,22 @@ auto main() -> int {
 
         std::vector<au::Node> lower;
         lower.push_back(demo_prop_label("2 Options - RouteRegistry & open_uri"));
-        lower.push_back(
+        lower.emplace_back(
             au::Text{"RouteRegistry = std::map<std::string, std::function<Route(const std::string&)>>. Table here: "
                      "home -> Home route, detail -> Detail route, settings -> Settings route, notfound -> fallback "
                      "route. Registry is plain map: insert/overwrite by name, lookup via find/at."});
-        lower.push_back(au::Text{
+        lower.emplace_back(au::Text{
             "open_uri overloads: open_uri(uri, build_callback Route(const std::string&)) and open_uri(uri, const "
             "RouteRegistry&); both split uri on '/', drop empty segments, replace entire stack synchronously without "
             "animation. Missing names with registry overload are skipped. No built-in query-parameter parser: split "
             "'?' + '&' + '=' in caller (helper demonstrated below) and pass only path part to open_uri."});
-        lower.push_back(
+        lower.emplace_back(
             au::Text{"Unmatched URI fallback: no dedicated fallback setter on Navigator/NavigatorHost. Pattern: custom "
                      "build callback that looks up registry and returns a fallback Route (e.g. registry['notfound']) "
                      "when find==end, as demonstrated below with a standalone Navigator probe."});
-        lower.push_back(au::Row{
+        lower.emplace_back(au::Row{
             mk("probe open_uri('home/missing/detail')",
+               // NOLINTNEXTLINE(bugprone-exception-escape)
                [registry, out]() {
                    au::Navigator probe;
                    probe.open_uri("home/missing/detail", registry);
@@ -131,6 +132,7 @@ auto main() -> int {
                                                 route_name_list(probe) + " (unknown skipped)"});
                }),
             mk("probe custom fallback builder",
+               // NOLINTNEXTLINE(bugprone-exception-escape)
                [registry, out]() {
                    au::Navigator probe;
                    const auto builder = [&registry](const std::string &seg) -> au::Route {
@@ -168,13 +170,13 @@ auto main() -> int {
                                                 "; parsed query: " + (qtext.empty() ? "(none)" : qtext)});
                }),
         });
-        lower.push_back(au::Text{au::TextProps().set_content(*out)});
+        lower.emplace_back(au::Text{au::TextProps().set_content(*out)});
         lower.push_back(demo_prop_label("3 Combinations - deep link patterns"));
-        lower.push_back(
+        lower.emplace_back(
             au::Text{"Combination: URI 'home/detail?tab=profile' is split into path 'home/detail' (fed to open_uri) "
                      "and query key/value pairs parsed by caller; custom builder gives fallback routing for unknown "
                      "names. Press the original deep-link buttons above to navigate host stack."});
-        lower.push_back(
+        lower.emplace_back(
             au::Text{"Route stack after open_uri is rebuilt from the URI segment order; names in stack are route name "
                      "strings (Route::name), not parsed params. restore(vector<string>, build) is the escape hatch "
                      "when names come from non-URI sources."});

@@ -11,13 +11,13 @@ namespace {
 
 auto spacer_row(bool first_expand, bool single, float width = 320.0F) -> au::Node {
     std::vector<au::Node> kids;
-    kids.push_back(au::Text{au::LocalizedString{"Left"}});
-    kids.push_back(au::Node{au::Spacer{first_expand}});
+    kids.emplace_back(au::Text{au::LocalizedString{"Left"}});
+    kids.emplace_back(au::Spacer{first_expand});
     if (!single) {
-        kids.push_back(au::Text{au::LocalizedString{"Mid"}});
-        kids.push_back(au::Node{au::Spacer{true}});
+        kids.emplace_back(au::Text{au::LocalizedString{"Mid"}});
+        kids.emplace_back(au::Spacer{true});
     }
-    kids.push_back(au::Text{au::LocalizedString{"Right"}});
+    kids.emplace_back(au::Text{au::LocalizedString{"Right"}});
     au::Row row(std::move(kids));
     row.set_modifier(
         au::Modifier{}.size(width, 44.0F).background(pal::AURORA_SURFACE).border(1.0F, pal::AURORA_BORDER));

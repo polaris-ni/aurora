@@ -25,10 +25,10 @@ auto mk_btn(const std::string &label, std::function<void()> fn) -> au::Node {
     return au::Node{b};
 }
 
-auto make_list_scroll(const std::string &key, std::shared_ptr<std::shared_ptr<au::Scroll>> slot) -> au::Node {
+auto make_list_scroll(const std::string &key, const std::shared_ptr<std::shared_ptr<au::Scroll>> &slot) -> au::Node {
     std::vector<au::Node> rows;
     for (int i = 1; i <= 40; ++i) {
-        rows.push_back(au::Text{"row " + std::to_string(i) + " (scroll me with wheel or buttons)"});
+        rows.emplace_back(au::Text{"row " + std::to_string(i) + " (scroll me with wheel or buttons)"});
     }
     auto sc = std::make_shared<au::Scroll>(au::Column{std::move(rows)}, au::ScrollProps().set_restore_key(key));
     *slot = sc;
@@ -37,6 +37,7 @@ auto make_list_scroll(const std::string &key, std::shared_ptr<std::shared_ptr<au
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     auto &ss = au::ScrollStorage::instance();
     ss.clear_all();
@@ -89,28 +90,28 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(
         demo_prop_label("2 Options - app/scroll_storage.h ScrollStorage (process singleton, main-thread only)"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"write(key, offset): updates in-memory map only (hot scroll path, no serialization); "
                  "read(key)->optional<float> memory first, lazy-reads Preferences when attached"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"attach(Preferences&) / detach() / attached(): non-owning persistent backend; sync() batches dirty "
                  "values + tombstones into Preferences group 'scroll_positions' (no file IO; caller flush()es)"});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "pending_writes(): dirty + removed entry count; repeated write to same key coalesces to 1 entry. clear(key) "
         "removes memory value and queues tombstone. clear_all() resets memory/pending/claims/scope/attach"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Scope(scope_string) RAII: sets current scope; internal key = scope + unit-separator + key; nested "
                  "scopes restore previous; same-value construction is allocation-free"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"claim(key, owner_ptr) / release(key, owner_ptr) / owner_count(key): diagnostic claim registry; same "
                  "owner repeated claim is idempotent; different owners warn once, runtime semantics last-writer-wins"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Scroll wires restore_key automatically: on first scrollable layout reads ScrollStorage and applies "
                  "offset; scroll changes write back; set_offset() also writes back; empty key excludes restoration"});
     {
         auto probe = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"probe: press buttons"});
         auto prefs = std::make_shared<au::preferences::Preferences>();
-        props.push_back(au::Row{
+        props.emplace_back(au::Row{
             mk_btn("write k=42, read, pending_writes",
                    [probe]() {
                        auto &s = au::ScrollStorage::instance();
@@ -139,9 +140,9 @@ auto main() -> int {
                            " size=" + std::to_string(s.size())});
                    }),
         });
-        props.push_back(au::Text{au::TextProps().set_content(*probe)});
+        props.emplace_back(au::Text{au::TextProps().set_content(*probe)});
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"attach() binds Preferences only; file persistence is still explicit: call Preferences::flush() after "
                  "sync() (same philosophy as window geometry persistence)."});
     auto props_body = demo_group(std::move(props), 4.0F);
@@ -153,10 +154,10 @@ auto main() -> int {
     auto &s = au::ScrollStorage::instance();
     s.clear_all();
     // use scope to isolate combo keys from default scroll demo
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"The Default section above already rebuilds a real Scroll through Repeater: set offset 160, click "
                  "rebuild (new Scroll instance mounts), then read restored offset_y."});
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"The clear button removes the key, so next rebuild mounts a fresh Scroll at offset 0. Scroll's "
                  "maybe_restore_scroll runs on first scrollable layout after mount."});
 
@@ -168,7 +169,7 @@ auto main() -> int {
         own_out->set(au::LocalizedString{"owners of shared_key=" +
                                          std::to_string(au::ScrollStorage::instance().owner_count("shared_key"))});
     };
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("claim by owner A",
                [own_a, own_refresh]() {
                    au::ScrollStorage::instance().claim("shared_key", own_a.get());
@@ -196,8 +197,8 @@ auto main() -> int {
                                                     au::ScrollStorage::instance().current_scope()});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*own_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*own_out)});
+    comb.emplace_back(
         au::Text{"Scope destructor restores previous scope automatically (RAII); nested scopes supported; owner_count "
                  "returns to 0 after both releases."});
 
@@ -205,7 +206,7 @@ auto main() -> int {
         "3 Combinations 3 - independent restore keys vs same key counter-example (Scope isolates sandbox)"));
     auto key_out =
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"two lists: write offsets then read"});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("independent keys: listA=120 listB=320",
                [key_out]() {
                    au::ScrollStorage::Scope sc{"demo_combos"};
@@ -234,8 +235,8 @@ auto main() -> int {
                    key_out->set(au::LocalizedString{"sandbox cleared via clear_all()"});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*key_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*key_out)});
+    comb.emplace_back(
         au::Text{"Each panel must use a distinct restore_key; ScrollStorage is a flat key map per scope (no structural "
                  "diff of lists)."});
 

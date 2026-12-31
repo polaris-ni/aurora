@@ -66,12 +66,13 @@ auto geometry_to_text(const WindowGeometry &g) -> std::string {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     auto bus = std::make_shared<WindowEventBus>();
     auto log = std::make_shared<State<LocalizedString>>(LocalizedString{"event log: (no posts yet)"});
     auto append = [log](const std::string &line) {
         const std::string prev = log->get().text;
-        const std::string next = prev.rfind("event log: ", 0) == 0 ? prev + "\n" + line : line;
+        const std::string next = prev.starts_with("event log: ") ? prev + "\n" + line : line;
         log->set(LocalizedString{next});
     };
 
@@ -127,28 +128,28 @@ auto main() -> int {
     auto filtered_count = std::make_shared<State<LocalizedString>>(LocalizedString{"0"});
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - filter_from, off(token), geometry JSON & Preferences"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"on<T>(std::function<void(const T&, WindowId)> cb, WindowId filter_from = AURORA_INVALID_WINDOW_ID) "
                  "-> Subscription. filter_from restricts delivery to posts whose `from` equals that window id; "
                  "INVALID_WINDOW_ID receives all. Callback receives payload + publisher id."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"post<T>(const T& payload, WindowId from = AURORA_INVALID_WINDOW_ID): synchronous fan-out, copies "
                  "subscriber list first so callbacks may add/cancel subscriptions safely."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Subscription is RAII (reset()/destructor cancels). WindowEventBus::off(Token) cancels by numeric "
                  "token; Token is assigned per bus sequentially from 1 on each on<T>() registration. clear() cancels "
                  "all. subscriber_count() totals entries across all event types."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"WindowGeometry fields: Point origin (screen physical px), Size size (outer frame physical px), "
                  "WindowMode mode (Normal/Maximized/Minimized/FullScreen), int display_id (-1 unknown). "
                  "window_geometry_to_json emits keys: origin_x, origin_y, width, height, mode, display_id. "
                  "window_geometry_from_json returns std::nullopt on missing key/type mismatch/mode out of [0,3]."});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "is_window_geometry_usable(g, displays): positive size and intersects any Display::work_area (partial "
         "offscreen allowed). is_window_geometry_usable(g): uses app::list_displays(). save_window_geometry(prefs, key, "
         "g) / load_window_geometry(prefs, key) and Group overloads (Preferences::group('windows')) store/read via "
         "Preferences; load returns nullopt when missing/malformed/unusable."});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         mk_btn("add filter_from=101 Note subscriber",
                [bus, append, filtered_count]() {
                    static std::shared_ptr<Subscription> filtered;  // demo-only holder; kept alive for the section
@@ -165,9 +166,9 @@ auto main() -> int {
         mk_btn("post TextNote from 102", [bus]() { bus->post(TextNote{.text = "from 102"}, WindowId{102}); }),
         mk_btn("post TextNote with no sender", [bus]() { bus->post(TextNote{.text = "no sender"}); }),
     });
-    props.push_back(au::Text{"filtered subscriber hit count:"});
-    props.push_back(au::Text{au::TextProps().set_content(*filtered_count)});
-    props.push_back(au::Row{
+    props.emplace_back(au::Text{"filtered subscriber hit count:"});
+    props.emplace_back(au::Text{au::TextProps().set_content(*filtered_count)});
+    props.emplace_back(au::Row{
         mk_btn("demo off(token=1) on a fresh bus",
                [append]() {
                    WindowEventBus fresh;
@@ -185,13 +186,13 @@ auto main() -> int {
         mk_btn("clear() main bus subscriptions",
                [bus, sub_note, sub_tick, append]() {
                    bus->clear();
-                   sub_note->reset();
-                   sub_tick->reset();
+                   (*sub_note).reset();
+                   (*sub_tick).reset();
                    append("bus.clear() done, subscribers=" + std::to_string(bus->subscriber_count()));
                }),
     });
-    props.push_back(au::Text{au::TextProps().set_content(*options_out)});
-    props.push_back(au::Row{
+    props.emplace_back(au::Text{au::TextProps().set_content(*options_out)});
+    props.emplace_back(au::Row{
         mk_btn("geometry JSON + usability on 2 fake displays",
                [options_out]() {
                    const auto displays = display_list_demo();
@@ -249,12 +250,12 @@ auto main() -> int {
     std::vector<au::Node> comb;
     comb.push_back(
         demo_prop_label("3 Combinations - two simulated windows (editor=101, preview=102) over one shared bus"));
-    comb.push_back(
+    comb.emplace_back(
         au::Text{"Scenario: editor posts TextNote; preview listens to all notes while an audit subscriber listens only "
                  "to source 101; preview publishes ProgressTick consumed by editor. Geometry persistence remembers "
                  "both windows in Preferences::group('windows')."});
     auto audit_hits = std::make_shared<State<LocalizedString>>(LocalizedString{"0"});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("wire collab subscribers",
                [bus, comb_out, audit_hits]() {
                    static std::vector<std::shared_ptr<Subscription>> subs;
@@ -289,9 +290,9 @@ auto main() -> int {
                    bus->post(ProgressTick{.value = progress_value->get()}, WindowId{102});
                }),
     });
-    comb.push_back(au::Text{"audit(filter_from=101) hit count:"});
-    comb.push_back(au::Text{au::TextProps().set_content(*audit_hits)});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Text{"audit(filter_from=101) hit count:"});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*audit_hits)});
+    comb.emplace_back(au::Row{
         mk_btn("persist both windows geometry in Preferences group",
                [comb_out]() {
                    preferences::Preferences prefs;
@@ -326,8 +327,8 @@ auto main() -> int {
                    }
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*comb_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*comb_out)});
+    comb.emplace_back(
         au::Text{"Use Application::bus() inside a real multi-window Application for cross-window delivery; bus is "
                  "main-thread synchronous and WindowEventBus is non-copyable/non-movable."});
 

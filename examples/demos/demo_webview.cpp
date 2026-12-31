@@ -111,11 +111,12 @@ auto main() -> int {
     // Linkage 1: load_url / load_html + navigation/title callbacks.
     auto nav_status = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"navigation: idle"});
     auto nav_view = make_webview(WebViewProps().set_url("https://example.com/start"));
-    nav_view->set_on_navigation([nav_status](std::string uri, au::webview::WebViewNavigationState state) -> void {
-        nav_status->set(
-            au::LocalizedString{"on_navigation: " + uri + " | state=" + std::to_string(static_cast<int>(state))});
-    });
-    nav_view->set_on_title_changed([nav_status](std::string title) -> void {
+    nav_view->set_on_navigation(
+        [nav_status](const std::string &uri, au::webview::WebViewNavigationState state) -> void {
+            nav_status->set(
+                au::LocalizedString{"on_navigation: " + uri + " | state=" + std::to_string(static_cast<int>(state))});
+        });
+    nav_view->set_on_title_changed([nav_status](const std::string &title) -> void {
         nav_status->set(au::LocalizedString{"on_title_changed: " + title});
     });
     auto load_a = std::make_shared<au::Button>(au::ButtonProps().set_label("load_url(fixtures/a.html)"));
@@ -133,9 +134,10 @@ auto main() -> int {
     // Linkage 2: reload/stop/back/forward + evaluate_script/post_json/request_snapshot status.
     auto op_status = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"operation: idle"});
     auto ops_view = make_webview(WebViewProps().set_url("https://example.com/app").set_javascript_enabled(true));
-    ops_view->set_on_web_message(
-        [op_status](std::string json) -> void { op_status->set(au::LocalizedString{"on_web_message: " + json}); });
-    ops_view->set_on_process_failed([op_status](std::string detail) -> void {
+    ops_view->set_on_web_message([op_status](const std::string &json) -> void {
+        op_status->set(au::LocalizedString{"on_web_message: " + json});
+    });
+    ops_view->set_on_process_failed([op_status](const std::string &detail) -> void {
         op_status->set(au::LocalizedString{"on_process_failed: " + detail});
     });
     const auto op_button = [op_status](const char *label, std::function<void()> fn) -> std::shared_ptr<au::Button> {
@@ -151,9 +153,9 @@ auto main() -> int {
     auto back_btn = op_button("go_back", [ops_view]() -> void { ops_view->go_back(); });
     auto fwd_btn = op_button("go_forward", [ops_view]() -> void { ops_view->go_forward(); });
     auto eval_btn = op_button("evaluate_script", [ops_view]() -> void {
-        ops_view->evaluate_script("document.title", [](std::string result) -> void { (void)result; });
+        ops_view->evaluate_script("document.title", [](const std::string &result) -> void { (void)result; });
     });
-    auto post_btn = op_button("post_json", [ops_view]() -> void { ops_view->post_json("{\"type\":\"ping\"}"); });
+    auto post_btn = op_button("post_json", [ops_view]() -> void { ops_view->post_json(R"({"type":"ping"})"); });
     auto snap_btn = op_button("request_snapshot", [ops_view]() -> void {
         ops_view->request_snapshot([](const au::Image &image) -> void { (void)image; });
     });

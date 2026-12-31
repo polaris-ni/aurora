@@ -17,21 +17,21 @@
 namespace {
 
 auto make_pattern_frames(int n) -> std::vector<au::Image> {
-    constexpr int W = 160;
-    constexpr int H = 90;
+    constexpr int w = 160;
+    constexpr int h = 90;
     std::vector<au::Image> frames;
     frames.reserve(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) {
-        std::vector<std::uint8_t> px(static_cast<std::size_t>(W) * H * 4U, 255U);
-        for (int y = 0; y < H; ++y) {
-            for (int x = 0; x < W; ++x) {
-                const std::size_t p = (static_cast<std::size_t>(y) * W + x) * 4U;
-                const bool right = x >= W / 2;
-                const bool bottom = y >= H / 2;
+        std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4U, 255U);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const std::size_t p = ((static_cast<std::size_t>(y) * w) + x) * 4U;
+                const bool right = x >= w / 2;
+                const bool bottom = y >= h / 2;
                 std::uint8_t r = right ? 34 : 220;
                 std::uint8_t g = bottom ? 40 : 190;
                 std::uint8_t b = right ? (bottom ? 210 : 60) : (bottom ? 190 : 50);
-                const bool bar = (x >= 8 + i * 5 && x < 18 + i * 5);
+                const bool bar = (x >= 8 + (i * 5) && x < 18 + (i * 5));
                 if (bar) {
                     r = 255;
                     g = 255;
@@ -43,7 +43,7 @@ auto make_pattern_frames(int n) -> std::vector<au::Image> {
                 px.at(p + 3U) = 255U;
             }
         }
-        frames.emplace_back(W, H, std::move(px));
+        frames.emplace_back(w, h, std::move(px));
     }
     return frames;
 }

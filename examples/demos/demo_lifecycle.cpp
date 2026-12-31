@@ -29,7 +29,7 @@ struct Probe {
                                         std::to_string(unmounts.get()) + " inner=" + std::to_string(inner.get())});
     }
 
-    auto make_node(const std::string &label) const -> au::Node {
+    [[nodiscard]] auto make_node(const std::string &label) const -> au::Node {
         Probe self = *this;
         auto btn = std::make_shared<au::Button>(au::ButtonProps().set_label("increment inner"));
         btn->on_click = [self]() -> void {

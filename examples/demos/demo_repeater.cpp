@@ -88,9 +88,11 @@ auto main() -> int {
     });
     props.push_back(demo_prop_specimen("ctor(State<vector<string>>, ItemBuilder) renders 3 rows", au::Node{p_basic}));
 
-    std::vector<TreeNode> tree_data{TreeNode{"root",
-                                             {TreeNode{"branch A", {TreeNode{"leaf A1", {}}, TreeNode{"leaf A2", {}}}},
-                                              TreeNode{"branch B", {TreeNode{"leaf B1", {}}}}}}};
+    std::vector<TreeNode> tree_data{TreeNode{
+        .label = "root",
+        .kids = {TreeNode{.label = "branch A",
+                          .kids = {TreeNode{.label = "leaf A1", .kids = {}}, TreeNode{.label = "leaf A2", .kids = {}}}},
+                 TreeNode{.label = "branch B", .kids = {TreeNode{.label = "leaf B1", .kids = {}}}}}}};
     auto tree_state_default = au::State<std::vector<TreeNode>>{tree_data};
     auto tree_default = std::make_shared<au::Repeater<TreeNode>>(tree_state_default, tree_builder_fn());
     auto depth_default = tree_default->max_depth();
@@ -101,7 +103,7 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("set_max_depth(size_t) / max_depth(): default AURORA_DEFAULT_MAX_WIDGET_DEPTH vs explicit 2; "
                         "nested Repeater tree root -> branch -> leaf"));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("default max_depth()=" + std::to_string(depth_default), au::Node{tree_default}),
                 demo_prop_specimen(
                     "set_max_depth(2) max_depth()=" + std::to_string(small_depth) + " (deeper subtrees truncated)",
@@ -155,6 +157,7 @@ auto main() -> int {
 
     // 3 Linkages 2: local checked State per row follows the item.
     std::vector<RowItem> initial_rows;
+    initial_rows.reserve(3);
     for (int i = 0; i < 3; ++i) {
         initial_rows.push_back(
             RowItem{.label = "Row " + std::to_string(i + 1), .highlighted = std::make_shared<au::State<bool>>(i == 1)});
@@ -168,6 +171,7 @@ auto main() -> int {
         text->set_modifier(
             au::Modifier{}.background(hi ? pal::AURORA_PRIMARY_SOFT : pal::AURORA_SURFACE).padding(4.0F));
         auto btn = std::make_shared<au::Button>(au::ButtonProps().set_label("toggle highlight"));
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         btn->on_click = [item, text, index]() -> void {
             const bool next = !item.highlighted->get();
             item.highlighted->set(next);

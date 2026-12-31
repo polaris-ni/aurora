@@ -51,7 +51,9 @@ struct EditorModel {
         au::UndoCommand cmd;
         const std::string desc = "append '" + part + "'";
         cmd.description = desc;
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         cmd.redo = [text = text, next]() -> void { text.set(next); };
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         cmd.undo = [text = text, prev]() -> void { text.set(prev); };
         stack.push(std::move(cmd));  // push runs redo immediately
         history.resize(cursor);

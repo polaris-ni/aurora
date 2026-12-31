@@ -36,9 +36,8 @@ auto main() -> int {
         btn.set_on_click([host]() -> void { (void)host->pop(); });
         auto labs_btn = std::make_shared<aurora::Button>("Open Hero labs");
         // Detail page extension: appended after the original Back button, original logo/back untouched.
-        labs_btn->set_on_click([host, make_lab_page, fade]() -> void {
-            (void)host->push(aurora::Route{make_lab_page(), "hero-labs", fade});
-        });
+        labs_btn->set_on_click(
+            [host, make_lab_page, fade]() -> void { host->push(aurora::Route{make_lab_page(), "hero-labs", fade}); });
         return aurora::Column({std::move(logo), gap(12.0F), std::move(btn), gap(8.0F), au::Node{labs_btn}});
     };
 
@@ -89,11 +88,11 @@ auto main() -> int {
         source_hero->set_radius(6.0F);
         auto paired_btn = std::make_shared<aurora::Button>("push paired (tag labs-logo, radius 6 -> 28)");
         paired_btn->set_on_click([host, make_lab_detail, fade]() -> void {
-            (void)host->push(aurora::Route{make_lab_detail(true), "lab-paired", fade});
+            host->push(aurora::Route{make_lab_detail(true), "lab-paired", fade});
         });
         auto mismatch_btn = std::make_shared<au::Button>("push mismatched (different tag)");
         mismatch_btn->set_on_click([host, make_lab_detail, fade]() -> void {
-            (void)host->push(aurora::Route{make_lab_detail(false), "lab-mismatch", fade});
+            host->push(aurora::Route{make_lab_detail(false), "lab-mismatch", fade});
         });
         auto back_btn = std::make_shared<au::Button>("Back");
         back_btn->set_on_click([host]() -> void { (void)host->pop(); });

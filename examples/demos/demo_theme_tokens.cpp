@@ -37,10 +37,10 @@ class ColorSwatch : public au::Widget {
     [[nodiscard]] auto type_name() const -> const char * override { return "ColorSwatch"; }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 210.0F, .height = 30.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         const float sw = 36.0F;
         p.fill_rounded_rect(au::Rect{.origin = b.origin, .size = au::Size{.width = sw, .height = b.size.height - 4.0F}},
                             4.0F, color_);
@@ -62,7 +62,7 @@ class ExtensionCard : public au::Widget {
     [[nodiscard]] auto type_name() const -> const char * override { return "ExtensionCard"; }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 190.0F, .height = 74.0F});
     }
     auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &ctx) -> void override {
@@ -104,7 +104,7 @@ class DialogPreview : public au::Widget {
     [[nodiscard]] auto type_name() const -> const char * override { return "DialogPreview"; }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 250.0F, .height = 112.0F});
     }
     auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &ctx) -> void override {
@@ -114,7 +114,7 @@ class DialogPreview : public au::Widget {
         p.draw_rect(b, pal::AURORA_BORDER);
         const bool centered = conv.dialog_title_alignment == au::DialogTitleAlignment::Centered;
         const float tw = 120.0F;
-        const float tx = centered ? b.origin.x + (b.size.width - tw) / 2.0F : b.origin.x + 12.0F;
+        const float tx = centered ? b.origin.x + ((b.size.width - tw) / 2.0F) : b.origin.x + 12.0F;
         p.draw_text(au::Rect{.origin = au::Point{.x = tx, .y = b.origin.y + 8.0F},
                              .size = au::Size{.width = tw, .height = 18.0F}},
                     caption_, au::Font{.size_pt = 12.0F}, pal::AURORA_TEXT);
@@ -153,7 +153,7 @@ class ScrollFocusPreview : public au::Widget {
     [[nodiscard]] auto type_name() const -> const char * override { return "ScrollFocusPreview"; }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 250.0F, .height = 110.0F});
     }
     auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &ctx) -> void override {
@@ -229,56 +229,56 @@ auto main() -> int {
     props.push_back(swatch_node("on_surface", defaults.roles.on_surface));
     props.push_back(swatch_node("outline", defaults.roles.outline));
     props.push_back(demo_prop_label("type_scale samples (15 steps; sample values) + spacing 7 steps + shapes 6 steps"));
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         au::TextProps()
             .set_content(
                 "display_large=" + std::to_string(static_cast<int>(defaults.type_scale.display_large.size_pt)) + "pt")
             .set_font_size(defaults.type_scale.display_large.size_pt)});
-    props.push_back(
+    props.emplace_back(
         au::Text{au::TextProps()
                      .set_content("headline_medium=" +
                                   std::to_string(static_cast<int>(defaults.type_scale.headline_medium.size_pt)) + "pt")
                      .set_font_size(defaults.type_scale.headline_medium.size_pt)});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         au::TextProps()
             .set_content("title_large=" + std::to_string(static_cast<int>(defaults.type_scale.title_large.size_pt)) +
                          "pt")
             .set_font_size(defaults.type_scale.title_large.size_pt)});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         au::TextProps()
             .set_content("body_medium=" + std::to_string(static_cast<int>(defaults.type_scale.body_medium.size_pt)) +
                          "pt")
             .set_font_size(defaults.type_scale.body_medium.size_pt)});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         au::TextProps()
             .set_content("label_small=" + std::to_string(static_cast<int>(defaults.type_scale.label_small.size_pt)) +
                          "pt")
             .set_font_size(defaults.type_scale.label_small.size_pt)});
-    props.push_back(au::Text{"spacing: none=" + std::to_string(static_cast<int>(defaults.spacing.none)) +
-                             " extra_small=" + std::to_string(static_cast<int>(defaults.spacing.extra_small)) +
-                             " small=" + std::to_string(static_cast<int>(defaults.spacing.small)) +
-                             " medium=" + std::to_string(static_cast<int>(defaults.spacing.medium)) +
-                             " large=" + std::to_string(static_cast<int>(defaults.spacing.large)) +
-                             " extra_large=" + std::to_string(static_cast<int>(defaults.spacing.extra_large)) +
-                             " huge=" + std::to_string(static_cast<int>(defaults.spacing.huge))});
-    props.push_back(au::Text{"shapes: none=" + std::to_string(static_cast<int>(defaults.shapes.none)) +
-                             " extra_small=" + std::to_string(static_cast<int>(defaults.shapes.extra_small)) +
-                             " small=" + std::to_string(static_cast<int>(defaults.shapes.small)) +
-                             " medium=" + std::to_string(static_cast<int>(defaults.shapes.medium)) +
-                             " large=" + std::to_string(static_cast<int>(defaults.shapes.large)) +
-                             " extra_large=" + std::to_string(static_cast<int>(defaults.shapes.extra_large))});
+    props.emplace_back(au::Text{"spacing: none=" + std::to_string(static_cast<int>(defaults.spacing.none)) +
+                                " extra_small=" + std::to_string(static_cast<int>(defaults.spacing.extra_small)) +
+                                " small=" + std::to_string(static_cast<int>(defaults.spacing.small)) +
+                                " medium=" + std::to_string(static_cast<int>(defaults.spacing.medium)) +
+                                " large=" + std::to_string(static_cast<int>(defaults.spacing.large)) +
+                                " extra_large=" + std::to_string(static_cast<int>(defaults.spacing.extra_large)) +
+                                " huge=" + std::to_string(static_cast<int>(defaults.spacing.huge))});
+    props.emplace_back(au::Text{"shapes: none=" + std::to_string(static_cast<int>(defaults.shapes.none)) +
+                                " extra_small=" + std::to_string(static_cast<int>(defaults.shapes.extra_small)) +
+                                " small=" + std::to_string(static_cast<int>(defaults.shapes.small)) +
+                                " medium=" + std::to_string(static_cast<int>(defaults.shapes.medium)) +
+                                " large=" + std::to_string(static_cast<int>(defaults.shapes.large)) +
+                                " extra_large=" + std::to_string(static_cast<int>(defaults.shapes.extra_large))});
     props.push_back(demo_prop_label("LayoutConventions all six fields + all enum alternatives"));
-    props.push_back(au::Text{"dialog_button_order: AcceptFirst | AcceptLast | VerticalRightAligned (default " +
-                             std::string{au::to_string(defaults.conventions.dialog_button_order)} + ")"});
-    props.push_back(au::Text{"dialog_title_alignment: Leading | Centered (default " +
-                             std::string{au::to_string(defaults.conventions.dialog_title_alignment)} + ")"});
-    props.push_back(au::Text{"menu_bar_placement: InWindow | NativePreferred (default " +
-                             std::string{au::to_string(defaults.conventions.menu_bar_placement)} + ")"});
-    props.push_back(au::Text{"scrollbar_mode: Classic | Overlay (default " +
-                             std::string{au::to_string(defaults.conventions.scrollbar_mode)} + ")"});
-    props.push_back(au::Text{"focus_ring_style: Outline | OuterGlow | None (default " +
-                             std::string{au::to_string(defaults.conventions.focus_ring_style)} + ")"});
-    props.push_back(au::Text{"motion_scale: default " + std::to_string(defaults.conventions.motion_scale)});
+    props.emplace_back(au::Text{"dialog_button_order: AcceptFirst | AcceptLast | VerticalRightAligned (default " +
+                                std::string{au::to_string(defaults.conventions.dialog_button_order)} + ")"});
+    props.emplace_back(au::Text{"dialog_title_alignment: Leading | Centered (default " +
+                                std::string{au::to_string(defaults.conventions.dialog_title_alignment)} + ")"});
+    props.emplace_back(au::Text{"menu_bar_placement: InWindow | NativePreferred (default " +
+                                std::string{au::to_string(defaults.conventions.menu_bar_placement)} + ")"});
+    props.emplace_back(au::Text{"scrollbar_mode: Classic | Overlay (default " +
+                                std::string{au::to_string(defaults.conventions.scrollbar_mode)} + ")"});
+    props.emplace_back(au::Text{"focus_ring_style: Outline | OuterGlow | None (default " +
+                                std::string{au::to_string(defaults.conventions.focus_ring_style)} + ")"});
+    props.emplace_back(au::Text{"motion_scale: default " + std::to_string(defaults.conventions.motion_scale)});
     props.push_back(demo_prop_label(
         "ThemeExtensions set<T>/get<T>/remove<T>/reset = ThemeExtensions{} (type-safe value registry)"));
     auto ext_probe_text = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"ext probe: idle"});
@@ -302,8 +302,8 @@ auto main() -> int {
                                                 " after_remove=" + std::string{after_remove ? "hit" : "nullptr"} +
                                                 " after_clear=" + std::string{after_clear ? "hit" : "nullptr"}});
     };
-    props.push_back(au::Node{b_ext_probe});
-    props.push_back(au::Text{au::TextProps().set_content(*ext_probe_text)});
+    props.emplace_back(b_ext_probe);
+    props.emplace_back(au::Text{au::TextProps().set_content(*ext_probe_text)});
     au::Node props_body = demo_group(std::move(props), 5.0F);
 
     // 3 Combinations

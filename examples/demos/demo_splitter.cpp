@@ -46,7 +46,7 @@ auto main() -> int {
     std::vector<au::Node> props;
     props.push_back(
         demo_prop_label("orientation: SplitterOrientation::Horizontal vs Vertical (ctor only, no set_orientation)"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         demo_prop_specimen("Horizontal (460x110)",
                            demo_split(au::SplitterOrientation::Horizontal, 0.5F, 40.0F, 40.0F, 6.0F, 460.0F, 100.0F)),
         demo_prop_specimen("Vertical (460x110)",
@@ -60,11 +60,11 @@ auto main() -> int {
         au::HSplitter(pane("set_ratio(0.75)", pal::AURORA_PRIMARY_SOFT), pane("0.25", pal::AURORA_PRIMARY_SOFT), 0.5F);
     ratio_val.set_ratio(0.75F);
     ratio_val.set_modifier(au::Modifier{}.size(220.0F, 70.0F));
-    props.push_back(au::Row{demo_prop_specimen("ctor initial_ratio = 0.25", au::Node{std::move(ratio_split)}),
-                            demo_prop_specimen("set_ratio(0.75) + ratio_value()", au::Node{std::move(ratio_val)})});
+    props.emplace_back(au::Row{demo_prop_specimen("ctor initial_ratio = 0.25", au::Node{std::move(ratio_split)}),
+                               demo_prop_specimen("set_ratio(0.75) + ratio_value()", au::Node{std::move(ratio_val)})});
     props.push_back(demo_prop_label(
         "min_first / min_second via set_min_sizes(min_first, min_second) dp and handle_size via set_handle_size(dp)"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         demo_prop_specimen("min 40/40 handle 2",
                            demo_split(au::SplitterOrientation::Horizontal, 0.5F, 40.0F, 40.0F, 2.0F, 220.0F, 70.0F)),
         demo_prop_specimen("min 80/140 handle 14", demo_split(au::SplitterOrientation::Horizontal, 0.5F, 80.0F, 140.0F,
@@ -75,8 +75,8 @@ auto main() -> int {
     h_f.set_modifier(au::Modifier{}.size(220.0F, 60.0F));
     auto v_f = au::VSplitter(pane("VSplitter", pal::AURORA_ACCENT), pane("second", pal::AURORA_ACCENT), 0.4F);
     v_f.set_modifier(au::Modifier{}.size(100.0F, 110.0F));
-    props.push_back(au::Row{demo_prop_specimen("HSplitter(0.4)", au::Node{std::move(h_f)}),
-                            demo_prop_specimen("VSplitter(0.4)", au::Node{std::move(v_f)})});
+    props.emplace_back(au::Row{demo_prop_specimen("HSplitter(0.4)", au::Node{std::move(h_f)}),
+                               demo_prop_specimen("VSplitter(0.4)", au::Node{std::move(v_f)})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages.

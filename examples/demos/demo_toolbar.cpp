@@ -24,9 +24,9 @@ auto tool_button(const std::string &label, au::ButtonVariant variant = au::Butto
 auto sample_toolbar(float height, float gap, au::EdgeInsets pad, bool explicit_bg, float divider,
                     bool explicit_divider_color) -> std::shared_ptr<au::ToolBar> {
     std::vector<au::Node> kids;
-    kids.push_back(au::Node{tool_button("Open")});
-    kids.push_back(au::Node{tool_button("Save")});
-    kids.push_back(au::Node{tool_button("Run")});
+    kids.emplace_back(tool_button("Open"));
+    kids.emplace_back(tool_button("Save"));
+    kids.emplace_back(tool_button("Run"));
     auto bar = std::make_shared<au::ToolBar>(std::move(kids));
     bar->set_bar_height(height);
     bar->set_gap(gap);
@@ -135,8 +135,7 @@ auto main() -> int {
         sel_btn->set_variant(is_sel ? au::ButtonVariant::Filled : au::ButtonVariant::Text);
         pan_btn->set_variant(is_pan ? au::ButtonVariant::Filled : selected_variant_pan);
         zoom_btn->set_variant(name == "zoom" ? au::ButtonVariant::Filled : au::ButtonVariant::Text);
-        link_bar->set_background_color(name == "pan" ? pal::AURORA_PRIMARY_SOFT
-                                                     : (name == "zoom" ? pal::AURORA_SURFACE : pal::AURORA_SURFACE));
+        link_bar->set_background_color(name == "pan" ? pal::AURORA_PRIMARY_SOFT : pal::AURORA_SURFACE);
         mode_status->set(
             au::LocalizedString{"current tool: " + name + " (selected button variant=Filled, others Text)"});
     };

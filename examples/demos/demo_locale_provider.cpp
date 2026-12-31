@@ -55,7 +55,7 @@ auto main() -> int {
         GradientTitle{"LocaleProvider widget"},
         gap(12),
         au::LocaleProvider{au::Locale{}, LocaleProbe{"default LocaleProvider:"}},
-        au::Text{"default Locale{language=\"en\", script=\"\", region=\"\"} -> tag en"},
+        au::Text{R"(default Locale{language="en", script="", region=""} -> tag en)"},
     };
 
     // =================== 2 Properties ===================
@@ -88,8 +88,8 @@ auto main() -> int {
 
     // In-memory catalog with two test messages, independent of external .bin files.
     au::MessageCatalog catalog;
-    constexpr std::uint32_t BASE_ID = 700000U;
-    au::Result<void> reg = catalog.register_vocabulary(BASE_ID, {"locale_demo.greeting", "locale_demo.action"});
+    constexpr std::uint32_t base_id = 700000U;
+    au::Result<void> reg = catalog.register_vocabulary(base_id, {"locale_demo.greeting", "locale_demo.action"});
     if (!reg) {
         return 1;
     }
@@ -107,10 +107,10 @@ auto main() -> int {
         !add_entry(de, "locale_demo.action", "Sprache wechseln")) {
         return 3;
     }
-    const au::MessageId kGreeting{BASE_ID};
-    const au::MessageId kAction{BASE_ID + 1U};
-    const auto localized_greeting = [kGreeting]() -> au::LocalizedString {
-        return au::LocalizedString::tr(kGreeting, {au::MessageArg{"name", "Ada"}});
+    const au::MessageId k_greeting{base_id};
+    const au::MessageId k_action{base_id + 1U};
+    const auto localized_greeting = [k_greeting]() -> au::LocalizedString {
+        return au::LocalizedString::tr(k_greeting, {au::MessageArg{"name", "Ada"}});
     };
 
     // Linkage 1: live locale switch across the whole subtree (State<Locale>).
@@ -127,7 +127,7 @@ auto main() -> int {
         &catalog,
         au::LocaleProvider{*locale_state_live,
                            au::Column{LocaleProbe{"live:"}, au::Node{live_content},
-                                      au::Button{au::ButtonProps().set_label(au::LocalizedString::tr(kAction))}}}};
+                                      au::Button{au::ButtonProps().set_label(au::LocalizedString::tr(k_action))}}}};
     linkages.push_back(demo_group(
         {demo_prop_label("State<Locale> + in-memory MessageCatalog: toggle en/fr/de updates all localized texts"),
          au::Row{au::Node{switch_btn}, au::Text{"switch locale -> localized content below changes"}},
@@ -150,6 +150,7 @@ auto main() -> int {
     // Linkage 3: LocalizedString source vs plain literal string under locale switch.
     auto compare_locale = std::make_shared<au::State<au::Locale>>(en);
     auto compare_btn = std::make_shared<au::Button>(au::ButtonProps().set_label("toggle en / fr"));
+    // NOLINTNEXTLINE(bugprone-exception-escape)
     compare_btn->on_click = [compare_locale, en, fr]() -> void {
         compare_locale->set(compare_locale->get().language == "en" ? fr : en);
     };
@@ -160,7 +161,7 @@ auto main() -> int {
                                au::Row{au::Text{"LocalizedString:"}, au::Text{localized_greeting()}},
                                au::Row{au::Text{"plain literal string:"}, au::Text{"Hello, {name}! (hard-coded)"}},
                                au::Row{au::Text{"LocalizedString button:"},
-                                       au::Button{au::ButtonProps().set_label(au::LocalizedString::tr(kAction))}},
+                                       au::Button{au::ButtonProps().set_label(au::LocalizedString::tr(k_action))}},
                                au::Row{au::Text{"literal button:"},
                                        au::Button{au::ButtonProps().set_label("Switch language (literal)")}},
                            }}};

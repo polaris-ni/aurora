@@ -49,11 +49,11 @@ auto main() -> int {
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"serialization options: press a button"});
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - serialization public API (widget/serialization.h, props_io.h)"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"register_core_widgets() registers Text/Button/Column/Row; to_json(const Widget&) -> Json {type, "
                  "props, children recursive}; from_json(const Json&) -> Result<shared_ptr<Widget>> reconstructs tree "
                  "(unknown type / bad structure / depth limit -> Err)."});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         mk_btn("1) to_json tree -> JSON text",
                [a, out]() {
                    const au::Json j = au::serialization::to_json(a.widget());
@@ -61,6 +61,7 @@ auto main() -> int {
                    out->set(au::LocalizedString{"to_json dump: " + s});
                }),
         mk_btn("from_json rebuild preview",
+               // NOLINTNEXTLINE(bugprone-exception-escape)
                [jb, out]() {
                    const auto r = au::serialization::from_json(jb);
                    if (!r) {
@@ -72,10 +73,10 @@ auto main() -> int {
                                                 " (static rebuilt preview is in Combinations section below)"});
                }),
     });
-    props.push_back(
+    props.emplace_back(
         au::Text{"JSON text from tree serialization can be obtained via json::dump(to_json(w)) and fed back to "
                  "from_json (see Combinations rebuilt preview)."});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         mk_btn("2) list diff patch ops + apply_patch",
                [a, b, out]() {
                    au::Json base = au::serialization::to_json(a.widget());
@@ -129,18 +130,18 @@ auto main() -> int {
                        "; deserialize_props roundtrip equal=" + std::string{before == after ? "true" : "false"}});
                }),
     });
-    props.push_back(au::Text{au::TextProps().set_content(*out)});
-    props.push_back(
+    props.emplace_back(au::Text{au::TextProps().set_content(*out)});
+    props.emplace_back(
         au::Text{"to_yaml(const Widget&) also exists (output-only YAML text via yaml::to_yaml). JsonPatchOp subset: op "
                  "is replace/add/remove, path is JSON pointer."});
 
     // 3 Combinations
     std::vector<au::Node> comb;
     comb.push_back(demo_prop_label("3 Combinations - round-trip and patch workflow"));
-    comb.push_back(au::Text{
+    comb.emplace_back(au::Text{
         "Workflow: to_json -> JSON text -> from_json rebuild -> to_json again produces equivalent snapshot (compare "
         "dumps); diff->apply_patch transforms base into target; all operations are read-only on global registry."});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("round-trip Text/Column tree and compare dumps",
                [out]() {
                    au::Node original =
@@ -158,6 +159,7 @@ auto main() -> int {
                                                 " json=" + s1});
                }),
         mk_btn("live preview of rebuilt tree (added below)",
+               // NOLINTNEXTLINE(bugprone-exception-escape)
                [jb, out]() {
                    const auto r = au::serialization::from_json(jb);
                    out->set(au::LocalizedString{r ? "rebuilt snapshot type=" + std::string{r.value()->type_name()}
@@ -167,8 +169,8 @@ auto main() -> int {
     {
         const auto r = au::serialization::from_json(jb);
         if (r) {
-            comb.push_back(au::Text{"Static rebuilt preview from target JSON (world -> aurora):"});
-            comb.push_back(au::Node{r.value()});
+            comb.emplace_back(au::Text{"Static rebuilt preview from target JSON (world -> aurora):"});
+            comb.emplace_back(r.value());
         }
     }
 

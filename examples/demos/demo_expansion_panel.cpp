@@ -49,15 +49,15 @@ auto main() -> int {
                         "returns State<bool>&; set_expanded/toggle change it"));
     auto p_open = panel_with_height("Initially expanded", "Content visible when expanded=true", true, 36.0F);
     auto p_closed = panel_with_height("Initially collapsed", "Hidden content", false, 36.0F);
-    props.push_back(au::Row{demo_prop_specimen("expanded=true", au::Node{p_open}),
-                            demo_prop_specimen("expanded=false", au::Node{p_closed})});
+    props.emplace_back(au::Row{demo_prop_specimen("expanded=true", au::Node{p_open}),
+                               demo_prop_specimen("expanded=false", au::Node{p_closed})});
     props.push_back(
         demo_prop_label("header_height: property-only (no set_header_height); 24dp compact vs 56dp tall via "
                         "deserialize_props JSON; header text set by ctor"));
     auto p_h24 = panel_with_height("Compact header 24", "Body under compact header", true, 24.0F);
     auto p_h56 = panel_with_height("Tall header 56 with longer title", "Body under tall header", true, 56.0F);
-    props.push_back(au::Row{demo_prop_specimen("header_height=24", au::Node{p_h24}),
-                            demo_prop_specimen("header_height=56", au::Node{p_h56})});
+    props.emplace_back(au::Row{demo_prop_specimen("header_height=24", au::Node{p_h24}),
+                               demo_prop_specimen("header_height=56", au::Node{p_h56})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages: interactive state/callback.

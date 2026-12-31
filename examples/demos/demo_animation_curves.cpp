@@ -44,9 +44,9 @@ auto all_curves() -> std::vector<NamedCurve> {
                    au::CurveKind::EaseInQuad, au::CurveKind::EaseOutQuad, au::CurveKind::EaseInOutQuad,
                    au::CurveKind::EaseInCubic, au::CurveKind::EaseOutCubic, au::CurveKind::EaseInOutCubic,
                    au::CurveKind::BounceOut}) {
-        v.push_back({std::string{au::to_string(k)}, au::Curve{k}});
+        v.push_back({.name = std::string{au::to_string(k)}, .curve = au::Curve{k}});
     }
-    v.push_back({"Custom(step)", au::Curve{[](double t) -> double { return t < 0.5 ? 0.0 : 1.0; }}});
+    v.push_back({.name = "Custom(step)", .curve = au::Curve{[](double t) -> double { return t < 0.5 ? 0.0 : 1.0; }}});
     return v;
 }
 
@@ -62,15 +62,15 @@ class CurveBoard : public au::Widget {
     }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
-        return c.constrain(au::Size{.width = 840.0F, .height = 15.0F * 30.0F + 24.0F});
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
+        return c.constrain(au::Size{.width = 840.0F, .height = (15.0F * 30.0F) + 24.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         const double t = t_ ? t_->get() : 0.0;
         p.fill_rounded_rect(b, 8.0F, pal::AURORA_SURFACE);
         p.draw_rounded_border(b, 8.0F, 1.0F, pal::AURORA_BORDER);
         for (std::size_t i = 0; i < curves_.size(); ++i) {
-            const float y = b.origin.y + 10.0F + static_cast<float>(i) * 30.0F;
+            const float y = b.origin.y + 10.0F + (static_cast<float>(i) * 30.0F);
             const au::Rect row{.origin = au::Point{.x = b.origin.x + 8.0F, .y = y},
                                .size = au::Size{.width = b.size.width - 16.0F, .height = 26.0F}};
             if ((i % 2U) == 0U) {
@@ -87,8 +87,8 @@ class CurveBoard : public au::Widget {
             for (int s = 0; s <= 20; ++s) {
                 const double u = static_cast<double>(s) / 20.0;
                 const double cv = curves_[i].curve.transform(u);
-                pts.push_back(au::Point{.x = thumb.origin.x + static_cast<float>(u) * thumb.size.width,
-                                        .y = thumb.origin.y + static_cast<float>(1.0 - cv) * thumb.size.height});
+                pts.push_back(au::Point{.x = thumb.origin.x + (static_cast<float>(u) * thumb.size.width),
+                                        .y = thumb.origin.y + (static_cast<float>(1.0 - cv) * thumb.size.height)});
             }
             p.stroke_polyline(pts, 1.5F, pal::AURORA_PRIMARY);
             // track and ball
@@ -96,7 +96,7 @@ class CurveBoard : public au::Widget {
                                  .size = au::Size{.width = 400.0F, .height = 4.0F}};
             p.fill_rounded_rect(track, 2.0F, au::Color{226, 232, 240});
             const double tv = curves_[i].curve.transform(t);
-            const float bx = track.origin.x + static_cast<float>(tv) * track.size.width;
+            const float bx = track.origin.x + (static_cast<float>(tv) * track.size.width);
             p.fill_ellipse(au::Rect{.origin = au::Point{.x = bx - 6.0F, .y = track.origin.y - 4.0F},
                                     .size = au::Size{.width = 12.0F, .height = 12.0F}},
                            pal::AURORA_ACCENT);
@@ -125,10 +125,10 @@ class SpringBoard : public au::Widget {
     }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 600.0F, .height = 56.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         const double v = v_ ? v_->get() : 0.0;
         p.fill_rounded_rect(b, 8.0F, pal::AURORA_SURFACE);
         p.draw_rounded_border(b, 8.0F, 1.0F, pal::AURORA_BORDER);
@@ -137,7 +137,7 @@ class SpringBoard : public au::Widget {
         p.fill_rounded_rect(au::Rect{.origin = au::Point{.x = x0, .y = b.origin.y + 26.0F},
                                      .size = au::Size{.width = w, .height = 4.0F}},
                             2.0F, au::Color{226, 232, 240});
-        const float cx = x0 + static_cast<float>(std::clamp(v, -0.5, 1.5)) * w;
+        const float cx = x0 + (static_cast<float>(std::clamp(v, -0.5, 1.5)) * w);
         p.fill_ellipse(au::Rect{.origin = au::Point{.x = cx - 9.0F, .y = b.origin.y + 19.0F},
                                 .size = au::Size{.width = 18.0F, .height = 18.0F}},
                        pal::AURORA_PRIMARY);
@@ -174,10 +174,10 @@ class TimelineBoard : public au::Widget {
     auto desc() const -> const std::string & { return desc_; }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 620.0F, .height = 182.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         const double t = t_ ? t_->get() : 0.0;
         p.fill_rounded_rect(b, 8.0F, pal::AURORA_SURFACE);
         p.draw_rounded_border(b, 8.0F, 1.0F, pal::AURORA_BORDER);
@@ -189,7 +189,7 @@ class TimelineBoard : public au::Widget {
         for (std::size_t i = 0; i < n; ++i) {
             const auto in = resolved_.interval(i);
             const double local = in.local(t);
-            const float y = b.origin.y + 36.0F + static_cast<float>(i) * 34.0F;
+            const float y = b.origin.y + 36.0F + (static_cast<float>(i) * 34.0F);
             // interval timeline bar
             const float bar_x = b.origin.x + 14.0F;
             const float bar_w = b.size.width - 28.0F;
@@ -197,12 +197,12 @@ class TimelineBoard : public au::Widget {
                                  .size = au::Size{.width = bar_w, .height = 14.0F}},
                         au::Color{241, 245, 249});
             p.fill_rounded_rect(
-                au::Rect{.origin = au::Point{.x = bar_x + static_cast<float>(in.begin) * bar_w, .y = y + 8.0F},
+                au::Rect{.origin = au::Point{.x = bar_x + (static_cast<float>(in.begin) * bar_w), .y = y + 8.0F},
                          .size = au::Size{.width = std::max(4.0F, static_cast<float>(in.end - in.begin) * bar_w),
                                           .height = 14.0F}},
                 3.0F, pal::AURORA_PRIMARY_SOFT);
             // moving block: x glides as slot progress advances, color fades from soft to accent
-            const float bx = bar_x + static_cast<float>(in.begin + (in.end - in.begin) * local) * bar_w - 8.0F;
+            const float bx = bar_x + (static_cast<float>(in.begin + ((in.end - in.begin) * local)) * bar_w) - 8.0F;
             const auto col = au::lerp(au::Color{147, 197, 253}, pal::AURORA_PRIMARY, local);
             p.fill_rounded_rect(au::Rect{.origin = au::Point{.x = bx, .y = y + 4.0F},
                                          .size = au::Size{.width = 16.0F, .height = 22.0F}},
@@ -223,6 +223,7 @@ class TimelineBoard : public au::Widget {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     auto def_t = std::make_shared<au::State<double>>(0.5);
@@ -239,7 +240,8 @@ auto main() -> int {
     def_slider->set_range(0.0, 1.0);
     def_slider->set_modifier(au::Modifier{}.width(420.0F));
     auto def_timer = std::make_shared<au::Timer>(
-        std::chrono::milliseconds(16), [](au::ReadOnlyState<int>) -> au::Node { return au::Node{au::Text{""}}; },
+        std::chrono::milliseconds(16),
+        [](const au::ReadOnlyState<int> &) -> au::Node { return au::Node{au::Text{""}}; },
         [def_t, def_playing, def_readout](int) -> void {
             if (!*def_playing) {
                 return;
@@ -274,8 +276,8 @@ auto main() -> int {
             const auto r = nc.curve.transform(0.5);
             char buf[64];
             std::snprintf(buf, sizeof(buf), "%.3f", r);  // NOLINT
-            props.push_back(au::Text{"CurveKind::" + nc.name + " (kind=" + std::string{au::to_string(nc.curve.kind())} +
-                                     ") transform(0.5)=" + buf});
+            props.emplace_back(au::Text{"CurveKind::" + nc.name + " (kind=" +
+                                        std::string{au::to_string(nc.curve.kind())} + ") transform(0.5)=" + buf});
         }
     }
     props.push_back(
@@ -286,20 +288,20 @@ auto main() -> int {
             au::Curve (*fn)();
         };
         const Factory factories[] = {
-            {"Curves::linear()", &au::Curves::linear},
-            {"Curves::ease_in()", &au::Curves::ease_in},
-            {"Curves::ease_out()", &au::Curves::ease_out},
-            {"Curves::ease_in_out()", &au::Curves::ease_in_out},
-            {"Curves::ease_in_sine()", &au::Curves::ease_in_sine},
-            {"Curves::ease_out_sine()", &au::Curves::ease_out_sine},
-            {"Curves::ease_in_out_sine()", &au::Curves::ease_in_out_sine},
-            {"Curves::ease_in_quad()", &au::Curves::ease_in_quad},
-            {"Curves::ease_out_quad()", &au::Curves::ease_out_quad},
-            {"Curves::ease_in_out_quad()", &au::Curves::ease_in_out_quad},
-            {"Curves::ease_in_cubic()", &au::Curves::ease_in_cubic},
-            {"Curves::ease_out_cubic()", &au::Curves::ease_out_cubic},
-            {"Curves::ease_in_out_cubic()", &au::Curves::ease_in_out_cubic},
-            {"Curves::bounce_out()", &au::Curves::bounce_out},
+            {.name = "Curves::linear()", .fn = &au::Curves::linear},
+            {.name = "Curves::ease_in()", .fn = &au::Curves::ease_in},
+            {.name = "Curves::ease_out()", .fn = &au::Curves::ease_out},
+            {.name = "Curves::ease_in_out()", .fn = &au::Curves::ease_in_out},
+            {.name = "Curves::ease_in_sine()", .fn = &au::Curves::ease_in_sine},
+            {.name = "Curves::ease_out_sine()", .fn = &au::Curves::ease_out_sine},
+            {.name = "Curves::ease_in_out_sine()", .fn = &au::Curves::ease_in_out_sine},
+            {.name = "Curves::ease_in_quad()", .fn = &au::Curves::ease_in_quad},
+            {.name = "Curves::ease_out_quad()", .fn = &au::Curves::ease_out_quad},
+            {.name = "Curves::ease_in_out_quad()", .fn = &au::Curves::ease_in_out_quad},
+            {.name = "Curves::ease_in_cubic()", .fn = &au::Curves::ease_in_cubic},
+            {.name = "Curves::ease_out_cubic()", .fn = &au::Curves::ease_out_cubic},
+            {.name = "Curves::ease_in_out_cubic()", .fn = &au::Curves::ease_in_out_cubic},
+            {.name = "Curves::bounce_out()", .fn = &au::Curves::bounce_out},
         };
         std::string line;
         for (const auto &f : factories) {
@@ -307,10 +309,10 @@ auto main() -> int {
             std::snprintf(buf, sizeof(buf), "%s=%.2f ", f.name, f.fn().transform(0.25));  // NOLINT
             line += buf;
         }
-        props.push_back(au::Text{"14 Curves factories @t=0.25: " + line});
+        props.emplace_back(au::Text{"14 Curves factories @t=0.25: " + line});
         const au::Curve custom([](double t) -> double { return t * t * t; });
         const au::Curve unset(au::CurveKind::Custom);
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "Curve(closure t^3): kind=" + std::string{au::to_string(custom.kind())} +
             " transform(0.5)=" + std::to_string(custom.transform(0.5)) + "; input clamp transform(-0.5)=" +
             std::to_string(custom.transform(-0.5)) + " transform(1.5)=" + std::to_string(custom.transform(1.5)) +
@@ -320,7 +322,7 @@ auto main() -> int {
         td.set_begin(20.0);
         td.set_end(120.0);
         td.set_curve(au::Curves::linear());
-        props.push_back(
+        props.emplace_back(
             au::Text{"Tween<double>(0,100,EaseIn).value(0.5)=" + std::to_string(mid) +
                      "; set_begin(20) set_end(120) set_curve(linear) -> value(0.25)=" + std::to_string(td.value(0.25)) +
                      " begin=" + std::to_string(td.begin()) + " end=" + std::to_string(td.end())});
@@ -328,7 +330,7 @@ auto main() -> int {
         const auto cmid = tc.value(0.5);
         au::Tween<au::Point> tp(au::Point{.x = 0.0F, .y = 10.0F}, au::Point{.x = 100.0F, .y = 50.0F});
         const auto pmid = tp.value(0.5);
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "Tween<Color> lerp at 0.5 -> rgb(" + std::to_string(cmid.r) + "," + std::to_string(cmid.g) + "," +
             std::to_string(cmid.b) + "); Tween<Point> at 0.5 -> (" + std::to_string(static_cast<int>(pmid.x)) + "," +
             std::to_string(static_cast<int>(pmid.y)) + "); lerp overloads: double/Point/Size/Color/EdgeInsets/Rect"});
@@ -347,15 +349,15 @@ auto main() -> int {
             std::snprintf(buf, sizeof(buf), "[%.2f,%.2f] ", seq.interval(i).begin, seq.interval(i).end);  // NOLINT
             s += buf;
         }
-        props.push_back(au::Text{"TimelineSpec::sequence().add(0.2).add(parallel(0.3,0.5)).add(0.1): duration=" +
-                                 std::to_string(seq.duration()) + " slots=" + std::to_string(seq.slot_count()) + " " +
-                                 s});
-        props.push_back(
+        props.emplace_back(au::Text{"TimelineSpec::sequence().add(0.2).add(parallel(0.3,0.5)).add(0.1): duration=" +
+                                    std::to_string(seq.duration()) + " slots=" + std::to_string(seq.slot_count()) +
+                                    " " + s});
+        props.emplace_back(
             au::Text{"TimelineSpec::parallel().add(0.3).add(0.6).add(0.4): duration=" + std::to_string(par.duration()) +
                      " slots=" + std::to_string(par.slot_count()) + "; TimelineSpec::staggered(0.25,0.1,4): duration=" +
                      std::to_string(stag.duration()) + " slots=" + std::to_string(stag.slot_count()) + " slot3=[" +
                      std::to_string(stag.interval(3).begin) + "," + std::to_string(stag.interval(3).end) + "]"});
-        props.push_back(
+        props.emplace_back(
             au::Text{"TimelineInterval{begin,end}: contains(t) / local(t) clamps outside interval (before -> 0, after "
                      "-> 1), zero-width degenerates to earlier/later extremes"});
     }
@@ -370,16 +372,16 @@ auto main() -> int {
         const char *cls_d = ratio_d < 1.0 ? "Under" : (ratio_d > 1.0 ? "Over" : "Critical");
         const char *cls_u = ratio_u < 1.0 ? "Under" : (ratio_u > 1.0 ? "Over" : "Critical");
         const au::SpringSimulation sim(ud, 0.0, 1.0);
-        props.push_back(au::Text{"SpringDescription defaults: stiffness=" + std::to_string(d.stiffness) +
-                                 " damping=" + std::to_string(d.damping) + " mass=" + std::to_string(d.mass) +
-                                 " -> natural_frequency=" + std::to_string(d.natural_frequency()) +
-                                 " damping_ratio=" + std::to_string(ratio_d) + " class=" + cls_d});
-        props.push_back(
+        props.emplace_back(au::Text{"SpringDescription defaults: stiffness=" + std::to_string(d.stiffness) +
+                                    " damping=" + std::to_string(d.damping) + " mass=" + std::to_string(d.mass) +
+                                    " -> natural_frequency=" + std::to_string(d.natural_frequency()) +
+                                    " damping_ratio=" + std::to_string(ratio_d) + " class=" + cls_d});
+        props.emplace_back(
             au::Text{"SpringDescription(200,6,1): damping_ratio=" + std::to_string(ratio_u) + " class=" + cls_u +
                      "; SpringSimulation(0->1) value(0)=" + std::to_string(sim.value(0.0)) +
                      " value(0.1)=" + std::to_string(sim.value(0.1)) + " value(0.5)=" + std::to_string(sim.value(0.5)) +
                      " is_settled(3.0)=" + (sim.is_settled(3.0) ? "true" : "false")});
-        props.push_back(au::Text{
+        props.emplace_back(au::Text{
             "SpringAnimation(const State<double>& target): animate_to(target, spring, initial_velocity, tolerance) -> "
             "tick(dt) or attach(Animator&); set_range(lo,hi) clamps overshoot; is_settled stops frames"});
     }
@@ -399,7 +401,8 @@ auto main() -> int {
     comb_slider->set_range(0.0, 1.0);
     comb_slider->set_modifier(au::Modifier{}.width(360.0F));
     auto comb_timer = std::make_shared<au::Timer>(
-        std::chrono::milliseconds(16), [](au::ReadOnlyState<int>) -> au::Node { return au::Node{au::Text{""}}; },
+        std::chrono::milliseconds(16),
+        [](const au::ReadOnlyState<int> &) -> au::Node { return au::Node{au::Text{""}}; },
         [comb_t, comb_playing](int) -> void {
             if (!*comb_playing) {
                 return;
@@ -407,10 +410,10 @@ auto main() -> int {
             double n = comb_t->get() + 0.008;
             comb_t->set(n > 1.0 ? 0.0 : n);
         });
-    comb.push_back(
+    comb.emplace_back(
         au::Row{mk_btn("Play / Pause", [comb_playing]() { *comb_playing = !*comb_playing; }), au::Node{comb_slider}});
-    comb.push_back(au::Node{comb_board});
-    comb.push_back(au::Node{comb_timer});
+    comb.emplace_back(comb_board);
+    comb.emplace_back(comb_timer);
 
     // 3.2 spring tuning
     comb.push_back(demo_prop_label(
@@ -434,8 +437,8 @@ auto main() -> int {
                       d.stiffness, d.damping, d.mass, ratio, cls, d.natural_frequency());  // NOLINT
         spring_label->set(au::LocalizedString{buf});
     };
-    auto mk_slider = [](std::shared_ptr<au::State<double>> st, double lo, double hi, double step,
-                        std::function<void()> refresh) -> au::Node {
+    auto mk_slider = [](const std::shared_ptr<au::State<double>> &st, double lo, double hi, double step,
+                        const std::function<void()> &refresh) -> au::Node {
         auto s = std::make_shared<au::Slider>(*st, [st, refresh](double v) -> void {
             st->set(v);
             if (refresh) {
@@ -464,21 +467,22 @@ auto main() -> int {
     };
     spring_refresh();
     auto spring_timer = std::make_shared<au::Timer>(
-        std::chrono::milliseconds(16), [](au::ReadOnlyState<int>) -> au::Node { return au::Node{au::Text{""}}; },
+        std::chrono::milliseconds(16),
+        [](const au::ReadOnlyState<int> &) -> au::Node { return au::Node{au::Text{""}}; },
         [spring_anim](int) -> void { spring_anim->tick(1.0 / 60.0); });
-    comb.push_back(au::Text{"stiffness 50..400 (Slider)"});
+    comb.emplace_back(au::Text{"stiffness 50..400 (Slider)"});
     comb.push_back(mk_slider(k_state, 50.0, 400.0, 10.0, spring_refresh));
-    comb.push_back(au::Text{"damping 2..50 (Slider)"});
+    comb.emplace_back(au::Text{"damping 2..50 (Slider)"});
     comb.push_back(mk_slider(c_state, 2.0, 50.0, 1.0, spring_refresh));
-    comb.push_back(au::Text{"mass 0.5..4 (Slider)"});
+    comb.emplace_back(au::Text{"mass 0.5..4 (Slider)"});
     comb.push_back(mk_slider(m_state, 0.5, 4.0, 0.25, spring_refresh));
-    comb.push_back(au::Row{mk_btn("kick (animate_to)", kick),
-                           mk_btn("preset default (170,26,1)", [preset]() { preset(170.0, 26.0, 1.0); }),
-                           mk_btn("preset low damping (200,6,1)", [preset]() { preset(200.0, 6.0, 1.0); }),
-                           mk_btn("preset high damping (120,40,1)", [preset]() { preset(120.0, 40.0, 1.0); })});
-    comb.push_back(au::Text{au::TextProps().set_content(*spring_label)});
-    comb.push_back(au::Node{spring_board});
-    comb.push_back(au::Node{spring_timer});
+    comb.emplace_back(au::Row{mk_btn("kick (animate_to)", kick),
+                              mk_btn("preset default (170,26,1)", [preset]() { preset(170.0, 26.0, 1.0); }),
+                              mk_btn("preset low damping (200,6,1)", [preset]() { preset(200.0, 6.0, 1.0); }),
+                              mk_btn("preset high damping (120,40,1)", [preset]() { preset(120.0, 40.0, 1.0); })});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*spring_label)});
+    comb.emplace_back(spring_board);
+    comb.emplace_back(spring_timer);
 
     // 3.3 timeline compositions
     comb.push_back(demo_prop_label(
@@ -490,7 +494,8 @@ auto main() -> int {
     tl_slider->set_range(0.0, 1.0);
     tl_slider->set_modifier(au::Modifier{}.width(360.0F));
     auto tl_timer = std::make_shared<au::Timer>(
-        std::chrono::milliseconds(16), [](au::ReadOnlyState<int>) -> au::Node { return au::Node{au::Text{""}}; },
+        std::chrono::milliseconds(16),
+        [](const au::ReadOnlyState<int> &) -> au::Node { return au::Node{au::Text{""}}; },
         [tl_t, tl_playing](int) -> void {
             if (!*tl_playing) {
                 return;
@@ -509,12 +514,12 @@ auto main() -> int {
     auto mode_stag = mk_btn("Staggered (0.25, gap 0.1, count 4)", [tl_board]() {
         tl_board->set_spec(au::TimelineSpec::staggered(0.25, 0.1, 4).build(), "Staggered waves: i*(item+gap)");
     });
-    comb.push_back(au::Row{mode_seq, mode_par, mode_stag});
-    comb.push_back(
+    comb.emplace_back(au::Row{mode_seq, mode_par, mode_stag});
+    comb.emplace_back(
         au::Row{mk_btn("Play / Pause", [tl_playing]() { *tl_playing = !*tl_playing; }), au::Node{tl_slider}});
-    comb.push_back(au::Node{tl_board});
-    comb.push_back(au::Node{tl_timer});
-    comb.push_back(
+    comb.emplace_back(tl_board);
+    comb.emplace_back(tl_timer);
+    comb.emplace_back(
         au::Text{"Keyframes and AnimationController repeat/reverse basics are covered by the preserved animation demo; "
                  "this board focuses on Curve/Tween/TimelineSpec/Spring."});
 

@@ -59,10 +59,10 @@ class EventPanel : public au::Widget {
     [[nodiscard]] auto type_name() const -> const char * override { return "EventPanel"; }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = w_, .height = h_});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 8.0F, pal::AURORA_PRIMARY_SOFT);
         p.draw_rounded_border(b, 8.0F, 1.0F, pal::AURORA_PRIMARY);
         p.draw_text(au::Rect{.origin = au::Point{.x = b.origin.x + 10.0F, .y = b.origin.y + 8.0F},
@@ -133,23 +133,23 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("2 Options - MouseEvent public fields: position, local_position, button, action, pointer_id, "
                         "click_count, modifiers, is_handled"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"MouseEvent: position (window logical) | local_position (root-relative local) | button "
                  "Left/Right/Middle | action Press/Release/Move | click_count 1..3 | modifiers bitmask | is_handled"});
     props.push_back(demo_prop_label("KeyEvent: key (KeyCode integer), action Down/Up, modifiers"));
-    props.push_back(au::Text{"KeyCode::Enter = " + std::to_string(static_cast<int>(au::KeyCode::Enter)) +
-                             " | KeyCode::Escape = " + std::to_string(static_cast<int>(au::KeyCode::Escape)) +
-                             " | KeyCode::Space = " + std::to_string(static_cast<int>(au::KeyCode::Space)) +
-                             " | KeyAction: Down | Up"});
+    props.emplace_back(au::Text{"KeyCode::Enter = " + std::to_string(static_cast<int>(au::KeyCode::Enter)) +
+                                " | KeyCode::Escape = " + std::to_string(static_cast<int>(au::KeyCode::Escape)) +
+                                " | KeyCode::Space = " + std::to_string(static_cast<int>(au::KeyCode::Space)) +
+                                " | KeyAction: Down | Up"});
     props.push_back(demo_prop_label("TextInputEvent (committed text) vs TextCompositionEvent (IME preedit state)"));
-    props.push_back(au::Text{"TextInputEvent.text = committed UTF-8 fragment (e.g. after IME commit)"});
-    props.push_back(
+    props.emplace_back(au::Text{"TextInputEvent.text = committed UTF-8 fragment (e.g. after IME commit)"});
+    props.emplace_back(
         au::Text{"TextCompositionEvent: preedit | cursor_index | sel_start | sel_end (AURORA_NO_SELECTION = no "
                  "selection) | committed; has_preedit_selection() distinguishes active highlight"});
     props.push_back(
         demo_prop_label("Event consumption: Event::is_handled=true stops bubbling; Widget overrides "
                         "on_pointer_event/on_key_event/on_text_input/on_text_composition"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"EventDispatcher dispatches MouseEvent/KeyEvent/TouchEvent to hit chain or focused widget; handled "
                  "event stops propagation"});
     au::Node props_body = demo_group(std::move(props), 6.0F);

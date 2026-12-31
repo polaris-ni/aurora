@@ -62,7 +62,7 @@ auto solid_image(int w, int h, au::Color c) -> au::Image {
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             const std::size_t i =
-                (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4U;
+                ((static_cast<std::size_t>(y) * static_cast<std::size_t>(w)) + static_cast<std::size_t>(x)) * 4U;
             const bool band = ((x / 8) + (y / 8)) % 2 == 0;
             img.pixels[i + 0] = band ? c.r : static_cast<std::uint8_t>(255 - c.r);
             img.pixels[i + 1] = band ? c.g : static_cast<std::uint8_t>(255 - c.g);
@@ -128,7 +128,7 @@ auto main() -> int {
     auto src_b = std::make_shared<au::ImageView>(solid_image(48, 32, pal::AURORA_PRIMARY));
     src_b->set_source("different-source-name.svg");
     props.push_back(demo_prop_pair(
-        "set_source(\"metadata-a.png\") vs set_source(\"different-source-name.svg\") - both display same bitmap",
+        R"(set_source("metadata-a.png") vs set_source("different-source-name.svg") - both display same bitmap)",
         au::Node{src_a}, au::Node{src_b}));
     props.push_back(demo_prop_label(
         "image_width / image_height: derived read-only from bitmap (no setter); swap via set_bitmap(Image)"));
@@ -136,7 +136,7 @@ auto main() -> int {
     small->set_bitmap(solid_image(32, 32, pal::AURORA_ACCENT));
     auto wide = std::make_shared<au::ImageView>();
     wide->set_bitmap(solid_image(240, 60, pal::AURORA_OK));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("set_bitmap(32x32) -> image_width=32 image_height=32", au::Node{small}),
                 demo_prop_specimen("set_bitmap(240x60) -> image_width=240 image_height=60", au::Node{wide})});
     props.push_back(demo_prop_label(
@@ -144,7 +144,7 @@ auto main() -> int {
     auto loaded = std::make_shared<au::ImageView>(au::ImageView::from_file("test.bmp"));
     auto failed = std::make_shared<au::ImageView>(au::ImageView::from_file("missing-file-for-demo.bmp"));
     auto placeholder = std::make_shared<au::ImageView>();
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("from_file(\"test.bmp\") state=Loaded", au::Node{loaded}),
                 demo_prop_specimen("from_file(missing) state=Failed (placeholder drawing)", au::Node{failed}),
                 demo_prop_specimen("default ctor state=Placeholder", au::Node{placeholder})});

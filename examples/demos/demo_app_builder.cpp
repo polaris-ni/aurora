@@ -15,6 +15,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,10 +44,10 @@ class OverlayStage : public au::Widget {
     }
 
   protected:
-    auto on_layout(const au::Constraints &c, const au::BuildContext &) -> au::Size override {
+    auto on_layout(const au::Constraints &c, const au::BuildContext & /*ctx*/) -> au::Size override {
         return c.constrain(au::Size{.width = 520.0F, .height = 160.0F});
     }
-    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext &) -> void override {
+    auto on_paint(au::Painter &p, const au::Rect &b, const au::BuildContext & /*ctx*/) -> void override {
         p.fill_rect(b, au::Color{241, 245, 249});
         const au::Rect page{.origin = au::Point{.x = b.origin.x + 24.0F, .y = b.origin.y + 26.0F},
                             .size = au::Size{.width = 300.0F, .height = 104.0F}};
@@ -89,15 +90,18 @@ class OverlayStage : public au::Widget {
 };
 
 auto self_exe(char *argv0) -> std::string {
-    try {
-        std::error_code ec;
-        const auto p = std::filesystem::weakly_canonical(std::filesystem::absolute(argv0), ec);
+    if (argv0 == nullptr) {
+        return {};
+    }
+    std::error_code ec;
+    const auto abs = std::filesystem::absolute(argv0, ec);
+    if (!ec) {
+        const auto p = std::filesystem::weakly_canonical(abs, ec);
         if (!ec && !p.empty()) {
             return p.string();
         }
-    } catch (...) {
     }
-    return argv0 != nullptr ? std::string{argv0} : std::string{};
+    return std::string{argv0};
 }
 
 struct ChildResult {
@@ -118,7 +122,7 @@ auto run_self_frames(const std::string &exe, int frames) -> ChildResult {
     const std::string cmd =
         "\"" + exe + "\" --self-run-frames " + std::to_string(frames) + " > \"" + log_path.string() + "\" 2>&1";
     const auto t0 = std::chrono::steady_clock::now();
-    // NOLINTNEXTLINE(cert-env33-c,concurrency-mt-unsafe)
+    // NOLINTNEXTLINE(cert-env33-c,concurrency-mt-unsafe,bugprone-command-processor)
     const int rc = std::system(cmd.c_str());
     res.elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
@@ -161,12 +165,22 @@ auto child_self_run(int frames) -> int {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main(int argc, char **argv) -> int {
-    if (argc >= 2 && std::strcmp(argv[1], "--self-run-frames") == 0) {
-        const int frames = (argc >= 3) ? std::atoi(argv[2]) : 10;
+    std::span<char *> args(argv, argc > 0 ? static_cast<std::size_t>(argc) : 0U);
+    if (args.size() >= 2 && std::strcmp(args[1], "--self-run-frames") == 0) {
+        int frames = 10;
+        if (args.size() >= 3) {
+            const std::string raw{args[2]};
+            char *end = nullptr;
+            const long parsed = std::strtol(raw.c_str(), &end, 10);
+            if (end != raw.c_str() && *end == '\0' && parsed >= 0 && parsed <= 1000000L) {
+                frames = static_cast<int>(parsed);
+            }
+        }
         return child_self_run(frames);
     }
-    const std::string exe = self_exe(argc > 0 ? argv[0] : nullptr);
+    const std::string exe = self_exe(args.empty() ? nullptr : args[0]);
 
     // 1 Default
     au::Node default_body = au::Column{
@@ -181,32 +195,32 @@ auto main(int argc, char **argv) -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - complete App public methods (verified in app/application.h)"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"static App::make() -> App : factory returning default builder (title='Aurora', 800x600, frames=-1, "
                  "StrictMode::Off)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"App& title(std::string) : moves window title into App; App& size(int w, int h) : logical size dp; "
                  "App& view(Node) : moves root widget tree"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"App& surface(std::unique_ptr<Surface>) : inject already constructed Surface (custom backend); "
                  "mutually exclusive with window(); in run() priority surface > window > auto_detect"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"App& window(std::unique_ptr<Window>) : accept pre-assembled Window from create_window(XxxOptions); "
                  "takes ownership; useful for custom WindowOptions/backend selection"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"App& on_frame(std::function<void()>) : callback invoked every frame before present_root; ideal for "
                  "driving external state/Animator without manual Application wiring"});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "App& overlay(std::shared_ptr<Widget>) : application-level overlay layer forwarded to Window::set_overlay; "
         "independent of view tree, above all pages, never clipped by page containers (e.g. ToastHost/perf HUD)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"App& frames(int n) : run at most n frames then exit automatically (n<=0 unlimited); "
                  "headless/automation friendly. App& strict_mode(StrictMode m) : Off/On applied to Application context "
                  "during run(); On turns degradation into fatal"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"void run() : builds Scene from view(), creates Window per priority, installs overlay and on_frame, "
                  "then enters frame loop"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Note: App owns a single Application event loop; do not nest two App::run() calls in one process. "
                  "This demo spawns a child process for live App().run() self-exit."});
     props.push_back(
@@ -218,16 +232,18 @@ auto main(int argc, char **argv) -> int {
     std::vector<au::Node> comb;
     auto overlay_mode = std::make_shared<au::State<int>>(1);
     comb.push_back(demo_prop_label("3 Combinations 1 - overlay(shared_ptr<Widget>) vs ordinary view child layering"));
-    comb.push_back(au::Row{mk_btn("simulate: badge inside view (clipped)", [overlay_mode]() { overlay_mode->set(0); }),
-                           mk_btn("simulate: App::overlay (above all)", [overlay_mode]() { overlay_mode->set(1); })});
-    comb.push_back(au::Node{std::make_shared<OverlayStage>(overlay_mode)});
+    comb.emplace_back(
+        au::Row{mk_btn("simulate: badge inside view (clipped)", [overlay_mode]() { overlay_mode->set(0); }),
+                mk_btn("simulate: App::overlay (above all)", [overlay_mode]() { overlay_mode->set(1); })});
+    comb.emplace_back(std::make_shared<OverlayStage>(overlay_mode));
 
     comb.push_back(demo_prop_label(
         "3 Combinations 2 - subprocess self-run: App().frames(10).run() exits cleanly with exit_code 0"));
     auto child_out =
         std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"subprocess not started yet: press run"});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("run child: App().title().size().view().overlay().on_frame().strict_mode(On).frames(10).run()",
+               // NOLINTNEXTLINE(bugprone-exception-escape)
                [exe, child_out]() {
                    const ChildResult r = run_self_frames(exe, 10);
                    std::string msg = "child exit_code=" + std::to_string(r.exit_code) +
@@ -238,6 +254,7 @@ auto main(int argc, char **argv) -> int {
                    child_out->set(au::LocalizedString{msg});
                }),
         mk_btn("run child: frames(3) quick bound",
+               // NOLINTNEXTLINE(bugprone-exception-escape)
                [exe, child_out]() {
                    const ChildResult r = run_self_frames(exe, 3);
                    child_out->set(au::LocalizedString{"child(frames=3) exit_code=" + std::to_string(r.exit_code) +
@@ -245,8 +262,8 @@ auto main(int argc, char **argv) -> int {
                                                       "ms output=" + r.output});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*child_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*child_out)});
+    comb.emplace_back(
         au::Text{"Parent UI stays responsive; child writes its on_frame call count after frames(n) exhausts and "
                  "returns 0. No event loop hang."});
 
@@ -258,7 +275,8 @@ auto main(int argc, char **argv) -> int {
     auto frame_label = std::make_shared<au::State<au::LocalizedString>>(
         au::LocalizedString{"on_frame simulation: frame=0 x=0 strict=Off"});
     auto frame_timer = std::make_shared<au::Timer>(
-        std::chrono::milliseconds(16), [](au::ReadOnlyState<int>) -> au::Node { return au::Node{au::Text{""}}; },
+        std::chrono::milliseconds(16),
+        [](const au::ReadOnlyState<int> &) -> au::Node { return au::Node{au::Text{""}}; },
         [frame_count, frame_x, frame_label, strict_on](int) -> void {
             const int n = frame_count->get() + 1;
             frame_count->set(n);
@@ -270,7 +288,7 @@ auto main(int argc, char **argv) -> int {
                                                  " x=" + std::to_string(static_cast<int>(frame_x->get())) +
                                                  " (updates every 30 frames) strict=" + (*strict_on ? "On" : "Off")});
         });
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("toggle strict_mode Off/On (demo state only; child truly runs StrictMode::On)",
                [strict_on, frame_label, frame_count, frame_x]() {
                    *strict_on = !*strict_on;
@@ -280,8 +298,8 @@ auto main(int argc, char **argv) -> int {
                        " strict=" + (*strict_on ? "On" : "Off") + " - strict mode makes degradation fatal in run()"});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*frame_label)});
-    comb.push_back(au::Node{frame_timer});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*frame_label)});
+    comb.emplace_back(frame_timer);
 
     return run_sections_demo(std::move(default_body), std::move(props_body), demo_group(std::move(comb), 5.0F),
                              "App builder · Aurora Demo", 940.0F, 900.0F, "app_builder");

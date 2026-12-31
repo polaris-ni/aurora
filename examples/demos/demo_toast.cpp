@@ -48,15 +48,15 @@ auto main() -> int {
                               300.0F, 90.0F);
     auto p_top =
         make_host("Host content: Top", au::ToastPosition::Top, "Top toast (3s default)", 3000.0F, 300.0F, 90.0F);
-    props.push_back(au::Row{demo_prop_specimen("set_position(Bottom)", au::Node{p_bottom}),
-                            demo_prop_specimen("set_position(Top)", au::Node{p_top})});
+    props.emplace_back(au::Row{demo_prop_specimen("set_position(Bottom)", au::Node{p_bottom}),
+                               demo_prop_specimen("set_position(Top)", au::Node{p_top})});
     props.push_back(
         demo_prop_label("show(text, duration_ms): 1500ms short toast auto-expires sooner than 10000ms long toast; "
                         "same-position hosts compare lifetime (tick drives expiry in running app)"));
     auto p_short = make_host("Short 1500ms", au::ToastPosition::Bottom, "Short lived toast", 1500.0F, 300.0F, 90.0F);
     auto p_long = make_host("Long 10000ms", au::ToastPosition::Top, "Long lived toast", 10000.0F, 300.0F, 90.0F);
-    props.push_back(au::Row{demo_prop_specimen("duration_ms=1500", au::Node{p_short}),
-                            demo_prop_specimen("duration_ms=10000", au::Node{p_long})});
+    props.emplace_back(au::Row{demo_prop_specimen("duration_ms=1500", au::Node{p_short}),
+                               demo_prop_specimen("duration_ms=10000", au::Node{p_long})});
     props.push_back(
         demo_prop_label("pending_count(): queued (not-yet-visible) count; clear() empties the queue (currently visible "
                         "toasts still expire on their own)"));

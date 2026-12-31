@@ -39,6 +39,7 @@ auto task_row(const std::string &label, int index, au::Color accent) -> au::Node
 
 auto simple_labels(int n, const std::string &prefix) -> std::vector<std::string> {
     std::vector<std::string> out;
+    out.reserve(n);
     for (int i = 0; i < n; ++i) {
         out.push_back(prefix + " " + std::to_string(i + 1));
     }
@@ -136,23 +137,24 @@ auto main() -> int {
         gap24->set_modifier(au::Modifier{}.size(150.0F, 180.0F));
         gap24->add(au::Node{std::shared_ptr<au::Widget>(l)});
     }
-    props.push_back(au::Row{demo_prop_specimen("gap=0", au::Node{gap0}), demo_prop_specimen("gap=10", au::Node{gap10}),
-                            demo_prop_specimen("gap=24", au::Node{gap24})});
+    props.emplace_back(au::Row{demo_prop_specimen("gap=0", au::Node{gap0}),
+                               demo_prop_specimen("gap=10", au::Node{gap10}),
+                               demo_prop_specimen("gap=24", au::Node{gap24})});
 
     auto handle_list = sample_list(simple_labels(4, "handle band only"), 4, 200.0F, 130.0F);
     auto whole_list = sample_list(simple_labels(4, "whole row drag"), 4, 200.0F, 130.0F);
     props.push_back(
         demo_prop_label("set_drag_handle(bool): true = drag only from right handle band (row clicks remain usable); "
                         "false = drag anywhere on row"));
-    props.push_back(au::Row{demo_prop_specimen("drag_handle=true", au::Node{handle_list}),
-                            demo_prop_specimen("drag_handle=false", au::Node{whole_list})});
+    props.emplace_back(au::Row{demo_prop_specimen("drag_handle=true", au::Node{handle_list}),
+                               demo_prop_specimen("drag_handle=false", au::Node{whole_list})});
 
     auto slop_low = sample_list(simple_labels(4, "slop 4"), 4, 180.0F, 120.0F);
     auto slop_high = sample_list(simple_labels(4, "slop 24"), 4, 180.0F, 120.0F);
     props.push_back(demo_prop_label(
         "set_drag_slop(double dp): 4 (drag starts after tiny movement) vs 24 (needs deliberate movement)"));
-    props.push_back(au::Row{demo_prop_specimen("drag_slop=4", au::Node{slop_low}),
-                            demo_prop_specimen("drag_slop=24", au::Node{slop_high})});
+    props.emplace_back(au::Row{demo_prop_specimen("drag_slop=4", au::Node{slop_low}),
+                               demo_prop_specimen("drag_slop=24", au::Node{slop_high})});
 
     auto auto_low = std::make_shared<au::Column>();
     {
@@ -175,8 +177,8 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("set_auto_scroll_threshold(float): 30 items scrolled to offset 80; 24px edge band starts "
                         "auto-scroll sooner than 100px band while dragging"));
-    props.push_back(au::Row{demo_prop_specimen("auto_scroll_threshold=24 offset=80", au::Node{auto_low}),
-                            demo_prop_specimen("auto_scroll_threshold=100 offset=80", au::Node{auto_high})});
+    props.emplace_back(au::Row{demo_prop_specimen("auto_scroll_threshold=24 offset=80", au::Node{auto_low}),
+                               demo_prop_specimen("auto_scroll_threshold=100 offset=80", au::Node{auto_high})});
 
     auto kb_off = std::make_shared<au::Column>();
     auto kb_on = std::make_shared<au::Column>();
@@ -205,7 +207,7 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("set_keyboard_reorder(bool) + set_keyboard_index / keyboard_reorder() / keyboard_index(): "
                         "keyboard reordering disabled vs enabled with index 1"));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("keyboard_reorder=false",
                                    au::Row{au::Node{kb_off}, au::Text{au::TextProps().set_content(*kb_off_label)}}),
                 demo_prop_specimen("keyboard_reorder=true index=1",
@@ -217,6 +219,7 @@ auto main() -> int {
 
     // 3 Linkages: TaskItem model with independent checked State<bool>.
     std::vector<TaskItem> initial;
+    initial.reserve(5);
     for (int i = 0; i < 5; ++i) {
         initial.push_back(TaskItem{.title = "Task " + std::to_string(i + 1),
                                    .checked = std::make_shared<au::State<bool>>(i % 2 == 0)});
@@ -269,7 +272,7 @@ auto main() -> int {
     };
     auto toggle_check = std::make_shared<au::Button>(au::ButtonProps().set_label("flip Task 1 checked"));
     toggle_check->on_click = [task_items, refresh_order]() -> void {
-        for (auto &it : task_items.get()) {
+        for (const auto &it : task_items.get()) {
             if (it.title == "Task 1") {
                 it.checked->set(!it.checked->get());
             }
@@ -301,7 +304,7 @@ auto main() -> int {
         refresh_state_text();
     };
     toggle_check->on_click = [toggle_check, task_items, refresh_order, refresh_state_text]() -> void {
-        for (auto &it : task_items.get()) {
+        for (const auto &it : task_items.get()) {
             if (it.title == "Task 1") {
                 it.checked->set(!it.checked->get());
             }

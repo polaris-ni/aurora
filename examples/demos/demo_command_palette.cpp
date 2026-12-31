@@ -44,6 +44,7 @@ auto main() -> int {
         c.title = "Demo Command " + suffix;
         c.icon = "star";
         c.category = "Bulk";
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         c.action = [ext_action_count, ext_last, suffix]() -> void {
             *ext_action_count += 1;
             ext_last->set_content("Ext palette: last action = Demo Command " + suffix +

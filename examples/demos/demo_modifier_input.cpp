@@ -60,25 +60,25 @@ auto main() -> int {
     std::vector<au::Node> props;
     auto opt_label = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"status: idle"});
     props.push_back(demo_prop_label("2 Options - clickable(fn) no-arg callback"));
-    props.push_back(au::Node{mask_text(
+    props.emplace_back(mask_text(
         "clickable",
         au::Modifier{}.size(120.0F, 44.0F).background(pal::AURORA_PRIMARY_SOFT).clickable([opt_label]() -> void {
             opt_label->set(au::LocalizedString{"clickable fired"});
-        }))});
+        })));
     props.push_back(demo_prop_label("long_press(cb, threshold_ms): 300 / 500 / 1000 ms"));
     for (float threshold : {300.0F, 500.0F, 1000.0F}) {
-        props.push_back(au::Node{mask_text("hold " + std::to_string(static_cast<int>(threshold)) + "ms",
-                                           au::Modifier{}
-                                               .size(140.0F, 44.0F)
-                                               .background(pal::AURORA_BG)
-                                               .border(1.0F, pal::AURORA_BORDER)
-                                               .long_press(
-                                                   [opt_label, threshold]() -> void {
-                                                       opt_label->set(au::LocalizedString{
-                                                           "long_press fired at threshold " +
+        props.emplace_back(mask_text(
+            "hold " + std::to_string(static_cast<int>(threshold)) + "ms",
+            au::Modifier{}
+                .size(140.0F, 44.0F)
+                .background(pal::AURORA_BG)
+                .border(1.0F, pal::AURORA_BORDER)
+                .long_press(
+                    [opt_label, threshold]() -> void {
+                        opt_label->set(au::LocalizedString{"long_press fired at threshold " +
                                                            std::to_string(static_cast<int>(threshold)) + "ms"});
-                                                   },
-                                                   threshold))});
+                    },
+                    threshold)));
     }
     props.push_back(demo_prop_label("draggable(on_drag) vs draggable(on_drag,on_start,on_end)"));
     for (int with_start = 0; with_start < 2; ++with_start) {
@@ -99,12 +99,12 @@ auto main() -> int {
                 opt_label->set(au::LocalizedString{"drag end callback"});
             }
         };
-        props.push_back(au::Node{mask_text(
-            with_start ? "drag start/end" : "drag on_drag only",
-            au::Modifier{}.size(150.0F, 44.0F).background(pal::AURORA_PRIMARY_SOFT).draggable(handler, start, end))});
+        props.emplace_back(mask_text(
+            (with_start != 0) ? "drag start/end" : "drag on_drag only",
+            au::Modifier{}.size(150.0F, 44.0F).background(pal::AURORA_PRIMARY_SOFT).draggable(handler, start, end)));
     }
     props.push_back(demo_prop_label("touch(cb): raw TouchEvent readout"));
-    props.push_back(au::Node{
+    props.emplace_back(
         mask_text("touch / click here", au::Modifier{}
                                             .size(170.0F, 48.0F)
                                             .background(pal::AURORA_ACCENT)
@@ -117,8 +117,8 @@ auto main() -> int {
                                                          ") active=" + (pt.is_active ? "true" : "false");
                                                 }
                                                 opt_label->set(au::LocalizedString{p});
-                                            }))});
-    props.push_back(au::Text{au::TextProps().set_content(*opt_label)});
+                                            })));
+    props.emplace_back(au::Text{au::TextProps().set_content(*opt_label)});
     props.push_back(demo_prop_label("cursor(shape): all 11 CursorShape enum values"));
     const au::CursorShape shapes[] = {
         au::CursorShape::Arrow,      au::CursorShape::IBeam,    au::CursorShape::PointingHand,
@@ -142,8 +142,8 @@ auto main() -> int {
         }
         ++idx;
     }
-    props.push_back(au::Row{std::move(row1)});
-    props.push_back(au::Row{std::move(row2)});
+    props.emplace_back(au::Row{std::move(row1)});
+    props.emplace_back(au::Row{std::move(row2)});
     au::Node props_body = demo_group(std::move(props), 5.0F);
 
     // 3 Combinations
@@ -237,31 +237,31 @@ auto main() -> int {
                 hand_label->set(au::LocalizedString{"PointingHand cell clicks=" + std::to_string(*hand_clicks)});
             });
         }
-        grid_row.push_back(au::Node{mask_text("cursor: " + name, cm)});
+        grid_row.emplace_back(mask_text("cursor: " + name, cm));
         ++idx;
         if (idx % 4 == 0) {
-            grid_rows.push_back(au::Row{std::move(grid_row)});
+            grid_rows.emplace_back(au::Row{std::move(grid_row)});
             grid_row.clear();
         }
     }
     if (!grid_row.empty()) {
-        grid_rows.push_back(au::Row{std::move(grid_row)});
+        grid_rows.emplace_back(au::Row{std::move(grid_row)});
     }
 
     std::vector<au::Node> link;
     link.push_back(
         demo_prop_label("3 Combinations 1 - clickable + long_press competition on one target with control cards"));
-    link.push_back(au::Row{au::Node{compete}, au::Node{tap_only}, au::Node{hold_only}});
-    link.push_back(au::Text{au::TextProps().set_content(*comp_label)});
+    link.emplace_back(au::Row{au::Node{compete}, au::Node{tap_only}, au::Node{hold_only}});
+    link.emplace_back(au::Text{au::TextProps().set_content(*comp_label)});
     link.push_back(
         demo_prop_label("3 Combinations 2 - draggable constrained in 360x220 stage; start/end toggles shadow & label"));
-    link.push_back(au::Node{drag_frame});
-    link.push_back(au::Text{au::TextProps().set_content(*drag_state)});
+    link.emplace_back(drag_frame);
+    link.emplace_back(au::Text{au::TextProps().set_content(*drag_state)});
     link.push_back(demo_prop_label("3 Combinations 3 - 11-shape cursor grid; PointingHand cell also clickable"));
     for (auto &r : grid_rows) {
         link.push_back(std::move(r));
     }
-    link.push_back(au::Text{au::TextProps().set_content(*hand_label)});
+    link.emplace_back(au::Text{au::TextProps().set_content(*hand_label)});
     au::Node linkages_body = demo_group(std::move(link), 5.0F);
 
     return run_sections_demo(std::move(default_body), std::move(props_body), std::move(linkages_body),

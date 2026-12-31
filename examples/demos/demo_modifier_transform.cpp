@@ -37,14 +37,14 @@ auto main() -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - rotate(degrees): 0 / 30 / 45 / 90"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{block("0", au::Modifier{}.size(70.0F, 70.0F).background(pal::AURORA_PRIMARY).rotate(0.0F))},
         au::Node{block("30", au::Modifier{}.size(70.0F, 70.0F).background(pal::AURORA_PRIMARY_SOFT).rotate(30.0F))},
         au::Node{block("45", au::Modifier{}.size(70.0F, 70.0F).background(pal::AURORA_ACCENT).rotate(45.0F))},
         au::Node{block("90", au::Modifier{}.size(70.0F, 70.0F).background(pal::AURORA_DANGER).rotate(90.0F))},
     });
     props.push_back(demo_prop_label("scale(s) uniform vs scale(sx,sy) non-uniform"));
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{
             block("scale(1.35)", au::Modifier{}.size(70.0F, 46.0F).background(pal::AURORA_PRIMARY_SOFT).scale(1.35F))},
         au::Node{block("scale(1.5,0.7)",
@@ -53,7 +53,7 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("transform(Matrix2D): origin-based row convention x'=m11*x+m12*y+tx, y'=m21*x+m22*y+ty"));
     auto skew = au::Matrix2D{.m11 = 1.0F, .m12 = 0.35F, .m21 = 0.0F, .m22 = 1.0F};
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         au::Node{block("from_translate(18,6)", au::Modifier{}
                                                    .size(140.0F, 44.0F)
                                                    .background(pal::AURORA_BG)

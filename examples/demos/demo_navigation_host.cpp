@@ -226,7 +226,8 @@ auto make_focus_page(const std::string &name, au::Color fill,
 
 auto make_ticker(au::Animator &anim) -> au::Node {
     auto ticker = std::make_shared<au::Timer>(
-        std::chrono::milliseconds(16), [](au::ReadOnlyState<int> /*t*/) -> au::Node { return au::Node{au::Text{""}}; },
+        std::chrono::milliseconds(16),
+        [](const au::ReadOnlyState<int> & /*t*/) -> au::Node { return au::Node{au::Text{""}}; },
         [&anim](int /*n*/) -> void { anim.tick(1.0 / 60.0); });
     return au::Node{ticker};
 }

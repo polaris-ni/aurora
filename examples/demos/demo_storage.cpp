@@ -61,6 +61,7 @@ auto read_json(const aus::Storage &s, const std::string &id, const char *fallbac
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // 1 Default
     auto mem = std::make_shared<aus::Storage>(aus::Storage::create(std::make_unique<aus::MemoryBackend>()));
@@ -105,14 +106,14 @@ auto main() -> int {
     // 2 Options
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - three backends"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"MemoryBackend: Storage::create(std::make_unique<MemoryBackend>()) - volatile map, snapshot rollback "
                  "transaction (used by tests / ephemeral data)"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"FilesystemBackend: Storage::create(FilesystemOptions{root, auto_create_dir=true, "
                  "cross_process_lock=false, encryption}) - always available, zero deps"});
 #ifdef AURORA_ENABLE_STORAGE_SQLITE
-    props.push_back(
+    props.emplace_back(
         au::Text{"SqliteBackend: enabled in this build (AURORA_ENABLE_STORAGE_SQLITE) via "
                  "Storage::create(SqliteOptions{...}); true BEGIN/COMMIT/ROLLBACK transaction"});
 #else
@@ -121,17 +122,17 @@ auto main() -> int {
                  "Storage::create(SqliteOptions) is under #ifdef"});
 #endif
     props.push_back(demo_prop_label("value models"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"JSON: put(id, json::Value) / get(id)->Result<json::Value>; StorageValue = variant<json::Value, "
                  "StorageBytes>"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"raw binary: put(id, StorageBytes=vector<std::byte>) / get_bytes(id)->Result<StorageBytes> / "
                  "get_value(id)->Result<StorageValue>"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"typed records: put<T>/get<T> via storage/serializable.h ADL storage_type_name / storage_version / "
                  "storage_to_json / storage_from_json (or binary specialization); stored in "
                  "StorageRecord{id,type,version,encoding,mtime,payload,blob_ref}"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"put_record / get_record expose the envelope directly; flush() forces backend sync where supported; "
                  "list/contains/remove/clear manage ids"});
     {
@@ -141,23 +142,23 @@ auto main() -> int {
         const auto got = raw->get_bytes("blob");
         const auto val = raw->get_value("blob");
         const auto js = raw->put("obj", au::json::Value(123));
-        props.push_back(
+        props.emplace_back(
             au::Text{"live: put('blob', StorageBytes{DE AD BE EF}) -> get_bytes size=" +
                      std::to_string(got.ok() ? got.value().size() : 0) + " get_value holds bytes=" +
                      ((val.ok() && std::holds_alternative<aus::StorageBytes>(val.value())) ? "true" : "false") +
                      " put json ok=" + (js.ok() ? "true" : "false")});
     }
     props.push_back(demo_prop_label("transaction / on_change / async / encryption"));
-    props.push_back(
+    props.emplace_back(
         au::Text{"transaction(func(Storage&)->Result<void>): non-ok result rolls back on MemoryBackend (snapshot) and "
                  "SqliteBackend (BEGIN/ROLLBACK); FilesystemBackend documents no atomic rollback"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"on_change(StorageChangeCallback)->Subscription RAII; StorageChange{op=Put|Remove|Clear|Batch, id}; "
                  "transaction success emits one Batch (per-op events suppressed), failure emits none"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"async_put/async_get/async_get_value/async_remove/async_list return aurora::Task<...>; register "
                  "continuation with Task::then(callback) delivered through MainQueue"});
-    props.push_back(
+    props.emplace_back(
         au::Text{"Storage::create(backend, StorageEncryptionOptions, key_file): static encryption decorator; "
                  "enabled=false default plaintext, Keystore/HostProvided/custom_sealer (storage/storage_crypto.h)"});
     au::Node props_body = demo_group(std::move(props), 4.0F);
@@ -174,7 +175,7 @@ auto main() -> int {
         bank_out->set(au::LocalizedString{"accounts: A=" + read_json(*bank, "account_a", "?") +
                                           " B=" + read_json(*bank, "account_b", "?")});
     };
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("commit transfer 30 A->B",
                [bank, bank_refresh]() {
                    const auto r = bank->transaction([](const aus::Storage &inner) -> au::Result<void> {
@@ -208,15 +209,15 @@ auto main() -> int {
                    bank_refresh();
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*bank_out)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*bank_out)});
+    comb.emplace_back(
         au::Text{"MemoryBackend snapshot rollback: failed transaction's put(account_a,999) is undone so both keys stay "
                  "unchanged; successful transaction emits one Batch event."});
 
     // 3.2 memory vs fs
     comb.push_back(demo_prop_label("3 Combinations 2 - memory vs filesystem backend after rebuilding instance"));
     auto cmp_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"compare: press buttons"});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("memory: write 'm' then rebuild instance",
                [cmp_out]() {
                    auto s1 = aus::Storage::create(std::make_unique<aus::MemoryBackend>());
@@ -262,9 +263,9 @@ auto main() -> int {
                    cmp_out->set(au::LocalizedString{std::string{"cleanup: "} + (ec ? "io-error" : "removed temp dir")});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*cmp_out)});
-    comb.push_back(au::Text{"FilesystemBackend points to an exclusive temp directory: " + demo_dir().string() +
-                            " (never production storage)."});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*cmp_out)});
+    comb.emplace_back(au::Text{"FilesystemBackend points to an exclusive temp directory: " + demo_dir().string() +
+                               " (never production storage)."});
 
     // 3.3 on_change subscription toggle
     comb.push_back(demo_prop_label("3 Combinations 3 - on_change log + Subscription RAII unsubscribe"));
@@ -280,7 +281,7 @@ auto main() -> int {
             }
             log_text->set(au::LocalizedString{all.empty() ? "change log: (empty)" : "change log: " + all});
         }));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("write key1=1", [log_storage]() { (void)log_storage->put("key1", au::json::Value(1)); }),
         mk_btn("remove key1", [log_storage]() { (void)log_storage->remove("key1"); }),
         mk_btn("transaction batch write key2/key3",
@@ -293,7 +294,7 @@ auto main() -> int {
                        return inner.put("key3", au::json::Value(3));
                    });
                }),
-        mk_btn("drop Subscription (unsubscribe)", [sub]() { sub->reset(); }),
+        mk_btn("drop Subscription (unsubscribe)", [sub]() { (*sub).reset(); }),
         mk_btn("re-subscribe new Subscription",
                [log_storage, sub, log_text, log_lines]() {
                    if (sub && (*sub).active()) {
@@ -312,8 +313,8 @@ auto main() -> int {
                    log_text->set(au::LocalizedString{"change log: re-subscribed, next write will append"});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*log_text)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*log_text)});
+    comb.emplace_back(
         au::Text{"Subscription is move-only RAII: reset() destroys it and later operations no longer invoke the old "
                  "callback; success transaction emits one Batch."});
 
@@ -324,7 +325,7 @@ auto main() -> int {
         aus::SqliteOptions so{};
         so.path = (demo_dir() / "demo.db").string();
         auto sq = aus::Storage::create(so);
-        comb.push_back(au::Text{
+        comb.emplace_back(au::Text{
             sq.ok()
                 ? "AURORA_ENABLE_STORAGE_SQLITE=ON : Storage::create(SqliteOptions) opened temp sqlite db successfully"
                 : std::string{"AURORA_ENABLE_STORAGE_SQLITE=ON but open failed: "} + std::string{sq.error().code()}});

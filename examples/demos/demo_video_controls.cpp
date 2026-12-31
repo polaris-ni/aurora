@@ -18,27 +18,27 @@
 namespace {
 
 auto make_frames(int n) -> std::vector<au::Image> {
-    constexpr int W = 160;
-    constexpr int H = 90;
+    constexpr int w = 160;
+    constexpr int h = 90;
     std::vector<au::Image> frames;
     frames.reserve(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) {
-        std::vector<std::uint8_t> px(static_cast<std::size_t>(W) * H * 4U, 255U);
-        for (int y = 0; y < H; ++y) {
-            for (int x = 0; x < W; ++x) {
-                const std::size_t p = (static_cast<std::size_t>(y) * W + x) * 4U;
-                px.at(p) = static_cast<std::uint8_t>(x < W / 2 ? 30 : 210);
-                px.at(p + 1U) = static_cast<std::uint8_t>(y < H / 2 ? 60 : 180);
-                px.at(p + 2U) = static_cast<std::uint8_t>(x < W / 2 ? 200 : 90);
+        std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4U, 255U);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const std::size_t p = ((static_cast<std::size_t>(y) * w) + x) * 4U;
+                px.at(p) = static_cast<std::uint8_t>(x < w / 2 ? 30 : 210);
+                px.at(p + 1U) = static_cast<std::uint8_t>(y < h / 2 ? 60 : 180);
+                px.at(p + 2U) = static_cast<std::uint8_t>(x < w / 2 ? 200 : 90);
                 px.at(p + 3U) = 255U;
-                if (x >= i * 5 && x < i * 5 + 12) {
+                if (x >= i * 5 && x < (i * 5) + 12) {
                     px.at(p) = 255;
                     px.at(p + 1U) = 255;
                     px.at(p + 2U) = 255;
                 }
             }
         }
-        frames.emplace_back(W, H, std::move(px));
+        frames.emplace_back(w, h, std::move(px));
     }
     return frames;
 }
@@ -75,7 +75,9 @@ auto format_ms(long long ms) -> std::string {
 // every tick from the bound VideoController.
 class MinimalControls : public au::VideoControls {
   public:
-    explicit MinimalControls(au::VideoController *controller) : au::VideoControls(controller) { build_children(); }
+    explicit MinimalControls(au::VideoController *controller) : au::VideoControls(controller) {
+        MinimalControls::build_children();
+    }
 
   protected:
     auto build_children() -> void override {
@@ -92,8 +94,8 @@ class MinimalControls : public au::VideoControls {
         adopt_children({au::Node{std::make_unique<au::Row>(std::move(row))}});
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
         auto &row_widget = static_cast<au::Row &>(children_[0].widget());
-        play_btn_ = &static_cast<au::Button &>(row_widget.child(0).widget());
-        time_text_ = &static_cast<au::Text &>(row_widget.child(1).widget());
+        play_btn_ = &dynamic_cast<au::Button &>(row_widget.child(0).widget());
+        time_text_ = &dynamic_cast<au::Text &>(row_widget.child(1).widget());
         mute_btn_ = nullptr;
     }
 

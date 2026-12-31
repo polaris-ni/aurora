@@ -78,10 +78,10 @@ class ColorSwatch : public Widget {
   public:
     explicit ColorSwatch(Color c, std::string text = {}) : color_(c), text_(std::move(text)) {}
     [[nodiscard]] auto type_name() const -> const char * override { return "ColorSwatch"; }
-    auto on_layout(const Constraints &c, const BuildContext &) -> Size override {
+    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
         return c.constrain(Size{.width = 120.0F, .height = 40.0F});
     }
-    auto on_paint(Painter &p, const Rect &b, const BuildContext &) -> void override {
+    auto on_paint(Painter &p, const Rect &b, const BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 8.0F, color_);
         if (!text_.empty()) {
             p.draw_text(Rect{.origin = Point{.x = b.origin.x + 8.0F, .y = b.origin.y + 12.0F},
@@ -136,10 +136,10 @@ class ToggleCard : public Widget {
         return Widget::perform_accessibility_action(req);
     }
     [[nodiscard]] auto checked() const -> bool { return checked_; }
-    auto on_layout(const Constraints &c, const BuildContext &) -> Size override {
+    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
         return c.constrain(Size{.width = 190.0F, .height = 56.0F});
     }
-    auto on_paint(Painter &p, const Rect &b, const BuildContext &) -> void override {
+    auto on_paint(Painter &p, const Rect &b, const BuildContext & /*ctx*/) -> void override {
         p.fill_rounded_rect(b, 10.0F, checked_ ? pal::AURORA_PRIMARY_SOFT : pal::AURORA_SURFACE);
         p.draw_rounded_border(b, 10.0F, 1.5F, checked_ ? pal::AURORA_PRIMARY : pal::AURORA_BORDER);
         p.draw_text(Rect{.origin = Point{.x = b.origin.x + 12.0F, .y = b.origin.y + 10.0F},
@@ -177,7 +177,7 @@ class LocalProvider : public a11y::Provider {
         event_count_++;
         last_kind_ = std::string{to_string(e.kind)};
     }
-    auto on_announcement(const std::string &text, const Widget *) -> void override {
+    auto on_announcement(const std::string &text, const Widget * /*target*/) -> void override {
         announcement_ = text;
         announcement_count_++;
     }
@@ -201,6 +201,7 @@ class LocalProvider : public a11y::Provider {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto main() -> int {
     // Shared sample controls (real interactive widgets).
     auto btn = std::make_shared<Button>(ButtonProps().set_label("Save changes"));
@@ -288,29 +289,29 @@ auto main() -> int {
     LocalProvider provider;
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("2 Options - accessibility semantics & provider registry"));
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{
         "set_accessibility_label(string) sets explicit name (highest priority except set_labelled_by reference). "
         "Button derives name from its label text when not explicit; Checkbox default has no text label; Icon uses "
         "semantic_label when set, otherwise empty Image (decorative, pruned from semantics)."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"set_accessibility_modal(bool) / is_accessibility_modal(): semantic modal flag (e.g. Dialog); read by "
                  "accessibility_state/is_accessibility_modal and platform bridges."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"set_labelled_by(stable_key): reference label association (aria-labelledby). Set "
                  "stable_key('lbl_email') on a Text label and set_labelled_by('lbl_email') on the input; the projected "
                  "semantics tree resolves the input's name from the referenced control's name."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"a11y::Provider (platform accessibility backend interface: "
                  "activate/deactivate/sync_if_dirty/mark_dirty/is_active/set_root/set_rtl/on_event/on_announcement/"
                  "on_widget_destroying/name) is NOT au::Provider<T> (UI environment dependency injection). Bridged on "
                  "Windows UIA, macOS NSAccessibility, WASM WasmAriaBridge (window/wasm_aria.h)."});
-    props.push_back(
+    props.emplace_back(
         au::Text{"aurora::a11y::detail::ProviderRegistry::instance() / free functions register_provider(Provider&), "
                  "unregister_provider(Provider&), registered_provider_count(), "
                  "broadcast_to_providers(AccessibilityEvent), set_accessibility_broadcast_hook / "
                  "set_accessibility_widget_destroy_hook. Registry holds raw pointers (non-owning), broadcasts only to "
                  "active providers, first register installs global hooks, last unregister uninstalls them."});
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         mk_btn("set explicit label on Button",
                [btn, inspector]() {
                    btn->set_accessibility_label("Commit all pending edits");
@@ -337,7 +338,7 @@ auto main() -> int {
                                                        "label; projection resolves name in full tree)")});
                }),
     });
-    props.push_back(au::Row{
+    props.emplace_back(au::Row{
         mk_btn("register_provider + activate",
                [&provider, options_out]() {
                    a11y::register_provider(provider);
@@ -365,8 +366,8 @@ auto main() -> int {
                        " active=" + (provider.is_active() ? "true" : "false")});
                }),
     });
-    props.push_back(au::Text{au::TextProps().set_content(*options_out)});
-    props.push_back(au::Text{
+    props.emplace_back(au::Text{au::TextProps().set_content(*options_out)});
+    props.emplace_back(au::Text{
         "Playground for provider registration (a11y::Provider subclass in this demo, safe recording-only backend)."});
     auto props_body = demo_group(std::move(props), 5.0F);
 
@@ -375,7 +376,7 @@ auto main() -> int {
     std::vector<au::Node> comb;
     comb.push_back(
         demo_prop_label("3 Combinations - public accessibility actions, custom widget semantic completion, announce"));
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("Invoke Button via perform_accessibility_action",
                [btn, btn_clicks, action_out, inspector]() {
                    const bool ok = btn->perform_accessibility_action(
@@ -416,7 +417,7 @@ auto main() -> int {
                    inspector->set(LocalizedString{describe_widget(*text_input, "TextInput after replace text")});
                }),
     });
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{
         mk_btn("inspect naive ToggleCard (no semantic overrides)",
                [naive_card, inspector]() {
                    inspector->set(
@@ -437,8 +438,8 @@ auto main() -> int {
                        LocalizedString{describe_widget(*full_card, "custom ToggleCard after Toggle action")});
                }),
     });
-    comb.push_back(au::Row{Node{naive_card}, Node{full_card}});
-    comb.push_back(au::Row{
+    comb.emplace_back(au::Row{Node{naive_card}, Node{full_card}});
+    comb.emplace_back(au::Row{
         mk_btn("announce('Saved') from Button",
                [btn, action_out]() {
                    btn->announce("Saved");
@@ -451,10 +452,10 @@ auto main() -> int {
                        LocalizedString{"notify_accessibility_announcement('Upload complete', nullptr) sent"});
                }),
     });
-    comb.push_back(au::Text{au::TextProps().set_content(*action_out)});
-    comb.push_back(au::Text{"Simulated screen-reader output (custom widget comparison):"});
-    comb.push_back(au::Text{au::TextProps().set_content(*inspector)});
-    comb.push_back(
+    comb.emplace_back(au::Text{au::TextProps().set_content(*action_out)});
+    comb.emplace_back(au::Text{"Simulated screen-reader output (custom widget comparison):"});
+    comb.emplace_back(au::Text{au::TextProps().set_content(*inspector)});
+    comb.emplace_back(
         au::Text{"Platform bridges translate announce() into Windows UIA live region (UIA_LiveRegionChanged / Notify), "
                  "macOS NSAccessibility announcement (NSAccessibilityPostNotificationWithUserInfo), and WASM "
                  "WasmAriaBridge aria-live region. Custom widgets must override accessibility_* hooks and "

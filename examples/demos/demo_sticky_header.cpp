@@ -4,6 +4,7 @@
 //                  pinned offset is driven by parent Scroll viewport, so fixed-height bordered Scroll hosts are shown.
 //   3 Linkages   - multi-group continuous stick/顶出, StickyHeader vs plain first Text scroll comparison,
 //                  dynamic header title/height refresh with content.
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -28,9 +29,9 @@ auto row_node(const std::string &text) -> au::Node {
 
 auto group_list(int groups, int rows_per, float extra_h, float h) -> au::Scroll {
     std::vector<au::Node> kids;
-    const au::Color tints[] = {pal::AURORA_PRIMARY_SOFT, pal::AURORA_OK, pal::AURORA_WARN};
+    const std::array<au::Color, 3> tints = {pal::AURORA_PRIMARY_SOFT, pal::AURORA_OK, pal::AURORA_WARN};
     for (int g = 0; g < groups; ++g) {
-        kids.push_back(header_node("Group " + std::to_string(g), extra_h, tints[g % 3]));
+        kids.push_back(header_node("Group " + std::to_string(g), extra_h, tints.at(static_cast<std::size_t>(g % 3))));
         for (int i = 0; i < rows_per; ++i) {
             kids.push_back(row_node("entry " + std::to_string(g) + "." + std::to_string(i)));
         }
@@ -81,10 +82,10 @@ auto main() -> int {
                         "offset is governed by parent Scroll"));
     auto s1 = group_list(1, 8, 0.0F, 120.0F);
     auto s2 = group_list(1, 8, 16.0F, 120.0F);
-    props.push_back(au::Row{demo_prop_specimen("single group header 28dp + 8 rows in fixed 300x120 Scroll",
-                                               au::Node{std::make_shared<au::Scroll>(std::move(s1))}),
-                            demo_prop_specimen("same with taller 44dp header (extra padding height)",
-                                               au::Node{std::make_shared<au::Scroll>(std::move(s2))})});
+    props.emplace_back(au::Row{demo_prop_specimen("single group header 28dp + 8 rows in fixed 300x120 Scroll",
+                                                  au::Node{std::make_shared<au::Scroll>(std::move(s1))}),
+                               demo_prop_specimen("same with taller 44dp header (extra padding height)",
+                                                  au::Node{std::make_shared<au::Scroll>(std::move(s2))})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages.

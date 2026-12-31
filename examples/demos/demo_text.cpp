@@ -148,15 +148,15 @@ auto main() -> int {
                                                               {"Bold", au::FontWeight::Bold},
                                                               {"ExtraBold", au::FontWeight::ExtraBold},
                                                               {"Black", au::FontWeight::Black}}) {
-        weights.push_back(au::Text{ptext(std::string{"FontWeight="} + name).set_font_weight(w)});
+        weights.emplace_back(au::Text{ptext(std::string{"FontWeight="} + name).set_font_weight(w)});
     }
     props.push_back(demo_group(std::move(weights), 1.0F));
-    props.push_back(au::Row{au::Text{ptext("font_style=Normal")},
-                            au::Text{ptext("font_style=Italic").set_font_style(au::FontStyle::Italic)}});
-    props.push_back(au::Row{au::Text{ptext("decoration=None")},
-                            au::Text{ptext("Underline").set_decoration(au::TextDecoration::Underline)},
-                            au::Text{ptext("Overline").set_decoration(au::TextDecoration::Overline)},
-                            au::Text{ptext("LineThrough").set_decoration(au::TextDecoration::LineThrough)}});
+    props.emplace_back(au::Row{au::Text{ptext("font_style=Normal")},
+                               au::Text{ptext("font_style=Italic").set_font_style(au::FontStyle::Italic)}});
+    props.emplace_back(au::Row{au::Text{ptext("decoration=None")},
+                               au::Text{ptext("Underline").set_decoration(au::TextDecoration::Underline)},
+                               au::Text{ptext("Overline").set_decoration(au::TextDecoration::Overline)},
+                               au::Text{ptext("LineThrough").set_decoration(au::TextDecoration::LineThrough)}});
     props.push_back(
         demo_prop_pair("decoration_color: inherited (default) vs explicit red, both with decoration=Underline",
                        au::Text{ptext("inherited decoration color")

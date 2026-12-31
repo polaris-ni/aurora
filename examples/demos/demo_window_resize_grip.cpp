@@ -16,8 +16,9 @@ auto chrome_body(const std::string &title, const std::string &subtitle, float wi
         au::Text{au::TextProps().set_content(au::LocalizedString{title}).set_font_weight(au::FontWeight::Bold)},
         au::Text{au::TextProps().set_content(au::LocalizedString{"_  []  X"}).set_color(au::Color{100, 116, 139})}};
     title_bar.set_gap(24.0F);
-    title_bar.set_modifier(
-        au::Modifier{}.padding(au::EdgeInsets{10.0F, 6.0F, 10.0F, 6.0F}).background(au::Color{224, 231, 255}));
+    title_bar.set_modifier(au::Modifier{}
+                               .padding(au::EdgeInsets{.left = 10.0F, .top = 6.0F, .right = 10.0F, .bottom = 6.0F})
+                               .background(au::Color{224, 231, 255}));
     au::Column body{au::Node{std::move(title_bar)},
                     au::Text{au::TextProps().set_content(au::LocalizedString{subtitle}).set_font_size(12.0F)}};
     body.set_gap(8.0F);

@@ -56,7 +56,7 @@ auto main() -> int {
 
     std::vector<au::Node> props;
     props.push_back(demo_prop_label("orientation: Horizontal (full width) / Vertical (with fixed parent height 48dp)"));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("Horizontal", hdiv(au::DividerProps())),
                 demo_prop_specimen("Vertical", vdiv(au::DividerProps().set_orientation(au::Orientation::Vertical)))});
     props.push_back(

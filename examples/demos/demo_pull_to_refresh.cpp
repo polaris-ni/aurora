@@ -92,21 +92,21 @@ auto main() -> int {
     props.push_back(
         demo_prop_label("threshold (dp): 24 (triggers with short pull, easy) vs 120 (requires long pull past half "
                         "max_pull); both draggable in running app"));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("threshold=24 max_pull=120", au::Node{make_pull(24.0F, 120.0F, false)}),
                 demo_prop_specimen("threshold=120 max_pull=240", au::Node{make_pull(120.0F, 240.0F, false)})});
     props.push_back(
         demo_prop_label("max_pull (dp): rubber-band upper bound 60 (firm, small travel) vs 220 (deep stretch); set via "
                         "PullToRefreshProps or set_max_pull chain"));
-    props.push_back(
+    props.emplace_back(
         au::Row{demo_prop_specimen("max_pull=60 threshold=30", au::Node{make_pull(30.0F, 60.0F, false)}),
                 demo_prop_specimen("max_pull=220 threshold=110", au::Node{make_pull(110.0F, 220.0F, false)})});
     props.push_back(demo_prop_label(
         "indicator_color / band_color / refreshing_text_color: theme fallback vs explicit accent/soft/amber; apply via "
         "set_indicator_color / set_band_color / set_refreshing_text_color"));
-    props.push_back(au::Row{demo_prop_specimen("theme fallback colors", au::Node{make_pull(40.0F, 120.0F, false)}),
-                            demo_prop_specimen("explicit indicator=accent band=primary_soft text=warn",
-                                               au::Node{make_pull(40.0F, 120.0F, true)})});
+    props.emplace_back(au::Row{demo_prop_specimen("theme fallback colors", au::Node{make_pull(40.0F, 120.0F, false)}),
+                               demo_prop_specimen("explicit indicator=accent band=primary_soft text=warn",
+                                                  au::Node{make_pull(40.0F, 120.0F, true)})});
     au::Node props_body = demo_group(std::move(props), 6.0F);
 
     // 3 Linkages: custom props + shared status + async finish.

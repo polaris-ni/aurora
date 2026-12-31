@@ -10,6 +10,7 @@
 namespace {
 
 auto menu_item(const std::string &label, const std::string &shortcut = {}) -> au::MenuItem {
+    // NOLINTNEXTLINE(bugprone-exception-escape)
     au::MenuItem it{label, [label]() -> void { AURORA_LOG_INFO("demo", "[menu] ", label); }};
     it.shortcut_text = shortcut;
     return it;
@@ -56,9 +57,9 @@ auto main() -> int {
         t500.set_modifier(au::Modifier{}.tooltip("Default tooltip (500 ms)", 500.0F));
         au::Text t1200{"Hover: tooltip delay 1200 ms"};
         t1200.set_modifier(au::Modifier{}.tooltip("Slow tooltip (1200 ms)", 1200.0F));
-        props.push_back(std::move(t150));
-        props.push_back(std::move(t500));
-        props.push_back(std::move(t1200));
+        props.emplace_back(std::move(t150));
+        props.emplace_back(std::move(t500));
+        props.emplace_back(std::move(t1200));
     }
     props.push_back(demo_prop_label("context_menu(vector<MenuItem>) forms"));
     {
@@ -67,7 +68,7 @@ auto main() -> int {
             menu_item("Copy"),
             menu_item("Paste"),
         }));
-        props.push_back(std::move(basic));
+        props.emplace_back(std::move(basic));
     }
     {
         au::Text sep_more{"Right-click: separators + shortcut_text + disabled/checkable metadata"};
@@ -88,7 +89,7 @@ auto main() -> int {
             au::MenuItem::separator_item(),
             menu_item("Select All", "Ctrl+A"),
         }));
-        props.push_back(std::move(sep_more));
+        props.emplace_back(std::move(sep_more));
     }
     {
         au::Text nested{"Right-click: 3-level nested submenu (File > Export > Format)"};
@@ -108,9 +109,9 @@ auto main() -> int {
         au::MenuItem root_item = menu_item("More");
         root_item.children = {file, edit};
         nested.set_modifier(au::Modifier{}.context_menu({file, edit, au::MenuItem::separator_item(), root_item}));
-        props.push_back(std::move(nested));
+        props.emplace_back(std::move(nested));
     }
-    props.push_back(
+    props.emplace_back(
         au::Text{"MenuItem static factory separator_item() sets separator=true; is_submenu() true when children "
                  "non-empty; context_menu accepts nested children recursively."});
     props.push_back(demo_prop_label("blur(float radius) supplemental samples (content blur vs backdrop)"));
@@ -121,9 +122,9 @@ auto main() -> int {
         b1.set_modifier(au::Modifier{}.background(au::Color{255, 235, 190, 255}).blur(1.0F));
         au::Text b4{"blur(4.0) strongly blurred"};
         b4.set_modifier(au::Modifier{}.background(au::Color{255, 235, 190, 255}).blur(4.0F));
-        props.push_back(std::move(b0));
-        props.push_back(std::move(b1));
-        props.push_back(std::move(b4));
+        props.emplace_back(std::move(b0));
+        props.emplace_back(std::move(b1));
+        props.emplace_back(std::move(b4));
     }
 
     // 3 Combinations
@@ -141,14 +142,14 @@ auto main() -> int {
             au::Modifier{}
                 .tooltip("Tooltip delay 300 ms, shown after hovering", 300.0F)
                 .context_menu({open_with, pin, au::MenuItem::separator_item(), menu_item("Properties", "Alt+Enter")}));
-        comb.push_back(std::move(both));
+        comb.emplace_back(std::move(both));
     }
     {
         au::Text combo{"Tooltip explaining the menu + disabled root action"};
         au::MenuItem archive = menu_item("Archive");
         archive.enabled = false;
-        comb.push_back(au::Node{std::make_shared<au::Text>(au::LocalizedString{
-            "Handlers log via AURORA_LOG_INFO under tag demo; nested children render submenu arrows."})});
+        comb.emplace_back(std::make_shared<au::Text>(au::LocalizedString{
+            "Handlers log via AURORA_LOG_INFO under tag demo; nested children render submenu arrows."}));
         au::MenuItem open_with2 = menu_item("Open With");
         open_with2.children = {menu_item("Text Editor", "Ctrl+E"), menu_item("Image Viewer")};
         auto target = std::make_shared<au::Text>(au::LocalizedString{"Right-click: menu with disabled item + submenu"});
@@ -156,7 +157,7 @@ auto main() -> int {
             au::Modifier{}
                 .tooltip("Context menu includes a disabled Archive item", 500.0F)
                 .context_menu({archive, menu_item("Restore"), au::MenuItem::separator_item(), open_with2}));
-        comb.push_back(au::Node{target});
+        comb.emplace_back(target);
         (void)combo;
     }
 

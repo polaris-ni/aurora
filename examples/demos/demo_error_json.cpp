@@ -91,7 +91,7 @@ auto main() -> int {
     // 3 Combinations
     auto esc_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"escape test: choose preset"});
     auto make_escape_btn = [esc_out](const std::string &label,
-                                     std::shared_ptr<std::string> payload) -> std::shared_ptr<au::Button> {
+                                     const std::shared_ptr<std::string> &payload) -> std::shared_ptr<au::Button> {
         auto b = std::make_shared<au::Button>(au::ButtonProps().set_label(label));
         b->on_click = [esc_out, payload]() -> void {
             au::Error e = au::make_error_raw(au::ErrorCode::GeneralInvalidArgument, *payload,
@@ -102,8 +102,8 @@ auto main() -> int {
         return b;
     };
     auto b_esc_plain = make_escape_btn("preset: plain ASCII", std::make_shared<std::string>("plain message"));
-    auto b_esc_quotes = make_escape_btn("preset: quotes + backslash",
-                                        std::make_shared<std::string>("say \"hello\" and \\\\ backslash"));
+    auto b_esc_quotes =
+        make_escape_btn("preset: quotes + backslash", std::make_shared<std::string>(R"(say "hello" and \\ backslash)"));
     auto b_esc_ctrl = make_escape_btn("preset: newline + tab", std::make_shared<std::string>("line1\nline2\tindented"));
     auto b_esc_unicode = make_escape_btn("preset: non-ASCII UTF-8",
                                          std::make_shared<std::string>("caf\xC3\xA9 \xE6\x95\xB0\xE6\x8D\xAE"));
@@ -111,6 +111,7 @@ auto main() -> int {
     auto slug_out = std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"slug lookup: choose button"});
     auto make_slug_btn = [slug_out](const std::string &slug) -> std::shared_ptr<au::Button> {
         auto b = std::make_shared<au::Button>(au::ButtonProps().set_label("lookup " + slug));
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         b->on_click = [slug_out, slug]() -> void {
             const au::ErrorMeta *meta = au::find_error_by_slug(slug);
             if (meta == nullptr) {
