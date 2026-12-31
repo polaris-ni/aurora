@@ -470,6 +470,36 @@ class Dropdown : public Widget {
         return panel_box(size().width, ancestor_offset.y);
     }
 
+    /// @brief 标脏盒：本控件绘制盒 ∪ 展开面板（含阴影外扩）∪ 上一帧已画面板。
+    /// @return 绝对窗口逻辑 dp 盒，供 Window 脏区裁剪与 Scroll 脏带覆盖面板覆盖绘制区域。
+    /// @note 面板画在布局盒之外，基类只按自身盒（及焦点环）标脏会裁掉展开面板：
+    ///       首帧点开后只重画主框箭头，面板要等下一次无关标脏落到同一区域才出现。
+    ///       上一帧面板必须并入以擦除收起后的残留像素。
+    [[nodiscard]] auto dirty_bounds() const -> Rect override {
+        Rect out = Widget::dirty_bounds();
+        const auto union_with = [](const Rect &a, const Rect &b) -> Rect {
+            const float x0 = std::min(a.origin.x, b.origin.x);
+            const float y0 = std::min(a.origin.y, b.origin.y);
+            const float x1 = std::max(a.right(), b.right());
+            const float y1 = std::max(a.bottom(), b.bottom());
+            return Rect{.origin = Point{.x = x0, .y = y0}, .size = Size{.width = x1 - x0, .height = y1 - y0}};
+        };
+        if (painted_panel_valid_) {
+            out = union_with(out, painted_panel_);
+        }
+        if (is_open_ && (paint_bounds_.size.width > 0.0F)) {
+            if (const std::optional<PanelGeometry> geo =
+                    panel_geometry(paint_bounds_.size.width, paint_bounds_.origin.y);
+                geo.has_value()) {
+                Rect drop = geo->window;
+                drop.origin.x += paint_bounds_.origin.x;
+                drop.origin.y += paint_bounds_.origin.y;
+                out = union_with(out, drop);
+            }
+        }
+        return out;
+    }
+
     /// @brief 悬停反馈：主框边框高亮为强调色。
     /// @param entered true 悬停进入，false 悬停离开。
     auto on_hover_change(bool entered) -> void override {
@@ -688,7 +718,14 @@ class Dropdown : public Widget {
         // 三者在绘制与判定两侧逐字一致，否则出现「看得见的行点不到」或反之。
         if (const std::optional<PanelGeometry> geo = panel_geometry(box_rect.size.width, bounds.origin.y);
             geo.has_value()) {
-            const Rect drop = geo->window;
+            // panel_geometry 返回的是相对本控件主框的本地矩形；绘制器使用全局坐标，需叠加主框原点。
+            Rect drop = geo->window;
+            drop.origin.x += bounds.origin.x;
+            drop.origin.y += bounds.origin.y;
+            // 记录本帧实际画面的面板盒（含阴影外扩），供 dirty_bounds() 并集标脏与收起擦除。
+            painted_panel_ = Rect{.origin = Point{.x = drop.origin.x - 8.0F, .y = drop.origin.y - 8.0F},
+                                  .size = Size{.width = drop.size.width + 16.0F, .height = drop.size.height + 16.0F}};
+            painted_panel_valid_ = true;
             p.draw_shadow(drop, 0.0F, 2.0F, 8.0F, inherit_theme(ctx).roles.shadow.with_alpha(48));
             p.fill_rect(drop, box);
             p.draw_rect(drop, border);
@@ -705,6 +742,8 @@ class Dropdown : public Widget {
                 paint_item(p, data_index, item, is_sel, f, accent, text);
             }
             p.pop_clip();
+        } else {
+            painted_panel_valid_ = false;
         }
     }
 
@@ -938,6 +977,8 @@ class Dropdown : public Widget {
     std::optional<float> font_size_;  ///< 字号 pt；空 = 跟随主题字阶正文档 `type_scale.body_medium`
     float corner_radius_ = 4.0F;  ///< 主框圆角半径 dp；0 = 直角
     bool enabled_ = true;  ///< 禁用态灰化并忽略点击
+    Rect painted_panel_{};  ///< 上一帧实际绘制的面板外接盒（绝对坐标，含阴影外扩），见 dirty_bounds()
+    bool painted_panel_valid_ = false;  ///< painted_panel_ 是否有效（仅展开帧写入，收起帧清）
     // NOLINTEND(*-non-private-member-variables-in-classes)
 };
 

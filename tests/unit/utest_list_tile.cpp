@@ -53,6 +53,25 @@ AURORA_TEST_CASE(chain_setters_and_serialization) {
     AURORA_TEST_CHECK(rebuilt.is_selected());
 }
 
+AURORA_TEST_CASE(click_wants_and_activate_toggles_selected) {
+    au::ListTile tile{"Row"};
+    AURORA_TEST_CHECK(tile.wants_click());
+    int callbacks = 0;
+    bool last = false;
+    tile.set_on_selected_change([&callbacks, &last](bool selected) {
+        ++callbacks;
+        last = selected;
+    });
+    tile.activate();
+    AURORA_TEST_CHECK(tile.is_selected());
+    AURORA_TEST_CHECK(callbacks == 1);
+    AURORA_TEST_CHECK(last);
+    tile.activate();
+    AURORA_TEST_CHECK(!tile.is_selected());
+    AURORA_TEST_CHECK(callbacks == 2);
+    AURORA_TEST_CHECK(!last);
+}
+
 AURORA_TEST_CASE(nav_item_shares_list_tile_semantics) {
     au::NavItem item{"Nav"};
     AURORA_TEST_CHECK(std::string{item.type_name()} == "NavItem");

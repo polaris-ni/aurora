@@ -877,4 +877,32 @@ AURORA_TEST_CASE(localized_options_follow_runtime_locale_switch) {
     AURORA_TEST_CHECK_EQ(restored.selected_text(), std::string("High"));
 }
 
+AURORA_TEST_CASE(dirty_bounds_tracks_open_panel_for_dirty_clip) {
+    // 面板覆盖绘制在布局盒之外：标脏盒必须并入当前面板与上一帧已画面板，
+    // 否则首帧点开只重画主框箭头（面板被脏区裁剪吞掉），收起后旧面板区域成残影。
+    ChangeLog log;
+    const std::shared_ptr<Dropdown> dd = make_dropdown(log);
+    auto root = std::make_shared<Column>(std::vector<Node>{Node{dd}}, ColumnProps().set_gap(0.0F));
+    LayoutEngine::layout(*root, host_constraints());
+    const Rect db = child_box(*root, *dd);
+    AURORA_TEST_REQUIRE(db.size.width > 0.0F);
+    const Point local = item_center(*dd, 1);
+    const Point probe{.x = db.origin.x + local.x, .y = db.origin.y + local.y};
+    const BuildContext ctx{};
+    paint_once(*root, host_box(), ctx);  // 首帧绘制建立 paint_bounds_（真实点开前必已绘制）
+
+    dd->set_open(true);
+    const Rect opened = dd->dirty_bounds();
+    AURORA_TEST_CHECK(opened.contains(probe));
+
+    paint_once(*root, host_box(), ctx);
+    dd->set_open(false);
+    const Rect closed_dirty = dd->dirty_bounds();
+    AURORA_TEST_CHECK(closed_dirty.contains(probe));  // 收起首帧须擦除旧面板
+
+    paint_once(*root, host_box(), ctx);
+    const Rect closed_settled = dd->dirty_bounds();
+    AURORA_TEST_CHECK_FALSE(closed_settled.contains(probe));  // 稳定收起态不再扩脏区
+}
+
 }  // namespace aurora::test_cases::utest_dropdown

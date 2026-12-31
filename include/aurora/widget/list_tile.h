@@ -40,11 +40,18 @@ class ListTile : public LeafWidget {
     /// @return 恒为 `AccessibilityRole::ListItem`。
     [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::ListItem; }
 
-    /// @brief 列表项可聚焦、可点击激活、可选中。
+    /// @brief 列表行可聚焦、可点击激活、可选中。
     /// @return `Focus | Click | Select`。
     [[nodiscard]] auto accessibility_actions() const -> AccessibilityAction override {
         return AccessibilityAction::Focus | AccessibilityAction::Click | AccessibilityAction::Select;
     }
+
+    /// @brief 列表行作为点击目标消费指针点击。
+    /// @return 恒为 true。
+    [[nodiscard]] auto wants_click() const -> bool override { return true; }
+
+    /// @brief 激活列表行：切换选中态并触发回调。
+    auto activate() -> void override { set_selected(!selected_); }
 
     /// @brief 无障碍状态：填充选中位。
     /// @return `selected` 与当前选中态一致的状态集。

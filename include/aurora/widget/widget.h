@@ -2009,7 +2009,9 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     /// 都调本入口，天然同源，不得只改一处。
     /// @return 本帧要画环（`focus_ring_shown()`）或上一帧画过环时，为 `paint_bounds()` 四边各外扩
     ///         两帧环带宽并集的盒；其余情况与 `paint_bounds()` 逐位相同。
-    [[nodiscard]] auto dirty_bounds() const -> Rect {
+    /// @note 覆盖绘制落在布局盒外的控件（如 `Dropdown` 的展开面板）须覆写本入口，
+    ///       并入当前覆盖区与上一帧已画覆盖区（收起首帧用于擦除残留）。
+    [[nodiscard]] virtual auto dirty_bounds() const -> Rect {
         const Rect box = paint_bounds_;
         if (!focus_ring_shown() && !painted_focus_ring_) {
             return box;

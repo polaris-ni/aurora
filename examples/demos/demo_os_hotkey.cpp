@@ -71,7 +71,11 @@ auto main() -> int {
         log_status("hotkey triggered");
     });
 
-    au::Node root = au::Column({
+    au::OsHotkeyRegistry hotkeys2;
+    auto opt_out =
+        std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"hotkey options: press a button"});
+
+    au::Node original_root = au::Column({
         GradientTitle{"OS hotkey"},
         gap(8),
         au::Text{au::TextProps().set_content(*status)},
@@ -111,6 +115,92 @@ auto main() -> int {
         au::Text{"Unregister on exit is automatic: the registry releases every OS hotkey in "
                  "its destructor."},
     });
+
+    au::Node extras = au::Column({
+        gap(16),
+        demo_prop_label("2 Options - OsHotkeyRegistry (app/os_hotkey.h) parameters"),
+        au::Text{"KeyCombo{ModifierKey modifiers, KeyCode key}: ModifierKey flags None, Shift, Control, Alt, Meta, "
+                 "NumLock combined with operator|. KeyCode letters (K..), function keys (F1..F12), etc.; Unknown key "
+                 "or missing modifiers rejected with ErrorCode::OsHotkeyRegisterFailed."},
+        au::Text{"OsHotkeyHandle{uint32 id}: default id==0 is invalid; valid ids start at 1, compare via !=/==; "
+                 "remove(Handle) returns true only if that registry released it; clear() removes all; count() reports "
+                 "registered count; drain_pending() runs queued actions per frame and returns count executed."},
+        au::Row{
+            action_button("enabled() precheck + registry count",
+                          [&hotkeys2, opt_out]() {
+                              opt_out->set(
+                                  au::LocalizedString{std::string{"OsHotkeyRegistry::enabled()="} +
+                                                      (au::OsHotkeyRegistry::enabled() ? "true" : "false") +
+                                                      "; second registry count=" + std::to_string(hotkeys2.count())});
+                          }),
+            action_button("add Ctrl+Alt+J in second registry",
+                          [&hotkeys2, opt_out]() {
+                              auto res = hotkeys2.add(
+                                  au::KeyCombo{au::ModifierKey::Control | au::ModifierKey::Alt, au::KeyCode::J},
+                                  []() -> void {});
+                              if (!res) {
+                                  opt_out->set(au::LocalizedString{
+                                      "add failed: code=" + std::string{res.error().code()} +
+                                      " detail=" + res.error().message + " count=" + std::to_string(hotkeys2.count())});
+                                  return;
+                              }
+                              const au::OsHotkeyHandle h = res.value();
+                              opt_out->set(au::LocalizedString{
+                                  std::string{"add Ok handle valid="} + (h != au::OsHotkeyHandle{} ? "true" : "false") +
+                                  " id=" + std::to_string(h.id) + " count=" + std::to_string(hotkeys2.count())});
+                          }),
+            action_button(
+                "duplicate add (expect failure)",
+                [&hotkeys2, opt_out]() {
+                    auto res = hotkeys2.add(
+                        au::KeyCombo{au::ModifierKey::Control | au::ModifierKey::Alt, au::KeyCode::J}, []() -> void {});
+                    opt_out->set(au::LocalizedString{res.ok() ? "duplicate unexpectedly Ok"
+                                                              : "duplicate rejected: " + res.error().message +
+                                                                    " count=" + std::to_string(hotkeys2.count())});
+                }),
+            action_button("clear second registry",
+                          [&hotkeys2, opt_out]() {
+                              hotkeys2.clear();
+                              opt_out->set(
+                                  au::LocalizedString{"hotkeys2.clear() -> count=" + std::to_string(hotkeys2.count())});
+                          }),
+        },
+        au::Row{
+            action_button(
+                "F-key combo: Ctrl+F2",
+                [&hotkeys2, opt_out]() {
+                    auto res = hotkeys2.add(au::KeyCombo{au::ModifierKey::Control, au::KeyCode::F2}, []() -> void {});
+                    opt_out->set(au::LocalizedString{res.ok() ? "Ctrl+F2 add Ok id=" + std::to_string(res.value().id) +
+                                                                    " count=" + std::to_string(hotkeys2.count())
+                                                              : "Ctrl+F2 add failed: " + res.error().message});
+                }),
+            action_button(
+                "scoped registry RAII auto-release",
+                [opt_out]() {
+                    std::size_t before = 0;
+                    {
+                        au::OsHotkeyRegistry scope_reg;
+                        before = scope_reg.count();
+                        const auto r = scope_reg.add(
+                            au::KeyCombo{au::ModifierKey::Control | au::ModifierKey::Shift, au::KeyCode::F9},
+                            []() -> void {});
+                        opt_out->set(au::LocalizedString{std::string{"scoped registry add="} +
+                                                         (r.ok() ? "Ok" : "failed (backend unsupported/unavailable)") +
+                                                         " count_before_destroy=" + std::to_string(scope_reg.count())});
+                    }
+                    opt_out->set(au::LocalizedString{"scoped registry destroyed -> OS hotkey auto-released (before=" +
+                                                     std::to_string(before) + "), main registry unaffected"});
+                }),
+        },
+        au::Text{au::TextProps().set_content(*opt_out)},
+        demo_prop_label("3 Combinations - custom combo registration + failure handling"),
+        au::Text{"Combination: enabled() precheck -> add custom KeyCombo (Control+Alt+J / Ctrl+F2) -> inspect handle "
+                 "validity and count -> duplicate add demonstrates deterministic OsHotkeyRegisterFailed -> clear() "
+                 "releases all; separate scoped OsHotkeyRegistry destroys and auto-releases via RAII. "
+                 "Disabled/unsupported backend reports failure in status instead of silently succeeding."},
+    });
+
+    au::Node root = au::Scroll{au::Column{std::move(original_root), std::move(extras)}};
     app.scene().root_node() = std::move(root);
     app.focus().set_root(&app.scene().root());
 

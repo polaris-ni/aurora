@@ -73,7 +73,32 @@ auto main() -> int {
     (void)app.scheduler().set_interval(std::chrono::milliseconds(50),
                                        []() -> void { au::NotificationCenter::pump_events(); });
 
-    au::Node root = au::Column({
+    auto opt_out =
+        std::make_shared<au::State<au::LocalizedString>>(au::LocalizedString{"notification options: press a button"});
+    auto show_last = [opt_out](const std::string &prefix, const au::Result<void> &r) {
+        const auto last = au::NotificationCenter::last_notification();
+        std::string s = prefix + " -> " + (r.ok() ? "Ok" : "Err " + r.error().message);
+        if (last) {
+            s += " | last: title=\"" + last->title + "\" body=\"" + last->body + "\" tag=\"" + last->tag +
+                 "\" urgency=" + std::string{au::to_string(last->urgency)} +
+                 " timeout_ms=" + std::to_string(last->timeout_ms);
+        } else {
+            s += " | last: nullopt";
+        }
+        opt_out->set(au::LocalizedString{s});
+    };
+    auto post_sample = [&show_last](const char *label, const std::string &title, const std::string &body,
+                                    const std::string &tag, au::NotificationUrgency urgency, std::uint32_t timeout_ms) {
+        au::Notification n;
+        n.title = title;
+        n.body = body;
+        n.tag = tag;
+        n.urgency = urgency;
+        n.timeout_ms = timeout_ms;
+        show_last(label, au::NotificationCenter::notify(n));
+    };
+
+    au::Node original_root = au::Column({
         GradientTitle{"System notification"},
         gap(8),
         au::Text{au::TextProps().set_content(*status)},
@@ -95,6 +120,99 @@ auto main() -> int {
                  "On Windows the temporary tray icon disappears once the balloon is gone; "
                  "on Linux it needs an XDG notification server."},
     });
+
+    au::Node extras = au::Column({
+        gap(16),
+        demo_prop_label("2 Options - Notification fields (app/notification.h)"),
+        au::Text{"struct Notification fields: title std::string (may be empty; desktop may fall back to app name), "
+                 "body std::string (may be empty / wrapped), tag std::string dedupe+activation key (empty replaced by "
+                 "stable placeholder), urgency NotificationUrgency {Low, Normal(default), Critical}, timeout_ms "
+                 "uint32_t (0 = persistent until dismissed; e.g. 3000/8000 ms expire)."},
+        au::Text{"NotificationCenter static API: notify(const Notification&)->Result<void>, "
+                 "set_on_notification_activated(function<void(std::string tag)>), "
+                 "last_notification()->optional<Notification>, clear_last_notification(), pump_events(), "
+                 "emit_activated(tag), install_recording_backend()->bool, remove_recording_backend()->bool "
+                 "(deterministic test recorder instead of desktop notifications)."},
+        au::Text{"title/body variants:"},
+        au::Row{
+            action_button("empty title + empty body (Low, 3000ms)",
+                          [&post_sample]() {
+                              post_sample("empty title/body Low 3000ms", "", "", "opt-empty",
+                                          au::NotificationUrgency::Low, 3000);
+                          }),
+            action_button(
+                "long title + long body (Normal, 8000ms)",
+                [&post_sample]() {
+                    post_sample(
+                        "long title/body Normal 8000ms",
+                        "A very long notification title that should be ellipsized or wrapped depending on platform",
+                        "This body text is intentionally long so wrapping/truncation behavior can be checked on each "
+                        "desktop notification backend: it keeps going with details, numbers 0123456789, and end.",
+                        "opt-long", au::NotificationUrgency::Normal, 8000);
+                }),
+        },
+        au::Row{
+            action_button("Critical urgency (timeout 0 persistent)",
+                          [&post_sample]() {
+                              post_sample("Critical 0", "Critical alert", "Requires immediate attention",
+                                          "opt-critical", au::NotificationUrgency::Critical, 0);
+                          }),
+            action_button("same tag twice (dedupe/replace)",
+                          [&post_sample]() {
+                              post_sample("same tag first", "Dedupe first", "first body", "opt-dup",
+                                          au::NotificationUrgency::Normal, 3000);
+                              post_sample("same tag second", "Dedupe second", "replaces first with same tag", "opt-dup",
+                                          au::NotificationUrgency::Low, 0);
+                          }),
+            action_button("empty tag placeholder",
+                          [&post_sample]() {
+                              post_sample("empty tag", "Untagged", "tag empty uses placeholder", "",
+                                          au::NotificationUrgency::Normal, 3000);
+                          }),
+        },
+        au::Text{au::TextProps().set_content(*opt_out)},
+        demo_prop_label("3 Combinations - recording backend + activation round-trip"),
+        au::Row{
+            action_button("install_recording_backend",
+                          [opt_out]() {
+                              opt_out->set(au::LocalizedString{
+                                  std::string{"install_recording_backend="} +
+                                  (au::NotificationCenter::install_recording_backend() ? "true" : "false")});
+                          }),
+            action_button("notify + emit_activated('demo-normal')",
+                          [&post_sample, opt_out]() {
+                              post_sample("combo recorded notify", "Combo",
+                                          "recorded notification for deterministic check", "demo-normal",
+                                          au::NotificationUrgency::Normal, 6000);
+                              au::NotificationCenter::emit_activated("demo-normal");
+                              opt_out->set(
+                                  au::LocalizedString{"recorded notify + emit_activated('demo-normal'): original "
+                                                      "activated line above updated; last tag=" +
+                                                      std::string{au::NotificationCenter::last_notification()
+                                                                      ? au::NotificationCenter::last_notification()->tag
+                                                                      : "(none)"}});
+                          }),
+            action_button("clear_last_notification",
+                          [opt_out]() {
+                              au::NotificationCenter::clear_last_notification();
+                              opt_out->set(au::LocalizedString{au::NotificationCenter::last_notification()
+                                                                   ? "clear failed"
+                                                                   : "clear_last_notification -> nullopt"});
+                          }),
+            action_button("remove_recording_backend",
+                          [opt_out]() {
+                              opt_out->set(au::LocalizedString{
+                                  std::string{"remove_recording_backend="} +
+                                  (au::NotificationCenter::remove_recording_backend() ? "true" : "false")});
+                          }),
+        },
+        au::Text{"Combination flow: install_recording_backend captures notify() without touching the desktop, "
+                 "emit_activated routes a tag through the original set_on_notification_activated callback, "
+                 "clear_last_notification resets last_notification(), remove_recording_backend restores real desktop "
+                 "delivery. Original four buttons above still post real notifications when recorder is not installed."},
+    });
+
+    au::Node root = au::Scroll{au::Column{std::move(original_root), std::move(extras)}};
     app.scene().root_node() = std::move(root);
     app.focus().set_root(&app.scene().root());
 
