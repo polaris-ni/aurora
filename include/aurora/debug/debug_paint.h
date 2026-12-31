@@ -1,6 +1,6 @@
 #pragma once
 
-// 可视化调试叠层 + 控件拾取（specification/06-app-platform.md §11.1）。
+// 可视化调试叠层 + 控件拾取（specification/06-app-platform/11-debug-facade.md §11.1）。
 //
 // 设计要点：
 // - 本头**始终声明** `aurora::debug` 的叠层 / 拾取 API，使调用可编译、ODR 安全。

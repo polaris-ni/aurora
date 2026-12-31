@@ -481,4 +481,66 @@ AURORA_TEST_CASE(stream_fail_is_terminal_and_keeps_committed_items) {
     AURORA_TEST_CHECK_STREQ(stream.items()[1], "in-flight");
 }
 
+AURORA_TEST_CASE(handle_move_keeps_source_valid) {
+    AURORA_TEST_REQUIRE_THREADS();
+    PosterQueue pq;
+    std::promise<void> gate;
+    auto gate_future = gate.get_future().share();
+    std::atomic<int> sends{0};
+    auto producer = [&sends, gate_future]() -> Task<int> {
+        sends.fetch_add(1, std::memory_order_acq_rel);
+        return async([gate_future]() -> int {
+            gate_future.wait();
+            return 42;
+        });
+    };
+    // 保源复制语义下源句柄保持有效，读取它是本用例的断言目标，并非误用。
+    // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    auto res = Resource<int>::from(producer, short_timeout_options());
+    Resource<int> moved = std::move(res);
+    AURORA_TEST_CHECK(res.phase() == ResourcePhase::Loading);
+    AURORA_TEST_CHECK(moved.phase() == ResourcePhase::Loading);
+
+    gate.set_value();
+    AURORA_TEST_REQUIRE(pq.pump_until([&moved]() -> bool { return moved.phase() == ResourcePhase::Ready; }));
+    AURORA_TEST_CHECK(res.phase() == ResourcePhase::Ready);  // 源句柄仍指向同一控制核
+    AURORA_TEST_REQUIRE_NOT_NULL(res.value());
+    AURORA_TEST_CHECK_EQ(*res.value(), 42);
+
+    // 移动赋值同样重绑到来源而不掏空源句柄：后续 reload 经源句柄发出仍打到同一控制核。
+    auto other_job = async([]() -> int { return 7; });
+    Resource<int> assigned = Resource<int>::from(other_job, short_timeout_options());
+    assigned = std::move(moved);
+    AURORA_TEST_CHECK(assigned.phase() == ResourcePhase::Ready);
+    moved.reload();
+    AURORA_TEST_CHECK_EQ(sends.load(std::memory_order_acquire), 2);
+    AURORA_TEST_REQUIRE(pq.pump_until([&assigned]() -> bool { return assigned.phase() == ResourcePhase::Ready; }));
+    AURORA_TEST_REQUIRE_NOT_NULL(assigned.value());
+    AURORA_TEST_CHECK_EQ(*assigned.value(), 42);
+    // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+}
+
+AURORA_TEST_CASE(stream_handle_move_keeps_source_valid) {
+    PosterQueue pq;
+    // 保源复制语义下源句柄保持有效，读取它是本用例的断言目标，并非误用。
+    // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    auto stream = StreamResource<int>::open();
+    StreamResource<int> moved = std::move(stream);
+    stream.push(7, 3);
+    AURORA_TEST_REQUIRE_EQ(pq.size(), std::size_t{1});
+    pq.drain();
+    AURORA_TEST_CHECK(moved.phase() == ResourcePhase::Ready);
+    AURORA_TEST_REQUIRE_EQ(moved.items().size(), std::size_t{1});
+    AURORA_TEST_CHECK_EQ(moved.items().front(), 7);
+
+    StreamResource<int> assigned = StreamResource<int>::open();
+    assigned = std::move(moved);
+    moved.push(8, 4);
+    pq.drain();
+    AURORA_TEST_CHECK_EQ(assigned.items().size(), std::size_t{2});
+    AURORA_TEST_CHECK_EQ(assigned.items().back(), 8);
+    AURORA_TEST_CHECK_EQ(moved.items().size(), std::size_t{2});
+    // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+}
+
 }  // namespace aurora::test_cases::utest_state_resource

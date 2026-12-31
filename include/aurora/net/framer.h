@@ -45,6 +45,7 @@
 #include <string>
 #include <string_view>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora::net {
@@ -183,3 +184,7 @@ class Framer {
 };
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::LengthByteOrder, net::LengthByteOrder::Big, net::LengthByteOrder::Little);
+}  // namespace aurora

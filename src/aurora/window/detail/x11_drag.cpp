@@ -50,10 +50,12 @@
 // clang-format on
 
 namespace {
-// X11 的 None 宏与 aurora::ModifierKey::None 冲突：先取值再解除宏定义（既有纪律）。
-constexpr unsigned long AURORA_X_NONE = None;
-constexpr int AURORA_X_PROP_NEW_VALUE = PropertyNewValue;
-constexpr int AURORA_X_PROP_DELETE = PropertyDelete;
+// X11 的 None 宏与 aurora::ModifierKey::None 冲突：用字面量 0（X.h 保证 `None == 0L`），
+// 不依赖宏仍存活——unity 批次中前面的 X11 TU 可能已 #undef None，且本常量的名字在
+// 合并 TU 的全局匿名命名空间里必须唯一（既有纪律）。
+constexpr unsigned long AURORA_XDND_NONE = 0UL;
+constexpr int AURORA_XDND_PROP_NEW_VALUE = PropertyNewValue;
+constexpr int AURORA_XDND_PROP_DELETE = PropertyDelete;
 }  // namespace
 #undef None
 
@@ -81,22 +83,22 @@ constexpr unsigned long AURORA_XDND_COORD_MASK = 0xFFFFUL;
 /// @brief X 错误处理器：吞掉全部异步错误（理由见文件头）。
 ///
 /// 形参必须留名（读者据此知道吞掉的是什么），`[[maybe_unused]]` 说明「刻意不读」。
-auto xdnd_error_handler([[maybe_unused]] Display *display, [[maybe_unused]] XErrorEvent *event) -> int { return 0; }
+auto xdnd_error_handler([[maybe_unused]] ::Display *display, [[maybe_unused]] XErrorEvent *event) -> int { return 0; }
 
 /// @brief 进程级发起槽（多窗口下由宿主在事件泵入口刷新）。
-auto initiator_slot() -> X11DragBridge *& {
+auto x11_drag_initiator_slot() -> X11DragBridge *& {
     static X11DragBridge *slot = nullptr;
     return slot;
 }
 
 /// @brief 错误处理器是否已装（进程级一次性）。
-auto error_handler_installed() -> bool & {
+auto x11_drag_error_handler_installed() -> bool & {
     static bool installed = false;
     return installed;
 }
 
 /// @brief 拖出后端是否已注册（进程级一次性；事件层另按「先到者优先」去重）。
-auto backend_registered() -> bool & {
+auto x11_drag_backend_registered() -> bool & {
     static bool registered = false;
     return registered;
 }
@@ -169,7 +171,7 @@ struct X11DragBridge::Impl {
         std::unordered_map<unsigned long, unsigned long> target_cache;  ///< child 窗口 → Xdnd 目标窗口
     };
 
-    Display *dpy = nullptr;
+    ::Display *dpy = nullptr;
     ::Window win = 0;
     X11DragBridge::Hooks hooks;
     X11DragBridge *owner = nullptr;
@@ -198,7 +200,7 @@ struct X11DragBridge::Impl {
 
     /// @brief atom → 名（带缓存；失败返回空串，不猜）。
     auto atom_name(unsigned long atom) -> std::string {
-        if (atom == AURORA_X_NONE) {
+        if (atom == AURORA_XDND_NONE) {
             return {};
         }
         const auto it = atom_names.find(atom);
@@ -263,8 +265,8 @@ struct X11DragBridge::Impl {
         auto version = static_cast<unsigned long>(AURORA_XDND_VERSION);
         XChangeProperty(dpy, win, static_cast<Atom>(atoms.aware), XA_ATOM, 32, PropModeReplace,
                         reinterpret_cast<unsigned char *>(&version), 1);
-        if (!error_handler_installed()) {
-            error_handler_installed() = true;
+        if (!x11_drag_error_handler_installed()) {
+            x11_drag_error_handler_installed() = true;
             (void)XSetErrorHandler(&xdnd_error_handler);
         }
         installed = true;
@@ -281,8 +283,8 @@ struct X11DragBridge::Impl {
             teardown_drag_out(SystemDragOutcome::Cancelled, DragAction::None);
         }
         reset_drag_in();
-        if (initiator_slot() == owner) {
-            initiator_slot() = nullptr;
+        if (x11_drag_initiator_slot() == owner) {
+            x11_drag_initiator_slot() = nullptr;
         }
         if (cursor_accept != 0) {
             XFreeCursor(dpy, cursor_accept);
@@ -306,7 +308,7 @@ struct X11DragBridge::Impl {
             case DragAction::None:
                 break;
         }
-        return AURORA_X_NONE;
+        return AURORA_XDND_NONE;
     }
 
     /// @brief 把动作约束进「本要约可广告」的集合：`Move` 需源侧能确认删除，否则退 `Copy`。
@@ -344,7 +346,7 @@ struct X11DragBridge::Impl {
         std::vector<std::string> names;
         if ((flags & 0x1UL) != 0UL) {
             // 三类型以上：全清单在源窗口的 `XdndTypeList` 属性里（消息内三槽不再承载）。
-            Atom actual_type = AURORA_X_NONE;
+            Atom actual_type = AURORA_XDND_NONE;
             int actual_format = 0;
             unsigned long nitems = 0;
             unsigned long after = 0;
@@ -596,11 +598,11 @@ struct X11DragBridge::Impl {
         if (selection != atoms.selection || target != in.read_atom) {
             return;  // 与本轮请求无关（迟到的旧请求 / 他人 selection）：不读、不改状态机
         }
-        if (property == AURORA_X_NONE) {
+        if (property == AURORA_XDND_NONE) {
             advance_read();  // 源不给该格式：按空口径收下（空内容不是失败）
             return;
         }
-        Atom actual_type = AURORA_X_NONE;
+        Atom actual_type = AURORA_XDND_NONE;
         int actual_format = 0;
         unsigned long nitems = 0;
         unsigned long after = 0;
@@ -635,9 +637,9 @@ struct X11DragBridge::Impl {
             return;
         }
         if (window == static_cast<unsigned long>(win) && in.dropped && in.phase == DragIn::ReadPhase::Incr &&
-            atom == in.read_atom && state == AURORA_X_PROP_NEW_VALUE) {
+            atom == in.read_atom && state == AURORA_XDND_PROP_NEW_VALUE) {
             // 拖入收块：零长即收尾（ICCCM：分片以零长属性结束）。
-            Atom actual_type = AURORA_X_NONE;
+            Atom actual_type = AURORA_XDND_NONE;
             int actual_format = 0;
             unsigned long nitems = 0;
             unsigned long after = 0;
@@ -660,7 +662,7 @@ struct X11DragBridge::Impl {
             return;
         }
         if (out.incr_active && window == out.incr_requestor && atom == out.incr_property &&
-            state == AURORA_X_PROP_DELETE) {
+            state == AURORA_XDND_PROP_DELETE) {
             push_incr_chunk();  // 请求方已取走上一块（删除 = 握手），发下一块或收尾
         }
     }
@@ -691,7 +693,7 @@ struct X11DragBridge::Impl {
     // ---- 拖出应答 ----
     auto on_selection_request(unsigned long requestor, unsigned long selection, unsigned long target,
                               unsigned long property, unsigned long time) -> void {
-        if (!out.active || selection != atoms.selection || property == AURORA_X_NONE) {
+        if (!out.active || selection != atoms.selection || property == AURORA_XDND_NONE) {
             refuse_selection(requestor, selection, target, time);
             return;
         }
@@ -760,7 +762,7 @@ struct X11DragBridge::Impl {
 
     auto refuse_selection(unsigned long requestor, unsigned long selection, unsigned long target,
                           unsigned long time) const -> void {
-        send_selection_notify(requestor, selection, target, AURORA_X_NONE, time);  // property=None = 拒绝
+        send_selection_notify(requestor, selection, target, AURORA_XDND_NONE, time);  // property=None = 拒绝
     }
 
     // ---- 拖出驱动 ----
@@ -829,7 +831,7 @@ struct X11DragBridge::Impl {
     }
 
     auto window_version(unsigned long window) const -> int {
-        Atom actual_type = AURORA_X_NONE;
+        Atom actual_type = AURORA_XDND_NONE;
         int actual_format = 0;
         unsigned long nitems = 0;
         unsigned long after = 0;
@@ -978,7 +980,7 @@ struct X11DragBridge::Impl {
         out.offer = offer;
         out.mimes = std::move(mimes);
         const int gs = XGrabPointer(dpy, win, False, PointerMotionMask | ButtonPressMask | ButtonReleaseMask,
-                                    GrabModeAsync, GrabModeAsync, AURORA_X_NONE, AURORA_X_NONE, CurrentTime);
+                                    GrabModeAsync, GrabModeAsync, AURORA_XDND_NONE, AURORA_XDND_NONE, CurrentTime);
         if (gs != GrabSuccess) {
             // 日志是流拼接（`log_concat`），不是 printf 格式：`%d` 不会被替换，直接把值拼上去。
             AURORA_LOG_WARN("system-drag", "XGrabPointer failed: status=", gs);
@@ -1023,7 +1025,7 @@ struct X11DragBridge::Impl {
             XUngrabPointer(dpy, CurrentTime);
         }
         if (out.owns_selection && XGetSelectionOwner(dpy, static_cast<Atom>(atoms.selection)) == win) {
-            XSetSelectionOwner(dpy, static_cast<Atom>(atoms.selection), AURORA_X_NONE, CurrentTime);
+            XSetSelectionOwner(dpy, static_cast<Atom>(atoms.selection), AURORA_XDND_NONE, CurrentTime);
         }
         const bool notify = true;
         reset_drag_out_state();
@@ -1057,8 +1059,8 @@ struct X11DragBridge::Impl {
 // ---- 桥的公共面（全部转发给状态机） ----
 
 X11DragBridge::X11DragBridge(void *display, unsigned long window, Hooks hooks)
-    : impl_(std::make_unique<Impl>()), display_(display), window_(window), hooks_(std::move(hooks)) {
-    impl_->dpy = static_cast<Display *>(display);
+    : impl_(std::make_unique<Impl>()), hooks_(std::move(hooks)) {
+    impl_->dpy = static_cast<::Display *>(display);
     impl_->win = static_cast<::Window>(window);
     impl_->hooks = hooks_;
     impl_->owner = this;
@@ -1101,19 +1103,19 @@ auto X11DragBridge::drag_out_active() const -> bool { return impl_->out.active; 
 
 auto X11DragBridge::drag_in_active() const -> bool { return impl_->in.active; }
 
-auto X11DragBridge::note_initiator(X11DragBridge *bridge) -> void { initiator_slot() = bridge; }
+auto X11DragBridge::note_initiator(X11DragBridge *bridge) -> void { x11_drag_initiator_slot() = bridge; }
 
-auto X11DragBridge::initiator() -> X11DragBridge * { return initiator_slot(); }
+auto X11DragBridge::initiator() -> X11DragBridge * { return x11_drag_initiator_slot(); }
 
 auto X11DragBridge::begin_drag_out(const DragOffer &offer) -> bool { return impl_->begin_drag_out(offer); }
 
 auto X11DragBridge::cancel_drag_out() -> void { impl_->cancel_drag_out(); }
 
 auto X11DragBridge::register_backend() -> void {
-    if (backend_registered()) {
+    if (x11_drag_backend_registered()) {
         return;
     }
-    backend_registered() = true;
+    x11_drag_backend_registered() = true;
     register_system_drag_out_backend(SystemDragOutBackend{
         .begin = [](const DragOffer &offer) -> bool {
             X11DragBridge *self = initiator();

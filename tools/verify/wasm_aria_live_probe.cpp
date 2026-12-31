@@ -1,5 +1,6 @@
 // ============================================================
-// wasm_aria_live_probe — Wasm ARIA 镜像桥真机验收探针（specification/06-app-platform.md §2.4 / ARCHITECTURE.md §8.4）
+// wasm_aria_live_probe — Wasm ARIA 镜像桥真机验收探针（specification/06-app-platform/02-application-scene-2.md §2.4 /
+// ARCHITECTURE.md §8.4）
 // ------------------------------------------------------------
 // 证明对象（`WasmAriaBridge` 的三面一栈，全部须经真实浏览器无障碍栈才算数）：
 //   ① 镜像面进 AX 树：隐藏镜像容器（clip 隐藏、非 display:none）内的 role/aria-* 元素

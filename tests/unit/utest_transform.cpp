@@ -1,18 +1,17 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/core/transform.h
-/// 测试说明: 覆盖 Matrix2D 平移/旋转/缩放工厂、compose 求值顺序、绕点变换、逆矩阵往返与退化降级路径
+/// 测试说明: 覆盖 Matrix2D 平移/旋转/缩放工厂、compose 求值顺序、绕点变换、逆矩阵往返与退化返空路径
 
-#include <string>
-#include <vector>
+#include <cstddef>
 
-#include "aurora/core/diagnostics.h"  // 退化路径会经 Diagnostics::degraded 上报，用 take() 消费
+#include "aurora/core/diagnostics.h"
+#include "aurora/core/strict_mode.h"
 #include "aurora/core/transform.h"
 #include "framework/aurora_test.h"
 
 namespace aurora::test_cases::utest_transform {
 
 namespace au = aurora;
-namespace m = aurora::testing::matchers;
 
 // 默认构造即单位矩阵（2x3 恒等），is_identity 为真。
 AURORA_TEST_CASE(default_matrix_is_identity) {
@@ -111,10 +110,15 @@ AURORA_TEST_CASE(scale_about_keeps_center_fixed) {
     AURORA_TEST_CHECK_NEAR(expanded.y, 9.0F, 1e-6F);  // 中心 + (·,3)
 }
 
-// 可逆矩阵的 inverse 满足 M ∘ M⁻¹ ≈ 恒等（往返误差远小于 1 像素）。
+// 可逆矩阵的 inverse 返回解出的矩阵，满足 M ∘ M⁻¹ ≈ 恒等（往返误差远小于 1 像素）。
 AURORA_TEST_CASE(inverse_roundtrips_for_invertible_matrix) {
     const auto mat = aurora::Matrix2D::from_translate(5.0F, 7.0F).compose(aurora::Matrix2D::from_rotate(30.0F));
-    const auto inv = mat.inverse();
+    const auto inv_opt = mat.inverse();
+    if (!inv_opt.has_value()) {
+        AURORA_TEST_CHECK_MSG(false, "invertible matrix must yield an inverse");
+        return;
+    }
+    const auto &inv = *inv_opt;
 
     constexpr aurora::Point p{.x = 3.0F, .y = 4.0F};
     const auto forward_then_back = inv.apply_to_point(mat.apply_to_point(p));
@@ -126,22 +130,22 @@ AURORA_TEST_CASE(inverse_roundtrips_for_invertible_matrix) {
     AURORA_TEST_CHECK_NEAR(back_then_forward.y, p.y, 1e-4F);
 }
 
-// 退化矩阵（行列式≈0）求逆降级为单位矩阵，并上报 matrix2d-degenerate 诊断（需求
-// SPEC.QUALITY.CORE.GRACEFUL-DEGRADATION.001）。
-// @note 默认 strict mode 为 Off，degraded 只记录不终止；take() 是测试消费诊断的约定接口，
-// 且 runner 为文件级进程隔离，无跨用例污染。
-AURORA_TEST_CASE(degenerate_inverse_degrades_to_identity) {
-    const auto degenerate = aurora::Matrix2D::from_scale(0.0F, 0.0F);
+// 退化矩阵（行列式≈0）求逆返回 nullopt：纯值求逆不得产生诊断副作用或改写矩阵。
+AURORA_TEST_CASE(degenerate_inverse_returns_nullopt_without_side_effect) {
+    const auto original_strict = aurora::strict_mode();
+    aurora::set_strict_mode(aurora::StrictMode::On);
+    (void)aurora::Diagnostics::take();
+    const aurora::Matrix2D degenerate = aurora::Matrix2D::from_scale(0.0F, 0.0F);
     const auto restored = degenerate.inverse();
-    AURORA_TEST_CHECK_TRUE(restored.is_identity());
-
-    std::vector<std::string> codes;
-    for (const auto &diagnostic : aurora::Diagnostics::take()) {
-        if (!diagnostic.code().empty()) {
-            codes.emplace_back(diagnostic.code());
-        }
-    }
-    AURORA_TEST_CHECK_THAT(codes, m::contains(std::string{"matrix2d-degenerate"}));
+    AURORA_TEST_CHECK_FALSE(restored.has_value());
+    const aurora::Matrix2D singular_shear{.m11 = 1.0F, .m12 = 2.0F, .m21 = 2.0F, .m22 = 4.0F, .tx = 0.0F, .ty = 0.0F};
+    AURORA_TEST_CHECK_FALSE(singular_shear.inverse().has_value());
+    AURORA_TEST_CHECK_EQ(aurora::Diagnostics::count(), std::size_t{0});
+    AURORA_TEST_CHECK_EQ(degenerate.m11, 0.0F);
+    AURORA_TEST_CHECK_EQ(degenerate.m22, 0.0F);
+    AURORA_TEST_CHECK_EQ(degenerate.tx, 0.0F);
+    AURORA_TEST_CHECK_EQ(degenerate.ty, 0.0F);
+    aurora::set_strict_mode(original_strict);
 }
 
 }  // namespace aurora::test_cases::utest_transform

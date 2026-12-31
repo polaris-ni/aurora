@@ -1,7 +1,7 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/app/window_host.h, include/aurora/window/surface.h
-/// 测试说明: 窗口外壳能力（specification/06-app-platform.md §2.4）——模态窗口对 owner 的输入屏蔽与
-/// 恢复、OS 层 owner 从属关系、z 序提升/激活转发、所在显示器 id 透传、DPI 缩放变化触发整帧重排重绘、
+/// 测试说明: 窗口外壳能力（specification/06-app-platform/02-application-scene-2.md §2.4）——模态窗口对 owner
+/// 的输入屏蔽与 恢复、OS 层 owner 从属关系、z 序提升/激活转发、所在显示器 id 透传、DPI 缩放变化触发整帧重排重绘、
 /// teardown 解绑 DPI 缩放回调（宿主析构后 WM_DPICHANGED 的 use-after-free 回归）、
 /// teardown 解绑同步重渲染回调（析构级联中 Window 成员先亡的 use-after-free 回归）、
 /// 无窗口宿主的显示器迁移安全 no-op。全部以 Headless 多实例驱动（seam 记录调用而非产生副作用）。

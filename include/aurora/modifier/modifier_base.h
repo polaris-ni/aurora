@@ -4,6 +4,7 @@
 #include <functional>
 #include <optional>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/enums.h"
 #include "aurora/core/types.h"
 #include "aurora/event/event.h"
@@ -30,6 +31,7 @@ class Painter;  // 前向声明；实际绘制在 widget 模块按节点种类�
 /// 聚合入口 `modifier.h` 包含全部切片并提供 `Modifier` 工厂链。
 class ModifierNode {
   public:
+    /// @brief 节点所属切片类别（决定测量 / 绘制 / 输入 / 变换分派路径）。
     enum class Kind : std::uint8_t {
         Layout,  ///< 影响测量（如 Padding）
         Paint,  ///< 影响绘制（如 Background）
@@ -99,4 +101,18 @@ class ModifierNode {
     virtual auto on_touch(const TouchEvent & /*e*/) const -> void {}
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(ModifierNode::Kind, ModifierNode::Kind::Layout, ModifierNode::Kind::Paint,
+                      ModifierNode::Kind::Input, ModifierNode::Kind::Transform);
+AURORA_ENUM_STRINGIFY(ModifierNode::PaintKind, ModifierNode::PaintKind::None, ModifierNode::PaintKind::Background,
+                      ModifierNode::PaintKind::GradientBackground, ModifierNode::PaintKind::Shadow,
+                      ModifierNode::PaintKind::Blend, ModifierNode::PaintKind::ShaderMask,
+                      ModifierNode::PaintKind::CacheLayer, ModifierNode::PaintKind::Border,
+                      ModifierNode::PaintKind::Clip, ModifierNode::PaintKind::ClipRounded,
+                      ModifierNode::PaintKind::Blur, ModifierNode::PaintKind::BackdropFilter,
+                      ModifierNode::PaintKind::Refraction, ModifierNode::PaintKind::ColorMatrix,
+                      ModifierNode::PaintKind::Noise, ModifierNode::PaintKind::ShadowSDF,
+                      ModifierNode::PaintKind::BorderGradient);
 }  // namespace aurora

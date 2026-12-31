@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief 文件变化类型。
@@ -15,6 +17,7 @@ enum class FileChange : std::uint8_t {
     Created,  ///< 新出现
     Removed,  ///< 被删除
 };
+AURORA_ENUM_STRINGIFY(FileChange, FileChange::Modified, FileChange::Created, FileChange::Removed);
 
 /// @brief 文件监视器（specification/01-core.md §7）：轮询式文件系统变化监听。
 ///

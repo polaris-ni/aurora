@@ -128,7 +128,7 @@ AURORA_TEST_CASE(diagnostics_snapshot_shape) {
 
     // 逐条键面与 Diagnostic::to_json() 同批改到两轴：domain / kind 恒在，旧单键类别与修复载荷键都不再出现。
     // 按 code 定位本例自己发出的那条，不依赖环缓次序，也不受同进程其它用例留下的条目影响。
-    Diagnostics::warn("snapshot entry key surface", "utest_debug_runtime.cpp", "nav-depth-exceeded");
+    Diagnostics::warn("snapshot entry key surface", {.where = "utest_debug_runtime.cpp", .code = "nav-depth-exceeded"});
     const Json after = diagnostics();
     const auto *items = require_child(after, "diagnostics");
     AURORA_TEST_CHECK_GT(items->size(), 0U);

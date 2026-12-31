@@ -207,6 +207,10 @@ def is_qualified_definition(decl: str) -> bool:
     是返回类型，按整串匹配 `::` 会被误判成限定定义，从而让该函数逃掉整套齐全度检查。
     """
     body = strip_attrs(decl.strip())
+    # `enum class E : std::uint8_t {` 的底层类型 `std::uint8_t` 不是类外限定定义；不先排除会被
+    # QUALIFIED_RE 匹配，导致枚举项注释检查（check_matrix_extras 的 continue）整段跳过。
+    if ENUM_RE.match(body):
+        return False
     cp = call_paren(body)
     head = body if cp < 0 else body[:cp]
     return bool(QUALIFIED_RE.match(head.rstrip()))

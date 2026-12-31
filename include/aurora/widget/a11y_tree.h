@@ -262,7 +262,7 @@ inline auto report_label_ref_once(const std::string &reason) -> void {
         return;
     }
     reported.insert(reason);
-    Diagnostics::degraded(reason, "accessibility_labelled_by", "a11y-labelled-by-degraded");
+    Diagnostics::degraded(reason, {.where = "accessibility_labelled_by", .code = "a11y-labelled-by-degraded"});
 }
 
 /// @brief 先序收集：建键索引、登记待解析引用，并对同键重名给出一次提示。

@@ -2,15 +2,15 @@
 /// 目标单元: include/aurora/widget/descriptor.h
 /// 测试说明: 属性约束验证管线——validate_prop<T> 各特化（Color / float / int / bool /
 ///           LocalizedString / Length / EdgeInsets）按 PropDescriptor 约束接受或拒绝
-///           （ErrorCode 归属正确）、validate_enum_string 枚举集合校验、
-///           Text::deserialize_props 非法值经 validate_or_default 降级并产生
-///           Diagnostics 报告而合法值零上报、Widget::validate_props 默认成功
+///           （ErrorCode 归属正确）、PropCodec 枚举成员名校验、Text::deserialize_props 非法值经 validate_or_default
+///           降级并产生 Diagnostics 报告而合法值零上报、Widget::validate_props 默认成功
 
 #include <string>
 
 #include "aurora/aurora.h"
 #include "aurora/core/diagnostics.h"
 #include "aurora/widget/descriptor.h"
+#include "aurora/widget/props.h"
 #include "aurora/widget/text.h"
 #include "framework/aurora_test.h"
 #include "framework/json_access.h"
@@ -131,17 +131,19 @@ AURORA_TEST_CASE(validate_prop_length_and_edge_insets_specializations) {
     }
 }
 
-AURORA_TEST_CASE(validate_enum_string_membership) {
-    const PropDescriptor desc{.name = "text_align", .enum_values = {"Left", "Right", "Center"}};
-    au::Error err;
-
-    AURORA_TEST_CHECK(au::validate_enum_string(Json("Center"), desc, err));
+AURORA_TEST_CASE(enum_codec_membership_strict) {
+    const PropDescriptor desc{.name = "text_align"};
+    AURORA_TEST_CHECK(au::PropCodec<TextAlign>::validate(Json("Center"), desc).ok());
     {
-        const bool ok = au::validate_enum_string(Json("Top"), desc, err);
-        AURORA_TEST_CHECK(!ok);
-        AURORA_TEST_CHECK(err.code_enum == ErrorCode::WidgetInvalidProp);
+        const auto bad = au::PropCodec<TextAlign>::validate(Json("Top"), desc);
+        AURORA_TEST_CHECK(!bad.ok());
+        if (!bad.ok()) {
+            AURORA_TEST_CHECK(bad.error().code_enum == ErrorCode::GeneralInvalidEnumValue);
+            AURORA_TEST_CHECK(!bad.error().hint().empty());
+        }
     }
-    AURORA_TEST_CHECK(!au::validate_enum_string(Json(42), desc, err));  // 非字符串拒绝
+    AURORA_TEST_CHECK(!au::PropCodec<TextAlign>::validate(Json(42), desc).ok());  // 非字符串拒绝
+    AURORA_TEST_CHECK(!au::PropCodec<TextAlign>::validate(Json("center"), desc).ok());  // 旧小写线名拒绝
 }
 
 AURORA_TEST_CASE(text_deserialize_reports_degraded_diagnostics) {

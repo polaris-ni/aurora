@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "aurora/core/enum_traits.h"
 #include "json/escape.h"
 
 namespace aurora {
@@ -16,15 +17,17 @@ Error::Error() = default;
 
 Error::Error(const Error &other)
     : message(other.message), location_file_(other.location_file_),
-      detail_(other.detail_ ? std::make_unique<Detail>(*other.detail_) : nullptr), location_line_(other.location_line_),
-      code_enum(other.code_enum), severity(other.severity), has_code_(other.has_code_) {}
+      detail_(other.detail_ ? std::make_unique<Detail>(*other.detail_) : nullptr), static_hint_(other.static_hint_),
+      location_line_(other.location_line_), code_enum(other.code_enum), severity(other.severity),
+      has_code_(other.has_code_) {}
 
 Error::Error(Error &&other) noexcept
     : message(std::move(other.message)), location_file_(other.location_file_), detail_(std::move(other.detail_)),
-      location_line_(other.location_line_), code_enum(other.code_enum), severity(other.severity),
-      has_code_(other.has_code_) {
+      static_hint_(other.static_hint_), location_line_(other.location_line_), code_enum(other.code_enum),
+      severity(other.severity), has_code_(other.has_code_) {
     other.message.clear();
     other.location_file_ = nullptr;
+    other.static_hint_ = {};
     other.location_line_ = 0;
     other.code_enum = ErrorCode::GeneralUnknown;
     other.severity = ErrorSeverity::Error;
@@ -38,6 +41,7 @@ auto Error::operator=(const Error &other) -> Error & {
     message = other.message;
     location_file_ = other.location_file_;
     detail_ = other.detail_ ? std::make_unique<Detail>(*other.detail_) : nullptr;
+    static_hint_ = other.static_hint_;
     location_line_ = other.location_line_;
     code_enum = other.code_enum;
     severity = other.severity;
@@ -52,12 +56,14 @@ auto Error::operator=(Error &&other) noexcept -> Error & {
     message = std::move(other.message);
     location_file_ = other.location_file_;
     detail_ = std::move(other.detail_);
+    static_hint_ = other.static_hint_;
     location_line_ = other.location_line_;
     code_enum = other.code_enum;
     severity = other.severity;
     has_code_ = other.has_code_;
     other.message.clear();
     other.location_file_ = nullptr;
+    other.static_hint_ = {};
     other.location_line_ = 0;
     other.code_enum = ErrorCode::GeneralUnknown;
     other.severity = ErrorSeverity::Error;
@@ -124,6 +130,9 @@ auto Error::hint() const -> std::string_view {
     if (detail_ && !detail_->hint.empty()) {
         return detail_->hint;
     }
+    if (!static_hint_.empty()) {
+        return static_hint_;
+    }
     if (has_code_ || code_enum != ErrorCode::GeneralUnknown) {
         return hint_of(code_enum);
     }
@@ -169,13 +178,13 @@ auto Error::to_json() const -> std::string {
         json::detail::write_string(hint_text, out, false);
     }
     out += ",\"code_enum\":";
-    json::detail::write_string(to_string(code_enum), out, false);
+    json::detail::write_string(aurora::to_string(code_enum), out, false);
     out += ",\"severity\":";
-    json::detail::write_string(to_string(severity), out, false);
+    json::detail::write_string(severity_slug(severity), out, false);
     out += ",\"domain\":";
-    json::detail::write_string(to_string(domain()), out, false);
+    json::detail::write_string(domain_slug(domain()), out, false);
     out += ",\"kind\":";
-    json::detail::write_string(to_string(kind()), out, false);
+    json::detail::write_string(kind_slug(kind()), out, false);
     out += ",\"retryable\":";
     out += retryable() ? "true" : "false";
     out += '}';
@@ -213,6 +222,19 @@ auto make_error_raw(ErrorCode code, std::string message, ErrorOverrides override
     if (!overrides.hint.empty()) {
         error.set_hint_override(std::move(overrides.hint));
     }
+    return error;
+}
+
+auto make_error_static_hint(ErrorCode code, std::string_view static_hint, std::source_location loc) -> Error {
+    const auto &meta = AURORA_ERROR_TABLE.at(static_cast<std::size_t>(code));
+    Error error;
+    error.message = std::string{meta.message_tpl};
+    error.code_enum = code;
+    error.severity = meta.severity;
+    error.has_code_ = true;
+    error.location_file_ = loc.file_name();
+    error.static_hint_ = static_hint;
+    error.location_line_ = static_cast<std::uint32_t>(loc.line());
     return error;
 }
 

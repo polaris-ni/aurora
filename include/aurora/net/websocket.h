@@ -80,6 +80,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/net/http_stream.h"
 
@@ -260,3 +261,7 @@ class WebSocket {
 };
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::WsMessageKind, net::WsMessageKind::Text, net::WsMessageKind::Binary);
+}  // namespace aurora

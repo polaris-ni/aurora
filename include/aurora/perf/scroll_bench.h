@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <string>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 #include "aurora/perf/counters.h"
 #include "aurora/perf/perf_session.h"
@@ -210,4 +211,11 @@ class ScrollBenchHarness {
     [[nodiscard]] static auto run(Node root, Size viewport) -> Result;
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(ScrollBenchHarness::Result::SettleReason, ScrollBenchHarness::Result::SettleReason::Disabled,
+                      ScrollBenchHarness::Result::SettleReason::Idle,
+                      ScrollBenchHarness::Result::SettleReason::TimeBudget,
+                      ScrollBenchHarness::Result::SettleReason::FrameCap);
 }  // namespace aurora

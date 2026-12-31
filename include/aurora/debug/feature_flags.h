@@ -1,6 +1,6 @@
 #pragma once
 
-/// @brief 编译期 feature 宏开关的运行时查询门面（specification/06-app-platform.md §11）。
+/// @brief 编译期 feature 宏开关的运行时查询门面（specification/06-app-platform/11-debug-facade.md §11）。
 /// @file feature_flags.h
 ///
 /// 设计要点：

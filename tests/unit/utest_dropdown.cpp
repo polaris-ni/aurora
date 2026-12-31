@@ -16,6 +16,7 @@
 /// 探针取点纪律：面板矩形由**公开状态实测**重建（主框高 / 行高 / 选项数 / 布局宽），不读私有
 /// 成员；取点前先断言「该点确实在布局盒之外」，否则覆盖区前提不成立、判据会退化成空转。
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +25,9 @@
 #include "aurora/environment/environment.h"
 #include "aurora/environment/media_query.h"
 #include "aurora/event/dispatcher.h"
+#include "aurora/i18n/locale.h"
+#include "aurora/i18n/localized_string.h"
+#include "aurora/i18n/message_catalog.h"
 #include "aurora/layout/layout_engine.h"
 #include "aurora/modifier/modifier.h"
 #include "aurora/render/painter.h"
@@ -811,6 +815,66 @@ AURORA_TEST_CASE(font_size_follows_type_scale_when_unset) {
     Json cleared = Json::object();
     dd.serialize_props(cleared);
     AURORA_TEST_CHECK_FALSE(cleared.contains("font_size"));  // 对照：非法值确实清了表态
+}
+
+AURORA_TEST_CASE(localized_options_follow_runtime_locale_switch) {
+    // 花括号字面量走 const char * 精确匹配重载，不因新增词条重载而歧义。
+    const Dropdown literal{"Low", "High"};
+    AURORA_TEST_CHECK_EQ(literal.selected_text(), std::string("Low"));
+
+    MessageCatalog catalog;
+    const std::uint32_t base = 16384U;
+    AURORA_TEST_REQUIRE(
+        catalog.register_vocabulary(base, std::vector<std::string>{"utest.dropdown.low", "utest.dropdown.high"}).ok());
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "en"}, "utest.dropdown.low", "Low").ok());
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "en"}, "utest.dropdown.high", "High").ok());
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "de"}, "utest.dropdown.low", "Niedrig").ok());
+    AURORA_TEST_REQUIRE(catalog.add(Locale{.language = "de"}, "utest.dropdown.high", "Hoch").ok());
+    catalog.set_default_locale(Locale{.language = "en"});
+    const MessageId low_id = catalog.find_by_name("utest.dropdown.low");
+    const MessageId high_id = catalog.find_by_name("utest.dropdown.high");
+    AURORA_TEST_REQUIRE(low_id != AURORA_INVALID_MESSAGE_ID);
+    AURORA_TEST_REQUIRE(high_id != AURORA_INVALID_MESSAGE_ID);
+
+    LocalizedString low = LocalizedString::tr(low_id);
+    low.text = "fallback-low";
+    LocalizedString high = LocalizedString::tr(high_id);
+    high.text = "fallback-high";
+    Dropdown dd(std::vector<LocalizedString>{low, high}, 1);
+    // 构造期默认目录未登记这两个 Id ⇒ 回退字面文本；key 取词条 Id，不随语言变化。
+    AURORA_TEST_CHECK_EQ(dd.selected_text(), std::string("fallback-high"));
+    AURORA_TEST_CHECK_EQ(dd.option_key(0), "msg:" + std::to_string(base));
+    AURORA_TEST_CHECK_EQ(dd.option_key(1), "msg:" + std::to_string(base + 1U));
+
+    Environment env;
+    env.set_local<MessageCatalog *>(&catalog);
+    env.set_local<Locale>(Locale{.language = "en"});
+    const BuildContext ctx{.env = &env};
+    LayoutEngine::layout(dd, host_constraints(), ctx);
+    AURORA_TEST_CHECK_EQ(dd.selected_text(), std::string("High"));
+
+    // 运行期热切语言：不重建控件，布局 / 绘制期按持有的词条源重新解析。
+    env.set<Locale>(Locale{.language = "de"});
+    dd.mark_needs_layout();
+    LayoutEngine::layout(dd, host_constraints(), ctx);
+    AURORA_TEST_CHECK_EQ(dd.selected_text(), std::string("Hoch"));
+    AURORA_TEST_CHECK_EQ(dd.option_key(1), "msg:" + std::to_string(base + 1U));
+
+    // 绘制路径同样每帧同步（布局缓存命中时 on_layout 被跳过）。
+    env.set<Locale>(Locale{.language = "en"});
+    paint_once(dd, Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = dd.size()}, ctx);
+    AURORA_TEST_CHECK_EQ(dd.selected_text(), std::string("High"));
+
+    // 序列化落当前显示文本；回填后词条源清空，不再跟随旧词条刷新。
+    Json props = Json::object();
+    dd.serialize_props(props);
+    Dropdown restored;
+    restored.deserialize_props(props);
+    AURORA_TEST_CHECK_EQ(restored.selected_text(), std::string("High"));
+    env.set<Locale>(Locale{.language = "de"});
+    restored.mark_needs_layout();
+    LayoutEngine::layout(restored, host_constraints(), ctx);
+    AURORA_TEST_CHECK_EQ(restored.selected_text(), std::string("High"));
 }
 
 }  // namespace aurora::test_cases::utest_dropdown

@@ -148,8 +148,10 @@ class RichTextEdit : public LeafWidget {
     /// @return nullopt = 继承环境；否则为显式 LTR/RTL（序列化仅显式值落盘）。
     [[nodiscard]] auto direction() const -> std::optional<TextDirection> { return direction_; }
 
-    /// @brief 切换当前字体粗体（weight 400 ↔ 700）。
-    auto toggle_bold() -> void { cur_font_.weight = (cur_font_.weight >= 700) ? 400 : 700; }
+    /// @brief 切换当前字体粗体（FontWeight::Normal ↔ FontWeight::Bold）。
+    auto toggle_bold() -> void {
+        cur_font_.weight = (cur_font_.weight >= FontWeight::Bold) ? FontWeight::Normal : FontWeight::Bold;
+    }
     /// @brief 切换当前字体斜体（通过 family 后缀 "*" 模拟，实际渲染依赖 FontEngine）。
     auto toggle_italic() -> void {
         // 简化：用 family 尾部标记；真实场景需 Font::italic 字段。
@@ -211,6 +213,10 @@ class RichTextEdit : public LeafWidget {
     /// @brief 类型名（注册 / 诊断 / 序列化通道）。
     /// @return "RichTextEdit"。
     [[nodiscard]] auto type_name() const -> const char * override { return "RichTextEdit"; }
+
+    /// @brief 无障碍语义角色：富文本编辑按文本输入处理。
+    /// @return 恒为 `AccessibilityRole::TextInput`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::TextInput; }
 
     /// @brief 无障碍值：文档纯文本，组合期间含光标处的 preedit（读屏应播报未上屏内容）。
     /// @return 全文纯文本；组合态时在光标下标处插入 preedit（字节偏移夹紧到文末）。

@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/modifier/modifier_base.h"
 #include "aurora/render/blend.h"
 #include "aurora/render/effects.h"
@@ -56,6 +57,7 @@ class Background : public ModifierNode {
 /// @brief 渐变背景修饰（Paint 切片）：不影响尺寸，绘制时以线性/径向渐变填充矩形。
 class GradientBackground : public ModifierNode {
   public:
+    /// @brief 渐变类型（线性 / 径向）。
     enum class Type : std::uint8_t { Linear, Radial };
 
     /// @brief 线性渐变背景构造：沿角度决定的渐变轴按色标插值填充矩形。
@@ -608,4 +610,8 @@ class BorderGradientNode : public ModifierNode {
     BorderSpec spec_;
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(GradientBackground::Type, GradientBackground::Type::Linear, GradientBackground::Type::Radial);
 }  // namespace aurora

@@ -4,8 +4,8 @@
 > `src/aurora/cli/{args,command}.cpp`；模块私有实现头 `src/aurora/cli/literals.h` 与 `src/aurora/cli/spec_lookup.h`
 > （内建注入判定与树内查找，不安装、不进 `aurora_api.json`）。
 > 本文件是 argv 语法、字面量词法与 `cli-*` 错误码的**唯一权威**。
-> `Result` / `Error` 契约见 [`01-core.md`](01-core.md) §3；工具链可执行文件（`aurora_cli` 等）见
-> [`08-tooling.md`](08-tooling.md) §7；强类型 `Length` / `Color` / `LogLevel` 见 [`01-core.md`](01-core.md) §2.2、§5。
+> `Result` / `Error` 契约见 [`01-core.md`](01-core.md#3-错误与结果) §3；工具链可执行文件（`aurora_cli` 等）见
+> [`08-tooling.md`](08-tooling.md#7-工具链) §7；强类型 `Length` / `Color` / `LogLevel` 见 [`01-core.md`](01-core.md#22-length尺寸意图) §2.2、§5。
 
 ---
 
@@ -78,7 +78,7 @@
 
 ### 3.2 `OptionSchema`
 
-字段顺序即指定初始化器书写顺序（`CODING_STANDARDS.md` §2 的「具名聚合优先」）：
+字段顺序即指定初始化器书写顺序（[`CODING_STANDARDS.md` §2](../CODING_STANDARDS.md#2-命名) 的「具名聚合优先」）：
 
 | 字段 | 类型 | 语义 |
 |:---|:---|:---|
@@ -300,7 +300,7 @@ enum class EarlyView : std::uint8_t { None = 0, Help, Version, Schema };  // 封
 
 `help_text` / `version_text` / `schema_json` 正是 §4.6 三条渲染规则的底层实现：命中 `--help` / `--version` /
 自标 `early_view` 的旗标时，`Invocation::display_text` 里放的就是它们之一的产物，调用方只需 `AURORA_LOG_RAW`
-落 stdout（`CODING_STANDARDS.md` §4.1）。`usage_line` 不单列通道——它已经是 `help_text` 的第二行。
+落 stdout（[`CODING_STANDARDS.md` §4.1](../CODING_STANDARDS.md#41-统一日志与输出纪律)）。`usage_line` 不单列通道——它已经是 `help_text` 的第二行。
 
 ---
 
@@ -420,9 +420,11 @@ parse(root, int argc, const char *const *argv)   // 自动跳过 argv[0]，程�
 | `examples/demos/demo_cli.cpp` | 本模块自身的示例载体（`validate` → `parse` → 取值 → 错误回显），`--dump-schema` 自标 `early_view = Schema` 演示短路通道 |
 | `tools/verify/*_live_probe.cpp`（14 处探针） | 经共用入口 `tools/verify/verify_args.h` 的 `aurora_verify::parse_interactive()`，各探针只声明 `--interactive` 与自身专属旗标 |
 
-`aurora_lsp` / `aurora_mcp` 只走 stdio 线协议、不消费 argv，故无需接入。两处**故意不接入**：
-`gen_error_codes` 与 `gen_debug_api` 是错误码 / debug 门面头自身的生产者，按「先有生成物才链得上库」的
-鸡生蛋约束刻意不链接 `aurora`（见 [`08-tooling.md`](08-tooling.md) §7.4），其入口保持手写 argv 读取。
+`aurora_lsp` / `aurora_mcp` 只走 stdio 线协议、不消费 argv，故无需接入。一处**故意不接入**：
+`gen_i18n` 按「先有生成物才链得上库」的鸡生蛋约束刻意不链接 `aurora`
+（见 [`08-tooling.md`](08-tooling.md#74-工具可执行与自定义目标) §7.4），其入口保持手写 argv 读取；
+错误码与 debug API 生成器已改为 configure 阶段的纯 CMake 脚本
+`cmake/aurora_gen_error_codes.cmake` / `cmake/aurora_gen_debug_api.cmake`，不再编译为可执行目标。
 
 探针侧的共用入口 `tools/verify/verify_args.h`（header-only，不入库、不入 `aurora_api.json`）把「帮助 / 版本 /
 用法错误」三类出口统一在一处：`--help` 与 `--version` 打印后退 `0`，未知或非法旗标按 `cli-*` 口径报
@@ -439,7 +441,7 @@ parse(root, int argc, const char *const *argv)   // 自动跳过 argv[0]，程�
 `--height`，该层内建 help 于是降级为仅 `--help`，实测 `aurora_cli render -h 300` 收的是高度值、
 `aurora_cli render --help` 的 `Help:` 组只列长名。根层无此冲突，仍显示 `-h, --help` / `-V, --version`。
 相关人工用例同步用 `-h` / `--height`（[`manual-test/06-render.md`](../manual-test/06-render.md)）。
-工具链可执行文件清单见 [`08-tooling.md`](08-tooling.md) §7.4。
+工具链可执行文件清单见 [`08-tooling.md`](08-tooling.md#74-工具可执行与自定义目标) §7.4。
 
 
 ### 10.2 SPEC.FEAT.TOOLING.API-SCHEMA.001 机器可读 API Schema

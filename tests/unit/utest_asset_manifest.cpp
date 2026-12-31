@@ -83,7 +83,9 @@ AURORA_TEST_CASE(dependency_cycle_is_rejected) {
 }
 
 AURORA_TEST_CASE(kind_strings_are_stable) {
-    AURORA_TEST_CHECK_EQ(aurora::asset::to_string(aurora::asset::AssetKind::MessageCatalog), "message-catalog");
+    AURORA_TEST_CHECK_EQ(aurora::asset::asset_kind_text(aurora::asset::AssetKind::MessageCatalog), "message-catalog");
+    // 领域线名与成员名分工：泛型 to_string 返回 C++ 成员名，清单 kind 仍用 kebab 线名。
+    AURORA_TEST_CHECK_EQ(aurora::to_string(aurora::asset::AssetKind::MessageCatalog), "MessageCatalog");
     const auto parsed = aurora::asset::parse_asset_kind("svg");
     AURORA_TEST_CHECK(parsed.ok());
     AURORA_TEST_CHECK_EQ(parsed.value(), aurora::asset::AssetKind::Svg);

@@ -343,11 +343,11 @@ class AppBannerCarousel : public au::LeafWidget {
                             .size = au::Size{.width = icon, .height = icon}};
         p.fill_rounded_rect(tile, 16.0F, au::Color{255, 255, 255, 60});
         p.draw_text(au::Rect{.origin = tile.origin, .size = tile.size}, bn.title.substr(0, 1),
-                    au::Font{.size_pt = 26.0F, .weight = 700}, th.on_primary);
+                    au::Font{.size_pt = 26.0F, .weight = au::FontWeight::Bold}, th.on_primary);
         float ty = card.origin.y + 18.0F + icon + 12.0F;
         p.draw_text(au::Rect{.origin = au::Point{.x = card.origin.x + 18.0F, .y = ty},
                              .size = au::Size{.width = card.size.width - 36.0F, .height = 24}},
-                    bn.title, au::Font{.size_pt = 18.0F, .weight = 700}, th.on_primary);
+                    bn.title, au::Font{.size_pt = 18.0F, .weight = au::FontWeight::Bold}, th.on_primary);
         ty += 26.0F;
         p.draw_text(au::Rect{.origin = au::Point{.x = card.origin.x + 18.0F, .y = ty},
                              .size = au::Size{.width = card.size.width - 36.0F, .height = 18}},
@@ -433,12 +433,12 @@ class AppCellLeaf : public au::LeafWidget {
                                          au::Point{.x = icon.origin.x, .y = icon.origin.y + icon.size.height},
                                          {tile_a, tile_b}, {0.0F, 1.0F});
             layer_->draw_text(au::Rect{.origin = icon.origin, .size = icon.size}, name.substr(0, 1),
-                              au::Font{.size_pt = 28.0F, .weight = 700}, th.on_primary);
+                              au::Font{.size_pt = 28.0F, .weight = au::FontWeight::Bold}, th.on_primary);
             const float tx = icon.origin.x + tile + 12.0F;
             const float tw = b.size.width - tx - 12.0F;
             layer_->draw_text(
                 au::Rect{.origin = au::Point{.x = tx, .y = 16.0F}, .size = au::Size{.width = tw, .height = 24}}, name,
-                au::Font{.size_pt = 15.0F, .weight = 600}, th.text);
+                au::Font{.size_pt = 15.0F, .weight = au::FontWeight::SemiBold}, th.text);
             layer_->draw_text(
                 au::Rect{.origin = au::Point{.x = tx, .y = 44.0F}, .size = au::Size{.width = tw, .height = 20}}, rating,
                 au::Font{.size_pt = 12.0F}, th.text_secondary);
@@ -483,8 +483,11 @@ class AppCellLeaf : public au::LeafWidget {
     const BenchPalette &th = AURORA_BENCH_APP_PALETTE;
     auto bar = std::make_shared<au::Canvas>(
         4.0F, 18.0F, [th](au::Painter &p, const au::Rect &b) -> void { p.fill_rounded_rect(b, 2.0F, th.accent); });
-    auto text = std::make_shared<au::Text>(
-        au::TextProps().set_content(title).set_font_size(15.0F).set_font_weight(700).set_color(th.text));
+    auto text = std::make_shared<au::Text>(au::TextProps()
+                                               .set_content(title)
+                                               .set_font_size(15.0F)
+                                               .set_font_weight(au::FontWeight::Bold)
+                                               .set_color(th.text));
     text->set_modifier(
         au::Modifier{}.padding(au::EdgeInsets{.left = 10.0F, .top = 0.0F, .right = 0.0F, .bottom = 0.0F}));
     auto row = std::make_shared<Row>();
@@ -517,13 +520,16 @@ class AppCellLeaf : public au::LeafWidget {
                 th.text);
         }
     });
-    auto bar_title = std::make_shared<au::Text>(
-        au::TextProps().set_content("Aurora Store").set_font_size(20.0F).set_font_weight(700).set_color(th.primary));
+    auto bar_title = std::make_shared<au::Text>(au::TextProps()
+                                                    .set_content("Aurora Store")
+                                                    .set_font_size(20.0F)
+                                                    .set_font_weight(au::FontWeight::Bold)
+                                                    .set_color(th.primary));
     bar_title->set_modifier(
         au::Modifier{}.padding(au::EdgeInsets{.left = 12.0F, .top = 0.0F, .right = 0.0F, .bottom = 0.0F}));
     auto avatar = std::make_shared<au::Canvas>(28.0F, 28.0F, [th](au::Painter &p, const au::Rect &b) -> void {
         p.fill_rounded_rect(b, 14.0F, th.primary);
-        p.draw_text(b, "A", au::Font{.size_pt = 14.0F, .weight = 700}, th.on_primary);
+        p.draw_text(b, "A", au::Font{.size_pt = 14.0F, .weight = au::FontWeight::Bold}, th.on_primary);
     });
     bar->add(Node{menu});
     bar->add(Node{bar_title});
@@ -612,10 +618,14 @@ class AppCellLeaf : public au::LeafWidget {
             p.fill_rounded_rect(b, 14.0F, data.tile_a);
             p.draw_linear_gradient(b, b.origin, au::Point{.x = b.origin.x, .y = b.origin.y + b.size.height},
                                    {data.tile_a, data.tile_b}, {0.0F, 1.0F});
-            p.draw_text(b, data.title.substr(0, 1), au::Font{.size_pt = 34.0F, .weight = 700}, th.on_primary);
+            p.draw_text(b, data.title.substr(0, 1), au::Font{.size_pt = 34.0F, .weight = au::FontWeight::Bold},
+                        th.on_primary);
         });
-        auto title = std::make_shared<au::Text>(
-            au::TextProps().set_content(data.title).set_font_size(14.0F).set_font_weight(600).set_color(th.text));
+        auto title = std::make_shared<au::Text>(au::TextProps()
+                                                    .set_content(data.title)
+                                                    .set_font_size(14.0F)
+                                                    .set_font_weight(au::FontWeight::SemiBold)
+                                                    .set_color(th.text));
         auto subtitle = std::make_shared<au::Text>(
             au::TextProps().set_content(data.subtitle).set_font_size(12.0F).set_color(th.text_secondary));
         auto col =
@@ -640,13 +650,13 @@ class AppCellLeaf : public au::LeafWidget {
         auto avatar_small =
             std::make_shared<au::Canvas>(36.0F, 36.0F, [i, th](au::Painter &p, const au::Rect &b) -> void {
                 p.fill_rounded_rect(b, 18.0F, th.accent_warm);
-                p.draw_text(b, wrap_elem(REVIEWERS, i).substr(0, 1), au::Font{.size_pt = 16.0F, .weight = 700},
-                            th.on_primary);
+                p.draw_text(b, wrap_elem(REVIEWERS, i).substr(0, 1),
+                            au::Font{.size_pt = 16.0F, .weight = au::FontWeight::Bold}, th.on_primary);
             });
         auto name = std::make_shared<au::Text>(au::TextProps()
                                                    .set_content(wrap_elem(REVIEWERS, i))
                                                    .set_font_size(13.0F)
-                                                   .set_font_weight(600)
+                                                   .set_font_weight(au::FontWeight::SemiBold)
                                                    .set_color(th.text));
         auto meta = std::make_shared<au::Text>(au::TextProps()
                                                    .set_content("2026-09-1" + std::to_string(1 + (i % 9)))

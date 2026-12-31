@@ -1,6 +1,6 @@
 #pragma once
 
-// 真实后端 DEBUG 能力门面（specification/06-app-platform.md §11）。
+// 真实后端 DEBUG 能力门面（specification/06-app-platform/11-debug-facade.md §11）。
 //
 // 设计要点：
 // - 本头**始终声明** `aurora::debug` 门面函数（capture / surface_state / 输出目录 API），
@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <string>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/widget/props_io.h"
 #include "aurora/window/surface.h"
@@ -60,3 +61,7 @@ auto set_output_directory(const std::string &dir) -> void;
 [[nodiscard]] auto surface_state(const Surface &s) -> Json;
 
 }  // namespace aurora::debug
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(debug::CaptureSource, debug::CaptureSource::Framebuffer, debug::CaptureSource::OnScreenWindow);
+}  // namespace aurora

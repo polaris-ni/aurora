@@ -6,6 +6,7 @@
 /// FocusManager 直跑）、序列化往返、自描述；OverlayHost——空宿主 add_overlay 拒收、
 /// 浮层增删计数、z-order 绘制与命中、顶层浮层外部点击关闭。
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -35,6 +36,25 @@ auto make_menu() -> Node {
     t->height(aurora::px(40.0F));
     return Node{t};
 }
+
+/// 记录最近一次布局约束的探针：用于核对 Popup 传给内容的 free.max 逐轴取值。
+class ConstraintProbe final : public aurora::LeafWidget {
+  public:
+    [[nodiscard]] auto type_name() const -> const char * override { return "ConstraintProbe"; }
+
+    [[nodiscard]] auto last_constraints() const -> Constraints { return last_; }
+
+  protected:
+    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
+        last_ = c;
+        return Size{.width = 10.0F, .height = 10.0F};
+    }
+
+    auto on_paint(Painter & /*p*/, const Rect & /*bounds*/, const BuildContext & /*ctx*/) -> void override {}
+
+  private:
+    Constraints last_{};
+};
 
 }  // namespace
 
@@ -89,6 +109,23 @@ AURORA_TEST_CASE(popup_open_close_lifecycle_and_paint) {
     AURORA_TEST_CHECK_EQ(close_calls, 1);
     popup.close();  // 已关闭：不重复触发回调
     AURORA_TEST_CHECK_EQ(close_calls, 1);
+}
+
+AURORA_TEST_CASE(popup_layout_preserves_bounded_axis_when_other_unbounded) {
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    auto probe = std::make_shared<ConstraintProbe>();
+    Popup popup{Node{probe}};
+    popup.open_at(Point{.x = 0.0F, .y = 0.0F});
+
+    LayoutEngine::layout(
+        popup, Constraints{.min = Size{.width = 0.0F, .height = 0.0F}, .max = Size{.width = 800.0F, .height = inf}});
+    AURORA_TEST_CHECK_NEAR(probe->last_constraints().max.width, 800.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(probe->last_constraints().max.height, 4096.0F, 0.0F);
+
+    LayoutEngine::layout(
+        popup, Constraints{.min = Size{.width = 0.0F, .height = 0.0F}, .max = Size{.width = inf, .height = 600.0F}});
+    AURORA_TEST_CHECK_NEAR(probe->last_constraints().max.width, 4096.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(probe->last_constraints().max.height, 600.0F, 0.0F);
 }
 
 AURORA_TEST_CASE(popup_hit_test_remaps_to_anchor_content) {

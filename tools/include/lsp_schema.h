@@ -36,6 +36,9 @@ struct PropSchema {
 struct EnumSchema {
     std::string name;
     std::vector<std::string> values;
+    // Qualified C++ name relative to namespace aurora (e.g. "webview::WebViewMode" or
+    // "net::http::Method"); empty means identical to the flat `name`.
+    std::string cpp_name;
 };
 
 struct ComponentSchema {
@@ -105,20 +108,48 @@ struct Schema {
         const auto sep = t.find("::");
         return sep == std::string::npos ? t : t.substr(0, sep);
     }
-    // Enum lookup that also accepts the qualified spelling au::Enum::Value.
+    // Enum lookup accepting a bare flat key, an au::/aurora:: qualified type spelling, a
+    // sub-namespace qualified C++ name (webview::WebViewMode / net::http::Method), or a fully
+    // qualified member reference (au::webview::WebViewMode::Snapshot / au::Alignment::Center).
     [[nodiscard]] auto find_enum_qualified(const std::string &t) const -> const EnumSchema * {
         if (const auto *e = find_enum(t); e != nullptr) {
             return e;
+        }
+        std::string s = t;
+        if (s.starts_with("au::")) {
+            s = s.substr(4);
+        } else if (s.starts_with("aurora::")) {
+            s = s.substr(8);
+        }
+        if (const auto *e = find_enum(s); e != nullptr) {
+            return e;
+        }
+        for (const auto &e : enums) {
+            if (!e.cpp_name.empty() && e.cpp_name == s) {
+                return &e;
+            }
+        }
+        const auto sep = s.rfind("::");
+        if (sep != std::string::npos) {
+            const std::string qual = s.substr(0, sep);
+            if (const auto *e = find_enum(qual); e != nullptr) {
+                return e;
+            }
+            for (const auto &e : enums) {
+                if (!e.cpp_name.empty() && e.cpp_name == qual) {
+                    return &e;
+                }
+            }
         }
         return find_enum(head_segment(t));
     }
     // Whether this is a known widget type (including the Props and namespace-qualified forms).
     [[nodiscard]] auto is_known_component(const std::string &t) const -> bool { return find_component(t) != nullptr; }
     [[nodiscard]] auto is_known_enum(const std::string &t) const -> bool { return find_enum(t) != nullptr; }
-    // Whether a written au:: reference names anything known. The head-segment fallback keeps
-    // au::Alignment::Center and au::webview::WebView from being reported as unknown types.
+    // Whether a written au:: reference names anything known. find_enum_qualified covers the flat
+    // key, the qualified C++ name and the head-segment fallback for au:: references.
     [[nodiscard]] auto is_known_ref(const std::string &t) const -> bool {
-        return is_known_component(t) || is_known_enum(t) || is_known_enum(head_segment(t));
+        return is_known_component(t) || find_enum_qualified(t) != nullptr;
     }
 };
 

@@ -283,5 +283,5 @@ auto main() -> int {
         resource_slot->emplace(net_http::bind_resource<Quote>(client, net_http::Request::get(url), project));
         resource_ready.set(1);
     };
-    return run_demo(std::move(root), "Net HTTP · Aurora Demo", 620.0F, 320.0F, start);
+    return run_demo(root, "Net HTTP · Aurora Demo", 620.0F, 320.0F, start);
 }

@@ -16,6 +16,7 @@
 /// Column 子项之间有 gap，内容盒中心可能落在间隙里（与被测行为无关）。同理不硬编码任何
 /// 坐标：字体度量按平台不同，只断言「点在该按钮盒内 ⇒ 命中该按钮」这一关系。
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -69,6 +70,25 @@ auto make_content(int &hits) -> Node {
     return {std::move(content)};
 }
 
+/// @brief 记录最近一次布局约束的探针：核对 Dialog 传给内容的 inner.max 逐轴取值。
+class ConstraintProbe final : public aurora::LeafWidget {
+  public:
+    [[nodiscard]] auto type_name() const -> const char * override { return "ConstraintProbe"; }
+
+    [[nodiscard]] auto last_constraints() const -> Constraints { return last_; }
+
+  protected:
+    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
+        last_ = c;
+        return Size{.width = 10.0F, .height = 10.0F};
+    }
+
+    auto on_paint(Painter & /*p*/, const Rect & /*bounds*/, const BuildContext & /*ctx*/) -> void override {}
+
+  private:
+    Constraints last_{};
+};
+
 /// @brief 在容器子树中找出首个 Button 并返回它的盒（相对容器内容区原点）。
 /// @param container 内容根容器（须已完成布局）。
 /// @return该按钮的局部盒；子树内无按钮时返回零盒。
@@ -102,6 +122,29 @@ auto make_content(int &hits) -> Node {
 }
 
 }  // namespace
+
+AURORA_TEST_CASE(dialog_layout_preserves_bounded_axis_when_other_unbounded) {
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    auto probe = std::make_shared<ConstraintProbe>();
+    Dialog dialog{Node{probe}};
+    dialog.show();
+
+    const Size tall = dialog.layout(
+        Constraints{.min = Size{.width = 0.0F, .height = 0.0F}, .max = Size{.width = 800.0F, .height = inf}},
+        BuildContext{});
+    AURORA_TEST_CHECK_NEAR(tall.width, 800.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(tall.height, 300.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(probe->last_constraints().max.width, 640.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(probe->last_constraints().max.height, 240.0F, 0.0F);
+
+    const Size wide = dialog.layout(
+        Constraints{.min = Size{.width = 0.0F, .height = 0.0F}, .max = Size{.width = inf, .height = 600.0F}},
+        BuildContext{});
+    AURORA_TEST_CHECK_NEAR(wide.width, 400.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(wide.height, 600.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(probe->last_constraints().max.width, 320.0F, 0.0F);
+    AURORA_TEST_CHECK_NEAR(probe->last_constraints().max.height, 480.0F, 0.0F);
+}
 
 AURORA_TEST_CASE(content_bounds_written_and_paint_shares_it) {
     // 回归点：打开态必须把居中后的内容盒写入 children_[0]——几何权威在 Node::bounds_。
@@ -317,6 +360,41 @@ AURORA_TEST_CASE(overlay_host_dialog_does_not_penetrate_to_base) {
     // 浮层内容吃掉这次点击，基础内容的按钮一次都不该响（这正是 borealis 的原始症状）。
     AURORA_TEST_CHECK_EQ(hits, 1);
     AURORA_TEST_CHECK_EQ(base_hits, 0);
+}
+
+AURORA_TEST_CASE(show_focus_lands_quietly_on_first_focusable_until_tab) {
+    // 鼠标打开对话框：内容树第一行标题 Text 不可聚焦 → 首个候选即关闭钮。入口落点按 ScopeEntry
+    // 送达（不画环），首次 Tab 转 Keyboard 才画环；关闭恢复打开前触发钮并沿用其 Pointer 到达方式。
+    auto opener = std::make_shared<Button>("Settings");
+    auto close_btn = std::make_shared<Button>("Close");
+    Text title("Title");
+    title.font_size(18).bold();
+    auto dialog = std::make_shared<Dialog>();
+    dialog->set_content(Node{Column({Node{std::move(title)}, Node{close_btn}})});
+
+    FocusManager fm;
+    fm.set_root(opener.get());
+    fm.set_focus(opener.get(), FocusDirection::Forward, FocusArrival::Pointer);
+    AURORA_TEST_REQUIRE_FALSE(opener->focus_ring_shown());
+
+    set_current_focus_manager(&fm);  // 模拟事件回调内 show()
+    dialog->show();
+    set_current_focus_manager(nullptr);
+    AURORA_TEST_REQUIRE_TRUE(fm.has_focus(close_btn.get()));
+    AURORA_TEST_CHECK(close_btn->focus_arrival() == FocusArrival::ScopeEntry);
+    AURORA_TEST_CHECK_FALSE(close_btn->focus_ring_shown());
+
+    AURORA_TEST_REQUIRE_TRUE(fm.move_focus(FocusDirection::Forward));
+    AURORA_TEST_CHECK_TRUE(fm.has_focus(close_btn.get()));
+    AURORA_TEST_CHECK(close_btn->focus_arrival() == FocusArrival::Keyboard);
+    AURORA_TEST_CHECK_TRUE(close_btn->focus_ring_shown());
+
+    set_current_focus_manager(&fm);
+    dialog->close();
+    set_current_focus_manager(nullptr);
+    AURORA_TEST_CHECK_TRUE(fm.has_focus(opener.get()));
+    AURORA_TEST_CHECK(opener->focus_arrival() == FocusArrival::Pointer);
+    AURORA_TEST_CHECK_FALSE(opener->focus_ring_shown());
 }
 
 AURORA_TEST_CASE(dialog_paint_draws_mask_and_content) {

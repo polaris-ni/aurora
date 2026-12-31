@@ -129,7 +129,7 @@ auto ScrollStorage::claim(std::string_view key, const void *owner) -> void {
         Diagnostics::warn(
             "The same restore_key is claimed by multiple scroll widgets, "
             "restore position follows the last active one",
-            "scroll_storage");
+            {.where = "scroll_storage"});
     }
 }
 

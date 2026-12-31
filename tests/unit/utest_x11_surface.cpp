@@ -37,7 +37,15 @@
 // <X11/X.h>（经 Xlib.h 引入）**无条件**定义 `#define CursorShape 0`，与本项目公共类型名
 // `aurora::CursorShape` 硬碰撞：不解除时任何 `CursorShape` 记号都被展开为 `0`，报出
 // `expected ')' before 'shape'`。src/aurora/window/x11_surface.cpp 有同款处置。
+// 同族通用词宏（None / Bool / Status / Success / True / False）在 unity 批次里会泄漏到
+// 后续测试文件（`json.h` 的枚举项 `Bool` 被替换成 `int`），本文件代码不使用它们，一并解除。
 #undef CursorShape
+#undef None
+#undef Bool
+#undef Status
+#undef Success
+#undef True
+#undef False
 
 #endif  // AURORA_BACKEND_X11 / AURORA_PLATFORM_LINUX
 
@@ -95,7 +103,7 @@ auto x_last_error_code() -> unsigned char & {
     return code;
 }
 
-auto count_x_error(Display * /*display*/, XErrorEvent *event) -> int {
+auto count_x_error(::Display * /*display*/, XErrorEvent *event) -> int {
     ++x_error_count();
     x_last_error_code() = event->error_code;
     return 0;  // 已处理：不打印、不终止（默认处理器会打印后 exit）
@@ -121,14 +129,14 @@ AURORA_TEST_CASE(x11_surface_live_real_window_and_cursor_sweep) {
         aurora::X11Surface surface(160, 120, "aurora-live-i1-cursor");
         AURORA_TEST_REQUIRE_TRUE(surface.is_available());
 
-        Display *dpy = XOpenDisplay(nullptr);
+        ::Display *dpy = XOpenDisplay(nullptr);
         AURORA_TEST_REQUIRE_TRUE(dpy != nullptr);
 
         // 独立连接也认得该 XID ⇒ 它确实是 X 服务器侧的真实窗口（而非客户端假象）。
         // native_handle 契约返回 void *，X11 的 XID 本是整数：void* → uintptr_t → Window 的
         // 身份折算只用于喂给独立连接的 Xlib 调用，从不解引用。就地豁免。
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        const auto win = static_cast<Window>(reinterpret_cast<std::uintptr_t>(surface.native_handle()));
+        const auto win = static_cast<::Window>(reinterpret_cast<std::uintptr_t>(surface.native_handle()));
         AURORA_TEST_CHECK_TRUE(win != 0);
         XWindowAttributes attrs{};
         AURORA_TEST_CHECK_EQ(XGetWindowAttributes(dpy, win, &attrs), 1);
@@ -195,7 +203,7 @@ AURORA_TEST_CASE(x11_surface_live_ime_bridge_invariants) {
     } else {
         AURORA_TEST_CHECK_TRUE(st.ic_created);
         // 焦点宣告接线：独立连接拉起/切走输入焦点 → FocusIn/Out 经事件循环驱动 X{Set,Unset}ICFocus。
-        Display *obs = XOpenDisplay(nullptr);
+        ::Display *obs = XOpenDisplay(nullptr);
         AURORA_TEST_REQUIRE_TRUE(obs != nullptr);
         // 同上：void* 身份折算喂独立连接的 Xlib 焦点调用（理由见上方同款豁免）。
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)

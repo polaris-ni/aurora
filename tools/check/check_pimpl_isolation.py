@@ -69,13 +69,7 @@ SDK_CALL_RE = re.compile(
 
 # Per-file exemptions. Every entry needs a concrete reason: which guard limits
 # the exposure and why the conversion is deferred. Stale entries fail below.
-EXEMPTIONS = {
-    "include/aurora/window/wasm_surface.h": (
-        "guarded by AURORA_PLATFORM_WASM && AURORA_BACKEND_WASM, so non-wasm consumers are untouched; "
-        "15 inline SDK calls include EM_ASM blocks in present() (hot path) - pimpl conversion is "
-        "tracked as a separate change with real wasm validation"
-    ),
-}
+EXEMPTIONS = {}
 
 MIN_SURFACE_HEADERS = 6  # guard against a scan set emptied by a glob/path mistake
 

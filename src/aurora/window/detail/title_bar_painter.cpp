@@ -136,7 +136,7 @@ auto paint_title_bar(Painter &p, const TitleBarPaintState &s) -> void {
     if (s.style.show_title && !s.title.empty() && g.title.size.width > 0.0F) {
         Font f;
         f.size_pt = s.style.metrics.title_font_size_pt;
-        f.weight = s.style.metrics.title_font_weight;
+        f.weight = static_cast<FontWeight>(s.style.metrics.title_font_weight);
         // center_title：几何层给的是**整宽带**（不扣按钮组），居中由绘制层按实测量宽完成
         // ——macOS 窗口标题即居中，WinUI 左对齐。偏移后右缘不动，故超宽标题的截断口径与
         // 左对齐时一致，不会因居中而少截/多截。

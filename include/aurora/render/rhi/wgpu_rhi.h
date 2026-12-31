@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/render/rhi/rhi_backend.h"
 #include "aurora/render/rhi/rhi_frame_sink.h"
 
@@ -224,5 +225,13 @@ class WgpuRhi final : public RhiBackend, public RhiFrameSink {
 };
 
 }  // namespace aurora::rhi
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(rhi::WgpuRhiOptions::Backend, rhi::WgpuRhiOptions::Backend::Auto,
+                      rhi::WgpuRhiOptions::Backend::Vulkan, rhi::WgpuRhiOptions::Backend::D3D12,
+                      rhi::WgpuRhiOptions::Backend::Metal, rhi::WgpuRhiOptions::Backend::GLES);
+AURORA_ENUM_STRINGIFY(rhi::WgpuRhiOptions::LinuxHost, rhi::WgpuRhiOptions::LinuxHost::X11,
+                      rhi::WgpuRhiOptions::LinuxHost::Wayland);
+}  // namespace aurora
 
 #endif  // AURORA_BACKEND_GPU_WGPU

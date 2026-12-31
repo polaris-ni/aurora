@@ -1,6 +1,6 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/core/accessibility.h + include/aurora/widget/a11y_tree.h + include/aurora/widget/widget.h
-/// 测试说明: 覆盖角色推断映射、默认动作集、位掩码判定、无障碍树构建计数、语义几何（布局累加 /
+/// 测试说明: 覆盖角色自声明与注册表全量角色对账、默认动作集、位掩码判定、无障碍树构建计数、语义几何（布局累加 /
 ///           绘制优先）、name/value 自填与 hook 覆写优先级、Name 回退链各级（显式声明 /
 ///           兄弟标签 / 唯一文本子节点）与显式名的 props 往返、NameChanged 上报（最小控件桩 +
 ///           真实控件驱动）、引用式标签关联（set_stable_key / set_labelled_by：前后向引用、
@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -26,7 +27,12 @@
 #include "aurora/widget/a11y_tree.h"
 #include "aurora/widget/button.h"
 #include "aurora/widget/checkbox.h"
+#include "aurora/widget/dialog.h"
+#include "aurora/widget/drawer.h"
+#include "aurora/widget/lazy_list.h"
+#include "aurora/widget/popup.h"
 #include "aurora/widget/progress.h"
+#include "aurora/widget/serialization.h"
 #include "aurora/widget/slider.h"
 #include "aurora/widget/switch.h"
 #include "aurora/widget/text.h"
@@ -46,9 +52,12 @@ constexpr aurora::Size AURORA_PROBE_ITEM{.width = 100.0F, .height = 20.0F};
 /// @brief 最小叶控件桩：仅补齐抽象纯虚函数，用于纯逻辑的无障碍树构建（不触发布局/绘制）。
 class ProbeLeaf final : public aurora::LeafWidget {
   public:
-    explicit ProbeLeaf(const char *type) : type_{type} {}
+    explicit ProbeLeaf(const char *type, aurora::AccessibilityRole role = aurora::AccessibilityRole::Generic)
+        : type_{type}, role_{role} {}
 
     [[nodiscard]] auto type_name() const -> const char * override { return type_; }
+
+    [[nodiscard]] auto accessibility_role() const -> aurora::AccessibilityRole override { return role_; }
 
   protected:
     auto on_layout(const aurora::Constraints & /*c*/, const aurora::BuildContext & /*ctx*/) -> aurora::Size override {
@@ -60,9 +69,10 @@ class ProbeLeaf final : public aurora::LeafWidget {
 
   private:
     const char *type_;
+    aurora::AccessibilityRole role_;
 };
 
-/// @brief 最小容器桩：type_name 固定为真实控件名 "Column"（角色推断应落到 Generic）。
+/// @brief 最小容器桩：type_name 固定为真实控件名 "Column"（基类默认 Generic）。
 class ProbeContainer final : public aurora::Container {
   public:
     [[nodiscard]] auto type_name() const -> const char * override { return "Column"; }
@@ -92,7 +102,7 @@ class ProbeColumn final : public aurora::Container {
 
 /// @brief 横向排布的容器桩：子节点按 `AURORA_PROBE_ITEM` **水平相邻**落位（兄弟标签启发式要求同行且
 ///        间隙 ≈ 0，ProbeColumn 的纵向落位刻意不命中，二者正好构成启发式的正反两向证据）。
-///        `type` 决定角色推断（默认 "Row" → Generic；传 "Slider" 等可充当需要标签的宿主）。
+///        `type` 仅设置 type_name（基类角色恒为 Generic；需要非 Generic 角色的宿主桩应显式覆写角色）。
 class ProbeRow final : public aurora::Container {
   public:
     explicit ProbeRow(const char *type = "Row") : type_{type} {}
@@ -117,9 +127,13 @@ class ProbeRow final : public aurora::Container {
 ///        （LazyList / NavigatorHost 等真实容器的同构简化），用于锁定语义树的兜底展开路径。
 class ProbeVirtualList final : public aurora::Widget {
   public:
-    ProbeVirtualList() : item_{std::make_shared<ProbeLeaf>("Text")} {}
+    ProbeVirtualList() : item_{std::make_shared<ProbeLeaf>("Text", aurora::AccessibilityRole::Text)} {}
 
     [[nodiscard]] auto type_name() const -> const char * override { return "LazyList"; }
+
+    [[nodiscard]] auto accessibility_role() const -> aurora::AccessibilityRole override {
+        return aurora::AccessibilityRole::List;
+    }
 
     auto for_each_child(const std::function<void(const aurora::Widget &)> &fn) const -> void override { fn(*item_); }
 
@@ -138,6 +152,10 @@ class ProbeVirtualList final : public aurora::Widget {
 class ProbeAnnotatedLeaf final : public aurora::LeafWidget {
   public:
     [[nodiscard]] auto type_name() const -> const char * override { return "Button"; }
+
+    [[nodiscard]] auto accessibility_role() const -> aurora::AccessibilityRole override {
+        return aurora::AccessibilityRole::Button;
+    }
     // CJK-LITERAL: cjk-fixture - Han a11y label/value/hint probe returns, asserted via tree projection below
     [[nodiscard]] auto accessibility_label() const -> std::string override { return "提交订单"; }
     [[nodiscard]] auto accessibility_value() const -> std::string override { return "已就绪"; }
@@ -211,38 +229,129 @@ class ScopedEventHandler final {
 
 }  // namespace
 
-AURORA_TEST_CASE(infer_role_maps_known_type_names) {
+AURORA_TEST_CASE(base_role_does_not_infer_from_type_name) {
     using aurora::AccessibilityRole;
-    using aurora::infer_accessibility_role;
-
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Button"), AccessibilityRole::Button);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Text"), AccessibilityRole::Text);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("RichText"), AccessibilityRole::Text);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Label"), AccessibilityRole::Text);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("TextInput"), AccessibilityRole::TextInput);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("RichTextEdit"), AccessibilityRole::TextInput);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Checkbox"), AccessibilityRole::Checkbox);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Switch"), AccessibilityRole::Switch);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Slider"), AccessibilityRole::Slider);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("ImageView"), AccessibilityRole::Image);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("SvgImage"), AccessibilityRole::Image);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("LazyList"), AccessibilityRole::List);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("GridView"), AccessibilityRole::List);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("ProgressIndicator"), AccessibilityRole::Progress);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Dialog"), AccessibilityRole::Dialog);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Popup"), AccessibilityRole::Dialog);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Drawer"), AccessibilityRole::Dialog);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Header"), AccessibilityRole::Header);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("AppBar"), AccessibilityRole::Header);
+    const ProbeLeaf leaf{"Button"};
+    AURORA_TEST_CHECK_EQ(leaf.accessibility_role(), AccessibilityRole::Generic);
 }
 
-AURORA_TEST_CASE(infer_role_unknown_falls_back_to_generic) {
+AURORA_TEST_CASE(derived_widget_inherits_declared_role_without_matching_name) {
     using aurora::AccessibilityRole;
-    using aurora::infer_accessibility_role;
+    class DerivedButton final : public aurora::Button {
+      public:
+        [[nodiscard]] auto type_name() const -> const char * override { return "CustomDerivedButton"; }
+    };
+    const DerivedButton derived;
+    AURORA_TEST_CHECK_EQ(derived.accessibility_role(), AccessibilityRole::Button);
+}
 
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("Column"), AccessibilityRole::Generic);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role("AbsolutelyUnknownWidget"), AccessibilityRole::Generic);
-    AURORA_TEST_CHECK_EQ(infer_accessibility_role(""), AccessibilityRole::Generic);
+AURORA_TEST_CASE(every_registered_widget_role_is_explicitly_declared) {
+    using aurora::AccessibilityRole;
+    aurora::serialization::register_core_widgets();
+    const std::map<std::string, AccessibilityRole> expected{
+        {"Badge", AccessibilityRole::Generic},
+        {"BarChart", AccessibilityRole::Image},
+        {"BottomNavBar", AccessibilityRole::List},
+        {"BreakpointBuilder", AccessibilityRole::Generic},
+        {"Button", AccessibilityRole::Button},
+        {"Canvas", AccessibilityRole::Generic},
+        {"Checkbox", AccessibilityRole::Checkbox},
+        {"Chip", AccessibilityRole::Button},
+        {"ColorPicker", AccessibilityRole::Generic},
+        {"Column", AccessibilityRole::Generic},
+        {"DataTable", AccessibilityRole::List},
+        {"DatePicker", AccessibilityRole::Generic},
+        {"Dismissible", AccessibilityRole::Generic},
+        {"Divider", AccessibilityRole::Generic},
+        {"Drawer", AccessibilityRole::Dialog},
+        {"Dropdown", AccessibilityRole::Button},
+        {"ExpansionPanel", AccessibilityRole::Button},
+        {"Form", AccessibilityRole::Generic},
+        {"FormField", AccessibilityRole::Generic},
+        {"Grid", AccessibilityRole::Generic},
+        {"GridView", AccessibilityRole::List},
+        {"Hero", AccessibilityRole::Generic},
+        {"Icon", AccessibilityRole::Generic},
+        {"IconButton", AccessibilityRole::Button},
+        {"Image", AccessibilityRole::Image},
+        {"LazyList", AccessibilityRole::List},
+        {"LazyRow", AccessibilityRole::Generic},
+        {"LineChart", AccessibilityRole::Image},
+        {"ListTile", AccessibilityRole::ListItem},
+        {"ListView", AccessibilityRole::List},
+        {"LocaleProvider", AccessibilityRole::Generic},
+        {"MediaQueryProvider", AccessibilityRole::Generic},
+        {"MenuBar", AccessibilityRole::List},
+        {"NavItem", AccessibilityRole::ListItem},
+        {"OverlayHost", AccessibilityRole::Generic},
+        {"PageView", AccessibilityRole::Generic},
+        {"PerfOverlay", AccessibilityRole::Generic},
+        {"PieChart", AccessibilityRole::Image},
+        {"Placeholder", AccessibilityRole::Generic},
+        {"Popup", AccessibilityRole::Dialog},
+        {"ProgressDialog", AccessibilityRole::Generic},
+        {"ProgressIndicator", AccessibilityRole::Progress},
+        {"Provider", AccessibilityRole::Generic},
+        {"PullToRefresh", AccessibilityRole::Generic},
+        {"RadioGroup", AccessibilityRole::List},
+        {"ReorderableList", AccessibilityRole::Generic},
+        {"Repeater", AccessibilityRole::Generic},
+        {"RichText", AccessibilityRole::Text},
+        {"RichTextEdit", AccessibilityRole::TextInput},
+        {"Row", AccessibilityRole::Generic},
+        {"ScatterChart", AccessibilityRole::Image},
+        {"Scroll", AccessibilityRole::Generic},
+        {"SegmentedControl", AccessibilityRole::List},
+        {"Show", AccessibilityRole::Generic},
+        {"Skeleton", AccessibilityRole::Generic},
+        {"Slider", AccessibilityRole::Slider},
+        {"Spacer", AccessibilityRole::Generic},
+        {"Sparkline", AccessibilityRole::Image},
+        {"SpinBox", AccessibilityRole::Generic},
+        {"Splitter", AccessibilityRole::Generic},
+        {"Stack", AccessibilityRole::Generic},
+        {"StatusBar", AccessibilityRole::Generic},
+        {"Stepper", AccessibilityRole::Button},
+        {"StickyHeader", AccessibilityRole::Generic},
+        {"Switch", AccessibilityRole::Switch},
+        {"TabBar", AccessibilityRole::List},
+        {"Text", AccessibilityRole::Text},
+        {"TextInput", AccessibilityRole::TextInput},
+        {"ThemeProvider", AccessibilityRole::Generic},
+        {"TimePicker", AccessibilityRole::Generic},
+        {"Timer", AccessibilityRole::Generic},
+        {"TitleBar", AccessibilityRole::Generic},
+        {"ToastHost", AccessibilityRole::Text},
+        {"ToolBar", AccessibilityRole::Generic},
+        {"TreeView", AccessibilityRole::List},
+        {"VideoControls", AccessibilityRole::Generic},
+        {"VideoPlayer", AccessibilityRole::Generic},
+        {"WebView", AccessibilityRole::Generic},
+    };
+    auto remaining = expected;
+    for (const auto &type : aurora::serialization::WidgetRegistry::instance().list_types()) {
+        const auto it = expected.find(type);
+        AURORA_TEST_CHECK_MSG(it != expected.end(), "registered widget missing expected role: " + type);
+        if (it == expected.end()) {
+            continue;
+        }
+        remaining.erase(type);
+        const bool rebuildable =
+            type != "Canvas" && type != "Repeater" && type != "Provider" && type != "ReorderableList";
+        if (!rebuildable) {
+            continue;  // 需要运行时回调/模板实参，不能由空 JSON 重建
+        }
+        const auto made = aurora::serialization::WidgetRegistry::instance().make(type, aurora::Json::object());
+        AURORA_TEST_REQUIRE(static_cast<bool>(made));
+        AURORA_TEST_CHECK_MSG(made.value()->accessibility_role() == it->second, "role mismatch for widget: " + type);
+    }
+    for (const auto &[type, role] : remaining) {
+        (void)role;
+        AURORA_TEST_CHECK_MSG(false, "stale expected-role entry for unregistered widget: " + type);
+    }
+    // Dialog 未注册进 WidgetRegistry，但类覆写必须自声明为 Dialog。
+    const aurora::Dialog dialog;
+    AURORA_TEST_CHECK_EQ(dialog.accessibility_role(), AccessibilityRole::Dialog);
 }
 
 AURORA_TEST_CASE(default_actions_per_role) {
@@ -364,11 +473,11 @@ AURORA_TEST_CASE(build_tree_projects_drag_reachability_and_alternative_path) {
 
 AURORA_TEST_CASE(build_tree_maps_roles_and_default_actions) {
     ProbeContainer root;
-    root.add(aurora::Node{ProbeLeaf{"Button"}});
-    root.add(aurora::Node{ProbeLeaf{"Text"}});
+    root.add(aurora::Node{ProbeLeaf{"Button", aurora::AccessibilityRole::Button}});
+    root.add(aurora::Node{ProbeLeaf{"Text", aurora::AccessibilityRole::Text}});
 
     const auto tree = aurora::build_accessibility_tree(root);
-    // 根为 Column（表外类型）→ Generic + 默认 Focus。
+    // 根为 Column（基类默认 Generic）+ 默认 Focus。
     AURORA_TEST_CHECK_EQ(tree.role, aurora::AccessibilityRole::Generic);
     AURORA_TEST_CHECK_EQ(tree.actions, aurora::AccessibilityAction::Focus);
     AURORA_TEST_REQUIRE_EQ(tree.children.size(), 2U);
@@ -387,12 +496,12 @@ AURORA_TEST_CASE(build_tree_maps_roles_and_default_actions) {
 
 AURORA_TEST_CASE(build_tree_recurses_and_counts_nodes) {
     ProbeContainer inner;
-    inner.add(aurora::Node{ProbeLeaf{"Header"}});
+    inner.add(aurora::Node{ProbeLeaf{"Header", aurora::AccessibilityRole::Header}});
 
     ProbeContainer root;
     // Widget 拷贝已删除：Node 以移动接管栈上容器（make_shared 移动构造出堆上副本）。
     root.add(aurora::Node{std::move(inner)});
-    root.add(aurora::Node{ProbeLeaf{"Slider"}});
+    root.add(aurora::Node{ProbeLeaf{"Slider", aurora::AccessibilityRole::Slider}});
 
     const auto tree = aurora::build_accessibility_tree(root);
     AURORA_TEST_REQUIRE_EQ(tree.children.size(), 2U);
@@ -519,8 +628,8 @@ AURORA_TEST_CASE(build_tree_prefers_widget_hooks_and_exposes_hint) {
 
 AURORA_TEST_CASE(build_tree_skips_invisible_children) {
     ProbeColumn column;
-    column.add(aurora::Node{ProbeLeaf{"Button"}});
-    column.add(aurora::Node{ProbeLeaf{"Text"}});
+    column.add(aurora::Node{ProbeLeaf{"Button", aurora::AccessibilityRole::Button}});
+    column.add(aurora::Node{ProbeLeaf{"Text", aurora::AccessibilityRole::Text}});
     column.child(1).widget().set_show(false);
 
     // 与绘制 / 命中同口径：show == false 的子树不进语义树，避免朗读视觉上不存在的控件。
@@ -763,7 +872,7 @@ AURORA_TEST_CASE(sibling_text_label_hits_adjacent_leaf) {
     label.set_accessibility_label("启用通知");  // CJK-LITERAL: cjk-fixture - Han declared sibling label source
     ProbeRow row;
     row.add(aurora::Node{std::move(label)});
-    row.add(aurora::Node{ProbeLeaf{"Checkbox"}});
+    row.add(aurora::Node{ProbeLeaf{"Checkbox", aurora::AccessibilityRole::Checkbox}});
     aurora::LayoutEngine::layout(
         row, aurora::Constraints{.min = aurora::Size{}, .max = aurora::Size{.width = 400.0F, .height = 400.0F}});
     aurora::Painter painter;
@@ -781,7 +890,7 @@ AURORA_TEST_CASE(sibling_label_misses_stacked_leaf) {
     // 反向证据：纵向堆叠（`Column { Slider, Text }`，demo 常见形态）不被启发式命中——
     // 该形态须由 `set_accessibility_label` 显式声明，此用例锁定「不猜」的边界。
     ProbeColumn column;
-    column.add(aurora::Node{ProbeLeaf{"Slider"}});
+    column.add(aurora::Node{ProbeLeaf{"Slider", aurora::AccessibilityRole::Slider}});
     auto label = ProbeLeaf{"Text"};
     label.set_accessibility_label("音量");  // CJK-LITERAL: cjk-fixture - Han label probe
     column.add(aurora::Node{std::move(label)});

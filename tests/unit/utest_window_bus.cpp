@@ -1,7 +1,7 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/app/window_bus.h
-/// 测试说明: 跨窗口事件总线（specification/06-app-platform.md §2.4）——按类型分发互不串扰、RAII 订阅
-/// 自动取消、按来源窗口过滤、回调内自取消/新增订阅的遍历安全、总线先于订阅句柄析构的生命周期安全。
+/// 测试说明: 跨窗口事件总线（specification/06-app-platform/02-application-scene-2.md §2.4）——按类型分发互不串扰、RAII
+/// 订阅 自动取消、按来源窗口过滤、回调内自取消/新增订阅的遍历安全、总线先于订阅句柄析构的生命周期安全。
 
 #include <memory>
 #include <string>

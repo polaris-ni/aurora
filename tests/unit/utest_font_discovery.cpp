@@ -1,21 +1,21 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/render/font_discovery.h
-/// 测试说明: 覆盖字体发现的初始化与 family 解析：内嵌默认字体可用、未知 family 回退默认链、
+/// 测试说明: 覆盖字体发现的初始化与 family 解析：默认链可用、未知 family 回退默认链、
 /// 内存字体注册后可按 family 解析出可用 FT_Face、face id 稳定，以及 shutdown 后重新 init 可恢复。
 ///           另覆盖字体族枚举 `list_font_families()`：与 `resolve_faces` 的同源性（对拍判据）、
-///           稳定序去重、等宽判定以度量为准、过滤分支、内置等宽族可见。
-///           另覆盖 macOS 一支的系统保底链（平台门控）：默认链首仍是内置 Noto Sans、链上确有系统面、
-///           全链对 CJK 码位取得非零字形索引（非 Apple 构建与无 CJK 字体文件的宿主如实记 SKIP）
+///           稳定序去重、等宽判定以度量为准、过滤分支、测试资产族可见。
+///           另覆盖 macOS 一支的目录 catalog CJK 覆盖族（平台门控）：默认链首仍是框架注册的
+///           Noto Sans、链上确有系统面、全链对 CJK 码位取得非零字形索引（非 Apple 构建与
+///           无 CJK 字体文件的宿主如实记 SKIP）
 
 #include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-#include "aurora/render/cascadia_font_data.h"
 #include "aurora/render/font_discovery.h"
-#include "aurora/render/noto_font_data.h"
 #include "framework/aurora_test.h"
+#include "framework/test_fonts.h"
 
 namespace aurora::test_cases::utest_font_discovery {
 
@@ -42,8 +42,8 @@ AURORA_TEST_CASE(sans_serif_alias_resolves_like_default) {
 
 AURORA_TEST_CASE(register_font_memory_makes_family_resolvable) {
     render::init_font_discovery();
-    const auto data = render::noto_sans_ttf();
-    render::register_font_memory("utest-custom-family", std::vector<std::uint8_t>{data.begin(), data.end()});
+    auto data = aurora::testing::test_font_bytes("NotoSans-Regular.ttf");
+    render::register_font_memory("utest-custom-family", std::move(data));
 
     const auto faces = render::resolve_faces("utest-custom-family");
     AURORA_TEST_REQUIRE_FALSE(faces.empty());
@@ -66,6 +66,9 @@ AURORA_TEST_CASE(reinit_after_shutdown_restores_discovery) {
 
     render::shutdown_font_discovery();
     render::init_font_discovery();
+    // 关闭会连注册表与解析缓存一起清空：重 init 只恢复 FT_Library，不恢复测试字体注册——
+    // 显式重入注册助手把默认链首钉回测试资产（自愈判据按链首来源路径幂等）。
+    aurora::testing::ensure_test_fonts();
 
     const auto faces = render::resolve_faces("");
     AURORA_TEST_REQUIRE_FALSE(faces.empty());
@@ -82,13 +85,13 @@ constexpr const char *AURORA_UTEST_SENTINEL_FAMILY = "utest-no-such-family-senti
 /// @brief 默认链的面集合（哨兵族解析到的就是它）。
 /// @return 哨兵族的解析结果（按 FontFace 裸指针）。
 [[nodiscard]] auto default_chain_faces() -> const std::vector<render::FontFace *> & {
-    return render::resolve_faces(AURORA_UTEST_SENTINEL_FAMILY, 400);
+    return render::resolve_faces(AURORA_UTEST_SENTINEL_FAMILY, FontWeight::Normal);
 }
 
 /// @brief 该族的解析结果是否**不同于**纯默认链（即它真的贡献了自己的面）。
 ///
-/// 为什么比**序列**而不是比集合：系统回退族（Segoe UI / Arial / 微软雅黑 …）的 face 本身就
-/// 被 `add_default_face()` 挂进了默认链，按「集合差」判它们会误报——它们的面确实在默认链里
+/// 为什么比**序列**而不是比集合：sans / CJK 偏好族（Segoe UI / Arial / 微软雅黑 …）的 face
+/// 本来就按默认链兜底段挂进了默认链，按「集合差」判它们会误报——它们的面确实在默认链里
 /// 出现过一次。但 `resolve_faces` 的 emit 顺序是「先族内、后默认链」，故这些族的结果**顺序**
 /// 与哨兵（纯默认链）不同，序列比较能正确判出。
 /// @param family 族名。
@@ -99,7 +102,7 @@ constexpr const char *AURORA_UTEST_SENTINEL_FAMILY = "utest-no-such-family-senti
 /// 故只在「首面的 FT family_name 就等于族名」时才接受：目录扫描出来的族名本就取自
 /// `FT_Face::family_name`，它一旦没能物化出自己的面，首面就会是默认链的 Noto Sans，名字对不上。
 [[nodiscard]] auto family_contributes_real_faces(const std::string &family) -> bool {
-    const auto &own = render::resolve_faces(family, 400);
+    const auto &own = render::resolve_faces(family, FontWeight::Normal);
     const auto &fallback = default_chain_faces();
     if (own != fallback) {
         return true;
@@ -123,7 +126,7 @@ AURORA_TEST_CASE(every_enumerated_family_resolves_to_its_own_faces) {
     for (const auto &info : families) {
         // 任何族都不得「解析不到面」：face_count 恒 >= 1 是枚举入口的自身契约。
         AURORA_TEST_CHECK(info.face_count >= 1);
-        const auto &faces = render::resolve_faces(info.family, 400);
+        const auto &faces = render::resolve_faces(info.family, FontWeight::Normal);
         AURORA_TEST_CHECK_FALSE(faces.empty());
         AURORA_TEST_CHECK_NOT_NULL(faces.front()->face);
         AURORA_TEST_CHECK(family_contributes_real_faces(info.family));
@@ -149,7 +152,7 @@ AURORA_TEST_CASE(enumerated_families_are_sorted_deduplicated_and_stable) {
     }
     AURORA_TEST_CHECK(std::ranges::is_sorted(names));
     AURORA_TEST_CHECK_EQ(std::ranges::adjacent_find(names), names.end());
-    // 伪族名（默认链的键）不得出现：空串会破坏下拉，三者又指向同一个 Noto Sans 面。
+    // 伪族名（默认链的键）不得出现：空串会破坏下拉，三者是默认链的键而非族名。
     AURORA_TEST_CHECK_EQ(std::ranges::find(names, std::string{}), names.end());
     AURORA_TEST_CHECK_EQ(std::ranges::find(names, std::string{"sans-serif"}), names.end());
     AURORA_TEST_CHECK_EQ(std::ranges::find(names, std::string{"default"}), names.end());
@@ -160,8 +163,8 @@ AURORA_TEST_CASE(enumerated_families_are_sorted_deduplicated_and_stable) {
 // 特判的盲区。
 AURORA_TEST_CASE(monospace_flag_follows_metrics_not_the_family_name) {
     render::init_font_discovery();
-    const auto data = render::noto_sans_ttf();
-    render::register_font_memory("utest-Mono-lookalike", std::vector<std::uint8_t>{data.begin(), data.end()});
+    auto data = aurora::testing::test_font_bytes("NotoSans-Regular.ttf");
+    render::register_font_memory("utest-Mono-lookalike", std::move(data));
 
     const auto families = render::list_font_families();
     const auto it = std::ranges::find(families, std::string{"utest-Mono-lookalike"}, &render::FontFamilyInfo::family);
@@ -185,10 +188,9 @@ AURORA_TEST_CASE(monospace_only_returns_a_subset_flagged_monospace) {
     }
 }
 
-// 内置等宽族可见（A-5）：框架此前没有任何内置等宽族（内置族只有非等宽的 Noto Sans），
-// 故本轮注册了内置 Cascadia Code（OFL）。它必须出现在枚举里且 monospace == true；
-// 内置 Noto Sans 也必须出现且 monospace == false。
-AURORA_TEST_CASE(builtin_cascadia_code_is_enumerated_as_monospace) {
+// 测试资产族可见（A-5）：框架随发两份 OFL 测试字体并由 runner 注册——Cascadia Code（等宽）
+// 必须出现在枚举里且 monospace == true；Noto Sans（比例）也必须出现且 monospace == false。
+AURORA_TEST_CASE(registered_test_fonts_are_enumerated_with_metric_based_flags) {
     render::init_font_discovery();
     const auto families = render::list_font_families();
     const auto cascadia = std::ranges::find(families, std::string{"Cascadia Code"}, &render::FontFamilyInfo::family);
@@ -199,23 +201,23 @@ AURORA_TEST_CASE(builtin_cascadia_code_is_enumerated_as_monospace) {
     const auto mono = render::list_font_families(true);
     AURORA_TEST_CHECK(std::ranges::find(mono, std::string{"Cascadia Code"}, &render::FontFamilyInfo::family) !=
                       mono.end());
-    // 内置比例字体 Noto Sans 也在枚举里，且**不**被判等宽（防「只要是内置族就判 true」）。
+    // 比例字体 Noto Sans 也在枚举里，且**不**被判等宽（防「只要注册了就判 true」）。
     const auto noto = std::ranges::find(families, std::string{"Noto Sans"}, &render::FontFamilyInfo::family);
     AURORA_TEST_REQUIRE(noto != families.end());
     AURORA_TEST_CHECK_FALSE(noto->monospace);
-    // 默认链行为不变：内置等宽族不得被挂进默认链（A-7）。
+    // 默认链行为不变：等宽测试资产不得被挂进默认链（A-7）。
     AURORA_TEST_CHECK_EQ(render::resolve_faces("").front(), render::resolve_faces("sans-serif").front());
 }
 
 // 既有面不破坏（A-7）：枚举不得改变 `resolve_faces` 对默认链与已注册族的行为。
 AURORA_TEST_CASE(enumerating_does_not_disturb_existing_resolution) {
     render::init_font_discovery();
-    const auto before = render::resolve_faces("", 400);
+    const auto before = render::resolve_faces("", FontWeight::Normal);
     const auto before_size = before.size();
     const auto *const before_front = before.front();
     const auto all = render::list_font_families();
     AURORA_TEST_CHECK_FALSE(all.empty());
-    const auto after = render::resolve_faces("", 400);
+    const auto after = render::resolve_faces("", FontWeight::Normal);
     AURORA_TEST_CHECK_EQ(after.size(), before_size);
     AURORA_TEST_CHECK_EQ(after.front(), before_front);
 }
@@ -228,25 +230,23 @@ AURORA_TEST_CASE(enumerating_does_not_disturb_existing_resolution) {
 //   ② 同一组面在两条不同顺序的链下必须给出**不同**的相对次序（顺序即语义、可被观察）；
 //   ③ 链上族名解析不到时不抛、不中断，且尾部回落仍有效。
 //
-// 用例自备两个测试族，避免依赖宿主装了哪些系统字体：Cascadia Code（内置等宽）与
-// Noto Sans（内置比例）注册到私有名下 —— 两者度量差异明确，便于断言「选到了哪一个」。
+// 用例自备两个测试族，避免依赖宿主装了哪些系统字体：Cascadia Code（测试资产等宽）与
+// Noto Sans（测试资产比例）注册到私有名下 —— 两者度量差异明确，便于断言「选到了哪一个」。
 
 namespace {
 
 /// @brief 注册一个测试族（幂等名：重复注册会追加面，故用唯一名）。
 auto register_probe_family(const std::string &family, bool monospace) -> void {
     if (monospace) {
-        const auto data = render::cascadia_code_ttf();
-        render::register_font_memory(family, std::vector<std::uint8_t>{data.begin(), data.end()});
+        render::register_font_memory(family, aurora::testing::test_font_bytes("CascadiaCode-Regular.ttf"));
     } else {
-        const auto data = render::noto_sans_ttf();
-        render::register_font_memory(family, std::vector<std::uint8_t>{data.begin(), data.end()});
+        render::register_font_memory(family, aurora::testing::test_font_bytes("NotoSans-Regular.ttf"));
     }
 }
 
 /// @brief 取某族自身的首个面（用于「这一段里应当只含该族」的对拍）。
 auto first_face_of(const std::string &family) -> const render::FontFace * {
-    const auto &faces = render::resolve_faces(family, 400);
+    const auto &faces = render::resolve_faces(family, FontWeight::Normal);
     return faces.empty() ? nullptr : faces.front();
 }
 
@@ -258,7 +258,7 @@ AURORA_TEST_CASE(fallback_chain_places_family_between_main_and_default) {
     register_probe_family("utest-chain-mono", true);
 
     const std::vector<std::string> chain{"utest-chain-mono"};
-    const auto with_chain = render::resolve_faces("utest-main-family", 400, chain);
+    const auto with_chain = render::resolve_faces("utest-main-family", FontWeight::Normal, chain);
 
     // 主族自身必须仍在首位（链是「本族缺字之后」的追加段，不是替换）。
     AURORA_TEST_REQUIRE_FALSE(with_chain.empty());
@@ -281,15 +281,19 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
     // 从 `list_font_families()` 的枚举结果里找一个**真实存在的粗体面**所属的族 ——
     // 系统字体目录扫描会扫到 bold 文件（如 arialbd.ttf），其 OS/2 style_flags 带 BOLD
     // ⇒ FontFace::weight == 700。这条基准独立于 `resolve_faces` 的排序逻辑。
+    // 注意：新默认链的 sans / CJK 偏好族本身含真实粗体面（如 Segoe UI Bold），故判据必须
+    // 排除「面其实来自默认链兜底段」的族——否则一个只有 400 面的族会因默认链里的 700 面
+    // 被误选，链段里根本没有那个 700 面，断言整体错位。
     render::init_font_discovery();
 
-    // 找粗体族：枚举出的族里，第一个解析出 weight >= 600 的面所属的族。
+    // 找粗体族：枚举出的族里，第一个解析出**自身** weight >= 600 的面所属的族。
     std::string bold_family;
     const render::FontFace *bold_face = nullptr;
     for (const auto &info : render::list_font_families()) {
-        const auto &faces = render::resolve_faces(info.family, 400);
+        const auto &faces = render::resolve_faces(info.family, FontWeight::Normal);
+        const auto &defaults = default_chain_faces();
         for (const auto *fc : faces) {
-            if ((fc != nullptr) && (fc->weight >= 600)) {
+            if ((fc != nullptr) && (fc->weight >= 600) && std::ranges::find(defaults, fc) == defaults.end()) {
                 bold_family = info.family;
                 bold_face = fc;
                 break;
@@ -322,7 +326,7 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
     AURORA_TEST_REQUIRE_EQ(mono_face->weight, 400);
 
     const std::vector<std::string> chain{"utest-mix-mono", bold_family};
-    const auto faces = render::resolve_faces("utest-mix-main", 400, chain);
+    const auto faces = render::resolve_faces("utest-mix-main", FontWeight::Normal, chain);
     AURORA_TEST_REQUIRE(faces.size() >= 4U);
 
     // 段序断言用**相对位置**而非硬编码下标：粗体族通常同时有 400 与 700 的面，段内按请求
@@ -331,7 +335,7 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
     //
     // 取默认链首面（Noto Sans）作基准 —— 跨族 weight 重排会把 700 面（距离 300）推到所有
     // 400 面之后，也就是挪到默认链**后面** ⇒ 下标关系反转 ⇒ 转红。
-    const auto *default_front = render::resolve_faces("", 400).front();
+    const auto *default_front = render::resolve_faces("", FontWeight::Normal).front();
     AURORA_TEST_REQUIRE_NOT_NULL(default_front);
     const auto idx_of = [&faces](const render::FontFace *needle) -> std::size_t {
         const auto it = std::ranges::find(faces, needle);
@@ -348,7 +352,7 @@ AURORA_TEST_CASE(fallback_chain_order_survives_a_cross_family_weight_resort) {
     // 反向链序：粗体族在前、常规族在后。**同一个 700 面**的下标必须整体前移，
     // 否则「顺序即语义」这条承诺在实现里并不成立。
     const std::vector<std::string> reversed{bold_family, "utest-mix-mono"};
-    const auto rev = render::resolve_faces("utest-mix-main", 400, reversed);
+    const auto rev = render::resolve_faces("utest-mix-main", FontWeight::Normal, reversed);
     AURORA_TEST_REQUIRE(rev.size() >= 4U);
     const auto rev_idx_of = [&rev](const render::FontFace *needle) -> std::size_t {
         const auto it = std::ranges::find(rev, needle);
@@ -370,12 +374,12 @@ AURORA_TEST_CASE(fallback_chain_unknown_family_falls_through_to_default) {
     // 链首是**不存在的族名**：必须跳过并继续，且整条链不得因此解析为空 ——
     // 尾部默认链仍须兜底（缺字回退依赖这一点）。
     const std::vector<std::string> chain{"utest-no-such-family-aaa", "utest-also-missing-bbb"};
-    const auto faces = render::resolve_faces("utest-fallthrough-main", 400, chain);
+    const auto faces = render::resolve_faces("utest-fallthrough-main", FontWeight::Normal, chain);
     AURORA_TEST_REQUIRE_FALSE(faces.empty());
     AURORA_TEST_CHECK_NOT_NULL(faces.front()->face);
 
     // 不可解析的链必须与「无链」给出同一结果：既然两族都没解析到面，追加它们就是空操作。
-    const auto plain = render::resolve_faces("utest-fallthrough-main", 400);
+    const auto plain = render::resolve_faces("utest-fallthrough-main", FontWeight::Normal);
     AURORA_TEST_CHECK_EQ(faces.size(), plain.size());
     AURORA_TEST_CHECK_EQ(faces.front(), plain.front());
 }
@@ -387,7 +391,7 @@ AURORA_TEST_CASE(fallback_chain_entry_skips_pseudo_family_and_empty_names) {
     // 伪族名（空串 / sans-serif / default）是默认链的键而非族名：链上出现它们若被接受，等于
     // 把尾部回落提前到首位，与「链在默认链之前」的语义相悖。此处只验「不抛且结果合法」。
     const std::vector<std::string> chain{"", "sans-serif"};
-    const auto faces = render::resolve_faces("utest-pseudo-main", 400, chain);
+    const auto faces = render::resolve_faces("utest-pseudo-main", FontWeight::Normal, chain);
     AURORA_TEST_REQUIRE_FALSE(faces.empty());
     AURORA_TEST_CHECK_NOT_NULL(faces.front()->face);
 }
@@ -399,15 +403,15 @@ AURORA_TEST_CASE(empty_chain_is_byte_identical_to_no_chain_overload) {
     // 「不指定时与现状逐字节一致」：空链重载须与无链重载给出**完全相同**的指针序列
     // （逐元素对拍，而非只比 size —— 只比 size 时「换了顺序」会漏判）。
     const std::vector<std::string> empty_chain{};  // NOLINT: MSVC下STL非常量表达式
-    const auto with_empty = render::resolve_faces("utest-equiv-main", 400, empty_chain);
-    const auto plain = render::resolve_faces("utest-equiv-main", 400);
+    const auto with_empty = render::resolve_faces("utest-equiv-main", FontWeight::Normal, empty_chain);
+    const auto plain = render::resolve_faces("utest-equiv-main", FontWeight::Normal);
     AURORA_TEST_REQUIRE_EQ(with_empty.size(), plain.size());
     for (std::size_t i = 0; i < plain.size(); ++i) {
         AURORA_TEST_CHECK_EQ(with_empty.at(i), plain.at(i));
     }
     // 默认链路径同样验一遍（既有消费者最关心的那条）。
-    const auto def_with_empty = render::resolve_faces("", 400, empty_chain);
-    const auto def_plain = render::resolve_faces("", 400);
+    const auto def_with_empty = render::resolve_faces("", FontWeight::Normal, empty_chain);
+    const auto def_plain = render::resolve_faces("", FontWeight::Normal);
     AURORA_TEST_REQUIRE_EQ(def_with_empty.size(), def_plain.size());
     for (std::size_t i = 0; i < def_plain.size(); ++i) {
         AURORA_TEST_CHECK_EQ(def_with_empty.at(i), def_plain.at(i));
@@ -427,12 +431,12 @@ AURORA_TEST_CASE(fallback_chain_names_are_resolvable_like_listed_families) {
     for (const auto &info : listed) {
         chain.push_back(info.family);
     }
-    const auto faces = render::resolve_faces("utest-source-main", 400, chain);
+    const auto faces = render::resolve_faces("utest-source-main", FontWeight::Normal, chain);
     AURORA_TEST_REQUIRE_FALSE(faces.empty());
     // 枚举出的族至少有一个能在链里解析到面：否则「同源」承诺落空。
     bool any_listed_family_resolved = false;
     for (const auto &info : listed) {
-        const auto &f2 = render::resolve_faces(info.family, 400);
+        const auto &f2 = render::resolve_faces(info.family, FontWeight::Normal);
         if (!f2.empty() && f2.front()->mem != nullptr) {
             any_listed_family_resolved = true;
             break;
@@ -441,17 +445,17 @@ AURORA_TEST_CASE(fallback_chain_names_are_resolvable_like_listed_families) {
     AURORA_TEST_CHECK(any_listed_family_resolved);
 }
 
-AURORA_TEST_CASE(macos_system_fallbacks_cover_cjk_behind_the_builtin_default) {
-    // macOS 一支的系统保底链：`register_system_fallbacks()` 在 macOS 上此前是 `(void)0`——保底层
-    // 只剩内置 Noto Sans（纯拉丁），于是 CJK 请求在任何 macOS 机器上都落成豆腐块。本例钉两件事：
-    // ① 补齐的面**排在 Noto Sans 之后**（默认链首仍是它，纯拉丁度量逐位不变，这是本批的硬前提）；
+AURORA_TEST_CASE(macos_catalog_cjk_families_cover_cjk_behind_the_registered_default) {
+    // macOS 一支的目录 catalog：默认链 = 框架注册的 Noto Sans（纯拉丁）→ sans 偏好族 → CJK
+    // 覆盖族（PingFang SC 等，经目录扫描懒物化）。本例钉两件事：
+    // ① 系统面**排在注册默认之后**（默认链首仍是 Noto Sans，拉丁度量与 golden 基线一致，这是本批的硬前提）；
     // ② 表意文字 / 假名 / 谚文在全链里至少一枚 face 有字形。判据取 `FT_Get_Char_Index` 而非度量宽度：
     // 豆腐块也有宽度，只有字形索引为 0 才说明全链都缺字。
 #ifndef AURORA_PLATFORM_MACOS
-    // 非 Apple 主机上本例的前提不成立：`register_system_fallbacks()` 的 macOS 一支根本不会被编进库。
+    // 非 Apple 主机上本例的前提不成立：macOS 的字体目录根只在 Apple 构建编进库。
     // 这里不写 `return;`——下面的 `#else` 体在本形态下已被预处理器整块剔除，函数到 skip 记录即结束，
     // 补一条 return 只会被 tidy 判为 `readability-redundant-control-flow`。
-    AURORA_TEST_SKIP("macOS-only leg: register_system_fallbacks() reads /System/Library/Fonts on Apple hosts");
+    AURORA_TEST_SKIP("macOS-only leg: the catalog reads /System/Library/Fonts on Apple hosts");
 #else
     render::init_font_discovery();
     const auto faces = render::resolve_faces("");
@@ -460,8 +464,8 @@ AURORA_TEST_CASE(macos_system_fallbacks_cover_cjk_behind_the_builtin_default) {
     const char *head_family = faces.front()->face->family_name;
     AURORA_TEST_CHECK_MSG(head_family != nullptr && std::string(head_family) == "Noto Sans",
                           (head_family != nullptr) ? head_family : "(null)");
-    // 保底链不止内置那一枚：macOS 上 `Helvetica.ttc` 属系统必带，注册成功即 ≥ 2。
-    // 本条抓的是「清单写了但一支都没落进链」（路径错 / 加载失败静默）——只断言覆盖面会漏掉它。
+    // 默认链不止注册默认那一枚：macOS 上 `Helvetica.ttc` 属系统必带，catalog 物化成功即 ≥ 2。
+    // 本条抓的是「偏好表写了但一支都没落进链」（族名与实装不符 / 物化失败静默）——只断言覆盖面会漏掉它。
     AURORA_TEST_CHECK_GE(faces.size(), 2U);
     const auto covers = [&faces](unsigned cp) {
         return std::ranges::any_of(faces, [cp](const render::FontFace *f) {

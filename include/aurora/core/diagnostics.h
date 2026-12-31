@@ -32,21 +32,28 @@ struct Diagnostic final : Error {
     Diagnostic(Error &&error) noexcept : Error(std::move(error)) {}
 };
 
+/// @brief Diagnostics 字符串上报的具名上下文（位置 + 冻结错误码 slug）。
+/// 用聚合指定初始化（如 `{.where = "layout", .code = "render-degraded"}`）替代按位排列的字符串参数。
+/// @note 视图不拥有：上报调用同步把内容复制进 `Error`/`Diagnostic` 字段，不跨调用持有视图。
+/// @note Thread: main-thread only
+/// @note Side-effects: none
+struct DiagnosticContext {
+    std::string_view where;  ///< 位置（file:line 或控件类型名；空为未指定）
+    std::string_view code;  ///< 冻结 slug（驱动 severity/domain/kind 表注入；空或未知按无码兜底）
+};
+
 /// @brief 全局诊断收集器（单线程 UI，无需加锁）。
 /// @note Thread: main-thread only
 /// @note Side-effects: none
 class Diagnostics {
   public:
-    /// @brief 上报一条字符串诊断（桥接到全局 Logger，便于统一日志格式与重定向）。
-    /// 元数据（severity/domain/kind）由 `code` 对应的 ErrorCode 表驱动注入；`code` 为空或未知时
-    /// 退化为 Warning / General / Internal，并由 `is_degraded` 决定日志级别（degraded→Error，否则 Warn）。
+    /// @brief 上报一条普通字符串诊断（桥接到全局 Logger，便于统一日志格式与重定向）。
+    /// 元数据（severity/domain/kind）由 `context.code` 对应的 ErrorCode 表驱动注入；`code` 为空或未知时
+    /// 退化为 Warning / General / Internal。本入口为普通告警路径（日志级别 Warn），降级路径请用 `degraded`。
     /// @param message 人类可读描述。
-    /// @param where 位置（file:line 或 widget 类型；空为未指定）。
-    /// @param code 冻结 slug（驱动 severity/domain/kind 表注入；空或未知时退化为 Warning/General/Internal）。
-    /// @param is_degraded 是否为降级路径（true→日志级别 Error，否则→Warn）。
+    /// @param context 具名上下文：位置与冻结 slug。
     /// @note 同时保留到内存收集器与最近诊断环形缓冲，供测试 / 工具消费。
-    static auto report(std::string_view message, std::string_view where = {}, std::string_view code = {},
-                       bool is_degraded = false) -> void;
+    static auto report(std::string_view message, DiagnosticContext context = {}) -> void;
 
     /// @brief 上报一条结构化错误诊断（与字符串路径共用收尾路径）。
     /// 保留 `Error` 的 message / code / where / hint / severity 与派生元数据；
@@ -55,28 +62,29 @@ class Diagnostics {
     /// @param is_degraded 是否为降级路径。
     static auto report(const Error &error, bool is_degraded = false) -> void;
 
-    /// @brief 便捷：普通警告（桥接 Logger::Warn）。`code` 为可选冻结 slug / ErrorCode 标识。
+    /// @brief 便捷：普通警告（桥接 Logger::Warn），等价于 `report(message, context)`。
     /// @param message 人类可读描述。
-    /// @param where 位置（file:line 或 widget 类型；空为未指定）。
-    /// @param code 可选冻结 slug（表驱动注入 severity/domain/kind）。
-    static void warn(std::string_view message, std::string_view where = {}, std::string_view code = {});
+    /// @param context 具名上下文：位置与冻结 slug。
+    static void warn(std::string_view message, DiagnosticContext context = {});
 
     /// @brief 便捷：普通警告（结构化错误重载，保留完整载荷与表驱动元数据）。
     /// @param error 待上报的结构化错误。
     static void warn(const Error &error);
 
     /// @brief 便捷：降级渲染（桥接 Logger::Error，非法输入被替换为安全默认值）。
-    /// 严格模式下（`strict_mode() == On`）升级为硬失败（debug 下 AURORA_ASSERT 触发）。
-    /// `code` 为可选冻结 slug / ErrorCode 标识。
+    /// 严格模式下（`strict_mode() == On`）升级为硬失败（经 `on_strict_failure`，默认 `std::terminate`，
+    /// Release 构建同样阻断，不依赖 `AURORA_ASSERT`）。
     /// @param message 人类可读描述。
-    /// @param where 位置（file:line 或 widget 类型；空为未指定）。
-    /// @param code 可选冻结 slug（严格模式判定与解释查询用）。
-    static void degraded(std::string_view message, std::string_view where = {}, std::string_view code = {});
+    /// @param context 具名上下文：位置与冻结 slug（slug 用于严格模式判定与解释查询）。
+    static void degraded(std::string_view message, DiagnosticContext context = {});
 
     /// @brief 便捷：降级渲染（结构化错误重载，保留完整载荷与表驱动元数据）。
-    /// 严格模式下（`strict_mode() == On`）升级为硬失败。
+    /// 严格模式下（`strict_mode() == On`）升级为硬失败（经 `on_strict_failure`，默认 `std::terminate`，
+    /// Release 构建同样阻断，不依赖 `AURORA_ASSERT`）。
     /// @param error 待上报的结构化错误。
-    static void degraded(const Error &error);
+    /// @param context 具名上下文：非空 `where` 覆写位置；非空 `code` 命中 slug 表时改写 `code_enum`/`severity`，
+    /// 未命中时记作 slug 覆写。
+    static void degraded(const Error &error, DiagnosticContext context = {});
 
     /// @brief 取出并清空累计诊断（测试 / 工具用）。
     /// @return 本次累计的诊断列表（内存收集器随即清空）。
@@ -104,6 +112,12 @@ class Diagnostics {
 
   private:
     static auto instance() -> Diagnostics &;
+    static auto report_string(std::string_view message, DiagnosticContext context, bool is_degraded) -> void;
+    /// @brief 把具名上下文应用到错误对象（位置覆写与冻结 slug 映射），供字符串路径与结构化路径共用。
+    /// @param error 待写入上下文覆写的错误对象。
+    /// @param context 具名上下文：非空 `where` 写入位置覆写；非空 `code` 命中 slug 表时改写
+    ///        `code_enum`/`severity`/`has_code_`，未命中时写入 slug 覆写。
+    static void apply_context(Error &error, DiagnosticContext context);
     static void record(Diagnostic &&diagnostic, bool is_degraded);
 
     std::vector<Diagnostic> log_;  ///< 累计（take 时清空）

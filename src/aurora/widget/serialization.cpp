@@ -10,6 +10,7 @@
 
 #include "aurora/app/perf_overlay.h"
 #include "aurora/core/diagnostics.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/platform.h"  // NOLINT
 #include "aurora/media/video_controls.h"
 #include "aurora/media/video_player.h"
@@ -88,7 +89,8 @@ auto WidgetRegistry::make(const std::string &type, const Json &props) const -> R
     // 构建期约束校验：控件可在 validate_props() 中报告非法内部属性状态；
     // 失败以 degraded 上报（严格模式下由 Diagnostics 升级为硬失败，debug 下 AURORA_ASSERT 触发）。
     if (auto vr = w.value()->validate_props(); !vr) {
-        Diagnostics::degraded("Property validation failed: " + vr.error().message, type, vr.error().code());
+        Diagnostics::degraded("Property validation failed: " + vr.error().message,
+                              {.where = type, .code = vr.error().code()});
     }
     return w;
 }
@@ -479,7 +481,7 @@ auto is_container_type(const std::string &t) -> bool {
         std::pair{"width", "Length"},
         std::pair{"height", "Length"},
         std::pair{"show", "bool"},
-        std::pair{"overflow", "string"},
+        std::pair{"overflow", "OverflowStrategy"},
         std::pair{"offset", "float"},
         std::pair{"menu_titles", "std::vector<std::string>"},
         std::pair{"segments", "std::vector<std::string>"},
@@ -594,6 +596,14 @@ auto build_component_schema(const std::string &name, bool &registered) -> Json {
         entry.set("name", e.key);
         entry.set("type", layout_prop_type(e.key, e.value));
         entry.set("default", e.value);
+        if (e.key == "overflow") {
+            Json ev = Json::array();
+            for (const auto &name : aurora::detail::enum_name_strings<OverflowStrategy>()) {
+                ev.push_back(name);
+            }
+            entry.set("enum", ev);
+            entry.set("enum_cpp", "OverflowStrategy");
+        }
         table.push_back(std::move(entry));
     }
     w.set("props", std::move(table));

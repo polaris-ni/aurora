@@ -1,9 +1,9 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/window/window_state.h
-/// 测试说明: 覆盖 WindowState/WindowMode 枚举的 to_string 全枚举覆盖、
+/// 测试说明: 覆盖 WindowState/WindowMode 枚举的泛型 to_string 全枚举覆盖、
 /// compute_window_state/compute_window_mode 的映射规则与优先级、两维状态正交性
 
-#include <string>
+#include <string_view>
 #include <type_traits>
 
 #include "aurora/window/window_state.h"
@@ -13,9 +13,9 @@ namespace aurora::test_cases::utest_window_state {
 
 AURORA_TEST_CASE(window_state_to_string_covers_all_enumerators) {
     // 三个可见性枚举值都有非空且互异的人类可读名（调试/序列化契约）。
-    const std::string visible = to_string(WindowState::Visible);
-    const std::string occluded = to_string(WindowState::Occluded);
-    const std::string hidden = to_string(WindowState::Hidden);
+    const std::string_view visible = to_string(WindowState::Visible);
+    const std::string_view occluded = to_string(WindowState::Occluded);
+    const std::string_view hidden = to_string(WindowState::Hidden);
     AURORA_TEST_CHECK_EQ(visible, "Visible");
     AURORA_TEST_CHECK_EQ(occluded, "Occluded");
     AURORA_TEST_CHECK_EQ(hidden, "Hidden");
@@ -26,10 +26,10 @@ AURORA_TEST_CASE(window_state_to_string_covers_all_enumerators) {
 
 AURORA_TEST_CASE(window_mode_to_string_covers_all_enumerators) {
     // 四个几何态枚举值都有非空且互异的人类可读名。
-    const std::string normal = to_string(WindowMode::Normal);
-    const std::string maximized = to_string(WindowMode::Maximized);
-    const std::string minimized = to_string(WindowMode::Minimized);
-    const std::string fullscreen = to_string(WindowMode::FullScreen);
+    const std::string_view normal = to_string(WindowMode::Normal);
+    const std::string_view maximized = to_string(WindowMode::Maximized);
+    const std::string_view minimized = to_string(WindowMode::Minimized);
+    const std::string_view fullscreen = to_string(WindowMode::FullScreen);
     AURORA_TEST_CHECK_EQ(normal, "Normal");
     AURORA_TEST_CHECK_EQ(maximized, "Maximized");
     AURORA_TEST_CHECK_EQ(minimized, "Minimized");

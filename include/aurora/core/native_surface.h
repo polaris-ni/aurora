@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <functional>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief 平台原生 GPU 表面种类（解码器 / 平台媒体框架交出的帧承载物）。
@@ -17,6 +19,9 @@ enum class NativeSurfaceKind : std::uint8_t {
     D3D11Texture,  ///< Windows：D3D11 共享纹理（`HANDLE` / `ID3D11Texture2D*`）
     AHardwareBuffer,  ///< Android：`AHardwareBuffer*`
 };
+AURORA_ENUM_STRINGIFY(NativeSurfaceKind, NativeSurfaceKind::None, NativeSurfaceKind::DmaBuf,
+                      NativeSurfaceKind::IoSurface, NativeSurfaceKind::D3D11Texture,
+                      NativeSurfaceKind::AHardwareBuffer);
 
 /// @brief 原生 GPU 表面帧（解码器扩展点「原生表面」帧变体的载荷）。
 /// 由 `VideoFrame::native_surface` 携带（非空时该帧走 GPU 导入路径，`image` 可为空）。

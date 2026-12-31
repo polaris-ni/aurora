@@ -415,4 +415,31 @@ AURORA_TEST_CASE(on_done_hands_over_a_move_only_payload) {
     AURORA_TEST_CHECK(polled.value() == nullptr);
 }
 
+AURORA_TEST_CASE(co_async_without_duty_loop_hard_fails_through_the_handler) {
+    // 非打烊、无值班发起 `co_async` 是纯编程错误：与 `async()` 同一条三分闸门，
+    // 经 `on_contract_violation`（FATAL 日志 + 注入处理器，缺省 terminate）硬失败，
+    // 不再静默把 resume 丢进队列导致协程永久挂起与帧泄漏。
+    struct ContractViolation {};
+    auto hits = std::make_shared<std::atomic<int>>(0);
+    aurora::set_strict_failure_handler([hits](std::string_view) -> void {
+        hits->fetch_add(1, std::memory_order_relaxed);
+        throw ContractViolation{};
+    });
+    bool caught = false;
+    // 闭包为用例局部变量；无值班时协程在返回表达式内同步跑完并自毁帧，闭包存活期覆盖协程生命周期。
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-capturing-lambda-coroutines)
+    auto task = [&caught]() -> CoroTask<int> {
+        try {
+            (void)co_await co_async([]() -> int { return 1; });
+        } catch (const ContractViolation &) {
+            caught = true;
+        }
+        co_return 0;
+    }();
+    aurora::set_strict_failure_handler(nullptr);  // 判定先行复位：进程级处理器勿留给后续用例
+    AURORA_TEST_CHECK_EQ(hits->load(std::memory_order_relaxed), 1);
+    AURORA_TEST_CHECK_TRUE(caught);
+    AURORA_TEST_CHECK_TRUE(task.is_done());
+}
+
 }  // namespace aurora::test_cases::utest_coroutine

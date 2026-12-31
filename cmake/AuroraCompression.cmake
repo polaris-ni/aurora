@@ -16,7 +16,21 @@
 set(_WUFFS_C ${AURORA_SOURCE_DIR}/third_party/wuffs/release/c/wuffs-v0.3.c)
 add_library(aurora_wuffs OBJECT ${_WUFFS_C})
 set_source_files_properties(${_WUFFS_C} PROPERTIES LANGUAGE C)
-target_compile_definitions(aurora_wuffs PRIVATE WUFFS_IMPLEMENTATION)
+# 只编本仓用到的 wuffs 模块（base + 校验 + 压缩三族 + PNG/GIF 及其 LZW 依赖），
+# 通过 WUFFS_CONFIG__MODULES 关闭 BMP/BZIP2/CBOR/JSON/NIE/TGA/WBMP 与 aux 层，
+# 减少单文件大库的编译量与产物体积。
+target_compile_definitions(aurora_wuffs PRIVATE
+        WUFFS_IMPLEMENTATION
+        WUFFS_CONFIG__MODULES
+        WUFFS_CONFIG__MODULE__BASE
+        WUFFS_CONFIG__MODULE__ADLER32
+        WUFFS_CONFIG__MODULE__CRC32
+        WUFFS_CONFIG__MODULE__DEFLATE
+        WUFFS_CONFIG__MODULE__LZW
+        WUFFS_CONFIG__MODULE__GIF
+        WUFFS_CONFIG__MODULE__GZIP
+        WUFFS_CONFIG__MODULE__ZLIB
+        WUFFS_CONFIG__MODULE__PNG)
 # 编译器旗标归拢到 cmake/AuroraCompiler.cmake：MSVC 用默认 C 标准 + /w，
 # GCC 风格编译器钉 -std=c99 + -w。
 aurora_compiler_c_standard(aurora_wuffs)

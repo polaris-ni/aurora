@@ -195,13 +195,13 @@ class ExpansionPanel : public SingleChild {
         if (has_header_source_) {
             header_ = resolve_display_text(header_source_, ctx);
         }
-        const float w = c.max.is_finite() ? c.max.width : 320.0F;
+        const float w = c.max.has_finite_width() ? c.max.width : 320.0F;
         float h = header_height_;
         if (expanded_.get() && child_) {
             Constraints inner;
             inner.min = Size{.width = 0.0F, .height = 0.0F};
-            inner.max =
-                Size{.width = w, .height = c.max.is_finite() ? std::max(0.0F, c.max.height - header_height_) : 1e9F};
+            inner.max = Size{
+                .width = w, .height = c.max.has_finite_height() ? std::max(0.0F, c.max.height - header_height_) : 1e9F};
             const Size cs = child_.widget().layout(inner, ctx);
             child_.set_bounds(Rect{.origin = Point{.x = 0.0F, .y = header_height_}, .size = cs});
             h += cs.height;
@@ -212,6 +212,7 @@ class ExpansionPanel : public SingleChild {
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         const auto &roles = inherit_theme(ctx).roles;
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = 13.0F;
         // 标题头
         const Rect head{.origin = bounds.origin, .size = Size{.width = bounds.size.width, .height = header_height_}};

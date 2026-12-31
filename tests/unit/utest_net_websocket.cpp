@@ -827,8 +827,8 @@ AURORA_TEST_CASE(websocket_splits_a_message_over_the_frame_limit_into_ordered_fr
     // 分片不是「超限即拒」的另一型，而是同一条消息的线上形态：头片带类型、续片用 continuation、只有最后一片
     // FIN 为真。三处任一处写错，对端解出来的就是三条怪消息或一条永不收尾的消息。
     WsScene scene{WsPlan{.watch_client_frames = true}};
-    const WebSocketOptions small{.max_frame_bytes = 10};
-    auto handle = scene.open(small);
+    const WebSocketOptions small_opts{.max_frame_bytes = 10};
+    auto handle = scene.open(small_opts);
     const std::string text(25U, 'a');
     Landed landed;
     const auto accepted = handle.send(std::string_view{text}, landed.callback());
@@ -1244,8 +1244,8 @@ AURORA_TEST_CASE(websocket_read_side_rejects_an_oversized_frame_before_the_bytes
     // 单帧上限判在**声明长度**上，不等字节收齐：那 1 MiB 不该为了「也许对端会自己收手」而先分配出来。
     // detail 点名 `frame size`，与总帧越限同码不同句，为的是「发了个大家伙」和「把一条消息撑到装不下」可分。
     WsScene scene{WsPlan{.frames = {server_frame(AURORA_OP_TEXT, std::string(20U, 'z'))}}};
-    const WebSocketOptions small{.max_frame_bytes = 8};
-    auto handle = scene.open(small);
+    const WebSocketOptions small_opts{.max_frame_bytes = 8};
+    auto handle = scene.open(small_opts);
     drive_until_closed(scene.sink, AURORA_WAIT);
 
     AURORA_TEST_CHECK_EQ(scene.sink.messages, 0);
@@ -1262,8 +1262,8 @@ AURORA_TEST_CASE(websocket_read_side_rejects_a_reassembled_message_over_the_limi
     // 三条半消息——两型都不合规，本层选择在越限那一刻收摊并点名是重组量。
     WsScene scene{WsPlan{
         .frames = {server_frame(AURORA_OP_TEXT, "abcde", false), server_frame(AURORA_OP_CONTINUATION, "fghij")}}};
-    const WebSocketOptions small{.max_frame_bytes = 16, .max_message_bytes = 8};
-    auto handle = scene.open(small);
+    const WebSocketOptions small_opts{.max_frame_bytes = 16, .max_message_bytes = 8};
+    auto handle = scene.open(small_opts);
     drive_until_closed(scene.sink, AURORA_WAIT);
 
     AURORA_TEST_CHECK_EQ(scene.sink.messages, 0);

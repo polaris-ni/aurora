@@ -165,7 +165,8 @@ struct HelpEntry {
     }
     auto converted = detail::convert_literal(kind, literal, owner);
     if (!converted) {
-        return spec_invalid(owner + ": default value '" + literal + "' is not a valid " + std::string{to_string(kind)});
+        return spec_invalid(owner + ": default value '" + literal + "' is not a valid " +
+                            std::string{cli_value_kind_text(kind)});
     }
     if (!choices.empty() && std::ranges::find(choices, literal) == choices.end()) {
         return spec_invalid(owner + ": default value '" + literal + "' is not in the choices list");
@@ -326,7 +327,7 @@ auto count_commands(const CommandSpec &spec) -> int {
     if (option.short_name != '\0') {
         entry.set("short", std::string(1, option.short_name));
     }
-    entry.set("type", std::string{to_string(option.kind)});
+    entry.set("type", std::string{cli_value_kind_text(option.kind)});
     entry.set("min", option.arity.min);
     entry.set("max", option.arity.max);
     entry.set("required", json::Value{option.required});
@@ -362,7 +363,7 @@ auto count_commands(const CommandSpec &spec) -> int {
 [[nodiscard]] auto positional_to_json(const PositionalSchema &slot) -> json::Value {
     auto entry = json::Value::object();
     entry.set("name", slot.name);
-    entry.set("type", std::string{to_string(slot.kind)});
+    entry.set("type", std::string{cli_value_kind_text(slot.kind)});
     entry.set("min", slot.arity.min);
     entry.set("max", slot.arity.max);
     if (!slot.choices.empty()) {

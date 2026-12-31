@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 // 以下枚举族整体契约：Thread-safe、pure（无副作用、可枚举），各枚举项见自身 ///< 说明。
@@ -15,6 +17,8 @@ enum class TextAlign : std::uint8_t {
     End,  ///< 依赖书写方向（LTR 同 Right，RTL 同 Left）
     Justify,  ///< 两端对齐（最后一行按 Left/Center 处理）
 };
+AURORA_ENUM_STRINGIFY(TextAlign, TextAlign::Left, TextAlign::Right, TextAlign::Center, TextAlign::Start, TextAlign::End,
+                      TextAlign::Justify);
 
 /// @brief 文本溢出处理（参考 Flutter TextOverflow）。
 enum class TextOverflow : std::uint8_t {
@@ -22,6 +26,7 @@ enum class TextOverflow : std::uint8_t {
     Ellipsis,  ///< 末尾显示省略号（…）
     Fade,  ///< 渐隐（Painter 不支持时降级为 Clip）
 };
+AURORA_ENUM_STRINGIFY(TextOverflow, TextOverflow::Clip, TextOverflow::Ellipsis, TextOverflow::Fade);
 
 /// @brief 书写方向（参考 Flutter TextDirection）。
 /// 三条作用路径：
@@ -35,6 +40,7 @@ enum class TextDirection : std::uint8_t {
     LTR,  ///< 从左到右（默认）
     RTL,  ///< 从右到左（阿拉伯语 / 希伯来语等）
 };
+AURORA_ENUM_STRINGIFY(TextDirection, TextDirection::LTR, TextDirection::RTL);
 
 /// @brief 字重（参考 Flutter FontWeight，枚举值即字重数值 100..900）。
 enum class FontWeight : std::uint16_t {
@@ -48,12 +54,16 @@ enum class FontWeight : std::uint16_t {
     ExtraBold = 800,  ///< 特粗（800）
     Black = 900,  ///< 极粗（900）
 };
+AURORA_ENUM_STRINGIFY(FontWeight, FontWeight::Thin, FontWeight::ExtraLight, FontWeight::Light, FontWeight::Normal,
+                      FontWeight::Medium, FontWeight::SemiBold, FontWeight::Bold, FontWeight::ExtraBold,
+                      FontWeight::Black);
 
 /// @brief 字形风格（参考 Flutter FontStyle）。
 enum class FontStyle : std::uint8_t {
     Normal,  ///< 正体（直立）
     Italic,  ///< 斜体
 };
+AURORA_ENUM_STRINGIFY(FontStyle, FontStyle::Normal, FontStyle::Italic);
 
 /// @brief 文本装饰线（参考 Flutter TextDecoration，可按位组合）。
 enum class TextDecoration : std::uint8_t {
@@ -62,6 +72,8 @@ enum class TextDecoration : std::uint8_t {
     Overline = 1U << 1U,  ///< 上划线
     LineThrough = 1U << 2U,  ///< 删除线（贯穿）
 };
+AURORA_ENUM_STRINGIFY_FLAGS(TextDecoration, TextDecoration::None, TextDecoration::Underline, TextDecoration::Overline,
+                            TextDecoration::LineThrough);
 
 /// @brief 按位或组合装饰线。
 /// @param a 左侧装饰线掩码。
@@ -102,6 +114,7 @@ enum class MainAxisSize : std::uint8_t {
     Min,  ///< 取内容最小尺寸（默认）
     Max,  ///< 占满父级可用空间
 };
+AURORA_ENUM_STRINGIFY(MainAxisSize, MainAxisSize::Min, MainAxisSize::Max);
 
 /// @brief 主轴对齐方式（参考 Flutter MainAxisAlignment）。
 enum class MainAxisAlignment : std::uint8_t {
@@ -112,6 +125,8 @@ enum class MainAxisAlignment : std::uint8_t {
     SpaceAround,  ///< 首尾半间距，中间均分
     SpaceEvenly,  ///< 全均分
 };
+AURORA_ENUM_STRINGIFY(MainAxisAlignment, MainAxisAlignment::Start, MainAxisAlignment::Center, MainAxisAlignment::End,
+                      MainAxisAlignment::SpaceBetween, MainAxisAlignment::SpaceAround, MainAxisAlignment::SpaceEvenly);
 
 /// @brief 交叉轴对齐方式（参考 Flutter CrossAxisAlignment）。
 ///
@@ -125,6 +140,8 @@ enum class CrossAxisAlignment : std::uint8_t {
     Stretch,  ///< 拉伸填满
     Baseline,  ///< 按子项首行文本基线对齐（仅水平主轴有意义，见 specification/03-layout-render.md §3.8）
 };
+AURORA_ENUM_STRINGIFY(CrossAxisAlignment, CrossAxisAlignment::Start, CrossAxisAlignment::Center,
+                      CrossAxisAlignment::End, CrossAxisAlignment::Stretch, CrossAxisAlignment::Baseline);
 
 /// @brief Stack 子项尺寸拟合（参考 Flutter StackFit）。
 enum class StackFit : std::uint8_t {
@@ -132,6 +149,7 @@ enum class StackFit : std::uint8_t {
     Expand,  ///< 子项强制填满 Stack 约束
     Passthrough,  ///< Stack 约束直接透传给子项（不施加约束）
 };
+AURORA_ENUM_STRINGIFY(StackFit, StackFit::Loose, StackFit::Expand, StackFit::Passthrough);
 
 /// @brief 容器溢出策略（参考 CSS overflow / Flutter ClipBehavior）。
 enum class OverflowStrategy : std::uint8_t {
@@ -140,6 +158,8 @@ enum class OverflowStrategy : std::uint8_t {
     Clip,  ///< 同 Hidden，但保留 hit-test（裁剪视觉但事件穿透溢出区域）
     Scroll,  ///< 溢出部分可滚动（容器按 `scroll_content_height()` 夹取偏移并平移内容；内容不高出时无位移）
 };
+AURORA_ENUM_STRINGIFY(OverflowStrategy, OverflowStrategy::Visible, OverflowStrategy::Hidden, OverflowStrategy::Clip,
+                      OverflowStrategy::Scroll);
 
 /// @brief 图片缩放拟合（参考 Flutter BoxFit）。
 enum class BoxFit : std::uint8_t {
@@ -151,6 +171,8 @@ enum class BoxFit : std::uint8_t {
     None,  ///< 原始尺寸
     ScaleDown,  ///< 仅当大于容器时等比缩小，否则保持原尺寸
 };
+AURORA_ENUM_STRINGIFY(BoxFit, BoxFit::Fill, BoxFit::Contain, BoxFit::Cover, BoxFit::FitWidth, BoxFit::FitHeight,
+                      BoxFit::None, BoxFit::ScaleDown);
 
 /// @brief 鼠标光标形状（参考 Flutter SystemMouseCursors / Win32 LoadCursor 家族）。
 /// 由 `Modifier::cursor(...)` 声明在控件上、`Widget::cursor_shape()` 虚钩子提供控件级默认；
@@ -168,5 +190,8 @@ enum class CursorShape : std::uint8_t {
     NotAllowed,  ///< 禁止
     Wait,  ///< 等待/忙碌
 };
+AURORA_ENUM_STRINGIFY(CursorShape, CursorShape::Arrow, CursorShape::IBeam, CursorShape::PointingHand,
+                      CursorShape::ResizeNS, CursorShape::ResizeEW, CursorShape::ResizeNWSE, CursorShape::ResizeNESW,
+                      CursorShape::Move, CursorShape::Crosshair, CursorShape::NotAllowed, CursorShape::Wait);
 
 }  // namespace aurora

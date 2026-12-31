@@ -27,6 +27,14 @@ set(ZLIB_BUILD_STATIC ON CACHE BOOL "" FORCE)
 set(ZLIB_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(ZLIB_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib)
+# 消费者不直接 include zlib.h（纯内部解压链路）：剔掉 gz* 文件 I/O、compress/uncompr
+# 等未被 libpng / FreeType 引用的源文件，只留 inflate/deflate 内核与校验。
+get_target_property(_zlib_srcs zlibstatic SOURCES)
+if (_zlib_srcs)
+    list(FILTER _zlib_srcs EXCLUDE REGEX "(^|/)(gzclose|gzlib|gzread|gzwrite|compress|uncompr)\\.c$")
+    set_target_properties(zlibstatic PROPERTIES SOURCES "${_zlib_srcs}")
+endif ()
+unset(_zlib_srcs)
 add_library(ZLIB::ZLIB ALIAS zlibstatic)
 # 预置 cache：FindZLIB 的 find_path/find_library 见合法值即跳过（值为目标名时
 # FPHSA 同样放行，导入目标创建又被 NOT TARGET 守卫挡住，链接按目标名解析）。
@@ -68,18 +76,55 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 # 其链接的 png / zlib 归档同批装（见 AuroraInstall 第 3 段）。
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/third_party/freetype)
 
-# FreeType 在 WIN32 下无条件 enable_language(RC) 并把 src/base/ftver.rc（仅一个
-# VERSIONINFO 版本资源，与静态链接无关）加入 freetype 目标。MinGW 的 windres 自带
-# windows.h 可编过；但 LLVM/Clang 工具链下 CMake 会选 Windows SDK 的 rc.exe，它不会
-# 自动带 SDK 的 INCLUDE 路径，导致 RC1015: cannot open include file 'windows.h'。
-# 该资源对静态库无关紧要，直接剔除源文件，避免硬编码 SDK 路径。
-if (WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MINGW)
-    get_target_property(_ft_srcs freetype SOURCES)
-    if (_ft_srcs)
-        list(FILTER _ft_srcs EXCLUDE REGEX "ftver\\.rc$")
-        set_target_properties(freetype PROPERTIES SOURCES "${_ft_srcs}")
-    endif ()
+# Aurora 只通过 FreeType 加载 TTF/TTC/OTF（TrueType + CFF）并做灰度栅格：生成裁剪版
+# 模块表 aurora_ftmodule.h 到 build include 目录，并通过 FT_CONFIG_MODULES_H 显式指向它
+# （不覆盖源码 ftmodule.h 同名路径，避免 ccache 旧清单因头文件遮蔽误命中旧对象），
+# 只注册所需模块；随后从 freetype 目标剔除对应遗留驱动/空壳源文件，减少编译量。
+# 保留 SVG 渲染（FT_CONFIG_OPTION_SVG 默认启用，base 的 glyph 分派会直接引用其类符号）。
+set(_aurora_ftmodule_content
+"/* Aurora trimmed FreeType module list (TTF/TTC/OTF + grayscale raster). */
+FT_USE_MODULE( FT_Module_Class, autofit_module_class )
+FT_USE_MODULE( FT_Driver_ClassRec, tt_driver_class )
+FT_USE_MODULE( FT_Driver_ClassRec, cff_driver_class )
+FT_USE_MODULE( FT_Module_Class, psaux_module_class )
+FT_USE_MODULE( FT_Module_Class, psnames_module_class )
+FT_USE_MODULE( FT_Module_Class, pshinter_module_class )
+FT_USE_MODULE( FT_Module_Class, sfnt_module_class )
+FT_USE_MODULE( FT_Renderer_Class, ft_smooth_renderer_class )
+FT_USE_MODULE( FT_Renderer_Class, ft_svg_renderer_class )
+")
+set(_aurora_ftmodule_file
+        "${CMAKE_CURRENT_BINARY_DIR}/third_party/freetype/include/aurora_ftmodule.h")
+if (EXISTS "${_aurora_ftmodule_file}")
+    file(READ "${_aurora_ftmodule_file}" _aurora_ftmodule_old)
+else ()
+    set(_aurora_ftmodule_old "")
 endif ()
+if (NOT _aurora_ftmodule_old STREQUAL _aurora_ftmodule_content)
+    file(WRITE "${_aurora_ftmodule_file}" "${_aurora_ftmodule_content}")
+endif ()
+target_compile_definitions(freetype PRIVATE "FT_CONFIG_MODULES_H=\"aurora_ftmodule.h\"")
+unset(_aurora_ftmodule_old)
+unset(_aurora_ftmodule_content)
+unset(_aurora_ftmodule_file)
+
+get_target_property(_ft_srcs freetype SOURCES)
+if (_ft_srcs)
+    # TTF/TTC/OTF 不需要的遗留驱动与渲染器（BDF/PCF/PFR/Type1/Type42/CID/WinFNT/HVF/
+    # SDF/raster1）；bzip2 源保留为未启用桩（公开 FT_Stream_OpenBzip2 符号）。
+    list(FILTER _ft_srcs EXCLUDE REGEX
+            "(^|/)(bdf/bdf|pcf/pcf|pfr/pfr|type1/type1|type42/type42|cid/type1cid|winfonts/winfnt|hvf/hvf|sdf/sdf|raster/raster)\\.c$")
+    # FreeType 在 WIN32 下无条件 enable_language(RC) 并把 src/base/ftver.rc（仅一个
+    # VERSIONINFO 版本资源，与静态链接无关）加入 freetype 目标。MinGW 的 windres 自带
+    # windows.h 可编过；但 LLVM/Clang 工具链下 CMake 会选 Windows SDK 的 rc.exe，它不会
+    # 自动带 SDK 的 INCLUDE 路径，导致 RC1015: cannot open include file 'windows.h'。
+    # 该资源对静态库无关紧要，全部 WIN32 工具链都剔除源文件，避免硬编码 SDK 路径与空编译。
+    if (WIN32)
+        list(FILTER _ft_srcs EXCLUDE REGEX "(^|/)ftver\\.rc$")
+    endif ()
+    set_target_properties(freetype PROPERTIES SOURCES "${_ft_srcs}")
+endif ()
+unset(_ft_srcs)
 
 # 仅保留核心 harfbuzz 库（shape 仅需核心 + hb-ft），关闭 subset/raster/vector/gpu/utils 缩短构建。
 set(HB_BUILD_SUBSET OFF CACHE BOOL "" FORCE)
@@ -87,11 +132,35 @@ set(HB_BUILD_RASTER OFF CACHE BOOL "" FORCE)
 set(HB_BUILD_VECTOR OFF CACHE BOOL "" FORCE)
 set(HB_BUILD_GPU OFF CACHE BOOL "" FORCE)
 set(HB_BUILD_UTILS OFF CACHE BOOL "" FORCE)
+set(HB_BUILD_GPU_DEMO OFF CACHE STRING "" FORCE)
+# 显式关闭全部平台/外部绑定后端：Aurora 以 hb-ft + OpenType shaper 统一跨平台 shaping，
+# 不引入系统 shaper / glib / graphite / icu / wasm 依赖，也避免 macOS 默认启用的 CoreText
+# 后端造成跨平台字形差异。
+set(HB_HAVE_CORETEXT OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_DIRECTWRITE OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_GDI OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_UNISCRIBE OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_GLIB OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_GRAPHITE2 OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_ICU OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_CAIRO OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_GOBJECT OFF CACHE BOOL "" FORCE)
+set(HB_HAVE_INTROSPECTION OFF CACHE BOOL "" FORCE)
 # 作用域内收窄 configure 输出：harfbuzz 的 CMakeLists 会打印社区维护声明（message WARNING）
 # 与特性检测 STATUS——三方配置噪音不进本项目 configure 日志；ERROR 及以上仍正常显示。
 set(CMAKE_MESSAGE_LOG_LEVEL ERROR)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/third_party/harfbuzz)
 unset(CMAKE_MESSAGE_LOG_LEVEL)
+
+# harfbuzz 的 CMake 源表把上述 HAVE_* 后端桩文件无条件列出（文件体由 #ifdef HAVE_*
+# 整体包裹，关闭时只是空 TU）；从目标中剔除它们，69 个 TU 降到 57 个（Windows 口径）。
+get_target_property(_hb_srcs harfbuzz SOURCES)
+if (_hb_srcs)
+    list(FILTER _hb_srcs EXCLUDE REGEX
+            "(^|/)(hb-coretext(-font|-shape)?|hb-directwrite(-font|-shape)?|hb-gdi|hb-uniscribe|hb-glib|hb-graphite2|hb-wasm-api|hb-wasm-shape)\\.cc$")
+    set_target_properties(harfbuzz PROPERTIES SOURCES "${_hb_srcs}")
+endif ()
+unset(_hb_srcs)
 
 # harfbuzz 顶层 CMakeLists 给每个 TU 都加 `-I${PROJECT_BINARY_DIR}/src`（生成头落点，
 # 默认配置下是真空目录，只在构建 harfbuzz 目标时物化）。lint 类作业只 configure 不构建，

@@ -1,9 +1,5 @@
 #pragma once
 
-#include <cstdlib>
-#include <fstream>
-#include <string>
-
 #include "aurora/core/accessibility.h"
 #include "aurora/core/platform.h"
 #include "aurora/environment/media_query.h"
@@ -13,7 +9,7 @@
 
 namespace aurora {
 
-/// @brief 平台能力标志（显式查询，跳过 Surface 探测；specification/06-app-platform.md §5）。
+/// @brief 平台能力标志（显式查询，跳过 Surface 探测；specification/06-app-platform/05-platform-query.md §5）。
 struct PlatformCapabilities {
     bool multitouch = false;  ///< 支持多点触控（真实显示 Surface Win32/Glfw 为 true，Headless 为 false）。
     bool high_frequency_pointer = false;  ///< 高频率指针采样（Win32/Glfw 为 true）。
@@ -118,7 +114,7 @@ struct PlatformCapabilities {
     bool run_at_login = false;
 };
 
-/// @brief 平台与运行环境快照（显式查询，跳过 Surface 探测，specification/06-app-platform.md §5）。
+/// @brief 平台与运行环境快照（显式查询，跳过 Surface 探测，specification/06-app-platform/05-platform-query.md §5）。
 /// 平台家族 `PlatformKind` 与设备形态 `DeviceKind` 复用 `MediaQuery` 既有定义，避免重复。
 struct Platform {
     /// @brief 平台家族（Windows/MacOs/Linux/Unknown）；由 `platform()` 按编译期 OS 宏填充。
@@ -255,8 +251,8 @@ struct Platform {
     }
 };
 
-/// @brief 显式查询当前平台与运行环境（编译期 OS + 自动探测 Surface，specification/06-app-platform.md §5）。
-/// 不构造任何 `Window` / `Surface`，保持 widget 不反向依赖 Surface 分层。
+/// @brief 显式查询当前平台与运行环境（编译期 OS + 自动探测 Surface，specification/06-app-platform/05-platform-query.md
+/// §5）。 不构造任何 `Window` / `Surface`，保持 widget 不反向依赖 Surface 分层。
 /// @return Platform 快照：surface 为自动探测结果，kind/device 按编译期 OS 宏推断
 /// （Windows/MacOs/Linux→Desktop，其余→Unknown）。
 [[nodiscard]] inline auto platform() -> Platform {
@@ -278,7 +274,7 @@ struct Platform {
     return p;
 }
 
-/// @brief 显式查询桌面外壳证据（Linux/BSD 的风格解算输入；specification/06-app-platform.md §5）。
+/// @brief 显式查询桌面外壳证据（Linux/BSD 的风格解算输入；specification/06-app-platform/05-platform-query.md §5）。
 ///
 /// 与 `platform()` 的关系：`platform().kind` 表 **OS 家族**（Windows / macOS / Linux / 其余），
 /// 分不出同一台 Linux 机器跑的是 GNOME 还是 KDE，而这两者的观感应当不同——风格轴需要第二枚证据，
@@ -304,6 +300,13 @@ namespace detail {
 /// @return Dark/Light；打不开注册表键时 `Unspecified`。
 [[nodiscard]] auto win32_os_color_scheme() -> ColorScheme;
 }  // namespace detail
+#elif defined(AURORA_PLATFORM_LINUX)
+namespace detail {
+/// @brief Linux GTK `settings.ini` 启发式读取 OS 明暗偏好（`os_color_scheme` 的 Linux 分支实现）。
+/// 定义见 `src/aurora/window/linux_platform.cpp`——公共头不引入 `<fstream>`。
+/// @return Dark/Light；读不到配置时 `Unspecified`。
+[[nodiscard]] auto linux_os_color_scheme() -> ColorScheme;
+}  // namespace detail
 #elif defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
 namespace detail {
 /// @brief macOS `NSAppearance` 读取 OS 明暗偏好（`os_color_scheme` 的 macOS 分支实现）。
@@ -319,6 +322,13 @@ namespace detail {
 /// 定义见 `src/aurora/window/win32_platform.cpp`——公共头不引入 `<windows.h>`。
 /// @return 高对比 / 减弱动效 / 字号缩放三档；读不到的项保持该结构的默认值（不猜）。
 [[nodiscard]] auto win32_os_accessibility_settings() -> AccessibilitySettings;
+}  // namespace detail
+#elif defined(AURORA_PLATFORM_LINUX)
+namespace detail {
+/// @brief Linux GTK `settings.ini` 启发式读取 OS 无障碍偏好（`os_accessibility_settings` 的 Linux 分支实现）。
+/// 定义见 `src/aurora/window/linux_platform.cpp`——公共头不引入 `<fstream>`。
+/// @return 高对比 / 减弱动效两档；读不到的项保持默认值。
+[[nodiscard]] auto linux_os_accessibility_settings() -> AccessibilitySettings;
 }  // namespace detail
 #elif defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
 namespace detail {
@@ -351,34 +361,9 @@ namespace detail {
     // 拖进公共头（min/max 宏污染跨平台消费者），故声明在下、实现在独立 TU。
     return detail::win32_os_color_scheme();
 #elif defined(AURORA_PLATFORM_LINUX)
-    const char *xdg = std::getenv("XDG_CONFIG_HOME");
-    const char *home = std::getenv("HOME");
-    std::string base =
-        (xdg != nullptr && *xdg != '\0') ? std::string(xdg) : std::string(home == nullptr ? "" : home) + "/.config";
-    for (const char *ver : {"gtk-4.0", "gtk-3.0"}) {
-        std::ifstream in(base + "/" + ver + "/settings.ini");
-        if (!in.is_open()) {
-            continue;
-        }
-        std::string line;
-        bool prefer_dark = false;
-        bool dark_theme = false;
-        bool any_line = false;
-        while (std::getline(in, line)) {
-            any_line = true;
-            if (line.find("gtk-application-prefer-dark-theme") != std::string::npos &&
-                line.find("true") != std::string::npos) {
-                prefer_dark = true;
-            }
-            if (line.find("gtk-theme") != std::string::npos && line.find("-dark") != std::string::npos) {
-                dark_theme = true;
-            }
-        }
-        if (any_line) {
-            return (prefer_dark || dark_theme) ? ColorScheme::Dark : ColorScheme::Light;
-        }
-    }
-    return ColorScheme::Unspecified;
+    // 实现见 src/aurora/window/linux_platform.cpp：GTK 配置解析留在此处会把 <fstream>
+    // 拖进公共头，故声明在上、实现在独立 TU（与 Win32/macOS 分支同款隔离）。
+    return detail::linux_os_color_scheme();
 #elif defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
     return detail::macos_os_color_scheme();
 #elif defined(AURORA_PLATFORM_MACOS)
@@ -415,34 +400,8 @@ namespace detail {
     // 实现见 src/aurora/window/win32_platform.cpp：<windows.h> 与注册表查询不进公共头。
     return detail::win32_os_accessibility_settings();
 #elif defined(AURORA_PLATFORM_LINUX)
-    AccessibilitySettings settings;
-    const char *xdg = std::getenv("XDG_CONFIG_HOME");
-    const char *home = std::getenv("HOME");
-    const std::string base =
-        (xdg != nullptr && *xdg != '\0') ? std::string(xdg) : std::string(home == nullptr ? "" : home) + "/.config";
-    for (const char *ver : {"gtk-4.0", "gtk-3.0"}) {
-        std::ifstream in(base + "/" + ver + "/settings.ini");
-        if (!in.is_open()) {
-            continue;
-        }
-        std::string line;
-        bool any_line = false;
-        while (std::getline(in, line)) {
-            any_line = true;
-            // `gtk-enable-animations=false`：GTK 侧的「减弱动效」（GNOME 的无障碍开关写的就是这一键）。
-            if (line.find("gtk-enable-animations") != std::string::npos && line.find("false") != std::string::npos) {
-                settings.reduce_motion = true;
-            }
-            // 高对比只是主题名约定（无专用键）：与 `os_color_scheme()` 判 `-dark` 同一档证据。
-            if (line.find("gtk-theme") != std::string::npos && line.find("HighContrast") != std::string::npos) {
-                settings.high_contrast = true;
-            }
-        }
-        if (any_line) {
-            return settings;
-        }
-    }
-    return settings;
+    // 实现见 src/aurora/window/linux_platform.cpp：GTK 配置解析不进公共头。
+    return detail::linux_os_accessibility_settings();
 #elif defined(AURORA_PLATFORM_MACOS) && defined(AURORA_BACKEND_MACOS)
     return detail::macos_os_accessibility_settings();
 #else

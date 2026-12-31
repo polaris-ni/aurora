@@ -670,12 +670,16 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @return "TextInput"。
     [[nodiscard]] auto type_name() const -> const char * override { return "TextInput"; }
 
+    /// @brief 无障碍语义角色：文本输入。
+    /// @return 恒为 `AccessibilityRole::TextInput`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::TextInput; }
+
     /// @brief 首行基线（内容盒顶 → 基线）：与 `on_paint` 的文本原点 `ty` 同源——
     ///        上内边距 + 文本在左右内边距之内的垂直居中偏移 + 有效字体 ascent。
     /// @param ctx 构建上下文：字号未表态时据此解主题正文档。
     /// @return 按当前盒尺寸与字体度量算出的基线距离（恒有值）。
     [[nodiscard]] auto baseline_distance(const BuildContext &ctx) const -> std::optional<float> override {
-        const Font f{.size_pt = effective_font_size(ctx)};
+        const Font f{.family = inherit_font_family(ctx), .size_pt = effective_font_size(ctx)};
         const float th = render::FontEngine::measure_height(f);
         const EdgeInsets pad = padding();
         return pad.top + ((size().height - pad.top - pad.bottom - th) * 0.5F) +
@@ -771,7 +775,7 @@ class TextInput : public LeafWidget, public TextInputProps {
         if (box.size.width <= 0.0F || box.size.height <= 0.0F) {
             return std::nullopt;
         }
-        const Font f{.size_pt = effective_font_size()};
+        const Font f{.family = layout_font_family_, .size_pt = effective_font_size()};
         if (!v.empty() && render::FontEngine::measure_width(v, f) <= 0.0F) {
             return std::nullopt;  // 无可用字体：度量不可用，交由真机验证
         }
@@ -895,7 +899,7 @@ class TextInput : public LeafWidget, public TextInputProps {
 
         // 命中测试与实绘同源：掩码态下按掩码串定位（逐字符一一对应，码点下标一致）。
         const std::string v = display_value();
-        const Font f{.size_pt = effective_font_size()};
+        const Font f{.family = layout_font_family_, .size_pt = effective_font_size()};
         const render::TextLayoutOpts opts = layout_opts();
         // 文本空间横坐标：本地 x 先扣掉「自然原点 + 视口」偏移，命中与实绘同源。
         const float text_w = render::FontEngine::measure_width(v, f, opts);
@@ -934,7 +938,7 @@ class TextInput : public LeafWidget, public TextInputProps {
             return;
         }
         const std::string &v = value_ref();
-        const Font f{.size_pt = effective_font_size()};
+        const Font f{.family = layout_font_family_, .size_pt = effective_font_size()};
         const bool shift = (e.modifiers & ModifierKey::Shift) != 0u;  // NOLINT
         const bool primary = has_primary_modifier(e.modifiers);
         const size_t n = cp_count(v);
@@ -965,8 +969,8 @@ class TextInput : public LeafWidget, public TextInputProps {
             // 复制失败是「用户按了复制却没复制上」，控件层无法补救，但必须留痕：Result 只到调用方，
             // 而这条路径的调用方就是控件自己。
             if (const auto copied = Clipboard::set_text(t.empty() ? v : t); !copied) {
-                Diagnostics::warn("TextInput Ctrl+C copy failed: " + copied.error().message, "TextInput::on_key_event",
-                                  copied.error().code());
+                Diagnostics::warn("TextInput Ctrl+C copy failed: " + copied.error().message,
+                                  {.where = "TextInput::on_key_event", .code = copied.error().code()});
             }
             e.is_handled = true;
             return;
@@ -978,7 +982,7 @@ class TextInput : public LeafWidget, public TextInputProps {
                 const auto copied = Clipboard::set_text(t);
                 if (!copied) {
                     Diagnostics::warn("TextInput Ctrl+X copy failed: " + copied.error().message,
-                                      "TextInput::on_key_event", copied.error().code());
+                                      {.where = "TextInput::on_key_event", .code = copied.error().code()});
                 }
                 // 复制没成就不删：剪切删了便无处可粘，宁可让选区留在原地等用户重试。
                 if (!read_only() && copied) {
@@ -1001,8 +1005,8 @@ class TextInput : public LeafWidget, public TextInputProps {
             if (const auto fetched = Clipboard::get_text(); fetched) {
                 clip = fetched.value();
             } else {
-                Diagnostics::warn("TextInput Ctrl+V read failed: " + fetched.error().message, "TextInput::on_key_event",
-                                  fetched.error().code());
+                Diagnostics::warn("TextInput Ctrl+V read failed: " + fetched.error().message,
+                                  {.where = "TextInput::on_key_event", .code = fetched.error().code()});
             }
             if (!clip.empty()) {
                 if (sel_end_ != AURORA_NO_SEL) {
@@ -1193,7 +1197,7 @@ class TextInput : public LeafWidget, public TextInputProps {
             return box;
         }
         const float fs = effective_font_size();
-        const Font f{.size_pt = fs};
+        const Font f{.family = layout_font_family_, .size_pt = fs};
         const bool empty = value_ref().empty() && !is_composing();
         const std::string shown = composed_text(empty ? current_placeholder() : display_value());
         const float th = render::FontEngine::measure_height(f);
@@ -1336,7 +1340,7 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @param box_w 即将生效的控件盒宽（dp）。
     /// @note Side-effects: 可能写 `view_x_` 并标脏
     auto ensure_caret_visible_for(float box_w) -> void {
-        const Font f{.size_pt = effective_font_size()};
+        const Font f{.family = layout_font_family_, .size_pt = effective_font_size()};
         const std::string shown = composed_text(display_value());
         const float text_w = render::FontEngine::measure_width(shown, f, layout_opts());
         const float area_w = text_area_width(box_w);
@@ -1367,8 +1371,9 @@ class TextInput : public LeafWidget, public TextInputProps {
             present(direction_row()) ? std::optional<TextDirection>{direction()} : explicit_text_direction(ctx);
         refresh_placeholder(ctx);
         layout_font_size_ = effective_font_size(ctx);
+        layout_font_family_ = inherit_font_family(ctx);
         const float fs = layout_font_size_;
-        const Font f{.size_pt = fs};
+        const Font f{.family = inherit_font_family(ctx), .size_pt = fs};
         const std::string shown = composed_text(value_ref().empty() ? current_placeholder() : display_value());
         const float tw = render::FontEngine::measure_width(shown, f) + padding().left + padding().right;
         // 盒高：显式表态优先，未表态跟随主题 control_height（文本框内垂直居中，超大字号请显式设高）。
@@ -1383,8 +1388,9 @@ class TextInput : public LeafWidget, public TextInputProps {
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         refresh_placeholder(ctx);  // 布局缓存命中时 on_layout 会被跳过，绘制侧是主刷新点
         layout_font_size_ = effective_font_size(ctx);  // 未经布局也要让事件路径拿到本轮作用域的字号
+        layout_font_family_ = inherit_font_family(ctx);
         const float fs = layout_font_size_;
-        const Font f{.size_pt = fs};
+        const Font f{.family = inherit_font_family(ctx), .size_pt = fs};
         const bool disabled = !enabled();
 
         paint_frame(p, bounds, ctx);
@@ -1639,6 +1645,8 @@ class TextInput : public LeafWidget, public TextInputProps {
     /// @brief 生效字号缓存（pt）：on_layout / on_paint 经 ctx 解析一次（未表态取主题正文档），
     ///        供无 BuildContext 的事件、命中与滚动路径共用；初值取字阶声明默认值，未布局也不为 0。
     float layout_font_size_ = TypeScale{}.body_medium.size_pt;
+    /// @brief 生效族名缓存：on_layout / on_paint 经 ctx 解析一次，供无 BuildContext 的事件、命中与 IME 路径共用。
+    std::string layout_font_family_;
     std::string display_placeholder_;  ///< 词条占位符的布局期解析缓存（字面占位符不使用）
     std::function<void(const std::string &)> on_changed_;  ///< 每次编辑后触发
     std::function<void(const std::string &)> on_submit_;  ///< Enter 提交触发

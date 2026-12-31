@@ -1,6 +1,7 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/app/application.h, include/aurora/app/window_host.h
-/// 测试说明: 多窗口（specification/06-app-platform.md §2.4）——宿主登记与主窗口语义、Scene/FocusManager
+/// 测试说明: 多窗口（specification/06-app-platform/02-application-scene-2.md
+/// §2.4）——宿主登记与主窗口语义、Scene/FocusManager
 /// 逐窗隔离、逐窗独立渲染、帧统计隔离与单窗口全局单例兼容、关闭一个窗口不影响其他窗口的帧循环回收。
 /// 全部以 Headless 多实例驱动（无 OS 窗口），不依赖任何真实后端。
 

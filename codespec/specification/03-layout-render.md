@@ -2,7 +2,7 @@
 
 > 覆盖 `include/aurora/layout/`、`render/`、`image/`、`media/`（`render/` 顶层 16 个头，另有 `render/detail/` 下 4 个头——`gamma_lut.h`、`gpu_layer.h`、`paint_timing.h`、`painter_simd.h`——与 `render/rhi/` 下 5 个头——`rhi_backend.h`、`software_rhi.h`、`gpu_gl_rhi.h`、`rhi_frame_sink.h`、`wgpu_rhi.h`——合计 25）。
 > 布局协议以 `src/aurora/layout/flex_layouter.cpp` 的 `FlexLayouter::layout` 与 `include/aurora/widget/grid.h` 的 `Grid::on_layout` **实现为准**。
-> 基础类型 `Point` / `Size` / `Rect` / `EdgeInsets` / `Length` / `Constraints` 定义见 [`01-core.md`](01-core.md) §2，本文只写其布局语义。
+> 基础类型 `Point` / `Size` / `Rect` / `EdgeInsets` / `Length` / `Constraints` 定义见 [`01-core.md`](01-core.md#2-几何与尺寸意图) §2，本文只写其布局语义。
 
 ---
 
@@ -12,7 +12,7 @@
 |:---|:---|
 | 布局求解 | `layout/`（`FlexLayouter`、`Grid` 等） |
 | 软件栅格绘制 | `render/painter.h`、`render/font_engine.h`、`render/display_list.h` |
-| 离屏与快照 | `render/offscreen.h`、`window/surface.h`（`HeadlessSurface`） |
+| 离屏与快照 | `render/offscreen.h`、`window/surface.h`（`HeadlessSurface`；实现落位 `src/aurora/window/headless_surface.cpp`，`Surface` 默认 `wait_events` / `save_snapshot` 落位 `src/aurora/window/surface_defaults.cpp`，公共头零 `<thread>` / `render/png.h` 依赖） |
 | 增量渲染与缓存 | `render/dirty_region.h`、`render/snapshot_diff.h`、`render/image_cache.h`（职责见 §8.4） |
 | 显示列表 | `render/display_list.h`（唯一绘制指令源，见 §8.6） |
 | RHI 后端抽象 | `render/rhi/rhi_backend.h`、`render/rhi/software_rhi.h`、`render/rhi/gpu_gl_rhi.h`、`render/rhi/rhi_frame_sink.h`（回放目标，见 §8.6 / §8.7） |
@@ -27,7 +27,7 @@
 
 协议覆盖 **Flex 与 Grid** 两类布局的确定性几何求解；`Stack` 等绝对与叠放布局不在本协议的心算范围内。
 
-**约束传递不变量**：父约束逐轴满足 `min ≤ max`；子节点返回的尺寸必须落在 `[min, max]` 内。
+**约束传递不变量**：父约束逐轴满足 `min ≤ max`；子节点返回的尺寸必须落在 `[min, max]` 内。布局与控件测量判断单轴是否有界时，一律用 `Size::has_finite_width()` / `Size::has_finite_height()` 判对应轴，禁止拿两轴 `is_finite()` 做单轴回退——一轴有限（如宽 800）、另一轴无界或 NaN 时，有限轴必须原样保留，只对无界轴套用回退值。
 
 `padding` / `margin` 由 `Modifier` 层在测量前后施加，**不在本协议约束传递的求解范围内**；容器主轴尺寸 = Σ子尺寸 + gap，**无隐式边距合并**。
 
@@ -40,7 +40,7 @@
 | `Fixed` | 固定像素 | `min = max = Length::value` |
 | `Fraction` | 父级比例 | `min = max = parent × Length::value`，`value ∈ [0,1]` |
 
-四态是**四个无参枚举值**，尺寸数值存放在 `Length::value` 字段中（[`01-core.md`](01-core.md) §2.2）。
+四态是**四个无参枚举值**，尺寸数值存放在 `Length::value` 字段中（[`01-core.md`](01-core.md#22-length尺寸意图) §2.2）。
 
 ### 2.3 两阶段布局协议
 
@@ -71,12 +71,14 @@ cc.loose.cross = parent.loose.cross       // 交叉轴继承父级供给性质
 struct Flex {
     FlexDirection direction;         // Row | Column | RowReverse | ColumnReverse
     MainAxisAlignment main_axis;     // Start | Center | End | SpaceBetween | SpaceAround | SpaceEvenly
-    CrossAxisAlignment cross_axis;   // Start | Center | End | Stretch
-    float gap;                       // 相邻子项间距（像素），默认 0
+    CrossAxisAlignment cross_axis;   // Start（默认）| Center | End | Stretch | Baseline
+    float gap;                       // 相邻子项间距（像素），默认 0；负值静默钳为 0
     MainAxisSize main_axis_size;     // Min（默认）| Max
     bool rtl = false;                // 书写方向镜像（RTL）；由 Row/Column 按 Directionality 注入，见 §3.7
 };
 ```
+
+> 默认值差异：`cross_axis` 默认 `Start`（Flutter `CrossAxisAlignment` 默认 `Center`）。这是刻意 divergence，头文件已明示默认值。
 
 ### 3.2 符号定义
 
@@ -94,7 +96,7 @@ struct Flex {
 
 ### 3.3 阶段一 A：测量非 flex 子项
 
-对每个 `flex_i == 0` 的子项：
+对每个 `!(flex_i > 0 && P_main < ∞)` 的子项（`flex_i == 0`，或主轴无限时的全部子项——权重分配需有限主轴）：
 
 ```text
 cc.main.min  = 0
@@ -119,7 +121,7 @@ cc.main.max  = alloc_i
 cc.cross.min = P_min_cross
 cc.cross.max = P_cross
 size_i = measure(cc)
-used_main += alloc_i
+used_main += size_i.main   // 取实测尺寸：内容溢出槽位时（回压 max 不做）以实现为准
 max_cross = max(max_cross, size_i.cross)
 ```
 
@@ -201,7 +203,7 @@ origin.main = container_main - (origin.main + size.main)
 - **无基线子项**（钩子返回 `nullopt`，如图标）按 CSS 规则以**自身交叉轴底边**为合成基线参与，不报错、不崩溃；基线一律夹取到 `[0, size_i.cross]`。
 - 容器交叉轴 = `max(b_i) + max(size_i.cross - b_i)`（记作 `max_above` / `max_below`），再夹入父约束；**全部子项无基线**时退化为 `End` 语义。
 - 纵向主轴（`Column`）的交叉轴是水平的，基线无意义 ⇒ 按 `Start` 处理，并发出一次降级诊断（`Diagnostics::degraded`，每控件实例一次，不逐帧刷屏）。
-- 该取值经 `props_io` 的 `cross_axis_alignment` 键往返；读到未知取值仍回退 `Start`（向后兼容）。
+- 该取值经属性 `cross_axis_alignment` 以成员名往返；反序列化走 `PropCodec<CrossAxisAlignment>::validate`，未知或旧小写取值拒写并上报 `Diagnostics::degraded`，控件保持回落点 `Start` 而非把非法值写入。
 - 钩子返回值**不做整像素 snap**：容器按 `max_above - b_i` 定位后，绘制侧 `pen_y = floor(top + ascent + 0.5)` 中的 ascent 与之相消，各子项实绘基线像素一致。
 
 ---
@@ -215,7 +217,7 @@ columns: int   = 1     // columns_row()，常量档，下界 1
 gap:     float = 4.0   // gap_row()，常量档，下界 0（px）
 ```
 
-两枚参数即 `widget/grid.h` 里 `GridProps` 权威表的两行（属性单一声明形态，见 `04-widget.md` §2.5）；布局入口按 `max(1, columns)` 保底，负间距由反序列化通道按描述不变量拒写。
+两枚参数即 `widget/grid.h` 里 `GridProps` 权威表的两行（属性单一声明形态，见 [`04-widget.md` §2.5](04-widget.md#25-双模-api-与-props-约定)）；布局入口按 `max(1, columns)` 保底，负间距由反序列化通道按描述不变量拒写。
 
 ### 4.2 算法
 
@@ -276,7 +278,7 @@ for col in 0..cols:
 
 > **闭合的另一半：父链不得被静默抹断。** 上溯（`mark_needs_layout_impl` → `request_frame` → 根侧 `on_subtree_dirty`）与布局 / Display List 缓存向上失效都沿 `layout_parent_` 单链进行，链上任一环失效都是**静默**的：无日志、无断言（`StrictMode` 在本仓多数构建档关闭），症状是「改了状态屏幕不动」。两条前提必须同时成立：
 > - **登记**（本节）：父容器的 `layout()` 入口为全部子节点登记父链。父链由构造保证（`Widget::layout` 的嵌套栈自动登记），历史上 `NavigatorHost` 漏登记过一次。
-> - **不抹断**（见 `04-widget.md` §2.3「布局父链的生命周期契约」）：`Node::~Node` **不**清 `layout_parent_`——它是可共享句柄，拷贝 / 临时 / `std::move` 后旧对象析构时控件仍在世、仍挂在那一只父下面，无条件清即断链。真摘除与父先亡一律由**父侧**清零（`detach_child_layout_parent` / `detach_all_children_layout_parent`），并在清「子节点活在容器之外」的父指针时发 `AURORA_LOG_WARN`，使**真断链**对消费方可见；而「子节点随容器正常销毁」这一档静默处理、不发 WARN（否则正常树销毁逐子刷屏，真断链会被噪声淹没——分档判别见 `04-widget.md` §2.3）。
+> - **不抹断**（见 [`04-widget.md` §2.3](04-widget.md#23-生命周期与虚拟回调)「布局父链的生命周期契约」）：`Node::~Node` **不**清 `layout_parent_`——它是可共享句柄，拷贝 / 临时 / `std::move` 后旧对象析构时控件仍在世、仍挂在那一只父下面，无条件清即断链。真摘除与父先亡一律由**父侧**清零（`detach_child_layout_parent` / `detach_all_children_layout_parent`），并在清「子节点活在容器之外」的父指针时发 `AURORA_LOG_WARN`，使**真断链**对消费方可见；而「子节点随容器正常销毁」这一档静默处理、不发 WARN（否则正常树销毁逐子刷屏，真断链会被噪声淹没——分档判别见 [`04-widget.md` §2.3](04-widget.md#23-生命周期与虚拟回调)）。
 >
 > 断链属**编程错误**而非受支持形态：它与「忘记标脏」症状相同（都表现为改了状态屏幕不动），故必须靠上述 WARN 把两者区分开，否则无从排查。
 
@@ -286,7 +288,7 @@ for col in 0..cols:
 - **换值那一帧跑一次**：代价 `O(子树)`，只在值真变的那一帧发生（信号驱动，非每帧），下一帧起缓存按新值重新物化。
 - **消费方无需感知**：控件照旧在 `on_layout` / `on_paint` 就地读 `BuildContext::environment<T>()`，不要求关闭 `can_cache_layout()`——后者是「同一控件每帧重算」的另一种口径，代价常驻，不该用于换档这类低频事件。
 
-> i18n 的具体落地（locale 换档 → 文案重解析）见 `07-environment-modifier.md` §6.5；信号驱动的触发点见 `include/aurora/widget/provider.h` 的 `on_signal_dirty()` 覆写与 `include/aurora/window/window.h` 的 `set_locale` 待处理标记。
+> i18n 的具体落地（locale 换档 → 文案重解析）见 [`07-environment-modifier.md` §6.5](07-environment-modifier.md#65-locale-的帧级注入)；信号驱动的触发点见 `include/aurora/widget/provider.h` 的 `on_signal_dirty()` 覆写与 `include/aurora/window/window.h` 的 `set_locale` 待处理标记。
 
 ### 5.2 溢出策略
 
@@ -312,7 +314,7 @@ for col in 0..cols:
 给定父约束 + Flex/Grid 参数 + 子项列表：
 
 1. 确定方向：Row → 主轴水平，Column → 主轴垂直。
-2. 测量非 flex 子项：在剩余空间约束下获取内容尺寸。
+2. 测量非 flex 子项（主轴无限时包含 flex 子项）：在剩余空间约束下获取内容尺寸。
 3. 计算 flex 剩余：`free = P_main - used - total_gap`。
 4. 分配 flex：`alloc_i = free × flex_i / Σ_flex`。
 5. 容器主轴：`Min → clamp(used, P_min, P_max)`；`Max → P_main`。
@@ -346,7 +348,7 @@ for col in 0..cols:
 - `EdgeInsets`：边距与内边距。
 - `Alignment`：`TopLeft` `TopCenter` `TopRight` `CenterLeft` `Center` `CenterRight` `BottomLeft` `BottomCenter` `BottomRight`（`widget/alignment.h`）。
 - `Flex` / `FlexLayouter`：两遍求解（先宽后高），方向与对齐语义见 §3。
-- `LayoutEngine` / `LayoutBox`（`layout/layout_engine.h`、`layout/layout_box.h`）：静态布局入口。`LayoutEngine::layout(Widget& root, const Constraints&, const BuildContext& = {})` 驱动 `Widget::layout` 两阶段布局，结果写入各 widget 的 `bounds` / `size`；`LayoutEngine::layout_to_box(Node& root, const Constraints&, ...)` 布局后一次性产出 `LayoutBox` 树（每盒含 `rect` + `children`；`constraints` 字段预留，当前不入盒），供命中测试、调试快照与无头渲染复用；`LayoutEngine::build_box(const Node&)` 仅从已布局的 `Node` 树收集几何，不施加约束。
+- `LayoutEngine` / `LayoutBox`（`layout/layout_engine.h`、`layout/layout_box.h`）：静态布局入口，三入口均同时接受 `Node&` 与 `Widget&` 两种根形态（统一入口形态、不破坏既有调用点）。`LayoutEngine::layout(root, const Constraints&, const BuildContext& = {})` 驱动 `Widget::layout` 两阶段布局，结果写入各 widget 的 `bounds` / `size`；`LayoutEngine::layout_to_box(root, const Constraints&, ...)` 布局后一次性产出 `LayoutBox` 树（每盒含 `rect` + `children`；`Node` 根的 `rect` 取 `bounds()`，`Widget` 根的 `rect` 原点固定 `(0,0)`、尺寸取布局后的 `size()`；`constraints` 字段预留，当前不入盒），供命中测试、调试快照与无头渲染复用；`LayoutEngine::build_box(root)` 仅从已布局的树收集几何，不施加约束（`Widget` 根同口径取原点 `(0,0)` + 当前 `size()`）。`FlexLayouter::layout`、`layout_to_box`、`build_box` 返回值均为 `[[nodiscard]]`。
 
 ```cpp
 au::Text a{ au::TextProps().set_content("A") };
@@ -375,18 +377,19 @@ au::Column{}
 
 ### 7.3 共享枚举
 
-跨控件共享枚举统一定义于 `core/enums.h`，经 `props_io.h` 提供 `*_to_json` / `json_to_*` 互转供各控件 `serialize_props` / `deserialize_props` 使用，并登记于 `tools/gen/gen_api.cpp` 的 `known_enums()`，供 `aurora_api.json` 与代码生成工具消费。
+跨控件共享枚举统一定义于 `core/enums.h`（及其定义头），在定义处经 `AURORA_ENUM_STRINGIFY` / `AURORA_ENUM_STRINGIFY_FLAGS` 登记 `EnumTraits`；控件序列化统一使用成员名 `aurora::to_string` / `from_string` 与 `PropCodec<E>` 投影，不再经 `props_io.h` 的逐枚举 `*_to_json` / `json_to_*` 函数。工具链 `known_enums`（`tools/include/known_enums.h`，52 个策展键）与 `known_enum_cpp_names()` 全部由 `EnumTraits` 派生，供 `aurora_api.json`、LSP 与代码生成工具消费。
 
 | 枚举 | 取值 | 用途 |
 |:---|:---|:---|
 | `TextAlign` | `Left` `Right` `Center` `Start` `End` `Justify` | `Text` / `RichText` 文本对齐。`Justify` 仅对多行文本的非末行按词均分铺满整行宽度；单行等同 `Left` |
 | `TextOverflow` | `Clip` `Ellipsis` `Fade` | 超出 `max_lines` 时的处理。`Fade` 在 `Painter` 不支持时降级为 `Clip` |
-| `FontWeight` | `Thin(100)` `ExtraLight(200)` `Light(300)` `Normal(400)` `Medium(500)` `SemiBold(600)` `Bold(700)` `ExtraBold(800)` `Black(900)` | 字重，数值即 Flutter 同名词重 |
+| `FontWeight` | `Thin(100)` `ExtraLight(200)` `Light(300)` `Normal(400)` `Medium(500)` `SemiBold(600)` `Bold(700)` `ExtraBold(800)` `Black(900)` | 字重，数值即 Flutter 同名词重；`Font::weight`、`TextProps::set_font_weight`、`ButtonProps::set_font_weight` 与公共字体查询的 `weight` 参数一律使用本枚举（默认 `Normal`） |
 | `FontStyle` | `Normal` `Italic` | 字形风格。`Italic` 经 FreeType `FT_Set_Transform` 仿斜（跨平台一致，见 §8.2） |
 | `TextDecoration` | `None` `Underline` `Overline` `LineThrough`（可按位 `\|` 组合） | 文本装饰线 |
 | `MainAxisSize` | 语义见 §3.1 / §3.5 | `Column` / `Row` 主轴尺寸策略 |
 | `MainAxisAlignment` | 取值见 §3.1，公式见 §3.6 | `Column` / `Row` 主轴对齐 |
 | `CrossAxisAlignment` | 取值见 §3.1，公式见 §3.8 | `Column` / `Row` 交叉轴对齐 |
+| `FlexDirection` | `Row` `Column` `RowReverse` `ColumnReverse` | 仅 `Flex` / `FlexLayouter` 内部使用：轴向由 `Column` / `Row` 控件类型固定，反向由控件级 `set_reverse` 开关表达（§3.4.1），不序列化、不进 `known_enums` / `aurora_api.json` |
 | `StackFit` | `Loose` `Expand` `Passthrough` | `Stack` 子项尺寸拟合 |
 | `BoxFit` | `Fill` `Contain` `Cover` `FitWidth` `FitHeight` `None` `ScaleDown` | `ImageView` 图片缩放拟合 |
 
@@ -452,6 +455,35 @@ au::Column{}
 A = 255（满覆盖下线性光插值精确等于源色）。其余像素与源半透明时仍走完整 gamma-correct source-over，
 表达式与取整口径不变。逐像素 `blend_subpixel` 不读源色 alpha（子像素文字的既有口径），故以上退化只以
 源不透明为前提，基准比对用例也据此选用不透明源 + `set_alpha` 覆盖半透明权重。
+
+**透明 / 半透明目标上的直 alpha 落墨**：`blend_subpixel` / `blend_subpixel_block`（含彩色位图入口 `blend_color_block`）、
+`set_pixel`（快路径与圆角慢路径）、`fill_rect`（快路径半透明分支与圆角慢路径的全覆写 / 退化行弦段 / 圆弧过渡带）、
+`fill_opaque_span` 的半透明回退（`draw_line` / `stroke_polyline` / `fill_sector` / `stroke_arc` 核心段）与
+`composite_pixels`（含一般仿射内联分支）在目标像素 A < 255 时按直 alpha 语义落墨：
+
+- **dst A == 0**（`begin` 清零基底 / `clear_rect` 后的未绘制区，典型为 Scroll 滑动窗口等离屏缓冲）：写直 alpha
+  结果——RGB 写源色原值、A 写量化 alpha 或 `round_half_up(255 × 覆盖度)`（Gray 取单通道覆盖度；LCD 三通道
+  覆盖度无法以单一 alpha 表达，取三通道均值）。
+- **dst A ∈ (0,255)**（缓冲里已有半透明内容：先落过半透明填充、阴影或前批字形）：按 straight-over 合成——
+  `A_out = cov + da·(1−cov)`、`RGB_out = (src·cov + dst·da·(1−cov)) / A_out`（线性光，`da` 为目标既有不透明度）。
+  缓冲再经 `composite_pixels` 以 straight-over 贴底时，与「分层逐层合成」同式同值；按「不透明底混合 + 写
+  A=255」的旧口径会把既有半透明层拍成不透明并引入黑底误差。字形（LCD）的 A_out 取三通道覆盖度均值口径、
+  RGB 分子仍按各通道覆盖度计——底层贡献逐通道精确，仅背景权重用均值近似；单 alpha 源（`set_pixel` / 填充 /
+  composite）公式精确。整段填充按目标 alpha 分档：255 段沿用调用点原混合内核（`blend_srgb_over_region` /
+  `blend_linear_region`，位级不变），0 段整段直写，过渡段逐像素 straight-over。
+- **dst A == 255**（主画布 `begin_frame` 恒铺不透明底色）：维持既有混合与 A = 255 口径，像素逐位不变。
+
+零覆盖像素与全透明源（`c.a == 0` 或量化 / 覆盖度加权后为 0）一律整像素不落墨——不得写 A=255 把清零黑底
+盖成不透明，也不得写 RGB 非零而 A=0（A==0 ⇔ RGB==0 不变量）。缘由：离屏缓冲经 `composite_pixels` 以
+straight-over 贴底，透明 / 半透明像素若按「不透明底混合 + A=255」落墨，字形边缘会与黑底相乘变暗并落成
+不透明（滚入视口的文字带断续黑描边），半透明填充则被拍成不透明色块；直 alpha 写入后合成期得到
+`bg·(1−a) + c·a`（线性光），与不透明底上的字形混合同式，多层内容保持分层可合成性。逐位判据：
+`utest_painter` 的 `blend_subpixel_on_transparent_target_writes_straight_alpha` /
+`blend_color_block_on_transparent_target_writes_straight_alpha` / `composite_glyph_buffer_matches_direct_draw` /
+`set_pixel_translucent_targets_follow_straight_alpha` / `fill_rect_translucent_targets_follow_straight_alpha` /
+`glyph_blends_on_translucent_buffer_follow_straight_over` /
+`blend_color_block_on_translucent_buffer_follows_straight_over` /
+`composite_translucent_layers_follow_straight_over` 与 `utest_scroll.scroll_buffer_glyph_blends_match_direct_render`。
 
 **字形位图整块混合**：文本发射端把每个字形的 A8 / 3×A8 覆盖率位图一次交给 `blend_subpixel_block`（`blend_subpixel_span`
 是它 `h == 1` 的特例，两者共用同一实现），块入口只做一次入口检查、行取舍（画布边界与矩形裁剪的 y 区间）、
@@ -602,6 +634,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 | `stroke_polyline(const vector<Point>&, float width, Color)` | 抗锯齿多段线（真距离场 SDF：圆角连接 + 圆帽，1px 羽化）。覆盖度按**几何一次算成**，故半透明下顶点不会二次合成串珠 |
 | `fill_sector(Point center, float outer_r, float inner_r, float a0, float a1, Color)` | 抗锯齿扇形 / 环扇（y 轴向下，弧度制；`a1 - a0 >= 2π` 视为整圆 / 整环；`inner_r <= 0` 即实心扇形） |
 | `stroke_arc(Point center, float radius, float thickness, float a0, float a1, Color)` | 弧线描边（`fill_sector` 的环带语义糖） |
+| `fill_polygon(const vector<Point>&, Color)` | 抗锯齿简单多边形填充（偶奇规则，凸 / 凹皆可；扫描线 + 逐行 8 子扫描线、行内解析覆盖）。点数 < 3 或全透明色为无操作；DisplayList 录制为 `PolygonFill`（点集经 point pool 引用） |
 | `draw_text(Rect, string, Font, Color[, TextLayoutOpts][, TextAAMode])` | 绘制文本，三个重载 |
 | `draw_text_runs(span<const render::TextRun>)` | 批量绘制同属性文本片段（详见 §8.2 的「批量入口」）；空数组即无操作 |
 | `draw_text_runs(span<const render::TextRun>, const TextLayoutOpts &)` | 同上，**整批共用一份排版 opts**（字距/词距/斜体/方向/回退链/固定格档位）；抗锯齿取进程级 `text_aa_mode()` |
@@ -645,7 +678,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 | `to_image()` | 导出为 `Image` |
 | `shift_pixels(float dy)` | 就地垂直平移帧缓冲（`dy` 为逻辑 dp，>0 下移、<0 上移）。录制态静默 no-op |
 
-**离屏合成的两条路径**：输入矩阵的 `m12` / `m21` 恰为 0（纯平移、非均匀缩放、翻转及其平移复合）时逆变换可分离，`composite_pixels` 把逐像素映射预计算为两张一维表，内层退化为「查表 + 连续内存扫描」；表项用与慢路径逐字相同的浮点表达式求值，故逐位一致。其余矩阵（旋转 / 斜切）逐像素映射，可安全提升的量分四类预计算：列中心 `(x + 0.5) / scale`、两个列乘项 `m11·xc` / `m21·xc`（每次调用一遍），行中心及其乘项（每行一遍）；坐标仍按 `(m11·xc) + (m12·yc) + tx` 的原始结合次序求值（**不得**改为增量累加，浮点结合律差异会让边缘像素跳格）。`global_alpha == 1` 时 `quantize_global_alpha` 是恒等，直接取源 alpha；无圆角裁剪时内联 `set_pixel` 的无圆角写入分支（`a == 255` 直写、否则线性光混合），有圆角裁剪时仍回 `set_pixel` 保留 SDF 覆盖度语义。90° 整倍数旋转不另设转置内核：`from_rotate(90)` 的 `cos(π/2)` 在 float 下非 0，转置落点无法与逐像素公式逐位一致。逐像素落点的取整使用整数等价换算（向零截断后按差值补一），**不得**在内层循环调用 `std::floor`——基线构建下它是 libm 调用，而每个像素要算两个坐标（30° 旋转合成 1920×1080 0.33 → 0.25 ms，约 -20%～-24%；取整结果在源像素坐标范围内与 `std::floor` 逐值相同）。可分离快路径在有效列区间的映射为步长 +1 的连续源段时（纯平移恒真），须按行对源连续段按 8 像素一组判定 alpha 齐一：全 255 整组 32 字节直写、全 0 整组跳过，其余回落与逐像素分支逐字相同的判定与写出口径，尾部不足一组走逐像素；组判定不做字节序假设：每组 32 字节按 4 个字（每字 2 像素）载入，alpha 槽位掩码由字节序列经 `std::bit_cast` 合成，整组不透明 / 全透明判定各只需 4 次载入 + 掩码与 / 或（合成微基准 1100×608 0.1543 → 0.1428 ms，-7.5%）。滚动容器每帧整幅合成（1100×760 视口）因此 0.56 → 0.24 ms，像素逐位不变。
+**离屏合成的两条路径**：输入矩阵的 `m12` / `m21` 恰为 0（纯平移、非均匀缩放、翻转及其平移复合）时逆变换可分离，`composite_pixels` 把逐像素映射预计算为两张一维表，内层退化为「查表 + 连续内存扫描」；表项用与慢路径逐字相同的浮点表达式求值，故逐位一致。其余矩阵（旋转 / 斜切）逐像素映射，可安全提升的量分四类预计算：列中心 `(x + 0.5) / scale`、两个列乘项 `m11·xc` / `m21·xc`（每次调用一遍），行中心及其乘项（每行一遍）；坐标仍按 `(m11·xc) + (m12·yc) + tx` 的原始结合次序求值（**不得**改为增量累加，浮点结合律差异会让边缘像素跳格）。`global_alpha == 1` 时 `quantize_global_alpha` 是恒等，直接取源 alpha；无圆角裁剪时内联 `set_pixel` 的无圆角写入分支（`a == 255` 直写、透明目标（A == 0）直 alpha 直写——源色与源 alpha 原样保留，否则线性光混合），有圆角裁剪时仍回 `set_pixel` 保留 SDF 覆盖度语义。90° 整倍数旋转不另设转置内核：`from_rotate(90)` 的 `cos(π/2)` 在 float 下非 0，转置落点无法与逐像素公式逐位一致。逐像素落点的取整使用整数等价换算（向零截断后按差值补一），**不得**在内层循环调用 `std::floor`——基线构建下它是 libm 调用，而每个像素要算两个坐标（30° 旋转合成 1920×1080 0.33 → 0.25 ms，约 -20%～-24%；取整结果在源像素坐标范围内与 `std::floor` 逐值相同）。可分离快路径在有效列区间的映射为步长 +1 的连续源段时（纯平移恒真），须按行对源连续段按 8 像素一组判定 alpha 齐一：全 255 整组 32 字节直写、全 0 整组跳过，其余回落与逐像素分支逐字相同的判定与写出口径，尾部不足一组走逐像素；组判定不做字节序假设：每组 32 字节按 4 个字（每字 2 像素）载入，alpha 槽位掩码由字节序列经 `std::bit_cast` 合成，整组不透明 / 全透明判定各只需 4 次载入 + 掩码与 / 或（合成微基准 1100×608 0.1543 → 0.1428 ms，-7.5%）。滚动容器每帧整幅合成（1100×760 视口）因此 0.56 → 0.24 ms，像素逐位不变。
 
 **滚动增量重锚的缓冲搬移**：滚动容器的离屏缓冲高 = 视口高 ×(1 + 2×`overscan`)，默认 3 屏，而合成只读取视口那一屏。重锚点只搬移「新视口内能由当前有效行段覆盖」的行（`detail::ScrollShiftAccess::shift_rows`），**不得**对整块缓冲做无差别 `memmove`；覆盖不到的前导行段按行段重绘（通常 ≈ 单帧滚动量）。有效行段以 `valid_lo_` / `valid_hi_` 跟踪：整块重录后为整块缓冲，发生行搬移后收窄为新视口，锚点未变（端点夹取、亚像素位移）时按新旧视口并集生长——因此夹取阶段只有前导一侧需要重绘。动画脏带坐标是「上次绘制锚点」下的缓冲局部坐标，重锚点时必须先按本帧位移 `delta` 换算到新锚点、并夹到新视口行段；视口之外的动画更新不必重绘，等其滚入视口时由前导条带按段绘出。`synthetic-uniform`（1100×760 视口）整帧 0.92 → 0.53 ms（`shift` 0.52 → 0.15 ms），像素逐位不变。
 
@@ -683,17 +716,19 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 **不变量**：`Painter::fill_rect` 必须乘 `global_alpha_`；`set_alpha(double)` 须在 `on_paint` 结束前复位为 `1.0`。全局透明度的整数化走 `aurora::detail::quantize_global_alpha`（`render/detail/gamma_lut.h`）**唯一口径**（四舍五入 + 夹取）：`set_pixel` 与梯度批量路径共用同一助手，`global_alpha_ == 1.0` 时两路径逐位一致；此前「`set_pixel` 截断 vs 梯度 `lround`」的口径差已收敛，禁止再引入第二处整数化点。裁剪覆盖度（`coverage × alpha`）是空间抗锯齿语义，不属于本口径。
 
+**仿射求逆与奇异变换**：`Matrix2D::inverse()` 返回 `std::optional<Matrix2D>`——行列式绝对值 `< 1e-6F` 的退化矩阵返回 `std::nullopt`；它是纯数值运算，不读不改全局诊断状态、不触发 `Diagnostics::degraded`、不产生 `StrictMode` 终止，也不以单位矩阵回落。`composite` / `composite_pixels` 遇奇异变换按零面积内容不绘制（目标画布保持原像素、不上报降级诊断）；命中测试取 `inverse()` 可逆时的逆矩阵映射本地坐标，变换奇异时自身与变换内子树均不命中。
+
 ### 8.2 FontEngine
 
 `FontEngine`（`render/font_engine.h`）是文本引擎单例，以 **FreeType** 做栅格化、**HarfBuzz** 做 shaping（经仓库 `third_party/` 源码编入静态库，跨平台一致、确定性）。`draw_text_impl` / `measure_width` / `caret_x` 统一按文本 run 调 `hb_shape` 经 `hb_ft_font` 桥接 FreeType，度量、光标、命中三者逐位一致。
 
 **字体注入**：`set_default_font(ttf_path)` / `register_font(family, ttf_path)` / `register_font_from_memory(family, ttf_bytes)`（`family` 为空表示默认 sans-serif）。
 
-**设计轴（可变字体）**：`Font::variations` 携一组 `FontVariation{tag, value}`（`core/font.h`，`tag` 为四字符 OpenType 轴标签如 `wght` / `wdth` / `opsz`）；`FontEngine::variation_axes(family, weight)` 返回 `vector<FontAxisInfo{tag, name, min_value, default_value, max_value}>`，取值与范围原样来自字体的 `fvar` 表（设计坐标，非归一化坐标），非可变字体与解析不到面的族返回**空列表**（不是错误——「没有轴」就是查询结果，调用方据此决定是否显示滑杆）。
+**设计轴（可变字体）**：`Font::variations` 携一组 `FontVariation{tag, value}`（`core/font.h`，`tag` 为四字符 OpenType 轴标签如 `wght` / `wdth` / `opsz`）；`FontEngine::variation_axes(family, weight)` 返回 `vector<FontAxisInfo{tag, name, min_value, default_value, max_value}>`，取值与范围原样来自字体的 `fvar` 表（设计坐标，非归一化坐标），非可变字体与解析不到面的族返回**空列表**（不是错误——「没有轴」就是查询结果，调用方据此决定是否显示滑杆）。公共查询 `resolve_faces` / `resolve_family_faces` / `font_variation_axes` 与 `FontEngine::variation_axes` 的 `weight` 形参统一为九档 `FontWeight` 枚举（默认 `FontWeight::Normal`）；`FontFace::weight` 为 FreeType 选面实际字重保留 `int`，在查询入口边界一次 `static_cast<int>(weight)` 转换。
 
 - **按坐标派生独立字面，而不是在原 face 上设坐标**：`FT_Face` 的变轴坐标是**实例状态**，同一 face 被两处用不同取值必然互相覆盖；而字形图集与 shaping 缓存都以 `FontFace::id` 分键。故 `resolve_variable_faces(base, variations)` 为每组坐标各开一个同源 face（内存字体共享字节、文件字体按记录路径重开），**新 id** 使两张缓存自动分键——度量、绘制、命中三条路径一行都不用改。派生面按 `(基础面 id 序列 + 坐标摘要)` 缓存，随 `register_font_*` 与 `shutdown_font_discovery()` 一并释放：它们的 `FT_Face` 没有别的持有者，漏清就是每换一次轴泄漏一个 face。
 - **未指定的轴取字体默认值**（不是 0——0 对 `wght` 是越界值）；请求值越界**夹到该轴声明范围**；标签不在该字体上、或字体根本不是可变字体时**静默直通**（不派生、不改任何输出、不产生缓存条目）。这条直通路径是「同一份 UI 代码要能同时跑在可变与静态字体上」的实现处。
-- **`wght` 轴与 `Font::weight` 的关系**：派生面的 `weight` 记为轴取值，上层据此判「已有粗体面」而**不再叠合成粗体**——否则请求字重 700 的可变字体会被「真实字重 + 合成加粗」双重加粗。`Font::weight` 本身仍走既有的「按字重选文件 + 缺粗体时 `FT_Outline_Embolden` 合成」路径，故不给 `variations` 时渲染输出逐位不变（两个内置字体都是静态字体，默认路径零影响）。
+- **`wght` 轴与 `Font::weight` 的关系**：`Font::weight` 是九档 `FontWeight` 枚举（默认 `Normal`），承载离散字重选面；连续字重经 `Font::variations` 的 `wght` 轴表达。派生面的 `FontFace::weight` 记为轴取值，上层据此判「已有粗体面」而**不再叠合成粗体**——否则请求字重 700 的可变字体会被「真实字重 + 合成加粗」双重加粗。`Font::weight` 本身走「按字重选面 + 低字重面上 `FT_Outline_Embolden` 合成」路径，且**按实际选面字重逐字形裁决**：某个字形从真粗体面（`FontFace::weight >= 600`）取得时不叠合成粗体，从低字重面取得时才合成——默认链尾段的平台真粗体面（如 Segoe UI Bold）因此不会让私有静态族的 `FontWeight::Bold` 请求误判「已有粗体面」而漏合成。
 - **`Font` 的相等比较含变轴**：漏掉它会让两段只有轴取值不同的文本共用同一份 shaping 结果。行高与 ascent 也与绘制走同一条选面入口（`resolve_faces_for`）——可变字体的字面框随轴变化，度量若只按族 / 字重取面就会与实绘的轴取值错开。
 
 **彩色字形（COLR v0/v1 与 CBDT/CBLC）**：判定统一为「以 `FT_LOAD_COLOR` 加载并渲染后，`bitmap.pixel_mode == BGRA`」——不逐表识别 COLR / CBDT / SVG，FreeType 已经把这几种彩色载体归一到同一个输出形状，逐表分支只会多出一组要维护的格式名。普通字形在该标志下行为不变（标志只是**允许**彩色输出）。
@@ -702,37 +737,37 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 - **缓存分键**：图集条目模式扩展为三态 `Gray` / `Lcd` / `Color`，缓存键的 mode 字段占 2 位。彩色判定发生在渲染之后，而键在加载之前就要构造——故命中路径按覆盖度模式查一次，未命中且发现是 BGRA 时**换 Color 键再查一次**（别的路径可能已插入过），未命中才以 Color 键入库。不换键会让同字号的灰度条目与彩色条目互相命中，取到排布不对的缓冲。
 - **CBDT 字号适配（引擎内重采样）**：FreeType 对 CBDT/CBLC 位图只做**精确 ppem 匹配** strike（`FT_Match_Size`），无缩放回退——请求字号不精确命中时 `FT_Set_Pixel_Sizes` 直接 `Invalid_Pixel_Size`，`FT_Load_Glyph` 产出空位图（CBDT 字体多无外轮廓可回退，连单色剪影都没有）。引擎在彩色 face 的固定 strike 未精确命中请求字号时，改向**最近的 strike** 请求（`available_sizes` 的 ppem 按 26.6 定点存储，须 `>> 6` 换算回像素数），再以盒式重采样把 BGRA 位图缩到请求字号：按 alpha 预乘做覆盖度加权面积平均、还原直通 alpha（透明像素不把颜色拉黑出暗边）；`bitmap_left` / `bitmap_top` / `advance` 同步按比例缩放，图集条目整体按缩放后几何入库（缓存键仍是请求字号）。COLR 矢量字形不受影响（任意尺寸可用）。实测 Noto Color Emoji 2.051 只登记 ppem=109 一档 strike（位图 136×128），任何常规字号都不精确命中。
 - **混合**：FreeType 的彩色位图是**预乘** BGRA（实测所有通道恒 ≤ alpha）。绘制时反预乘出源色，再交给与文本同一个 sRGB 内核——`lerp(dst, src, a)` 在线性空间里正是预乘源的 `dst·(1-a) + src_premult`。逐像素调用（而非覆盖度路径的整块批量）是因为每个像素的源色都不同，整块只共享位置与裁剪。
-- **GPU 后端（GL / wgpu）明确降级**：两个后端只承载 A8 覆盖度，彩色字形取 **alpha 通道当覆盖度、用文字色填成单色剪影**——形状与位置正确、颜色丢失，且在代码注释与本规格同时标明。真正的彩色渲染需要 RGBA8 图集页与一条不乘顶点色的彩色 pipeline（图集页/槽淘汰也要跟着分通道），属**计划 / 待建**，不在本轮范围。软件渲染路径（`Painter` 直绘、`HeadlessSurface`、离屏导出）是完整实现，无头环境与 golden 走的就是它。
+- **GPU 后端（GL / wgpu）已兑现**：两个后端均承载两种图集页——灰度页仍为 R8 单通道（覆盖度 × 文字色，走 `Text` 管线），彩色页为 RGBA8（走 `TextColor` 管线）。彩色字形沿用软件同语义「用字形自身颜色」：片元忽略顶点色 rgb、仅取 `v_color.a` 承接全局 / 图层 alpha 并同乘裁剪 coverage，输出预乘色走 PMA 混合（`ONE / ONE_MINUS_SRC_ALPHA`）。上传零重排：`FontEngine` 产出的预乘 BGRA 字节原样写入 RGBA8 页，片元以 `.bgra` swizzle 还原 RGBA（不依赖 `GL_BGRA` 外部格式，WebGL2 可用）；未命中上传一次、命中零拷贝。两页池独立互不挤占：灰度池维持 8 页上限；彩色池以**总字节预算 16 MB** 封顶（1024² 常规页 4 MB、2048² 超大专用页 16 MB），放入新页若超预算即按 LRU 淘汰最旧彩色页直到回到预算内（不淘汰刚放入的页；2048² 页恰为 16 MB ⇒ 独占预算）。跨池或彩色 / 灰度切换按管线断批；同彩色管线换文字色合批且像素不变。彩色条目 `pitch != width * 4` 时生产路径放弃该字形、pen 照常推进（不崩溃、不越界读；断言只存在于测试 / fake 桩）。**已知边界（不视为缺陷）**：> 2048² 的彩色字形在 GPU 侧页内放不下、放弃不画（与灰度超大字形同契约），而软件直绘无页限制可画；色彩空间上软件在 sRGB 解码后的线性空间混合，GPU 文本管线在半透明边缘直接在帧缓冲空间混合，存在可预期残差，验收以语义不变量（真实色相、文字色不改变像素、alpha / 裁剪按比例生效）与容差为据，不与软件逐位比对。其余后端按实现降级为 A8 剪影（降级逻辑保留，未来后端仍可只报 A8）。
 
-**字体族枚举（`render::list_font_families(monospace_only = false)` → `vector<FontFamilyInfo>`，见 `render/font_discovery.h`）**：供「字体族下拉」这类 UI 直接消费。此前的公共面**只**有按名解析（`resolve_faces(family, weight)`）——每一条都要求调用方**先知道族名**，而系统字体目录的扫描根本没有族名产出（既有 `register_system_fallbacks()` 只是固定候选文件清单，且经 `add_default_face()` 只挂进 `""` / `"sans-serif"` 两个键，不产生族名），于是消费方只能自己复制一套目录扫描或手写族名表，两者都会与框架的 `resolve_faces` 口径漂移。
+**字体族枚举（`render::list_font_families(monospace_only = false)` → `vector<FontFamilyInfo>`，见 `render/font_discovery.h`）**：供「字体族下拉」这类 UI 直接消费。枚举与解析共用**同一个目录扫描 catalog**（族名 → 文件路径）：没有这层 catalog，系统字体目录的扫描就没有族名产出，消费方只能自己复制一套目录扫描或手写族名表，两者都会与框架的 `resolve_faces` 口径漂移。
 
 - **同源保证（核心不变量）**：返回的每个 `family` 都保证 `resolve_faces(family, weight)` 能解析出**属于该族**的面，而不是悄悄落到默认链——枚举出来的名字点下去解析不到 face 比不枚举更糟。实现上系统字体目录只建「族名 → 文件路径」的 catalog（不预开上百个 `FT_Face`），`resolve_faces` 未命中时按 catalog **懒加载**该族。**注意**：判这条不变量不能用「`resolve_faces` 非空」——它对任何未命中族都会 emit 默认链，因而**恒非空**，是一条空转判据；须与「必然落到纯默认链的哨兵族」做序列对拍（`utest_font_discovery` 已按此实现）。
 - **等宽判定以度量为准**：取该族一个面，同像素尺寸下比较 `'i'` / `'W'` / `'0'` 的 advance 是否全等。既有族名特判（`monospace` / `mono`）**降级为补充命中**，只在度量不可得时生效——故「名字像等宽但度量非等宽」的族判 `false`。
 - **三平台同口径**：目录扫描 + `FT_Face::family_name`（Windows `C:\Windows\Fonts` 递归；Linux `/usr/share/fonts` 等；macOS `/System/Library/Fonts` 等）。**不引入 fontconfig**：它给出的族名与 `FT_Face::family_name` 不同源，反而会让三平台口径对不齐。返回的**集合**允许因平台所装字体而异，但排序、去重、等宽判定、与 `resolve_faces` 的同源性四处逐平台一致。
 
-**按族缺字回退链（`resolve_faces(family, weight, span<const std::string> fallback_families)` 重载 + `TextLayoutOpts::font_fallback_chain`）**：全局默认链是**进程级固定序列**——`add_default_face()` 只往 `""` / `"sans-serif"` 两个键挂面且**不产生族名**，故调用方既看不到全局链里有哪些族，也无法改变其顺序或插入族名。于是「本族缺字时先看哪一族」此前没有任何表达入口：等宽 + CJK 缺字回退这类需求（默认回退至系统等宽 CJK 字体、**回退链顺序可配**）无法落地。本重载即该入口。
+**按族缺字回退链（`resolve_faces(family, weight, span<const std::string> fallback_families)` 重载 + `TextLayoutOpts::font_fallback_chain`）**：全局默认链是**进程级固定序列**（用户显式注册的默认键 → sans-serif 平台偏好族 → CJK 覆盖族，见下文「默认字体」）——调用方既看不到它的展开结果，也无法改变其顺序或插入族名。于是「本族缺字时先看哪一族」在这条按族回退链之前没有表达入口：等宽 + CJK 缺字回退这类需求（默认回退至系统等宽 CJK 字体、**回退链顺序可配**）需要它。本重载即该入口。
 
-- **顺序即语义，框架不重排**：链上族按给定顺序依次追加到「本族自身的面」之后，全局默认链仍只作**尾部回落**。字重排序只作用于**单个族自身**（精确匹配字重的面排该族首位、其余按字重距离升序，与无链时同口径），**不跨族重排**——否则「A 族优先于 B 族」的声明会被打乱。这条与无链路径的差别是实质性的：无链时主族与全局链合并后做**一次**全局 weight 排序，有链时改为分段（每族一段、段内排序、段间保序）。
+- **顺序即语义，框架不重排**：链上族按给定顺序依次追加到「本族自身的面」之后，全局默认链仍只作**尾部回落**。两条路径（无链 / 有链）同为**分段发射**（每族一段、段内按字重稳定排序、段间严格保序）——无链路径的段序是「主族 → generic 表 → 用户默认键 → sans 表 → CJK 表」，有链路径在主族与用户默认键之间插入声明的链族。分段让「A 族优先于 B 族」的声明不被跨族字重重排打乱；`resolve_family_faces(family, weight)`（**族自身面**，不含默认链尾段）与 `font_variation_axes` 同口径，避免静态族的轴查询被链尾可变面污染。
 - **链上族名与 `list_font_families()` 同源**：链上任一族名都经与族名枚举**同一条**懒加载路径解析（目录 catalog → `materialize_catalog_family`），故取自枚举结果的族名必定解析得到属于该族的面；**解析不到的族跳过**（含伪族名 `""` / `"sans-serif"` / `"default` —— 它们是默认链的键而非族名，链上出现它们等于把尾部回落提前），不阻断后续链段，最终仍由全局链兜底。
 - **不指定即零影响**：链长为 0 时本重载与无链重载**共用同一条代码路径与同一份缓存条目**（缓存键此时恰为 `family#weight`、不带任何链编码），输出逐字节一致。有链时缓存键追加 U+001F 分隔的链编码，不同链互不污染。
 - **承载形态是定长数组 + 长度**（`font_fallback_chain` + `font_fallback_chain_size`，容量 `AURORA_TEXT_FALLBACK_CHAIN_MAX = 8`），不是 `vector` / `shared_ptr`：后两者会让 `TextLayoutOpts` 失去字面类型，本仓既有 12 处 `constexpr TextLayoutOpts` 全部编译失败。超出容量的项**丢弃并保留前 N 项**（顺序语义不变），不静默扩容。
-- **稳定序**：按 `family` 升序、去重（下拉数据源要求，不让 UI 侧自己排序）。伪族名 `""` / `"sans-serif"` / `"default"` 是默认链的键而非族名，**不**出现在结果里（三者指向同一个 Noto Sans 面，列出来只会让下拉出现三个等价项，其中一个还是空串）。
-- **缓存与失效**：目录扫描首次调用时建立，随 `shutdown_font_discovery()` 自然失效；调用方**无需**手动刷新。未初始化时返回仅含内置族 / 已注册族的集合，不崩溃。
-- **内置等宽族**：框架此前没有任何内置等宽族（内置族只有非等宽的 Noto Sans），故内置 **Cascadia Code**（SIL OFL 1.1，见 `THIRD_PARTY_LICENSES.md`）并注册到族名 `"Cascadia Code"`——只注册到自己的名下、**不挂默认链**，既有默认链行为不变。
+- **稳定序**：按 `family` 升序、去重（下拉数据源要求，不让 UI 侧自己排序）。伪族名 `""` / `"sans-serif"` / `"default"` 是默认链的键而非族名，**不**出现在结果里（列出来只会让下拉出现三个等价项，其中一个还是空串）。
+- **缓存与失效**：目录扫描首次调用时建立，随 `shutdown_font_discovery()` 自然失效；调用方**无需**手动刷新。未初始化时返回仅含已注册族与系统目录族的集合，不崩溃。
+- **测试资产族**：框架不内置任何等宽族——`tests/fixtures/fonts/` 随仓分发 **Cascadia Code**（SIL OFL 1.1，见 `THIRD_PARTY_LICENSES.md`）与 Noto Sans（OFL）两份测试字体，测试 runner 启动时经 `set_default_font_file` / `register_font_file` 注册（Cascadia 只挂自己的族名、**不挂默认链**）。生产二进制零字体字节，需要等宽的调用方按族名显式选择或注册自己的字体。
 
 **度量与绘制**：`measure_width` / `measure_height` / `measure_ascent` / `draw_text`。
 
 **选中原语**：`caret_x(text, idx, font)` / `hit_test_char(text, x, font)` / `hit_test_char_inclusive`（以码点为索引，UTF-8 安全）。
 
-**默认字体**是内置 Noto Sans（OFL），引擎首次使用时自动注册为 `""` / `"sans-serif"` / `"Noto Sans"` / `"default"`，含 Headless，保证跨机文本渲染逐位确定。缺字按候选 `FT_Face` 链回退（含系统 CJK 字体）避免豆腐块；无任何可用字体文件时回退内置 `BitmapFont` 保底。
+**默认字体**（库零内置）来自**统一跨平台字体发现**：目录扫描 catalog（`list_font_families()` 的同一事实来源）按平台**偏好族名表**展开。解析顺序（`resolve_faces` 的默认链兜底段）：用户显式注册的默认键（`""` / `"sans-serif"` / `"default"`，经 `set_default_font` / `register_font_*` 写入）→ sans-serif 偏好族（Windows `Segoe UI / Segoe UI Variable / Arial / Tahoma`；Linux `Noto Sans / DejaVu Sans / Liberation Sans / FreeSans`；macOS `Helvetica Neue / Helvetica / Arial`）→ CJK 覆盖族（Windows `Microsoft YaHei` 等；Linux `Noto Sans CJK` 系、文泉驿；macOS `PingFang SC` 等）。表条目经 catalog 懒物化（与枚举同源），未安装的族跳过；`serif` / `monospace` 两族各走自己的偏好表。缺字按候选 `FT_Face` 链回退避免豆腐块；无任何可用字体（如 WASM 无字体可扫）时回退内置 `BitmapFont` 保底。
 
-**系统保底链的平台清单**（`register_system_fallbacks()`，库内部、经 `add_default_face()` 追加在内置 Noto Sans **之后**，故纯拉丁度量逐位不变、只补齐此前无面可落的 CJK 请求）：Windows 8 个文件名（msyh / simsun / MSGOTHIC 等）、Linux 10 个路径、**macOS 9 个路径**（`Helvetica.ttc` / `LucidaGrande.ttc` / `Supplemental/Songti.ttc` / `Hiragino Sans GB.ttc` / `PingFang.ttc` / `AquaKana.ttc` / `AppleSDGothicNeo.ttc` / 两处 `Arial Unicode`）——清单形态三平台一致（显式候选、不存在者跳过），不引 CoreText、不依赖发现层成败。本批实测（macOS 26.7.2 虚拟机）：除 `PingFang.ttc` 缺席外均在位，默认链首仍是 Noto Sans，`中` / `あ` 经全链 `FT_Get_Char_Index` 取得真实字形索引；该条由 `tests/unit/utest_font_discovery.cpp` 的平台门控用例钉住（非 Apple 构建记 SKIP，本机无 CJK 字体文件时也如实 SKIP 而非假绿）。
+**平台偏好表是数据不是机制**：三平台共用同一套「generic 族名 → 偏好族序列」解析（表驱动、目录 catalog 唯一事实来源），仅表内容随平台不同；表条目以 `FT_Face::family_name` 口径命名，Windows 条目以实测定名，其余平台按发行版惯例列出、由 CI 与真机补证（不存在即跳过，无害）。固定候选**文件清单**的旧形态已移除——清单外的已装字体（新发行版、新装的 CJK 族）随目录扫描自动纳入，不再需要改库补清单。
 
-**主题风格档带来的族名偏好**（口径详见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）：四套平台风格在标定字阶时整组替换 `Font::family`——Windows 档 `Segoe UI Variable Text`、macOS 档 `SF Pro Text`、GNOME 档 `Adwaita Sans`、KDE 档 `Noto Sans`；Material 档不动族名，十五档保持默认键 `sans-serif`。**族名是偏好而非保证**：`resolve_faces` 先在注册表命中（内置 Noto Sans 的四个键即在此层），未命中才按系统字体目录懒加载该族，仍解析不到则落默认链，**全程不报错**。
+**主题风格档带来的族名偏好**（口径详见 [`07-environment-modifier.md`](07-environment-modifier.md#51-主题值对象与角色集) §5.1）：四套平台风格在标定字阶时整组替换 `Font::family`——Windows 档 `Segoe UI Variable Text`、macOS 档 `SF Pro Text`、GNOME 档 `Adwaita Sans`、KDE 档 `Noto Sans`；Material 档不动族名，十五档保持默认键 `sans-serif`。**族名是偏好而非保证**：`resolve_faces` 先在注册表命中（用户 `register_font_*` 写入的键，包括测试框架注册的族），未命中才按系统字体目录懒加载该族，仍解析不到则落默认链，**全程不报错**。
 
-对 §10.1 的确定性渲染需求（SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001）的影响分两面。**无头 / CI / 未装该系统字体的机器**上四档的族名一律解析到同一份内置 Noto Sans，字面与度量逐位不变——风格档换的是取值表，不是字形来源，golden 基线因此与风格轴正交（字号仍随档变，但那是同一字面下的确定缩放）。**真机装了该系统字体**时，文本度量随平台所装字体而异，这是「观感跟随平台」的预期结果而非漂移；两机的字体确定性差值属仍在测项，不作为本节的既成承诺。
+对 §10.1 的确定性渲染需求（SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001）的影响分两面。**测试进程**上框架把仓库随发的 Noto Sans 测试资产注册进默认链首（`tests/fixtures/fonts/`，与 golden 基线生成时的字形逐字节同源），无头 / CI / 任何机器的字面与度量逐位一致——风格档换的是取值表，不是字形来源，golden 基线因此与风格轴正交（字号仍随档变，但那是同一字面下的确定缩放）。**真机生产**上默认链首随平台偏好表落到系统 UI 字体（Windows 即 Segoe UI），文本度量随平台所装字体而异，这是「观感跟随平台」的预期结果而非漂移；两机的字体确定性差值属仍在测项，不作为本节的既成承诺。
 
-由这两面得出一条测试纪律：**做绝对宽度或像素断言的用例，须先钉 Material 档**（`Theme::from_style(ThemeStyle::Material, …)` / `set_theme_style(Material)`），或经 `register_font` 注入同一份 TTF 把字面锁死——与 [`07-environment-modifier.md`](07-environment-modifier.md) §5.2 的既有测试约定同源，否则同一份用例在 Windows 构建与 Linux 构建上判据漂移。KDE 档恰好把族名写成 `Noto Sans`，而注册表命中优先于目录懒加载，故它恒取内置面，**不**随系统所装 Noto Sans 的版本变化——这不是巧合，是「内置键先命中」这条解析顺序的直接推论。
+由这两面得出一条测试纪律：**做绝对宽度或像素断言的用例，须先钉 Material 档**（`Theme::from_style(ThemeStyle::Material, …)` / `set_theme_style(Material)`）——框架注册的测试字体已把默认链首锁死；需要自定义字面的用例再经 `register_font` 注入同一份 TTF。与 [`07-environment-modifier.md`](07-environment-modifier.md#52-默认根注入与-os-跟随) §5.2 的既有测试约定同源，否则同一份用例在 Windows 构建与 Linux 构建上判据漂移。KDE 档恰好把族名写成 `Noto Sans`，而注册表命中优先于目录懒加载，测试进程里它恒取框架注册的测试资产面，**不**随系统所装 Noto Sans 的版本变化——这不是巧合，是「注册键先命中」这条解析顺序的直接推论。
 
 **抗锯齿**：`enum class TextAAMode { Supersample, ClearType }` 加进程级 `set_text_aa_mode(mode)` / `text_aa_mode()`，默认 `Supersample`。`Supersample` 用 `FT_RENDER_MODE_NORMAL` 输出 A8 灰度覆盖度，与背景无关；`ClearType` 用 `FT_RENDER_MODE_LCD` 输出 3× 水平 RGB 子像素覆盖度，经 `Painter::blend_subpixel` 逐通道合成，**仅当文本不透明时启用**，半透明或字体不可用时自动回退 `Supersample`。
 
@@ -746,7 +781,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 **等宽整格度量（`monospace_cell(f, scale)` → `render::CellMetrics`）**：按列排版的消费方（终端网格、表格单元格）需要整像素单格尺寸来同时定列位与判换行，而 `measure_*` 给的是浮点自然度量，逐格各自取整会让列位随列号漂移。`CellMetrics{cell_width_px, cell_height_px, ascent_px}` 三值均为**物理像素整数**，口径：宽取参考字形集 `{'0', U+2500}` 在绘制同源像素尺寸（`lround(px_measure × scale)`）下整像素 hinted advance 的最大值——含 U+2500 是因为制表符在部分字体里比 ASCII 数字宽，只量 `'0'` 会让相邻边框压字；不放宽到全字形集是避免把网格画稀（`utest_font_engine.cpp` 以 `display_width` 反查上界，钉住「≥ 两者最大且 ≤ 最大 + 1」）。高与基线与绘制侧同源（`floor(line_height_px + 0.5)` / `floor(ascender_px + 0.5)`，即首行 pen 的 snap 口径），故按本度量排的多行文本与 `draw_text` 的行推进共用同一行盒；`cell_width_px` 恒 ≥ 1，`scale <= 0` 按 1 处理，无可用字体面时回退 `BitmapFont` 整格口径。**合成粗体的 embolden 量不计入格宽**（绘制期膨胀允许字形溢出半格，但不推挤邻格）。列起点与换行一律由消费方按本度量自行计算。
 
-**固定格推进档位（`TextLayoutOpts::fixed_cell_advance_px`，`optional<float>`，nullopt = 不启用）**：字形落笔与推进的默认算式是 `dx0 = floor(pen_x + x_off) + left` / `pen_x += x_adv`，而 `x_adv` 取 HarfBuzz 给出的**该 face 自己**的物理 px advance——于是回退面的双宽字形（实测 Cascadia Code 14pt 单格 11px、汉字 19px）会把同一 run 内其后的字形整体挪位并**逐字累积**。开启本档位后推进量改由调用方给定（每字形一律 `fixed_cell_advance_px` px），**只改推进量、不改选面逻辑**：缺字照旧走回退链落到 CJK 面，档位与选面解耦。
+**固定格推进档位（`TextLayoutOpts::fixed_cell_advance_px`，`optional<float>`，nullopt = 不启用）**：字形落笔与推进的默认算式是 `dx0 = floor(pen_x + x_off) + left` / `pen_x += x_adv`，而 `x_adv` 取 HarfBuzz 给出的**该 face 自己**的物理 px advance——于是回退面的双宽字形（实测等宽字体 14pt 单格 11px、汉字 19px）会把同一 run 内其后的字形整体挪位并**逐字累积**。开启本档位后推进量改由调用方给定（每字形一律 `fixed_cell_advance_px` px），**只改推进量、不改选面逻辑**：缺字照旧走回退链落到 CJK 面，档位与选面解耦。
 
 三条口径：
 
@@ -780,9 +815,9 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 **Shape 缓存**：`shape_line(line, faces, px, opts)` 是全库唯一 shaping 入口，其外包一层进程级 LRU 缓存，键为 `{line, px, opts, faces_key, chain_key}`，双上限 **4096 条 / 8 MiB**，命中即复用已 shape 的 `ShapedLine::glyphs` 并跳过 `hb_shape`，结果与重算逐位一致。命中路径**零堆分配**：查找用只借用行视图与 opts 的透明探针，不为构造 owning 键拷贝整行文本；返回值是缓存条目内字形数组的 `std::span<const ShapedGlyph>` 而非整份副本。该视图的有效期到对应条目被淘汰为止——刚命中的条目已被提到 MRU，淘汰只从 LRU 尾部取，故「取出即消费」的调用形态安全；调用方**不得**跨行或跨帧长期持有（长循环里早先取出的条目可能被后续插入挤掉）。行切分改为逐行回调（每行以指向调用方文本的 `std::string_view` 交出），不再逐字符建串、也不再为行集合建一次 `std::vector`，故绘制/度量/光标/命中四条路径的单行文本调用都不再产生字符串拷贝与行集合分配。公共 API：`FontEngine::shape_cache_stats()`（返回 `ShapeCacheStats{hits, misses, entries, bytes}`）与 `FontEngine::shape_cache_clear()`；二者**不受 `AURORA_ENABLE_PROFILING` 门控，任何构建下均可读**。字体注入接口内部自动清空 shape 缓存，避免字体集合变更后复用旧字形索引。
 
-> **Headless 行为**：字体加载**不按后端分支**——`render/font_discovery` 无条件注册内置 Noto Sans（见上文「默认字体」），`HeadlessSurface` 下走同一 FreeType 栅格化路径，`draw_text` 实际写入内存帧缓冲。这正是上文「含 Headless 逐位确定」与 §10.1 像素级 golden 回归成立的前提，涉及真实字形绘制的问题在无头下同样可复现。
+> **Headless 行为**：字体加载**不按后端分支**——`render/font_discovery` 对 Headless 走与桌面同一套统一发现（系统字体目录 catalog + 平台偏好族表），HeadlessSurface 下同一 FreeType 栅格化路径，`draw_text` 实际写入内存帧缓冲。测试进程的确定性由框架注册的 Noto Sans 测试资产保证（见上文「默认字体」与「主题风格档」两面段），这也是 §10.1 像素级 golden 回归成立的前提，涉及真实字形绘制的问题在无头下同样可复现。
 
-**图标绘制通道（`icon::paint_icon_data`）**：`Icon` / `IconButton` 与需要图标前导内容的控件（`Chip` 头像槽）共用同一绘制入口（`icon/icon.h`）。字形变体按 `{族名, 码位}` 构造 `Font`、UTF-8 编码码位后走 `draw_text`，盒内垂直居中（行盒顶对齐 + 光学中心垂直补偿参数化）；SVG 变体走 `icon::SvgIconCache` 的内存字节光栅（`detail::load_image_svg`，wasm 无文件系统故**禁走**路径入口），按（FNV-1a 内容摘要、目标尺寸、着色）三元组 LRU 缓存，字节上限 4 MB 独立于 `ImageCache` 的 64 MB 预算——后者以路径字符串为键、经 `Image::load` 解码（固有尺寸），承载不了尺寸与着色维度，故独立建缓存而不合并。着色白色视为直通原色，非白则按 RGBA8 直 alpha 逐像素相乘并 `invalidate_content_hash`。白名单拒绝内嵌位图 / 外部对象 / 滤镜 / 脚本 / 样式表等内置光栅器不实现的特性（`icon-svg-unsupported`）；光栅失败不绘制、不崩溃、不产缓存条目。
+**图标绘制通道（`icon::paint_icon_data`）**：`Icon` / `IconButton` 与需要图标前导内容的控件（`Chip` 头像槽）共用同一绘制入口（`icon/icon.h`）。字形变体按 `{族名, 码位}` 构造 `Font`、UTF-8 编码码位后走 `draw_text`，盒内垂直居中（行盒顶对齐 + 光学中心垂直补偿参数化）；SVG 变体**矢量直绘**：`icon::SvgIconCache` 按 FNV-1a 内容摘要为键 LRU 缓存 `detail::parse_svg_shapes` 的解析产物 `SvgShapeDoc`（viewBox + 用户坐标形状表，字节上限 4 MB 独立于 `ImageCache` 的 64 MB 预算——后者以路径字符串为键、经 `Image::load` 解码，承载不了内容寻址维度，故独立建缓存而不合并），绘制时把 viewBox 映射到目标盒后逐形状调 `Painter` 图元（rect → `fill_rounded_rect` / `fill_rect`，ellipse → `fill_ellipse`，polygon / 展平 path → `fill_polygon`，描边走 `stroke_polyline` / `stroke_ellipse` / `draw_rounded_border`，描边宽度随映射同比缩放）。几何在设备空间解析，**不经位图重采样**——DPR 缩放与小数落点由图元抗锯齿表达，着色（白色直通原色，非白按通道乘法）作用于形状颜色而非像素，尺寸 / 着色 / DPR 与解析缓存彻底解耦。白名单拒绝内嵌位图 / 外部对象 / 滤镜 / 脚本 / 样式表等内置解析器不实现的特性（`icon-svg-unsupported`）；解析失败不绘制、不崩溃、不产缓存条目。`Image::load` / `Image::load_svg` 的 SVG **光栅化**路径（图像资产解码语义）保持独立，不经本通道。
 
 ### 8.3 Surface
 
@@ -792,7 +827,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 |:---|:---|
 | `begin_frame(int width, int height) -> Result<bool>` | 纯虚；按设备像素宽高分配 / 重置一帧画布。实现者若在分配后立即以不透明底色铺满整块缓冲，可经内部通道跳过整缓冲清零（见 §8.1「帧基底契约」）；脏区补绘路径不经过本方法，仍用 `clear_rect` + 裁剪保留上帧基线 |
 | `painter() -> Painter&` / `present() -> Result<bool>` | 取当前帧绘制器 / 呈现当前帧（刷新到窗口或落盘） |
-| `set_event_handler(EventHandler)` | 后端只「采集原生事件并翻译为 `aurora::Event` 上抛」；事件派发集中到 `Application` 经 `EventDispatcher` + `FocusManager` |
+| `set_event_handler(EventHandler)` | 按值接收并移动入后端槽（与其余 handler 写入口同口径）；后端只「采集原生事件并翻译为 `aurora::Event` 上抛」；事件派发集中到 `Application` 经 `EventDispatcher` + `FocusManager` |
 | `scale_factor()` | 默认 `1.0`；`Win32Surface` / `D3D11Surface` 返回 `dpi/96`，启用 Per-Monitor DPI 感知，按物理像素创建窗口与帧缓冲，事件坐标除以 scale 还原为 dp |
 | `set_present_dirty(const std::vector<Rect>&)` | `Window::present_root` 在清脏前把本帧脏矩形（逻辑→设备坐标）交给后端；支持增量上屏的后端仅更新变化区，空向量表示全量上传 |
 | `set_title(const std::string&)` | 虚方法，默认空实现；`Win32Host` 经 `SetWindowTextA` + `utf8_to_acp` 生效，`Headless` / `Glfw` 忽略。`Window::set_title` 写 `title_` 后同步下发 |
@@ -844,7 +879,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 >
 > 枚举器显式赋值且**无条件出现**，不随 `AURORA_BACKEND_*` 宏裁剪（稳定性契约同 `SurfaceKind`）。
 > `WasmSurface`（无窗口可见性概念，浏览器自管）不落地；其余后端均按下表落地。E2E 驱动内核
-> 的 `WindowSpec::visibility` 默认 `Hidden`（见 [`08-tooling.md`](08-tooling.md) §8.2），与公共
+> 的 `WindowSpec::visibility` 默认 `Hidden`（见 [`08-tooling.md`](08-tooling.md#82-真实后端-e2e-驱动内核toolsincludee2eharnessh) §8.2），与公共
 > `WindowOptions::visibility` 的默认 `Normal` 刻意不同；各宿主参数由建窗时下发（而非「先可见后
 > 隐藏」），避免一帧闪烁。
 
@@ -861,9 +896,9 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 ```
 
 - `render_to_png`：`root` 为 `Node&`，内部自行 `mount`，调用方无需预挂载；`width` / `height` 为画布逻辑尺寸。
-- `render_to_image`：与 `render_to_png` 同源同结果，但不落盘，直接返回 RGBA8 内存图 —— 供需要在进程内二次消费像素的路径使用（如快照比对、MCP `compare_snapshot`）。`render_to_png` 现为其薄壳（渲染 + 写出）。
+- `render_to_image`：与 `render_to_png` 同源同结果，但不落盘，直接返回 RGBA8 内存图 —— 供需要在进程内二次消费像素的路径使用（如快照比对、MCP `compare_snapshot`）。`render_to_png` 现为其薄壳（渲染 + 写出）。布局后根 `Node` 的几何统一落定为 `root->size()`（原点 `(0,0)`），与 `render_to_logical_snapshot` 同口径；画布尺寸只作布局约束上界与像素缓冲大小。
 - `render_to_logical_snapshot`：返回平台无关的**逻辑快照** JSON（结构树 + 盒模型），供 AI 在无头环境校验。
-- `background`（可选底色，默认不填 = 行为不变）：begin 后对全画布 `fill_rect` 铺底色，用于对齐真实后端的清屏口径——无头渲染的 Painter 画布零初始化为透明黑，而真实窗口 present 前由 `Surface::clear_color()` 清屏（默认 `{245,245,247,255}`），两条路径的像素比对必须同底色，否则控件未覆盖区域产生系统性假差异（E2E golden 基线即经此参数与窗口清屏对齐，见 [`specification/08-tooling.md`](08-tooling.md) §8.2）。
+- `background`（可选底色，默认不填 = 行为不变）：begin 后对全画布 `fill_rect` 铺底色，用于对齐真实后端的清屏口径——无头渲染的 Painter 画布零初始化为透明黑，而真实窗口 present 前由 `Surface::clear_color()` 清屏（默认 `{245,245,247,255}`），两条路径的像素比对必须同底色，否则控件未覆盖区域产生系统性假差异（E2E golden 基线即经此参数与窗口清屏对齐，见 [`specification/08-tooling.md`](08-tooling.md#82-真实后端-e2e-驱动内核toolsincludee2eharnessh) §8.2）。
 
 `Scene::render_to_png(path, width, height, background = std::nullopt)`（`app/scene.h`）与 `Application::render_to_png(path)`（`app/application.h`）是无头便捷封装，前者透传底色参数。
 
@@ -906,7 +941,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 判据沿用历史语义（差异像素数 <= `AURORA_GOLDEN_MAX_PIXELS`、单通道差 > `AURORA_GOLDEN_MAX_DIFF` 才算差异像素），故本次收敛**不改变任何 golden 的通过结论**。`AURORA_GOLDEN_MAX_DIFF/PIXELS` 是软件逐位红线的**显式放松开关**，仅 `compare_or_update` 族读取——GPU 容差层的场景级容差带与之刻意隔离，防一视同仁设值连带静默放松软件侧判据（见 §8.8 测试段）。
 
-真实后端 E2E 的 golden 判据同源同构：**软件 SSOT 基线 + 场景级容差带**（基线为 `scene_tool --render` 生成的软件 PNG，判据词汇与 `compare_gpu_tolerance` 一致、互不共享常量），并加两条 E2E 特有约束：**尺寸一致性前置断言**——读回帧与基线尺寸不同（DPI 缩放等环境因素）即先失败、不进入像素比对；**度量与失败帧落盘**——逐用例经 `AURORA_E2E_METRICS_FILE` 追加 JSONL 度量行（差异像素数 / 最大单通道差 / 帧与基线尺寸 / 容差与预算及判定 / 失败帧 PNG 路径），失败帧落盘供人工复核。完整契约见 [`08-tooling.md`](08-tooling.md) §8.2。
+真实后端 E2E 的 golden 判据同源同构：**软件 SSOT 基线 + 场景级容差带**（基线为 `scene_tool --render` 生成的软件 PNG，判据词汇与 `compare_gpu_tolerance` 一致、互不共享常量），并加两条 E2E 特有约束：**尺寸一致性前置断言**——读回帧与基线尺寸不同（DPI 缩放等环境因素）即先失败、不进入像素比对；**度量与失败帧落盘**——逐用例经 `AURORA_E2E_METRICS_FILE` 追加 JSONL 度量行（差异像素数 / 最大单通道差 / 帧与基线尺寸 / 容差与预算及判定 / 失败帧 PNG 路径），失败帧落盘供人工复核。完整契约见 [`08-tooling.md`](08-tooling.md#82-真实后端-e2e-驱动内核toolsincludee2eharnessh) §8.2。
 
 ### 8.5 后端与工厂
 
@@ -923,14 +958,14 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 | `GlfwSurface` | GLFW/OpenGL 3.3 兼容剖面 | `AURORA_BACKEND_GLFW` |
 | `X11Surface` | X11/Xlib 原生窗口，仅 Linux 桌面 | `AURORA_BACKEND_X11`（默认 OFF） |
 | `WaylandSurface` | 原生 Wayland（`wl_shm` + `xdg-shell` + `xkbcommon`） | `AURORA_BACKEND_WAYLAND`（默认 OFF） |
-| `MacOSSurface` | AppKit / CoreGraphics，仅 Apple | `AURORA_BACKEND_MACOS`（Apple 默认 ON、其余 OFF；Apple 上关闭 FATAL，口径见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §3） |
+| `MacOSSurface` | AppKit / CoreGraphics，仅 Apple | `AURORA_BACKEND_MACOS`（Apple 默认 ON、其余 OFF；Apple 上关闭 FATAL，口径见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md#3-aurora_backend_后端开关-feature-宏) §3） |
 | `WasmSurface` | Emscripten / Canvas 2D，浏览器 rAF 驱动 | `AURORA_BACKEND_WASM`（默认 OFF） |
 
 全部开关的默认值与 `AURORA_BUILD_*` / `AURORA_ENABLE_*` 完整列表见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md)。
 
 **Wayland 上屏与 configure 竞态**：`wl_shm` 双缓冲槽在 `pick_slot` 内用 `wl_display_roundtrip` 等 `wl_buffer.release`，这是**一帧之内唯一的事件派发点**。其间的 `xdg_toplevel.configure` 会把表面 `size` 立刻改成新几何，而它请求的同步重绘又被 `present_root` 的重入护栏吞掉（同一帧栈内），于是 painter 与缓冲槽仍按旧尺寸分配。照旧 attach 就是一副「旧尺寸 buffer + 新 configure 态」，Weston 直接判协议错误并杀连接（实测报文 `xdg_surface buffer (3840 x 2088) does not match the configured maximized state (3840 x 2160)`，最大化→全屏切换瞬间命中）。故 `present()` 在 attach 前比对 painter 尺寸与 `size × scale`：不合即丢帧不 commit（脏区原样留下），并挂起「下次事件泵补一帧」——此刻已离开渲染栈，重绘请求不再被吞。`WgpuWaylandSurface` 的软件回退帧走同一 `WaylandSurface::present()`，故同受保护。
 
-**Wayland CSD 阴影边距（单表面 margin 架构）**：CSD 生效（`DecorationPolicy::ClientSide` / Auto 与 Borderless 在无 `xdg-decoration` 合成器上）时，wl_surface buffer = 应用内容 + 四周 10dp（`csd::AURORA_SHADOW_MARGIN_DP`）边距，边距承载 libadwaita 风格真 alpha 柔影与八向缩放热区。尺寸语义上 `Impl::size` 仍是 configure/geometry 的**内容尺寸**，但 `WaylandSurface::size()` 返回**整幅表面逻辑尺寸**（内容 + 2×margin），`content_inset()` 承载表面原点→内容原点的偏移（塌缩矩阵见 [`07-environment-modifier.md`](07-environment-modifier.md) §4.1）；每帧 commit 前 `xdg_surface.set_window_geometry(m,m,内容宽,内容高)` 声明可视边界、`wl_surface.set_opaque_region` 仅报内容矩形（margin 环可透），二者按内容几何缓存、变化才重发。像素格式为 `WL_SHM_FORMAT_ARGB8888`（预乘 alpha；内容区 alpha=255 无损），软件路径每帧在 RGBA→BGRA 预乘 swizzle 之后由 `csd::compose_shadow_margins_bgra` 直接覆写 margin 环字（不经 Painter——Painter 目标画布恒不透明，混合恒写 alpha=255；衰减参数与 GPU Shadow 同源 `csd_geometry.h`，见 [`07-environment-modifier.md`](07-environment-modifier.md) §4.2）。指针在 enter/motion/button 三入口统一映射表面→内容坐标（−margin），resize 热区由 `csd::classify_resize_zone` 在内容坐标域判八点；`xdg_toplevel` v2 的四种 `TILED_*` 与 Maximized/FullScreen 一样使 margin 塌缩为 0（几何变化触发整幅重绘，复用上述丢帧保护通道）。IME `text-input` 光标矩形与 AT-SPI 投影坐标无需改：二者消费的已是经 `ContentInsetRoot` 平移后的窗口绝对坐标。
+**Wayland CSD 阴影边距（单表面 margin 架构）**：CSD 生效（`DecorationPolicy::ClientSide` / Auto 与 Borderless 在无 `xdg-decoration` 合成器上）时，wl_surface buffer = 应用内容 + 四周 10dp（`csd::AURORA_SHADOW_MARGIN_DP`）边距，边距承载 libadwaita 风格真 alpha 柔影与八向缩放热区。尺寸语义上 `Impl::size` 仍是 configure/geometry 的**内容尺寸**，但 `WaylandSurface::size()` 返回**整幅表面逻辑尺寸**（内容 + 2×margin），`content_inset()` 承载表面原点→内容原点的偏移（塌缩矩阵见 [`07-environment-modifier.md`](07-environment-modifier.md#41-decorationpolicy) §4.1）；每帧 commit 前 `xdg_surface.set_window_geometry(m,m,内容宽,内容高)` 声明可视边界、`wl_surface.set_opaque_region` 仅报内容矩形（margin 环可透），二者按内容几何缓存、变化才重发。像素格式为 `WL_SHM_FORMAT_ARGB8888`（预乘 alpha；内容区 alpha=255 无损），软件路径每帧在 RGBA→BGRA 预乘 swizzle 之后由 `csd::compose_shadow_margins_bgra` 直接覆写 margin 环字（不经 Painter——Painter 目标画布恒不透明，混合恒写 alpha=255；衰减参数与 GPU Shadow 同源 `csd_geometry.h`，见 [`07-environment-modifier.md`](07-environment-modifier.md#42-titlebar) §4.2）。指针在 enter/motion/button 三入口统一映射表面→内容坐标（−margin），resize 热区由 `csd::classify_resize_zone` 在内容坐标域判八点；`xdg_toplevel` v2 的四种 `TILED_*` 与 Maximized/FullScreen 一样使 margin 塌缩为 0（几何变化触发整幅重绘，复用上述丢帧保护通道）。IME `text-input` 光标矩形与 AT-SPI 投影坐标无需改：二者消费的已是经 `ContentInsetRoot` 平移后的窗口绝对坐标。
 
 **自动选择**：不显式指定时 `App::run()` 经 `auto_detect_surface()` 自动选用，优先级为原生 Wayland / X11 / MacOS / Wasm > Win32 > Glfw > Headless；X11 与 Wayland 同时编译时按运行期会话类型择优（`WAYLAND_DISPLAY` 存在选 Wayland，否则 X11）。`create_native_window()` 在 Linux 上按同序尝试并在真实显示不可用时回退 `Headless`。
 
@@ -938,7 +973,7 @@ lane 的 `t` 仍是同一条 `t += t_step` 递推，内核与逐像素同式，�
 
 **DPI 感知**：`enable_dpi_awareness()`（`window/window.h`）在进程创建**任何窗口之前**启用高 DPI 感知。这是 **OS/进程级**设置，非 per-Window、非 per-Surface——Win32 经 `SetProcessDpiAwarenessContext`（Per-Monitor V2 → V1 → `SetProcessDPIAware`）一次性启用；macOS 与 Linux 无需 opt-in，为空实现。**关键不变量**：必须在 `init_console()`（`AllocConsole` 会创建控制台窗口）与 `create_window()` 之前调用，否则 Windows 上启用失败会退化为 DPI 未感知（scale = 1.0）。每窗口的 scale 查询仍是各 `Surface::scale_factor()` 的职责，与「启用」正交。
 
-**Win32 侧的实现落点与唯一换算位置**（本条承诺此前与代码不符，已收敛）：awareness 由 `window_factory.cpp` 的 `make_window()` 启用——它是所有 `create_window` 重载的公共出口，且早于任何 `Surface` 构造（即早于 `CreateWindowExA`）；`Win32Host::Impl` 构造体内保留一处幂等兜底，供不经工厂直接构造宿主的消费者。`Win32Host` 内部 dp ↔ 物理像素的换算**只发生在两个私有函数**里：`to_physical(Size)`（逻辑 → 物理）与 `to_logical(int, int)`（物理 → 逻辑）；两者共读 `Impl::scale` 这**一个**成员，该成员由 `refresh_scale()`（降级链 `GetDpiForWindow` → `GetDpiForMonitor` → `GetDpiForSystem` → `GetDeviceCaps` → 96，**判据是「取到 > 0 才算成功」而非「函数指针非空」**）求得、并在 `WM_DPICHANGED` 时更新。**建窗期**（句柄尚未创建）按「窗口即将落位的显示器」取 DPI（`MonitorFromPoint(工作区中心)` → `GetDpiForMonitor`），建窗成功后若真实值与建窗期不同则在 `ShowWindow` 之前按真实 scale 重设一次尺寸——首帧客户区逻辑尺寸必须等于请求的 dp。取值实现在可单测内部头 `window/detail/win32_dpi.h`；换算点单源由 `tools/check/check_dpi_single_source.py` 静态守卫。构造尺寸、`set_size`、`WM_GETMINMAXINFO`、鼠标 / 滚轮 / 文件拖放、IME hook、a11y 投影矩形全部经这两个函数，宿主内不再有裸写的 `* scale` / `/ scale`。**消费方只见逻辑坐标（dp）**：物理像素只出现在宿主内部与 `WindowGeometry`（见 `06-app-platform.md`）。收敛背景与验收见 `08-tooling.md` §8.2。
+**Win32 侧的实现落点与唯一换算位置**（本条承诺此前与代码不符，已收敛）：awareness 由 `window_factory.cpp` 的 `make_window()` 启用——它是所有 `create_window` 重载的公共出口，且早于任何 `Surface` 构造（即早于 `CreateWindowExA`）；`Win32Host::Impl` 构造体内保留一处幂等兜底，供不经工厂直接构造宿主的消费者。`Win32Host` 内部 dp ↔ 物理像素的换算**只发生在两个私有函数**里：`to_physical(Size)`（逻辑 → 物理）与 `to_logical(int, int)`（物理 → 逻辑）；两者共读 `Impl::scale` 这**一个**成员，该成员由 `refresh_scale()`（降级链 `GetDpiForWindow` → `GetDpiForMonitor` → `GetDpiForSystem` → `GetDeviceCaps` → 96，**判据是「取到 > 0 才算成功」而非「函数指针非空」**）求得、并在 `WM_DPICHANGED` 时更新。**建窗期**（句柄尚未创建）按「窗口即将落位的显示器」取 DPI（`MonitorFromPoint(工作区中心)` → `GetDpiForMonitor`），建窗成功后若真实值与建窗期不同则在 `ShowWindow` 之前按真实 scale 重设一次尺寸——首帧客户区逻辑尺寸必须等于请求的 dp。取值实现在可单测内部头 `window/detail/win32_dpi.h`；换算点单源由 `tools/check/check_dpi_single_source.py` 静态守卫。构造尺寸、`set_size`、`WM_GETMINMAXINFO`、鼠标 / 滚轮 / 文件拖放、IME hook、a11y 投影矩形全部经这两个函数，宿主内不再有裸写的 `* scale` / `/ scale`。**消费方只见逻辑坐标（dp）**：物理像素只出现在宿主内部与 `WindowGeometry`（见 `06-app-platform.md`）。收敛背景与验收见 [`08-tooling.md` §8.2](08-tooling.md#82-真实后端-e2e-驱动内核toolsincludee2eharnessh)。
 
 ### 8.6 显示列表与 RHI 后端
 
@@ -994,9 +1029,9 @@ class RhiBackend {
 
 **回放合并相邻文本命令**：兼容壳 `replay(Painter&)` 在遍历命令时把**属性完全相同**（字体、颜色、抗锯齿、字距 / 词距 / 斜体 / 方向 / 固定格档位、回退链）的连续 `DrawText` 收进定长 16 条的栈上批次，满批或遇到任何其它命令 / 层捕获区间即以一次 `Painter::draw_text_runs` 提交（仅一条文本时仍逐条交 `SoftwareRhi`）。合并只改「一次还是多次调用」，落笔原点、逐条 `box` 与发射上下文重建条件不变，故像素逐位不变；`replay(rhi::RhiBackend&)` 仍是逐条 `submit` 的通用路径，GPU 后端的命令流不受影响。
 
-**首个后端 `SoftwareRhi`**（`render/rhi/software_rhi.h`）把 23 类 `CmdKind`（含图表原语 `Polyline` / `Sector` 与 GPU 层命令三件套，见 §8.1）逐条转发回 `Painter` 的对应原语，参数逐字段与抽取前的 `replay` 一致，故 **DC 像素输出逐位不变**（重构红线，由 `utest_rhi` 的 `SoftwareRhi` 与直接绘制逐字节比对锁定）。未绑定 `Painter` 时 `submit` 为 no-op（便于测试构造空后端）；GPU 后端 `GpuGlRhi`（§8.7）实现同一接口，成为**平级第二消费者**——新增后端不改动录制侧与 `DisplayList`。
+**首个后端 `SoftwareRhi`**（`render/rhi/software_rhi.h`）把 32 类 `CmdKind`（含图表原语 `Polyline` / `Sector` / `PolygonFill`、效果命令八枚与 GPU 层命令三件套，见 §8.1 / §11.3）逐条转发回 `Painter` 的对应原语，参数逐字段与抽取前的 `replay` 一致，故 **DC 像素输出逐位不变**（重构红线，由 `utest_rhi` 的 `SoftwareRhi` 与直接绘制逐字节比对锁定）。未绑定 `Painter` 时 `submit` 为 no-op（便于测试构造空后端）；GPU 后端 `GpuGlRhi`（§8.7）实现同一接口，成为**平级第二消费者**——新增后端不改动录制侧与 `DisplayList`。
 
-**设计取舍**：接口收成**单一 `submit`**，而非把 18 个绘制原语各设一个虚函数。命令的几何 / 标量已全在 `DrawCmd` 里，单入口既让回放循环保持一行，也把「如何解释命令、如何合并成批次」留给后端——GPU 后端正靠这一点做管线切换与批处理，而 18 个平铺虚函数会强迫它在原语之间重新推断管线状态。`Painter` 侧无需任何改动。
+**设计取舍**：接口收成**单一 `submit`**，而非把 32 类 `CmdKind` 命令各设一个虚函数。命令的几何 / 标量已全在 `DrawCmd` 里，单入口既让回放循环保持一行，也把「如何解释命令、如何合并成批次」留给后端——GPU 后端正靠这一点做管线切换与批处理，而 32 个平铺虚函数会强迫它在原语之间重新推断管线状态。`Painter` 侧无需任何改动。
 
 **GPU 层命令三件套（`BeginLayer` / `EndLayer` / `DrawLayer`）**：带 `cache_layer` 修饰的控件在 GPU / 录制路径不再逐帧走离屏 `Composite` 重栅，而是把子树绘制**重定向到常驻层纹理**——录制侧 `Painter::begin_layer(key, size)` / `end_layer()` / `draw_layer(key, matrix, src_scale)` 分别落为三命令（Direct 直绘模式 no-op，仍走 paint_cache 位图路径）。命令字段：`BeginLayer` 携 `aux_key`（层键：进程内唯一、0 保留、`next_gpu_layer_key()` 惰性取号且永不回收）与 `bounds`（层逻辑尺寸）；`DrawLayer` 携 `aux_key` + `matrix_idx`（放置矩阵）+ `composite_scale`（层录制缩放）。整体失效由**全局层代际（epoch）**承载：消费端层存储整体丢弃或 `DrawLayer` 未命中时 bump 一次，全部控件下帧整体重录 `BeginLayer`——单帧缺口自愈，不逐帧抖动。
 
@@ -1012,7 +1047,7 @@ class RhiBackend {
 
 ### 8.7 GPU GL 栅格后端（GpuGlRhi）
 
-定义于 `render/rhi/gpu_gl_rhi.h`，实现 `src/aurora/render/gpu/gpu_gl_rhi.cpp`；同时实现 `RhiBackend`（§8.6 命令消费）与 `RhiFrameSink`（帧调度，`render/rhi/rhi_frame_sink.h`）。随 `AURORA_BACKEND_GLFW` 恒编入、无独立开关（见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §3）。
+定义于 `render/rhi/gpu_gl_rhi.h`，实现 `src/aurora/render/gpu/gpu_gl_rhi.cpp`；同时实现 `RhiBackend`（§8.6 命令消费）与 `RhiFrameSink`（帧调度，`render/rhi/rhi_frame_sink.h`）。随 `AURORA_BACKEND_GLFW` 恒编入、无独立开关（见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md#3-aurora_backend_后端开关-feature-宏) §3）。
 
 **职责切分**：GL 上下文创建与 swapBuffers 呈现归所在 Surface（GLFW）；本类只做「DisplayList → GL 批渲染」。GL 函数表 `GLFn` 由 `load_gl(proc)` 经加载回调逐名装载（如 `glfwGetProcAddress`），**自写最小 loader，无 GLAD/gl3w 三方依赖**；公共头不含任何 GL 原生头（类型以 `GLenum_` 等同宽别名承载）。本类与 `load_gl` / `GLFn` **恒编译进库**（不裁切于 feature 宏）：宏只控制 `GlfwSurface` 是否接线 GPU 模式，未开启时本类同样可显式装配（供测试桩与自定义 Surface）。
 
@@ -1028,7 +1063,7 @@ class RhiBackend {
 | LinearGradient / RadialGradient | 256×1 LUT 纹理采样，LUT 内容复现软件 `sample_gradient` 的取值语义；渐变几何参数属批 key，同 LUT 可合批 |
 | DrawImage | 上传时预乘 alpha（PMA），混合 `ONE / ONE_MINUS_SRC_ALPHA`，双线性采样（在 PMA 空间插值，与 §9.1 同理）；纹理按 `Image::content_hash()` 惰性摘要 + 维度缓存（`DisplayList::add_image` 的常量重载预热可复用源对象，逐帧拷贝零重算；移动版的临时离屏缓冲不预热，摘要由上传首次取用时求值，值不变；直接改写 `pixels` 后须 `invalidate_content_hash()`） |
 | Composite | 仿射矩阵直烘四角顶点（uv = 源逻辑角点归一化），NEAREST 逐像素 floor 取样同软件 `composite_pixels`；空像素 / 维度非法 / 缓冲不足与软件同形跳过 |
-| DrawText | 光栅化**复用软件 `GlyphAtlas`**（经字形发射桥 `emit_text_glyphs`——shaping / 行切分 / 基线 snap / 间距推进与 `FontEngine::draw_text` 单一代码路径），GPU 侧**多页**架式打包 A8（R8）图集：常规页 1024² 满页开新页，页数达 8 后 LRU 页淘汰（清槽位、复用纹理，淘汰前 flush）；超大字形开 ≤ 2048² 专用页，放不下放弃。`tex_sub_image_2d` 槽位增量上传，槽位携带页纹理与预归一化 uv（跨页文本自然断批）；LCD 子像素模式不进 GPU（一律灰度）。页边长可经 `set_glyph_page_size` 注入（测试覆盖翻页/淘汰路径） |
+| DrawText | 光栅化**复用软件 `GlyphAtlas`**（经字形发射桥 `emit_text_glyphs`——shaping / 行切分 / 基线 snap / 间距推进与 `FontEngine::draw_text` 单一代码路径），GPU 侧**多页**架式打包图集：灰度页为 A8（R8）、彩色页为 RGBA8，两池独立（见 §8.2）。灰度页 1024² 满页开新页，页数达 8 后 LRU 页淘汰（清槽位、复用纹理，淘汰前 flush）；彩色页以 16 MB 字节预算封顶（1024² 常规页 / 2048² 超大专用页），放入新页超预算按 LRU 淘汰最旧彩色页至预算内；超大字形开 ≤ 2048² 专用页，放不下放弃。`tex_sub_image_2d` 槽位增量上传，槽位携带页纹理与预归一化 uv（跨页文本自然断批）；彩色条目原始 BGRA 字节零重排直传，`TextColor` 片元 `.bgra` swizzle + 仅取 `v_color.a` + PMA 混合；LCD 子像素模式不进 GPU（一律灰度）。页边长可经 `set_glyph_page_size` 注入（测试覆盖翻页/淘汰路径） |
 | Shadow | 单 quad 覆盖扩展区（外扩 `blur × 2`），shader 内到阴影矩形欧氏距离线性衰减 `max(0, 1 − dist/blur)`，与软件 `draw_shadow` 衰减因子同构；`blur ≤ 0` 硬阴影退化为 Solid 实心 quad |
 | ShadowSDF | 圆角盒 SDF（设备像素）单 quad：外阴影 `d > 0` 线性衰减、`d ≤ 0` 走 `saturate(0.5 − d)` 填充 AA；内阴影仅 `d < 0` 生效并随深度变淡；`blur ≤ 0` 退化为圆角填充；`spread` 在翻译期烘进盒尺寸，quad 外扩 `2 × blur`（软档）或 1px（硬边） |
 | BorderGradient | 环带覆盖同 Border（线性羽化 `saturate(t/2 + 0.5 − abs(d + t/2))`），源色按 `angle_deg` 投影轴在盒内取 LUT；非法渐变形态（色标 < 2 / 停靠数不等）回落 Border 纯色管线 |
@@ -1050,7 +1085,7 @@ class RhiBackend {
 
 ### 8.8 GPU wgpu 栅格后端（WgpuRhi）与 WgpuWin32Surface
 
-跨平台 GPU 主力路径：同一套 WGSL 管线经 **wgpu-native**（Rust，gfx-rs v29，`third_party/wgpu-native/` 源码 vendored、保持上游原样）覆盖 Vulkan / D3D12 / Metal / GLES，由 cargo 构建为静态库链入（开关 `AURORA_BACKEND_GPU_WGPU`，默认 OFF，工具链要求见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) §3.8）。类声明以 `#ifdef AURORA_BACKEND_GPU_WGPU` 整体门控（区别于 `GpuGlRhi` 的恒编译口径）——特性关闭时头不导出声明、库内无实现 TU。公共头 pimpl 隔离，`webgpu.h` / `wgpu.h` 不外泄。
+跨平台 GPU 主力路径：同一套 WGSL 管线经 **wgpu-native**（Rust，gfx-rs v29，`third_party/wgpu-native/` 源码 vendored、保持上游原样）覆盖 Vulkan / D3D12 / Metal / GLES，由 cargo 构建为静态库链入（开关 `AURORA_BACKEND_GPU_WGPU`，默认 OFF，工具链要求见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md#38-wgpu-gpu-栅格后端cargo-源码构建--rust-工具链探测) §3.8）。类声明以 `#ifdef AURORA_BACKEND_GPU_WGPU` 整体门控（区别于 `GpuGlRhi` 的恒编译口径）——特性关闭时头不导出声明、库内无实现 TU。公共头 pimpl 隔离，`webgpu.h` / `wgpu.h` 不外泄。
 
 **WgpuRhi**（`render/rhi/wgpu_rhi.h` + `src/aurora/render/gpu/wgpu_rhi.cpp`）：`RhiBackend` + `RhiFrameSink` 双实现，命令语义、批切分与裁剪/混合口径以 §8.6/§8.7 为同源参照——shader 内 SDF 裁剪、256×1 LUT 渐变、PMA 图像上传、字形复用软件 `GlyphAtlas`（`emit_text_glyphs` 单一代码路径）、GPU 层缓存与流式纹理常驻槽齐备。装配选项 `WgpuRhiOptions{backend, native_window, native_display, offscreen_width/height, vsync}`：`native_window = nullptr` 为**离屏模式**（渲染目标内部纹理，`read_pixels` 可全帧读回，测试/探针通道）；宿主模式接 Win32 HWND、X11（`WGPUSurfaceSourceXlibWindow`，`native_window` 为 XID `Window` 全宽装入 void*，须同时给 `native_display` = `Display*`）与 Wayland（`WGPUSurfaceSourceWaylandSurface`，`native_display` = `wl_display*`、`native_window` = `wl_surface*` 双 void* 直传）；Linux 两协议句柄无法自述归属，由 `WgpuRhiOptions::linux_host{X11|Wayland}` 判别（默认 X11）。`backend` 默认 `Auto`（Windows 偏好 D3D12 → Vulkan → GLES），运行期实测以 `backend up (<api>, surface=host|offscreen)` 日志申报。初始化失败（无 adapter / device 申请失败）→ `valid()` false，调用方整体回退软件路径，不做逐命令混合。与 GL 的读回窗口差异：wgpu `read_pixels` 仅离屏模式提供且必须在 `end_frame`（GPU 提交 + 读回映射登记）之后、下一次 `begin_frame` 之前调用。读回是**单帧深度**的通道：帧尾登记一次拷贝、`read_pixels` 取走即解除映射，故「连帧提交、只消费末帧」（吞吐基准、批尾排空）是合法用法——上一帧未被消费的待 map 由下一次 `begin_frame` 退役（等映射就绪后 `Unmap`，再登记本帧拷贝）。`set_readback_enabled(false)` 整体关闭帧尾拷贝与映射登记（关闭期间 `read_pixels` 恒返回 false），用于**连帧提交而不逐帧读回**的测量场合；重新打开后自**下一帧**起恢复。真窗口（swapchain）模式本就不登记读回，该开关无作用。能力位 `gpu = true`、`compute` 随所选后端（GLES 为 false）——true 时已有实路径：静态大图（`stream_key = 0`、边长 ≥ 4）首用时由 `cs_mip` compute shader 逐级生成整条 mip 链（2×2 box 均值、边缘钳位），`DrawImage` 缩小绘制走三线性 mip 采样，降采样不再走样（画质对软件/GL 的 lod0 双线性是**已接受偏差**：后两者缩小即混叠）；`compute = false`（GLES 兜底）或 compute 管线构建失败时能力位如实回落 false，纹理退回单级 + lod0 采样，行为与本切片之前一致。流式槽与层纹理恒单级（逐帧重传内容与 mip 语义冲突）。`compute = true` 时**区域效果三命令（`BlurRegion`/`BlendRegion`/`MaskRegion`）走 compute 实路径**：`cs_blur` 两趟可分离 dispatch（H：canvas→alt、V：alt→canvas 直写 storage 纹理，免片元路 B 段的 MSAA 往返），`cs_blend`/`cs_mask` 单趟 dispatch 写 alt 后 `CopyTextureToTexture` 区域拷回；画布路与层路同构（层附着替代 canvas 附着）。WGSL 内核与片元兜底（`fs_blur`/`fs_blend`/`fs_mask`）经 `blur_tap`/`blend_rgb`/`mask_base` 辅助函数**单一来源**，核内在整数域（255 格点）累加并以**整数除法**求均值——部分驱动的 f32 除法降解为倒数乘，`floor(3v / f32(2r+1))` 在整除点丢 1 LSB（实测每趟 −1，连 alpha 255 也衰减），而整数除法是精确截断，经 unorm8 RN 存储吸收末 ulp 后与 CPU 整数参照**逐位一致**（`utest_wgpu_rhi.wgpu_compute_region_effects_match_cpu_reference` 锁定）；片元兜底路保持原浮点式（GLES 端无此退化路径，且该路本就有 MSAA 采样残差、由 golden 容差带覆盖）。**层合成（`DrawLayer`）维持片元路**，compute 能力位不为其兑现：画布是 MSAA 批式累加目标，compute 读-改-写需逐层整幅 resolve+load 往返并断掉合批，非收益方向。两路的诊断开关 `WgpuRhi::set_compute_effects_enabled(bool)`（默认 `true`）把三效果族（画布路+层路）整体强制回片元兜底路（`cs_mip` 不受影响），供基准对比与两路行为差异诊断：`bench_gpu` 场景六即以该开关量两路帧成本，Windows/Vulkan 本机实测（512×512 整幅效果三连 ×128 帧，3 次运行区间）compute 相对片元路**提交口径 1.48–1.72 倍、端到端 1.48–1.88 倍**——差额除 GPU 侧执行外还含片元路每次效果额外的离屏 render pass/绑定组装配的 CPU 提交成本。`native_surface_import` 恒 false——wgpu-native v29 C API 无外部共享纹理导入入口，`import_native_surface` 与 GL 同款 warn-once 返回 0（兑现路径随上游 C API 扩展）。批顶点为无索引三角列（单 fill quad = 6 顶点，与 GL 索引 quad 的 4 顶点计数不同形）。
 
@@ -1058,7 +1093,7 @@ class RhiBackend {
 
 **WgpuX11Surface**（`window/wgpu_x11_surface.h`，门控 `AURORA_BACKEND_GPU_WGPU ∧ AURORA_BACKEND_X11`，Linux）：与 `WgpuWin32Surface` 同族、同帧调度契约（同一 `Sink` 适配器口径、`name()` 恒 `"gpu-wgpu"`、失败分层与 `gpu_active()` 读口一致），差别在宿主实现方式——**组合**内嵌 `X11Surface`（窗口创建 / 事件泵 / 光标 / 标题 / 几何全走它，本类不含任何 Xlib 调用，句柄经 `X11Surface::native_display()` / `native_handle()` 以 void* 同源取得后 `reinterpret_cast`），而非像 Win32 版那样共享宿主类；软件回退 = `present()` 委托内嵌 `X11Surface::present()`（XPutImage）。`create_window(WgpuOptions)` 在 Linux（X11 宏开启时）即产此类；`X11Options.renderer = GpuWgpu` 同款强制路由。与 Win32 版差异如实申报：X11 侧无 per-monitor DPI 回调、无 UIA / IMM32 等价物（`X11Surface` 本就未覆写这些扩展点）。
 
-**WgpuWaylandSurface**（`window/wgpu_wayland_surface.h`，门控 `AURORA_BACKEND_GPU_WGPU ∧ AURORA_BACKEND_WAYLAND`，Linux）：与 `WgpuX11Surface` 同构的**组合**宿主——内嵌 `WaylandSurface`（窗口壳 / 事件泵 / xkb 输入 / CSD / 几何全走它，本类零 wayland-client 调用，句柄经 `WaylandSurface::native_display()` / `native_handle()` 同源取得并以 `linux_host = Wayland` 装配），GPU 端经 `WGPUSurfaceSourceWaylandSurface` swapchain present 直渲同一 `wl_surface`；软件回退 = `present()` 委托内嵌 `WaylandSurface::present()`（wl_shm）。`wl_surface` 在 wgpu 接线前已被 `xdg_toplevel.configure` 定型（内嵌宿主构造阻塞等齐首个 configure），无「未配置即提交」窗口。路由：`WaylandOptions.renderer = GpuWgpu` 强制路由（同款不静默降级）；`create_native_window` 对 `GpuWgpu` 偏好**运行期按会话择宿主**——有 `WAYLAND_DISPLAY` 走 Wayland 工厂，否则 X11（与软件路径的会话选择同序）。与 X11 版差异如实申报：① 无 `capture_window`（Wayland 协议无抓屏原语，内嵌宿主同样未覆写，基类默认报 disabled 即最终行为）；② GPU 帧**含自绘 CSD 装饰（两层）**：`Sink::begin_frame` 在 `rhi.begin_frame` 成功后先经内嵌宿主 `WaylandSurface::record_client_decoration_underlay(dl)` 把**窗口阴影**录进独立 DL 回放（app 内容之下；swapchain 以透明色 `{0,0,0,0}` 清除、`alphaMode=Auto`，Shadow 管线写真 alpha，margin 环得以与软件路径同形透显），随后才回放 app 帧 DL；`Sink::end_frame` 再经 `WaylandSurface::record_client_decoration(dl)` 把**标题栏 overlay** 录进当帧 DL 回放（app 内容之上、同一 swapchain 帧），不再有「swapchain 不 commit 软件缓冲 → 自绘标题栏消失」的降级观感；两层装饰光栅实现单一来源为 `csd::paint_window_shadow` / `csd::paint_title_bar`（`window/detail/title_bar_painter.h`），软件路径（`Impl::draw_decoration` + `compose_shadow_margins_bgra`）与 GPU 录制路径同源于 `csd_geometry.h` 的视觉参数，两路径逐位一致由 `utest_title_bar_painter` 的「直绘 vs 录制回放」全画布字节比对、BGRA 字由 `utest_csd_shadow_compose` 锁死；录制用宿主内独立 `Painter`（app 帧正在录制时嵌套会污染帧 DL）；投影的**厚度 / 基色 / 模糊半径**自窗框样式可配后（`WindowFrameStyle`，折算规则 `csd::frame_margin_dp` / `csd::frame_blur_dp`）仍由两条路径同源消费折算后的值——任何新增视觉参数必须两路共用，单路私改即破坏双路逐位一致（见 [`07-environment-modifier.md`](07-environment-modifier.md) §4.2），阴影塌缩（SSD 合成器 / Frameless / Maximized / FullScreen / tiled）时 underlay 录制返回 false，无标题栏时 overlay 返回 false，均不触传入的 DL。回退与合成观测口：三宿主统一提供 `software_present_count()`（GPU 生效期间经软件路径上屏的帧数，非零即「app 帧绕过 GPU 通道」= 白闪签名）与 Wayland 版额外的 `decoration_replay_count()`（装饰回放进 GPU 帧的帧数；SSD 合成器恒 0，CSD 兜底合成器逐帧递增）。
+**WgpuWaylandSurface**（`window/wgpu_wayland_surface.h`，门控 `AURORA_BACKEND_GPU_WGPU ∧ AURORA_BACKEND_WAYLAND`，Linux）：与 `WgpuX11Surface` 同构的**组合**宿主——内嵌 `WaylandSurface`（窗口壳 / 事件泵 / xkb 输入 / CSD / 几何全走它，本类零 wayland-client 调用，句柄经 `WaylandSurface::native_display()` / `native_handle()` 同源取得并以 `linux_host = Wayland` 装配），GPU 端经 `WGPUSurfaceSourceWaylandSurface` swapchain present 直渲同一 `wl_surface`；软件回退 = `present()` 委托内嵌 `WaylandSurface::present()`（wl_shm）。`wl_surface` 在 wgpu 接线前已被 `xdg_toplevel.configure` 定型（内嵌宿主构造阻塞等齐首个 configure），无「未配置即提交」窗口。路由：`WaylandOptions.renderer = GpuWgpu` 强制路由（同款不静默降级）；`create_native_window` 对 `GpuWgpu` 偏好**运行期按会话择宿主**——有 `WAYLAND_DISPLAY` 走 Wayland 工厂，否则 X11（与软件路径的会话选择同序）。与 X11 版差异如实申报：① 无 `capture_window`（Wayland 协议无抓屏原语，内嵌宿主同样未覆写，基类默认报 disabled 即最终行为）；② GPU 帧**含自绘 CSD 装饰（两层）**：`Sink::begin_frame` 在 `rhi.begin_frame` 成功后先经内嵌宿主 `WaylandSurface::record_client_decoration_underlay(dl)` 把**窗口阴影**录进独立 DL 回放（app 内容之下；swapchain 以透明色 `{0,0,0,0}` 清除、`alphaMode=Auto`，Shadow 管线写真 alpha，margin 环得以与软件路径同形透显），随后才回放 app 帧 DL；`Sink::end_frame` 再经 `WaylandSurface::record_client_decoration(dl)` 把**标题栏 overlay** 录进当帧 DL 回放（app 内容之上、同一 swapchain 帧），不再有「swapchain 不 commit 软件缓冲 → 自绘标题栏消失」的降级观感；两层装饰光栅实现单一来源为 `csd::paint_window_shadow` / `csd::paint_title_bar`（`window/detail/title_bar_painter.h`），软件路径（`Impl::draw_decoration` + `compose_shadow_margins_bgra`）与 GPU 录制路径同源于 `csd_geometry.h` 的视觉参数，两路径逐位一致由 `utest_title_bar_painter` 的「直绘 vs 录制回放」全画布字节比对、BGRA 字由 `utest_csd_shadow_compose` 锁死；录制用宿主内独立 `Painter`（app 帧正在录制时嵌套会污染帧 DL）；投影的**厚度 / 基色 / 模糊半径**自窗框样式可配后（`WindowFrameStyle`，折算规则 `csd::frame_margin_dp` / `csd::frame_blur_dp`）仍由两条路径同源消费折算后的值——任何新增视觉参数必须两路共用，单路私改即破坏双路逐位一致（见 [`07-environment-modifier.md`](07-environment-modifier.md#42-titlebar) §4.2），阴影塌缩（SSD 合成器 / Frameless / Maximized / FullScreen / tiled）时 underlay 录制返回 false，无标题栏时 overlay 返回 false，均不触传入的 DL。回退与合成观测口：三宿主统一提供 `software_present_count()`（GPU 生效期间经软件路径上屏的帧数，非零即「app 帧绕过 GPU 通道」= 白闪签名）与 Wayland 版额外的 `decoration_replay_count()`（装饰回放进 GPU 帧的帧数；SSD 合成器恒 0，CSD 兜底合成器逐帧递增）。
 
 **WgpuMacOSSurface**（`window/wgpu_macos_surface.h`，门控 `AURORA_BACKEND_GPU_WGPU ∧ AURORA_BACKEND_MACOS`，Apple）：与前两版同构的**组合**宿主——内嵌 `MacOSSurface`（窗口壳 / AppKit 事件泵 / `NSTextInputClient` IME / 光标 / 几何全走它，本类零 AppKit 调用，句柄经 `MacOSSurface::native_handle()` / `content_view()` 以 void* 同源取得）。上屏装配与 Linux 版不同：**不换**宿主内容视图的层（软件路径 `drawRect:` + CGImage 原样保留），而是在内容视图上挂一个 `layerClass = CAMetalLayer` 的专用 Metal 子视图（`wantsLayer`、`hitTest:` 返回 nil 事件穿透给宿主、autoresizing 随父视图缩放），层指针交 `WgpuRhi` 的 `WGPUSurfaceSourceMetalLayer` 做 swapchain present；GPU 帧走同一 `Sink` 适配器口径（`name()` 恒 `"gpu-wgpu"`、逻辑 dp × scale → 设备像素），`end_frame` 内 submit + present，`present()` 对 GPU 帧为 no-op。软件回退 = `present()` 委托内嵌 `MacOSSurface::present()`（CGImage），GPU 初始化或运行期失效即隐藏金属子视图（`set_metal_view_hidden`，软件路径无感接管）并永久回落（`gpu_active()` 为诊断读口）。路由：`MacOSOptions.renderer = GpuWgpu` 强制路由（不可用报 `renderer-unavailable` 不静默降级）；`create_window(WgpuOptions)` 宿主编译期择一序扩为 Win32 → X11 → **macOS** → Wayland。与 Linux 版差异如实申报：① macOS 无 CSD 概念（原生标题栏），无装饰回放层；② GPU 生效期间 CPU 侧无帧内容——这是 **wgpu 家族四端共性边界**（Win32 / X11 / Wayland / macOS 的 GPU 模式统一无 CPU 帧读回），`data()` 返回 nullptr、`capture_window` 抓不到专用 Metal 层内容（走宿主 `cacheDisplayInRect` 同样不含子视图像素），如实申报非缺陷；真机接线由 `aurora_verify_macos_wgpu` 探针（离屏 `WgpuRhi` 读回 + 真窗口多帧 present / `set_size` / `gpu_active()` / `software_present_count()` / `data()==nullptr` 断言）覆盖；透明 + wgpu 未申报支持亦为 wgpu 家族同口径；③ Retina 下 Metal 层以设备像素呈现、由 `contentsScale` 对齐 `backingScaleFactor`，无软件路径的 1:1 假设依赖。
 
@@ -1075,7 +1110,7 @@ class RhiBackend {
 | `accessibility_provider() const -> a11y::Provider*` | 虚方法，**基类默认返回 `nullptr`**；返回本窗口的无障碍桥。**只读、不构造**——桥是惰性构造的（首个平台查询到达才存在），故此处返回 `nullptr` 不等于「本后端不支持无障碍」。Win32 家族三路（`Win32Surface` / `D3D11Surface` / `WgpuWin32Surface`）都转发**同一个** `Win32Host` 宿主持有的桥实例，使 id → Widget* 映射不分裂 |
 | `set_accessibility_root(Widget* root) -> void` | 每帧由 `Window::present_root` 在**布局与绘制完成之后**调用，注入语义树根。为何不直接调 `accessibility_provider()->set_root()`：桥惰性构造，首个查询到达时它才存在，此刻若还没有注入记录就无根可投影——根必须由**恒存在**的宿主承接，桥构造后由宿主补喂 |
 
-`surface.h` 仅前向声明 `aurora::a11y::Provider` 与 `aurora::Widget`，完整定义在 `core/a11y_provider.h` / `widget/widget.h`，公共头零平台污染。语义树几何取自布局与绘制产物（`paint_bounds` 语义），故注入点必须在 `paint` 之后。桥抽象、重建模型与根的生命周期不变量见 [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §8.5。
+`surface.h` 仅前向声明 `aurora::a11y::Provider` 与 `aurora::Widget`，完整定义在 `core/a11y_provider.h` / `widget/widget.h`，公共头零平台污染。语义树几何取自布局与绘制产物（`paint_bounds` 语义），故注入点必须在 `paint` 之后。桥抽象、重建模型与根的生命周期不变量见 [`../ARCHITECTURE.md`](../ARCHITECTURE.md#85-无障碍桥接platform-accessibility-bridge) §8.5。
 
 > **真机验收（无头 CI 无法覆盖的部分）**：桥与 Windows 的接缝（`WM_GETOBJECT` 能否应答根对象、树能否 `Navigate`、属性是否有值、pattern 能否 QueryInterface 到）只能在本机真实窗口上证明。`tools/verify/win32_ua_live_probe.cpp` 以 **COM UIA 客户端**（`CUIAutomation8`，与 NVDA / Narrator 同路径）`ElementFromHandle` 取根，再用**控件视图**遍历器先序下钻，逐节点读属性与 pattern 并与期望表比对；`FrameworkId == "Aurora"` 用于把桥投影的元素与 UIA 默认 HWND provider 合成的非客户区（标题栏 / 系统菜单 / 最小化-最大化-关闭）区分开。验收范围与退出码语义见源文件头注释。
 
@@ -1129,7 +1164,7 @@ class RhiBackend {
 | `on_tap()` / `on_double_tap()` | `virtual`，手势回调 |
 | `on_pointer_event(MouseEvent&)` / `wants_click()` | 输入处理（public override） |
 
-**信号**：`playing_signal()` / `progress_signal()` / `volume_signal()` / `muted_signal()` 返回对应只读句柄 `ReadOnlyState<bool>` / `ReadOnlyState<double>`；可经 `computed` 派生展示文本或直接交给只读属性（见 [`02-state.md`](02-state.md) §2）。
+**信号**：`playing_signal()` / `progress_signal()` / `volume_signal()` / `muted_signal()` 返回对应只读句柄 `ReadOnlyState<bool>` / `ReadOnlyState<double>`；可经 `computed` 派生展示文本或直接交给只读属性（见 [`02-state.md`](02-state.md#2-能力选型与信号原语) §2）。
 
 **播放时钟接线（两处必备门，缺一即画面恒停）**：
 
@@ -1187,7 +1222,7 @@ class RhiBackend {
 
 **CoreAudio 后端**（macOS，`AURORA_ENABLE_AUDIO_COREAUDIO`，pimpl 隔离于 `src/aurora/media/audio_coreaudio.*`，AudioToolbox / CoreAudio 头不外泄，与 WASAPI / ALSA 逐项对称）：**AudioQueue 腿而非 AudioUnit**——① 队列自带客户端格式到设备格式的采样率/声道转换，故图侧契约可恒 48000/2 float32 交错（与 ALSA 插件层、WASAPI `AUTOCONVERTPCM` 同口径，AudioUnit 则要自协 `AudioChannelLayout` / `MaximumFramesPerSlice` 并把交错 stereo 拆成非交错双 buffer）；② 队列自持线程周期性回调填块，`AudioQueueStop/Dispose(sync=true)` 为**同步**语义，直接满足「`stop()` 须等设备线程退出」契约。代价如实申报：3 块 × 20ms 水位 ⇒ 端到端约 40–60ms，高于 WASAPI event-driven 的约 20ms（与 Web Audio 的 60–150ms 同数量级）；低延迟（监听回环）与 AudioUnit 路径属独立优化批次。**无运行期绑定**：ALSA 的 `dlopen` 逃逸是为让无 dev 包的 Linux 构建机能编译，而这两枚 framework 属系统 SDK，恒在且无版本漂移，故直接 `-framework` 链接。**失败口径（实测）**：无输出设备的机器上 `AudioQueueNewOutput` 仍返回 `noErr`，失败落在 `AudioQueueStart` = `kAudioQueueErr_InvalidDevice`(-66680)——故拒启判据取 start 的返回码而非队列创建，`start()` false → 静默降级。**重路由**：`kAudioHardwarePropertyDefaultOutputDevice` 属性监听**只置位不重建**（不在 CoreAudio 通知线程里做设备级操作），重建由自持控制线程在 200ms 节拍上做，失败按同节拍退避重试、期间队列不存在 ⇒ 无回调 ⇒ 图时钟冻结（对齐 ALSA 断连重开与 WASAPI 重路由）；事件不到的拔除形态由同节拍轮询 `kAudioQueueProperty_IsRunning` 兜底。**回调里的共享位纪律**：`render` 于建队列**之前**写好（Start 后回调可立即到达，空调用即崩溃），队列句柄与缓冲清单只由 mutex 护、回调一律用入参句柄，跨线程可见性由 `armed` 原子闸门承担（关闸后在飞回调只丢块）。**采集后端**（`CoreAudioCaptureBackend`）：直取默认输入设备的 `NominalSampleRate` 与 Input scope `StreamConfiguration` 的**原生**率/声道建队列、回调携带该实际值（不做输入侧重采样——CoreAudio 输入队列不保证率转换，猜格式的建立失败率高于读设备真值，与 ALSA「顺位协商 + 交付什么就报什么」同语义）；`failed()` 中段失败观察口与 `running` = stop 握手位纪律逐字继承 WASAPI 审计结论（采集不自动重开，设备消失即止流 + 置观察位）。**麦克风权限是安全边界而非可选项**：macOS 对未声明 `NSMicrophoneUsageDescription` 就访问麦克风的进程是**终止**而非报错，故建队列前先用 CoreFoundation 查 main bundle 的该 Info.plist 键，缺键直接拒启并点名键名——裸可执行文件（CTest 单测、无壳探针）据此永不被 TCC 杀掉；不主动 `requestAccessForMediaType:`（那要么阻塞调用线程、违 `start() -> bool` 同步契约，要么引入 AVFoundation 依赖），授权流按宿主自身声明走系统常规，另申报一条 macOS 行为：**TCC 拒绝时 CoreAudio 交付静音流而非返回错误**，故采集 `start()` 成功不等于拿到真声。**未验证面（诚实标注）**：本仓开发用的 VMware Fusion 虚拟机 CoreAudio `device_count == 0`（无虚拟声卡可驱动），真机出声与设备热切换段须在有音频设备的真机补做；本机合法读数是无设备形态——探针自动段退出码 2 报 ENV-UNAVAILABLE、`AudioContext` 落 `Silent` 且不崩溃（ALSA 探针在无 ALSA 栈的 WSL 上同形态）。真机探针 `aurora_verify_coreaudio_audio`（`tools/verify/`，段结构与 WASAPI / ALSA 对齐 + `--interactive` 出声与热切换人工段，不进 CTest），单测 `utest_audio_coreaudio` 覆盖环境无关不变量（格式契约 / stop 幂等 / restart 生命周期 join 义务 / 启动期失败不置 `failed()` / 无宿主声明时拒启不误报）。
 
-**Web Audio 后端**（浏览器，`AURORA_ENABLE_AUDIO_WEBAUDIO`，隔离于 `src/aurora/media/audio_webaudio.*`，与桌面三后端构成「Windows WASAPI / Linux ALSA / macOS CoreAudio / 浏览器 Web Audio」四足对称）：与桌面的**根本差异是没有设备线程**——Web Audio 的音频线程在 JS 侧且调不进 wasm，可达的只有主线程回调（`ScriptProcessorNode.onaudioprocess`），而主线程即 UI 线程，故桌面的「音频线程不阻塞于 UI」不变量在此退化为「同一线程、靠事件循环交错」。接线形态是**推式环**而非拉式回调：JS 无法调用 wasm 函数（`EXPORT_KEEPALIVE` 默认 0 时导出符号不进 `Module`，`embind` 在本工具链又是须显式 `--use-port=` 的 port），故反由 C++ 经 `emscripten_set_interval` 每 20ms 把图渲染成帧推入线性内存里的交错 float32 定长环（`detail::WebAudioRing`，恒留一格空以辨满/空），JS 按 `writer`/`reader`/`underrun` 三个 int32 的地址直接消费——**零链接标志、零导出符号，跨边界只传地址**。协商：`format()` 在 `start()` **之前**被上下文查询，故采样率取构造期 `ctx.sampleRate`（实测 48000），声道**不随设备**——图侧契约恒 stereo，多声道输出由浏览器在 `connect(destination)` 时自动上混（与桌面「设备差异不外露」同口径）。水位 ≈85ms（不低于 2 个 2048 块）⇒ 端到端延迟约 60–150ms（WASAPI event-driven 约 20ms），欠载即补零并累加计数（`underruns()` 可观测）。**自动播放闸门**：非用户手势下 `new AudioContext()` 得到 `suspended` 上下文且 `resume()` 需瞬时激活，故 `start()` 返回 true 只表示「设备存在且在收样」，**不等于出声**；后端在未 running 的排空拍**不渲染**（图时钟如实冻结，免 `current_time()` 领先实际出声）并按 20ms×50 限速重试 `resume()`，页面一有交互即自动开声——`AudioContext::suspend()/resume()` 与此正交（前者靠渲染静音实现）。状态只经内部观察口 `context_state()` 申报（-1 无实例 / 0 suspended / 1 running / 2 其他），不进公共 API。**采集已接线（`WebAudioCaptureBackend`）**：`getUserMedia` 是异步权限流、与同步 `start() -> bool` 不同形，折中口径——`start()` 发起授权并建环即返回 true（宿主无 `mediaDevices` / 非安全上下文才 false，裸 Node 的 wasm 测试因此仍走显式报错路径），授权结果异步落地：resolve 后建 `AudioContext` + `MediaStreamSource` + ScriptProcessor 输入链，输入帧按同一份 `WebAudioRing`（角色对调：JS 推进写指针、C++ 推进读指针）写入 wasm 线性内存，C++ 排空拍从环读出并调 `on_pcm`（**mono**、协商采样率由 JS 写回，主线程）；环满整块丢弃并累加 drop 计数（实时流不可回压）。**拒绝 / 设备缺失 / 建链失败** ⇒ 观察口 `failed()` 翻 true 且不再有样本投递（与 WASAPI / ALSA / CoreAudio 的 `failed()` 同位语义），录制侧表现为样本停 0、无静默假数据；`stop()` 先于授权 resolve 时由取消标记让 promise 分支自行停 track，不泄漏孤儿上下文。SPN 连接经零增益节点进 destination（浏览器拉流前提，防麦克风外放啸叫）。`AudioWorklet` + `SharedArrayBuffer` 才是桌面对位的正解（真音频线程 + 拉式），但要求 `-pthread` 构建与跨源隔离，与本仓 WASM 线程模型的收口同批（见 specification/06-app-platform.md §12.1）。**工厂择路**：四分支路（Web Audio / CoreAudio / ALSA / WASAPI）的唯一权威口径见上「ALSA 后端」段末——本后端的动因是浏览器**没有可调的音频线程**，与择路顺序无关。真机探针 `aurora_verify_wasm_audio` + CDP 驱动 `tools/verify/wasm_audio_cdp_drive.mjs`（浏览器产物、须本地 http，不进聚合 `aurora_verify` 也不进 CTest），单测 `utest_audio_webaudio` 覆盖环境无关不变量（环几何归一 / 满空可辨 / 回绕两段写不串序 / 对端推进记账 / 欠载计数由读端写入 / stop 未 start 幂等 / 生命周期两向可析构）。
+**Web Audio 后端**（浏览器，`AURORA_ENABLE_AUDIO_WEBAUDIO`，隔离于 `src/aurora/media/audio_webaudio.*`，与桌面三后端构成「Windows WASAPI / Linux ALSA / macOS CoreAudio / 浏览器 Web Audio」四足对称）：与桌面的**根本差异是没有设备线程**——Web Audio 的音频线程在 JS 侧且调不进 wasm，可达的只有主线程回调（`ScriptProcessorNode.onaudioprocess`），而主线程即 UI 线程，故桌面的「音频线程不阻塞于 UI」不变量在此退化为「同一线程、靠事件循环交错」。接线形态是**推式环**而非拉式回调：JS 无法调用 wasm 函数（`EXPORT_KEEPALIVE` 默认 0 时导出符号不进 `Module`，`embind` 在本工具链又是须显式 `--use-port=` 的 port），故反由 C++ 经 `emscripten_set_interval` 每 20ms 把图渲染成帧推入线性内存里的交错 float32 定长环（`detail::WebAudioRing`，恒留一格空以辨满/空），JS 按 `writer`/`reader`/`underrun` 三个 int32 的地址直接消费——**零链接标志、零导出符号，跨边界只传地址**。协商：`format()` 在 `start()` **之前**被上下文查询，故采样率取构造期 `ctx.sampleRate`（实测 48000），声道**不随设备**——图侧契约恒 stereo，多声道输出由浏览器在 `connect(destination)` 时自动上混（与桌面「设备差异不外露」同口径）。水位 ≈85ms（不低于 2 个 2048 块）⇒ 端到端延迟约 60–150ms（WASAPI event-driven 约 20ms），欠载即补零并累加计数（`underruns()` 可观测）。**自动播放闸门**：非用户手势下 `new AudioContext()` 得到 `suspended` 上下文且 `resume()` 需瞬时激活，故 `start()` 返回 true 只表示「设备存在且在收样」，**不等于出声**；后端在未 running 的排空拍**不渲染**（图时钟如实冻结，免 `current_time()` 领先实际出声）并按 20ms×50 限速重试 `resume()`，页面一有交互即自动开声——`AudioContext::suspend()/resume()` 与此正交（前者靠渲染静音实现）。状态只经内部观察口 `context_state()` 申报（-1 无实例 / 0 suspended / 1 running / 2 其他），不进公共 API。**采集已接线（`WebAudioCaptureBackend`）**：`getUserMedia` 是异步权限流、与同步 `start() -> bool` 不同形，折中口径——`start()` 发起授权并建环即返回 true（宿主无 `mediaDevices` / 非安全上下文才 false，裸 Node 的 wasm 测试因此仍走显式报错路径），授权结果异步落地：resolve 后建 `AudioContext` + `MediaStreamSource` + ScriptProcessor 输入链，输入帧按同一份 `WebAudioRing`（角色对调：JS 推进写指针、C++ 推进读指针）写入 wasm 线性内存，C++ 排空拍从环读出并调 `on_pcm`（**mono**、协商采样率由 JS 写回，主线程）；环满整块丢弃并累加 drop 计数（实时流不可回压）。**拒绝 / 设备缺失 / 建链失败** ⇒ 观察口 `failed()` 翻 true 且不再有样本投递（与 WASAPI / ALSA / CoreAudio 的 `failed()` 同位语义），录制侧表现为样本停 0、无静默假数据；`stop()` 先于授权 resolve 时由取消标记让 promise 分支自行停 track，不泄漏孤儿上下文。SPN 连接经零增益节点进 destination（浏览器拉流前提，防麦克风外放啸叫）。`AudioWorklet` + `SharedArrayBuffer` 才是桌面对位的正解（真音频线程 + 拉式），但要求 `-pthread` 构建与跨源隔离，与本仓 WASM 线程模型的收口同批（见 specification/06-app-platform/12-requirements.md §12.1）。**工厂择路**：四分支路（Web Audio / CoreAudio / ALSA / WASAPI）的唯一权威口径见上「ALSA 后端」段末——本后端的动因是浏览器**没有可调的音频线程**，与择路顺序无关。真机探针 `aurora_verify_wasm_audio` + CDP 驱动 `tools/verify/wasm_audio_cdp_drive.mjs`（浏览器产物、须本地 http，不进聚合 `aurora_verify` 也不进 CTest），单测 `utest_audio_webaudio` 覆盖环境无关不变量（环几何归一 / 满空可辨 / 回绕两段写不串序 / 对端推进记账 / 欠载计数由读端写入 / stop 未 start 幂等 / 生命周期两向可析构）。
 
 **应用接线**（`media/audio_sink_bridge.h` + `VideoPlayer`）：`AudioSinkGraphBridge` 实现既有 `AudioSink` 契约——`play_samples` 推入自持 `AudioStreamSourceNode`，音量/静音经图内 `GainNode` 单点施加；析构断边，未连图/上下文关闭时推入即丢弃（兜底路径不报错）。`VideoPlayer::set_audio_context(ctx)`（典型取 `app.audio_shared()`，见 `Application::audio()`，specification/06 §2.2）自动接管 `set_audio_callback` 的 PCM 通道：桥以 shared_ptr 进源回调（解码器线程推流无悬垂），换源自动重绑，`set_audio_context(nullptr)` 断边并清空回调；接线后 `set_volume`/`set_muted` 路由到图内 GainNode（不转发源，避免双重衰减），未接线保持既有转发语义。
 
@@ -1231,7 +1266,7 @@ AURORA_TEST_CHECK(std::abs(snap["box"]["w"].get<float>() - 100.0F) < 0.001f);
 
 **系统化 golden 套件：** `utest_offscreen` 以 `render_to_logical_snapshot` 为基础建立跨布局的 Level 1+2 黄金文件比对：11 个固定尺寸场景（Column/Row/Stack/Grid/Scroll/嵌套容器、gap、padding、横/纵向 fill 分配）逐场景与 `tests/golden/logical_snapshots.json` 基准深度比对，盒模型逐字段漂移即红灯。场景全部使用 `px()` / `fill()` 等显式尺寸意图、不依赖字体度量，保证跨平台逐值一致。基准有意更新时设 `AURORA_UPDATE_GOLDEN=1` 重跑用例重写基准（见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md) golden 环境变量）。
 
-**原生子视图（WebView）与快照口径的关系：** `WebView` 的**快照模式**把引擎产出的位图经 `Painter::draw_image` 落进 aurora 帧流（与 `ImageView` 同路），其像素是**确定的**、可参与无头像素判据；**交互模式**的原生子视图由窗口系统叠加、**不进** aurora 帧流（§8.1 的录制—回放不含它）。无头（`HeadlessSurface`）与无引擎环境下 `WebView` 恒降级为 `Placeholder` 占位盒（Level 1/2 快照仍是确定的 `WebView` 节点 + 占位几何），故**既有 golden 基准不受影响**；真实引擎行为由专用真机探针覆盖（见 [`06-app-platform.md`](06-app-platform.md) §12.1）。
+**原生子视图（WebView）与快照口径的关系：** `WebView` 的**快照模式**把引擎产出的位图经 `Painter::draw_image` 落进 aurora 帧流（与 `ImageView` 同路），其像素是**确定的**、可参与无头像素判据；**交互模式**的原生子视图由窗口系统叠加、**不进** aurora 帧流（§8.1 的录制—回放不含它）。无头（`HeadlessSurface`）与无引擎环境下 `WebView` 恒降级为 `Placeholder` 占位盒（Level 1/2 快照仍是确定的 `WebView` 节点 + 占位几何），故**既有 golden 基准不受影响**；真实引擎行为由专用真机探针覆盖（见 [`12-requirements.md`](06-app-platform/12-requirements.md#121-specplatformzero-ifdef001-零-ifdef-跨平台--插件式平台扩展) §12.1）。
 
 ### 10.2 SPEC.QUALITY.LAYOUT.ALGEBRA.001 布局系统的代数一致性
 

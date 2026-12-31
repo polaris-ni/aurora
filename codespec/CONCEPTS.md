@@ -1,7 +1,7 @@
 # Aurora 概念地图
 
 > 面向 AI 编码助手的概念认知与翻译表。
-> 本文件是核心概念审计（全部可枚举 UI 原语）与跨框架概念映射的**唯一权威**；架构与设计原则见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §13，各原语的 API 契约见 `specification/` 八份子系统文档。
+> 本文件是核心概念审计（全部可枚举 UI 原语）与跨框架概念映射的**唯一权威**；架构与设计原则见 [`ARCHITECTURE.md`](ARCHITECTURE.md#13-ai-first-设计原则) §13，各原语的 API 契约见 `specification/` 八份子系统文档。
 
 ---
 
@@ -22,10 +22,10 @@
 | 9 | **Environment（跨树注入）** | `Environment` `Provider<T>` `LocaleProvider` `MediaQueryProvider` `MediaQuery` | `environment/*.h` |
 | 10 | **Navigation（路由）** | `Navigator` `Route` `RouteRegistry` `TransitionLayer` `RouteTransition` `Hero`（共享元素转场） `open_uri`（深层链接） | `navigation/navigator.h` `navigation/route.h` `navigation/hero.h` `navigation/transition_layer.h` |
 | 11 | **Layout（布局引擎）** | `Constraints` `EdgeInsets` flex / grid 求解；含 `RelayoutBoundary` 重排边界（`Widget::is_relayout_boundary()`），其 paint 侧孪生为 `CacheLayer` 修饰 | `layout/*.h` `core/types.h` |
-| 12 | **Event（事件）** | `MouseEvent` `KeyEvent` `ScrollEvent` `TextInputEvent` `TextCompositionEvent`（IME 预编辑：preedit / 组合光标 / 待转换选区 / commit，经 `EventDispatcher` 只路由焦点控件的 `on_text_composition`；Win32 已接 IMM32 桥、X11 已接 XIM 桥、Wayland 已接 text-input-v3 桥，余下后端仅契约，接线状态见 [`05-event-navigation.md`](specification/05-event-navigation.md) §2.4） `TouchEvent` `SystemDropEvent`（跨进程系统拖放四态：enter / over / leave / drop，MIME 载荷 + Copy / Move / Link 动作协商） `EventDispatcher` `TouchDispatcher` `FocusManager`（焦点作用域 `push_scope`/`pop_scope`：模态弹层 Tab 陷阱与焦点恢复） | `event/event.h` `event/dispatcher.h` `event/focus.h` |
+| 12 | **Event（事件）** | `MouseEvent` `KeyEvent` `ScrollEvent` `TextInputEvent` `TextCompositionEvent`（IME 预编辑：preedit / 组合光标 / 待转换选区 / commit，经 `EventDispatcher` 只路由焦点控件的 `on_text_composition`；Win32 已接 IMM32 桥、X11 已接 XIM 桥、Wayland 已接 text-input-v3 桥，余下后端仅契约，接线状态见 [`05-event-navigation.md`](specification/05-event-navigation.md#24-输入法组合ime契约) §2.4） `TouchEvent` `SystemDropEvent`（跨进程系统拖放四态：enter / over / leave / drop，MIME 载荷 + Copy / Move / Link 动作协商） `EventDispatcher` `TouchDispatcher` `FocusManager`（焦点作用域 `push_scope`/`pop_scope`：模态弹层 Tab 陷阱与焦点恢复） | `event/event.h` `event/dispatcher.h` `event/focus.h` |
 | 13 | **Animation（动画）** | `Tween<T>` `Keyframes<T>` `Curve` `Animator` `SpringSimulation` `SpringAnimation` `AnimationController` `AnimatedValue<T>` | `animation/*.h` |
 | 14 | **Platform Shell（平台 Shell）** | `FileDialog`（open_file / save_file / open_folder） `SystemTray`（show / hide / set_icon / show_balloon / on_activate） `Clipboard`（set_text / get_text / set_image / get_image，四者一律返回 `Result<...>`，失败机器可见、空内容记 `Ok`） `SystemDropEvent` + `Widget::on_system_drop` / `query_system_drag_accept`（跨进程拖放四态与 accept 查询） `Display` + `list_displays` / `primary_display` / `display_containing` / `move_window_to_display` `CursorShape` + `Surface::set_cursor`（悬停光标：`Modifier::cursor(...)` 声明 > `Widget::cursor_shape()` 虚钩子 > Clickable 缺省 PointingHand） | `app/file_dialog.h` `app/system_tray.h` `app/clipboard.h` `app/display.h` `event/event.h` `window/surface.h` |
-| 15 | **Accessibility（无障碍）** | `AccessibilityNode`（id / role / name / value / hint / bounds / actions / state / range / level / is_control / is_content / stable_key / labelled_by / labelled_by_id） `AccessibilityRole` `AccessibilityAction` `AccessibilityState` `AccessibilityRange` `AccessibilityTextSelection` `infer_accessibility_role` `build_accessibility_tree`（含几何回填；语义由控件虚钩子 `Widget::accessibility_role` / `accessibility_label` / `accessibility_value` / `accessibility_hint` / `accessibility_state` / `accessibility_range` / `accessibility_level` / `accessibility_text` / `accessibility_selection` / `accessibility_scroll` 自填，可覆写） `Widget::explicit_accessibility_label` / `set_accessibility_label`（宿主侧显式读屏名，对标 `aria-label`） `Widget::stable_key` / `set_stable_key` + `labelled_by_key` / `set_labelled_by`（宿主命名稳定键与引用式标签关联，对标 `id` + `aria-labelledby`，Name 回退链最高优先级、跨重建不变） `Widget::runtime_id()`（稳定身份） `Widget::perform_accessibility_action`（读屏反向操作，默认路由真实事件路径） `Widget::announce` / `notify_accessibility_announcement`（Live Region 动态播报） `AccessibilitySettings`（`reduce_motion` / `high_contrast` / `font_scale` / `screen_reader_active`，经 Environment 注入或进程级默认） `AccessibilityEvent` / `AccessibilityEventKind` / `set_accessibility_event_handler`；平台桥层 `a11y::Provider` + `ProviderRegistry` + `TreeSnapshot` / `diff_snapshots` + `UtfOffsetMap`（Win32 UIA 实现在 `window/detail/win32_ua.*`） | `core/accessibility.h` `core/a11y_types.h` `core/a11y_provider.h` `core/a11y_text.h` `widget/widget.h` `widget/a11y_tree.h` `widget/a11y_diff.h` |
+| 15 | **Accessibility（无障碍）** | `AccessibilityNode`（id / role / name / value / hint / bounds / actions / state / range / level / is_control / is_content / stable_key / labelled_by / labelled_by_id） `AccessibilityRole` `AccessibilityAction` `AccessibilityState` `AccessibilityRange` `AccessibilityTextSelection` `build_accessibility_tree`（含几何回填；语义由控件虚钩子 `Widget::accessibility_role`（基类默认 `Generic`，非通用控件覆写自声明，派生未覆写继承父角色） / `accessibility_label` / `accessibility_value` / `accessibility_hint` / `accessibility_state` / `accessibility_range` / `accessibility_level` / `accessibility_text` / `accessibility_selection` / `accessibility_scroll` 自填，可覆写） `Widget::explicit_accessibility_label` / `set_accessibility_label`（宿主侧显式读屏名，对标 `aria-label`） `Widget::stable_key` / `set_stable_key` + `labelled_by_key` / `set_labelled_by`（宿主命名稳定键与引用式标签关联，对标 `id` + `aria-labelledby`，Name 回退链最高优先级、跨重建不变） `Widget::runtime_id()`（稳定身份） `Widget::perform_accessibility_action`（读屏反向操作，默认路由真实事件路径） `Widget::announce` / `notify_accessibility_announcement`（Live Region 动态播报） `AccessibilitySettings`（`reduce_motion` / `high_contrast` / `font_scale` / `screen_reader_active`，经 Environment 注入或进程级默认） `AccessibilityEvent` / `AccessibilityEventKind` / `set_accessibility_event_handler`；平台桥层 `a11y::Provider` + `ProviderRegistry` + `TreeSnapshot` / `diff_snapshots` + `UtfOffsetMap`（Win32 UIA 实现在 `window/detail/win32_ua.*`） | `core/accessibility.h` `core/a11y_types.h` `core/a11y_provider.h` `core/a11y_text.h` `widget/widget.h` `widget/a11y_tree.h` `widget/a11y_diff.h` |
 | 16 | **DevTools（开发工具）** | `HotReload` `generate_ui` `validate_ui` `ui_prompt`（prompt 投影 / 确定性机修 / 自修复环） `Diagnostics`（report / warn / degraded） `inspect`（dump_tree / query / get_state / collect_widget_boxes / diff_trees） `Logger` | `app/hot_reload.h` `app/generate_ui.h` `app/validate_ui.h` `app/ui_prompt.h` `core/diagnostics.h` `widget/inspect.h` `core/log.h` |
 | 17 | **Render（渲染）** | `Painter` `Surface` `HeadlessSurface` `Win32Surface` `D3D11Surface` `WgpuWin32Surface` `GlfwSurface` `X11Surface` `WaylandSurface` `MacOSSurface` `WasmSurface` `create_window`（工厂） `auto_detect_surface` | `render/painter.h` `window/*.h` |
 | 18 | **Result / Error（错误）** | `Result<T>` `Error` | `core/result.h` `core/error_codes.h` |
@@ -61,7 +61,7 @@
 
 ## 2 状态作用域决策树
 
-面向 AI 编码助手的快速决策规则：先问「消费方是否应获得直接写入能力」，再问值的来源。日常面只有 `State<T>` / `ReadOnlyState<T>` / `computed(fn)` / `effect(fn)` 四个词；`Resource` 与 `Subscription` 在引入异步或显式取消时出现（分档见 [`specification/02-state.md`](specification/02-state.md) §2）。
+面向 AI 编码助手的快速决策规则：先问「消费方是否应获得直接写入能力」，再问值的来源。日常面只有 `State<T>` / `ReadOnlyState<T>` / `computed(fn)` / `effect(fn)` 四个词；`Resource` 与 `Subscription` 在引入异步或显式取消时出现（分档见 [`specification/02-state.md`](specification/02-state.md#2-能力选型与信号原语) §2）。
 
 ```text
 问：消费方需要直接改这个值吗？
@@ -99,7 +99,8 @@
 
 // 正确：按值持有句柄——复制共享来源，引用计数保活
 auto flag = au::State<bool>{true};
-push_route(au::Checkbox{ flag });   // 子页面的句柄与 flag 共享来源，任一存活即来源存活
+au::Navigator nav;
+nav.push(au::Route{au::Node{au::Checkbox{flag}}, "detail"});  // 子页面的句柄与 flag 共享来源，任一存活即来源存活
 ```
 
 ---
@@ -124,7 +125,7 @@ push_route(au::Checkbox{ flag });   // 子页面的句柄与 flag 共享来源�
 | `PullToRefresh` | 无内置（`react-pull-to-refresh` 等三方） | `RefreshIndicator` / `CupertinoSliverRefreshControl` | `SwipeView` 无此语义；Android 侧对照 `PullToRefreshLinearLayout` / Material `SwipeRefreshLayout` |
 | `StickyHeader` | `position: sticky`（同语义：占位随内容滚、顶到边界钉驻并被下一头项顶出） | `SliverPersistentHeader(pinned: true)` | `ListView` + `Section` 代理（QML 无内建吸顶，需自写 `Stack` + `mapFromItem`）；Android 对照 `RecyclerView` sticky headers |
 | 滚动驱动动画（`Widget::offset_signal() -> ReadOnlyState<float>`） | `scroll` 事件 + `scrollTop` / CSS Scroll-driven Animations（`animation-timeline: scroll()`） | `NotificationListener<ScrollNotification>` / `ScrollController.offset`（须自建 `AnimatedBuilder` 联动） | `Flickable::contentY`（可绑定，但非细粒度信号） |
-| 嵌套滚动协调（`ScrollEvent::remaining_y` 余量上冒，见 `specification/05-event-navigation.md` §3.3） | 浏览器原生链式滚动（chain）+ `overscroll-behavior` | `ScrollBehavior` + `ScrollEndNotification` 手动转发 | `Flickable` 无内建余量移交，需自写 `contentY` 边界判定接线 |
+| 嵌套滚动协调（`ScrollEvent::remaining_y` 余量上冒，见 [`specification/05-event-navigation.md` §3.3](specification/05-event-navigation.md#33-嵌套滚动协调滚轮余量上冒)） | 浏览器原生链式滚动（chain）+ `overscroll-behavior` | `ScrollBehavior` + `ScrollEndNotification` 手动转发 | `Flickable` 无内建余量移交，需自写 `contentY` 边界判定接线 |
 | `Surface` / `Window` | DOM / `react-dom` | `Window` / `Surface` | `QWindow` / `QQuickWindow` |
 | 视频播放 / 媒体 | `<video>` / `react-player` | `video_player` / `ExoPlayer` | `QMediaPlayer` + `QVideoWidget` |
 | Layout（Flex） | Flexbox | `Flex` / `Row` / `Column`（`MainAxisAlignment` / `CrossAxisAlignment` / `MainAxisSize` 与 Flutter 同名概念一一对应） | `Row` / `Column` 布局 |
@@ -135,14 +136,14 @@ push_route(au::Checkbox{ flag });   // 子页面的句柄与 flag 共享来源�
 | Timeline 编排（`TimelineSpec` / `TimelinePlayer`） | 动画编排库（Framer `variants` / `react-spring` 序列） | `Interval` + `TweenSequence` / 官方 staggered 模式（`TimelineSpec::staggered` 自动完成手算端点；`TweenSequence` 每段带 `curve` ⇔ `Keyframes<T>::Stop{..., curve}`，段归属同为**该段起点**）；WPF `Storyboard` 同类定位（Aurora 不做运行时时间线树） | `QSequentialAnimationGroup` / `QParallelAnimationGroup` |
 | 手势驱动动画（`DragRecognizer` / `DragToDismiss` / `Dismissible`） | `react-swipeable` / `framer-motion` drag | `Draggable` + `AnimationController` / `Dismissible`（跟手 + spring 裁决语义与 Flutter `Dismissible` 同构；Aurora 的 `DragToDismiss` 不自持弹簧实现，松手段复用公共 `SpringAnimation`，等价于 Flutter 在 `SpringSimulation` 之上那层驱动的官方封装形态） | `SwipeDelegate`（Qt Quick） |
 | 命令系统（`Command` / `CommandRegistry` / `CommandPalette`） | 无内置命令表（context + 自建菜单 / 快捷键 hook，同一动作常在多处重复定义） | `Intent` + `Actions` + `Shortcuts`（Aurora 把三者收敛到单一 `CommandRegistry`，快捷键与菜单降为其投影）；面板形态对照 Flutter `SearchAnchor` / VSCode Command Palette | `QAction` + `QShortcut` + `QMenu`（`QAction` 即同源「动作唯一真源」，但无内建命令面板） |
-| 连击序号（`MouseEvent::click_count`，见 `specification/05-event-navigation.md` §2.2.1） | `MouseEvent.detail`（同为 1/2/3 连击计数，语义同源） | `TapDownDetails` 无内建计数（双击需 `GestureDetector.onDoubleTap` 单独注册，与单击回调互斥裁决） | `QMouseEvent` 无内建计数（双击靠 `QWidget::mouseDoubleClickEvent` 单独虚回调） |
+| 连击序号（`MouseEvent::click_count`，见 [`specification/05-event-navigation.md` §2.2.1](specification/05-event-navigation.md#221-连击序号mouseeventclick_count)） | `MouseEvent.detail`（同为 1/2/3 连击计数，语义同源） | `TapDownDetails` 无内建计数（双击需 `GestureDetector.onDoubleTap` 单独注册，与单击回调互斥裁决） | `QMouseEvent` 无内建计数（双击靠 `QWidget::mouseDoubleClickEvent` 单独虚回调） |
 | 定时任务（`Timer` / `Scheduler`） | `setTimeout` / `setInterval` | `Timer.periodic` / `Timer` | `QTimer` |
 | `Navigator` | React Router | `Navigator` / `Navigator 2.0`（`Hero` 共享元素转场、`open_uri` 深层链接对应 Flutter `Hero` / 路由 URI 解析） | `StackView` / 路由 |
 | `MediaQuery` / `LayoutBuilder` / `BreakpointBuilder` | 媒体查询 hook（无直接内置）/ 条件渲染 / 断点档位 | `MediaQuery` + `LayoutBuilder` + `BreakpointBuilder` | 屏幕度量 / `LayoutBuilder` 等价模式 / `Breakpoint{Compact,Medium,Expanded}`（阈值 600/840 可调） |
-| 图表控件族 `BarChart` / `LineChart` / `Sparkline` / `PieChart` / `ScatterChart` | 无官方图表库（Recharts / `react-chartjs-2` / visx）；`CustomPainter` 思路对应 `Painter` | `bar_chart` / `charts_flutter`（同族：数据进 props、`toJson`/`fromJson` 可序列化、轴域与命中反查同源） | 无官方图表（QCustomPlot / QChart 第三方）；Aurora 五图均为 `LeafWidget` + 属性单一声明的 `XxxProps`（私有字段 + 链式写件 + 同名读件，见 [`specification/04-widget.md`](specification/04-widget.md) §2.5）+ `defaults()`，AI 可经 `aurora_api.json` schema + `from_json` 生成带真实数据的图表 |
-| 材质效果族（`Modifier::backdrop_filter(BackdropFilterSpec)` / `refraction` / `color_matrix` / `noise` / `shadow(ShadowSpec)` / `inner_shadow` / `border(BorderSpec)`，见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §11） | `backdrop-filter` CSS（`blur()` / 颜色矩阵 `filter` 链同语义；无折射 / 噪声原语） | `BackdropFilter` + `ImageFilter`（模糊 / 颜色矩阵同语义：Aurora 的 `BackdropFilterSpec.blur_radius + adjust` 对应 `ImageFilter.blur` + `ImageFilter.matrix`；差异是 Aurora 把参数进命令流可跨后端回放，Flutter 的 `BackdropFilter` 是 widget 层截断合成、不进记录流）；阴影对应 `BoxShadow`（Aurora `ShadowSpec` 另有 `spread` 与内阴影） | Win2D / WinUI Acrylic 系（`CompositionBackdropBrush` + 效果图：Aurora 的 `BackdropFilterSpec` 对应其「模糊 + tint + 叠加」三段，差异是 Acrylic 的降饱和 / 噪声贴图在 Aurora 拆成 `ColorAdjust` 与 `NoiseSpec` 两个正交原语，可独立组合） |
+| 图表控件族 `BarChart` / `LineChart` / `Sparkline` / `PieChart` / `ScatterChart` | 无官方图表库（Recharts / `react-chartjs-2` / visx）；`CustomPainter` 思路对应 `Painter` | `bar_chart` / `charts_flutter`（同族：数据进 props、`toJson`/`fromJson` 可序列化、轴域与命中反查同源） | 无官方图表（QCustomPlot / QChart 第三方）；Aurora 五图均为 `LeafWidget` + 属性单一声明的 `XxxProps`（私有字段 + 链式写件 + 同名读件，见 [`specification/04-widget.md`](specification/04-widget.md#25-双模-api-与-props-约定) §2.5）+ `defaults()`，AI 可经 `aurora_api.json` schema + `from_json` 生成带真实数据的图表 |
+| 材质效果族（`Modifier::backdrop_filter(BackdropFilterSpec)` / `refraction` / `color_matrix` / `noise` / `shadow(ShadowSpec)` / `inner_shadow` / `border(BorderSpec)`，见 [`specification/03-layout-render.md`](specification/03-layout-render.md#11-效果命令与参数契约specfeatrendermaterial-effects001) §11） | `backdrop-filter` CSS（`blur()` / 颜色矩阵 `filter` 链同语义；无折射 / 噪声原语） | `BackdropFilter` + `ImageFilter`（模糊 / 颜色矩阵同语义：Aurora 的 `BackdropFilterSpec.blur_radius + adjust` 对应 `ImageFilter.blur` + `ImageFilter.matrix`；差异是 Aurora 把参数进命令流可跨后端回放，Flutter 的 `BackdropFilter` 是 widget 层截断合成、不进记录流）；阴影对应 `BoxShadow`（Aurora `ShadowSpec` 另有 `spread` 与内阴影） | Win2D / WinUI Acrylic 系（`CompositionBackdropBrush` + 效果图：Aurora 的 `BackdropFilterSpec` 对应其「模糊 + tint + 叠加」三段，差异是 Acrylic 的降饱和 / 噪声贴图在 Aurora 拆成 `ColorAdjust` 与 `NoiseSpec` 两个正交原语，可独立组合） |
 
-**视频播放器定制**：`VideoPlayer` 可子类化（`create_default_controls()` 虚化并在挂载期生效、`current_frame()` / `paint_frame()` 读 / 绘帧、`on_pointer_event` / `wants_click` 为 public）；`VideoControls` 可子类化换肤 / 重排（`play_button()` / `time_text()` / `mute_button()` 访问器 + `build_children()` 虚函数）。详见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §9.2。
+**视频播放器定制**：`VideoPlayer` 可子类化（`create_default_controls()` 虚化并在挂载期生效、`current_frame()` / `paint_frame()` 读 / 绘帧、`on_pointer_event` / `wants_click` 为 public）；`VideoControls` 可子类化换肤 / 重排（`play_button()` / `time_text()` / `mute_button()` 访问器 + `build_children()` 虚函数）。详见 [`specification/03-layout-render.md`](specification/03-layout-render.md#92-videoplayer) §9.2。
 
 ### 3.2 基础设施与平台映射
 
@@ -172,7 +173,7 @@ Aurora **不引入**安卓 `Activity` 的 `onCreate/onStart/onResume/onPause/onS
 
 把「控件在不在树里」与「窗口是否可见 / 失焦」彻底分离，避免在任何控件上挂接 resume / pause 这种窗口语义的钩子。
 
-契约细节见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §6。
+契约细节见 [`06-app-platform/06-lifecycle.md`](specification/06-app-platform/06-lifecycle.md#6-生命周期) §6。
 
 ### 3.4 声明式工厂语法糖层（`aurora::ui`）
 

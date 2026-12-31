@@ -221,8 +221,9 @@ class ListTile : public LeafWidget {
 
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
-        const Font f{.size_pt = inherit_theme(ctx).type_scale.body_medium.size_pt};
-        const Font small{.size_pt = inherit_theme(ctx).type_scale.body_small.size_pt};
+        const Font f{.family = inherit_font_family(ctx), .size_pt = inherit_theme(ctx).type_scale.body_medium.size_pt};
+        const Font small{.family = inherit_font_family(ctx),
+                         .size_pt = inherit_theme(ctx).type_scale.body_small.size_pt};
         float w = padding_ * 2.0F;
         if (!leading_.empty()) {
             w += f.size_pt + gap_;
@@ -244,8 +245,9 @@ class ListTile : public LeafWidget {
         if (selected_) {
             p.draw_rect(bounds, roles.primary.with_alpha(24));
         }
-        const Font f{.size_pt = inherit_theme(ctx).type_scale.body_medium.size_pt};
-        const Font small{.size_pt = inherit_theme(ctx).type_scale.body_small.size_pt};
+        const Font f{.family = inherit_font_family(ctx), .size_pt = inherit_theme(ctx).type_scale.body_medium.size_pt};
+        const Font small{.family = inherit_font_family(ctx),
+                         .size_pt = inherit_theme(ctx).type_scale.body_small.size_pt};
         float x = bounds.origin.x + padding_;
         const float title_h = render::FontEngine::measure_height(f);
         if (!leading_.empty()) {

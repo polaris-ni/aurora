@@ -383,7 +383,7 @@ AURORA_TEST_CASE(window_idle_hud_refresh_presents_without_repainting_tree) {
 
     // 睡过一个刷新周期：整树仍无脏，但叠加层到期 ⇒ 必须仅为此上屏一次
     // （否则帧循环深睡下去，HUD 永久停在最后一帧的读数上）。
-    std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long>(Window::AURORA_HUD_REFRESH_MS) + 60));
+    std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long>(Window::HUD_REFRESH_MS) + 60));
     AURORA_TEST_CHECK_TRUE(w.hud_refresh_pending());
     AURORA_TEST_CHECK_NEAR(w.hud_refresh_due_ms(), 0.0, 1e-9);
     AURORA_TEST_CHECK_TRUE(static_cast<bool>(w.present_root(page)));
@@ -421,7 +421,7 @@ AURORA_TEST_CASE(window_gpu_path_does_not_take_hud_only_shortcut) {
     AURORA_TEST_CHECK_TRUE(static_cast<bool>(w.present_root(page)));
     AURORA_TEST_CHECK_EQ(surf.sink.begin_calls, 1);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long>(Window::AURORA_HUD_REFRESH_MS) + 60));
+    std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long>(Window::HUD_REFRESH_MS) + 60));
     AURORA_TEST_CHECK_TRUE(w.hud_refresh_pending());
     AURORA_TEST_CHECK_TRUE(static_cast<bool>(w.present_root(page)));
     // 完整重渲染：GPU 帧调度再次 begin/end，且本帧不算 idle。

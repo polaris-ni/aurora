@@ -38,7 +38,7 @@
 
 /// @brief 预发布后缀字符串（不含前导 '-'；稳定版置 AURORA_HAS_VERSION_SUFFIX 为 0 即可）。
 #ifndef AURORA_VERSION_SUFFIX_STR
-#define AURORA_VERSION_SUFFIX_STR "alpha.12"
+#define AURORA_VERSION_SUFFIX_STR "alpha.13"
 #endif
 
 /// @brief 是否存在预发布后缀：后缀非空时为 1，稳定版为 0。

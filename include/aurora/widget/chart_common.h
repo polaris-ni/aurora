@@ -13,6 +13,7 @@
 #include "aurora/animation/animator.h"
 #include "aurora/animation/easing.h"
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
@@ -127,6 +128,7 @@ enum class LegendPosition {
     Bottom,  ///< 底部：图例横排于绘图区下方。
     Right,  ///< 右侧：图例纵排于右方，按最长条目名加色块宽扣除宽度。
 };
+AURORA_ENUM_STRINGIFY(LegendPosition, LegendPosition::Top, LegendPosition::Bottom, LegendPosition::Right);
 
 /// @brief 图例规格。
 struct ChartLegendSpec {
@@ -754,38 +756,7 @@ struct PropCodec<std::vector<PieSection>> {
     }
 };
 
-// ---------- 枚举编解码 ----------
-
-/// @brief LegendPosition → JSON 字符串。
-/// @param v 图例位置枚举值。
-/// @return "Top" / "Bottom" / "Right" 之一（超出枚举范围的值兜底为 "Top"）。
-[[nodiscard]] inline auto legend_position_to_json(LegendPosition v) -> Json {
-    switch (v) {
-        case LegendPosition::Top:
-            return "Top";
-        case LegendPosition::Bottom:
-            return "Bottom";
-        case LegendPosition::Right:
-            return "Right";
-    }
-    return "Top";
-}
-
-/// @brief JSON → LegendPosition（未知值回退 Top）。
-/// @param j 待解析的 JSON 值（仅字符串参与匹配）。
-/// @return 匹配 "Bottom" / "Right" 的对应枚举值；其余（含非字符串）一律为 Top。
-[[nodiscard]] inline auto json_to_legend_position(const Json &j) -> LegendPosition {
-    if (j.is_string()) {
-        const auto s = j.as_or<std::string>("");
-        if (s == "Bottom") {
-            return LegendPosition::Bottom;
-        }
-        if (s == "Right") {
-            return LegendPosition::Right;
-        }
-    }
-    return LegendPosition::Top;
-}
+// ---------- 值结构体编解码 ----------
 
 /// @brief 轴规格 → JSON（嵌套对象；空 `label` 与未设置的 `min`/`max` 不输出）。
 /// @param a 待序列化的轴规格。
@@ -874,7 +845,7 @@ struct PropCodec<ChartAxisSpec> {
 [[nodiscard]] inline auto chart_legend_spec_to_json(const ChartLegendSpec &l) -> Json {
     Json o = Json::object();
     o.set("visible", Json{l.visible});
-    o.set("position", legend_position_to_json(l.position));
+    o.set("position", Json{std::string{aurora::to_string(l.position)}});
     return o;
 }
 
@@ -890,7 +861,11 @@ struct PropCodec<ChartAxisSpec> {
         l.visible = j.at("visible")->as_or<bool>(false);
     }
     if (j.contains("position")) {
-        l.position = json_to_legend_position(*j.at("position"));
+        const Json *position = j.at("position");
+        l.position = aurora::from_string<LegendPosition>(position != nullptr && position->is_string()
+                                                             ? position->as_or<std::string>("")
+                                                             : std::string{})
+                         .value_or(LegendPosition::Top);
     }
     return l;
 }
@@ -898,7 +873,7 @@ struct PropCodec<ChartAxisSpec> {
 /// @brief 图例规格属性：JSON 嵌套对象（`position` 按枚举名序列化）。
 ///
 /// 本档**刻意不登记 `validate`**：`position` 未知值回退 `Top`、字段缺失回退默认构造都是迁移前既有
-/// 的宽容口径（见 `json_to_chart_legend_spec` / `json_to_legend_position`）。
+/// 的宽容口径（见 `json_to_chart_legend_spec`）。
 template <>
 struct PropCodec<ChartLegendSpec> {
     /// @brief schema 的 C++ 类型名。

@@ -1,8 +1,8 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/core/error_codes.h
 /// 测试说明: 生成表 AURORA_ERROR_TABLE 的索引不变量与冻结 slug 契约、slug/ident 唯一性、domain/kind/severity
-/// 三枚枚举的 to_string 全映射与两轴覆盖度、查表辅助函数一致性、format_message 渲染及边界、查表函数 constexpr
-/// 可用性，以及重排后仍须成立的零值哨兵不变量（连带覆盖 error_codes.gen.h 可观测行为）
+/// 三枚枚举的线名 slug 全映射与泛型 to_string 成员名、两轴覆盖度、查表辅助函数一致性、format_message
+/// 渲染及边界、查表函数 constexpr 可用性，以及重排后仍须成立的零值哨兵不变量（连带覆盖 error_codes.gen.h 可观测行为）
 
 #include <set>
 #include <string>
@@ -46,64 +46,71 @@ AURORA_TEST_CASE(table_entries_have_unique_nonempty_keys) {
 }
 
 AURORA_TEST_CASE(domain_kind_and_severity_to_string_complete) {
-    // 29 域：to_string 必须逐枚给出 errors.toml 里的域名，越界一律 "unknown"。
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::General), "general");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Layout), "layout");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Widget), "widget");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Render), "render");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Navigation), "navigation");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Validation), "validation");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Generation), "generation");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Runtime), "runtime");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Io), "io");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Json), "json");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Compression), "compression");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Storage), "storage");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::I18n), "i18n");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Prefs), "prefs");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Icon), "icon");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Platform), "platform");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Window), "window");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Dialog), "dialog");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Clipboard), "clipboard");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Drag), "drag");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Menu), "menu");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Notification), "notification");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::RecentDocuments), "recent-documents");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Webview), "webview");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Audio), "audio");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Cli), "cli");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Net), "net");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Http), "http");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::Ws), "ws");
+    // 30 域：domain_slug 必须逐枚给出 errors.toml 里的域名，越界一律空串。
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::General), "general");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Layout), "layout");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Widget), "widget");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Render), "render");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Navigation), "navigation");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Validation), "validation");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Generation), "generation");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Runtime), "runtime");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Io), "io");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Json), "json");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Compression), "compression");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Storage), "storage");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::I18n), "i18n");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Prefs), "prefs");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Icon), "icon");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Platform), "platform");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Window), "window");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Dialog), "dialog");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Clipboard), "clipboard");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Drag), "drag");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Menu), "menu");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Notification), "notification");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::RecentDocuments), "recent-documents");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Webview), "webview");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Audio), "audio");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Cli), "cli");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Net), "net");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Http), "http");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(ErrorDomain::Ws), "ws");
 
-    // 12 性质：声明序即判型优先级，to_string 须逐枚给出短横线名。
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Invalid), "invalid");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::NotFound), "not-found");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Unsupported), "unsupported");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Unavailable), "unavailable");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Denied), "denied");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Conflict), "conflict");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Exhausted), "exhausted");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Timeout), "timeout");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Cancelled), "cancelled");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Corrupt), "corrupt");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::IO), "io");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::Internal), "internal");
+    // 12 性质：声明序即判型优先级，kind_slug 须逐枚给出短横线名。
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Invalid), "invalid");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::NotFound), "not-found");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Unsupported), "unsupported");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Unavailable), "unavailable");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Denied), "denied");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Conflict), "conflict");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Exhausted), "exhausted");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Timeout), "timeout");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Cancelled), "cancelled");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Corrupt), "corrupt");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::IO), "io");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(ErrorKind::Internal), "internal");
 
     // 越界兜底：枚举底层是 uint8_t，表外取值不得读出相邻条目的名字。
-    // 越界取值正是本用例被测目标（验证两枚 to_string 尾部的兜底返回），不可改为合法枚举值。
+    // 越界取值正是本用例被测目标（验证两枚 slug 函数的尾部空串兜底），不可改为合法枚举值。
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     constexpr auto bogus_domain = static_cast<ErrorDomain>(255);
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(bogus_domain), "unknown");
+    AURORA_TEST_CHECK_STREQ(aurora::domain_slug(bogus_domain), "");
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     constexpr auto bogus_kind = static_cast<ErrorKind>(255);
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(bogus_kind), "unknown");
+    AURORA_TEST_CHECK_STREQ(aurora::kind_slug(bogus_kind), "");
 
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorSeverity::Info), "info");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorSeverity::Warning), "warning");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorSeverity::Error), "error");
-    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorSeverity::Fatal), "fatal");
+    AURORA_TEST_CHECK_STREQ(aurora::severity_slug(ErrorSeverity::Info), "info");
+    AURORA_TEST_CHECK_STREQ(aurora::severity_slug(ErrorSeverity::Warning), "warning");
+    AURORA_TEST_CHECK_STREQ(aurora::severity_slug(ErrorSeverity::Error), "error");
+    AURORA_TEST_CHECK_STREQ(aurora::severity_slug(ErrorSeverity::Fatal), "fatal");
+
+    // 泛型 to_string 返回枚举成员名（与线名 slug 正交）；越界返回空串。
+    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorDomain::General), "General");
+    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorKind::NotFound), "NotFound");
+    AURORA_TEST_CHECK_STREQ(aurora::to_string(ErrorSeverity::Warning), "Warning");
+    AURORA_TEST_CHECK(aurora::to_string(bogus_domain).empty());
+    AURORA_TEST_CHECK(aurora::to_string(bogus_kind).empty());
 }
 
 AURORA_TEST_CASE(every_domain_and_kind_is_used_by_table_entries) {
@@ -112,9 +119,9 @@ AURORA_TEST_CASE(every_domain_and_kind_is_used_by_table_entries) {
     std::set<ErrorDomain> domains;
     std::set<ErrorKind> kinds;
     for (const auto &entry : AURORA_ERROR_TABLE) {
-        // 表内取值必须落在枚举里：to_string 兜底 "unknown" 就是越界的可观测信号。
-        AURORA_TEST_CHECK_FALSE(aurora::to_string(entry.domain) == "unknown");
-        AURORA_TEST_CHECK_FALSE(aurora::to_string(entry.kind) == "unknown");
+        // 表内取值必须落在枚举里：slug 空串兜底就是越界的可观测信号。
+        AURORA_TEST_CHECK_FALSE(aurora::domain_slug(entry.domain).empty());
+        AURORA_TEST_CHECK_FALSE(aurora::kind_slug(entry.kind).empty());
         domains.insert(entry.domain);
         kinds.insert(entry.kind);
     }

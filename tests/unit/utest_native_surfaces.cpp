@@ -172,4 +172,71 @@ AURORA_TEST_CASE(windows_family_capture_window_contract) {
 #endif
 }
 
+AURORA_TEST_CASE(backend_surface_close_contract) {
+    // 各真实窗口后端须覆写 Surface::close()（程序化关闭），否则内置标题栏关闭钮 /
+    // Window::close() 在该后端上静默 no-op。判定为类型级（同 set_cursor 契约），不建窗。
+    // 后端专属：默认构建仅 Win32 等已编译后端由 static_assert 守门，其余按宏裁剪。
+#if defined(AURORA_BACKEND_WIN32) || defined(AURORA_BACKEND_D3D11) || defined(AURORA_BACKEND_GLFW) ||  \
+    defined(AURORA_BACKEND_X11) || defined(AURORA_BACKEND_WAYLAND) || defined(AURORA_BACKEND_MACOS) || \
+    defined(AURORA_BACKEND_WASM) || defined(AURORA_BACKEND_TUI) || defined(AURORA_BACKEND_GPU_WGPU)
+#ifdef AURORA_BACKEND_WIN32
+    static_assert(!std::is_same_v<decltype(&Win32Surface::close), void (Surface::*)()>,
+                  "Win32Surface must override close() (forwards to Win32Host::close)");
+#endif
+#ifdef AURORA_BACKEND_D3D11
+    static_assert(!std::is_same_v<decltype(&D3D11Surface::close), void (Surface::*)()>,
+                  "D3D11Surface must override close() (forwards to Win32Host::close)");
+    static_assert(std::is_final_v<D3D11Surface>, "D3D11Surface must be final");
+#endif
+#ifdef AURORA_BACKEND_GLFW
+    static_assert(!std::is_same_v<decltype(&GlfwSurface::close), void (Surface::*)()>,
+                  "GlfwSurface must override close() (glfwSetWindowShouldClose)");
+    static_assert(std::is_final_v<GlfwSurface>, "GlfwSurface must be final");
+#endif
+#ifdef AURORA_BACKEND_X11
+    static_assert(!std::is_same_v<decltype(&X11Surface::close), void (Surface::*)()>,
+                  "X11Surface must override close() (WM_DELETE_WINDOW ClientMessage)");
+#endif
+#ifdef AURORA_BACKEND_WAYLAND
+    static_assert(!std::is_same_v<decltype(&WaylandSurface::close), void (Surface::*)()>,
+                  "WaylandSurface must override close()");
+#endif
+#ifdef AURORA_BACKEND_MACOS
+    static_assert(!std::is_same_v<decltype(&MacOSSurface::close), void (Surface::*)()>,
+                  "MacOSSurface must override close()");
+    static_assert(std::is_final_v<MacOSSurface>, "MacOSSurface must be final");
+#endif
+#if defined(AURORA_BACKEND_WASM) && defined(AURORA_PLATFORM_WASM)
+    static_assert(!std::is_same_v<decltype(&WasmSurface::close), void (Surface::*)()>,
+                  "WasmSurface must override close() (page-level close flag)");
+#endif
+#ifdef AURORA_BACKEND_TUI
+    static_assert(!std::is_same_v<decltype(&TuiSurface::close), void (Surface::*)()>,
+                  "TuiSurface must override close()");
+#endif
+#ifdef AURORA_BACKEND_GPU_WGPU
+#ifdef AURORA_BACKEND_WIN32
+    static_assert(!std::is_same_v<decltype(&WgpuWin32Surface::close), void (Surface::*)()>,
+                  "WgpuWin32Surface must override close() (forwards to Win32Host)");
+#endif
+#ifdef AURORA_BACKEND_X11
+    static_assert(!std::is_same_v<decltype(&WgpuX11Surface::close), void (Surface::*)()>,
+                  "WgpuX11Surface must override close() (forwards to X11Surface)");
+#endif
+#ifdef AURORA_BACKEND_WAYLAND
+    static_assert(!std::is_same_v<decltype(&WgpuWaylandSurface::close), void (Surface::*)()>,
+                  "WgpuWaylandSurface must override close() (forwards to WaylandSurface)");
+#endif
+#ifdef AURORA_BACKEND_MACOS
+    static_assert(!std::is_same_v<decltype(&WgpuMacOSSurface::close), void (Surface::*)()>,
+                  "WgpuMacOSSurface must override close() (forwards to MacOSSurface)");
+#endif
+#endif
+    AURORA_TEST_CHECK_TRUE(true);
+#else
+    AURORA_TEST_SKIP(
+        "no real window backend is enabled (default headless build), the close() override contract is undecided");
+#endif
+}
+
 }  // namespace aurora::test_cases::utest_native_surfaces

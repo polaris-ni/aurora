@@ -736,8 +736,8 @@ AURORA_TEST_CASE(unstated_rows_are_absent_and_clear_drops_the_key) {
 
 AURORA_TEST_CASE(deserialize_withdraws_statements_on_bad_values) {
     // 键缺失 ⇒ 保留现值；形态不符 ⇒ 一律不写入。已表态的可空数值行因此**撤表态**退回该行回落基线
-    // （迁移前是「静默跳过、保留上一次写入的值」）；枚举行与字符串行都没登记 `validate`，走宽容通路：
-    // 枚举未知名退交互档、非字符串退空串，两者都照常表态且不产生降级上报。
+    // （迁移前是「静默跳过、保留上一次写入的值」）；枚举行经 PropCodec 严格校验：非法成员名拒写保原值
+    // 并上报降级；字符串行未登记 `validate`，走宽容通路（非字符串退空串、照常表态且零上报）。
     Diagnostics::take();  // 清掉前序用例残留，本条只看自己产生的降级
     const std::size_t baseline = Diagnostics::count();
 
@@ -749,14 +749,14 @@ AURORA_TEST_CASE(deserialize_withdraws_statements_on_bad_values) {
     Json props = Json::object();
     props.set("url", Json{"https://example.invalid/new"});
     props.set("zoom_factor", Json{"not-a-number"});  // 形态不符
-    props.set("mode", Json{"Bogus"});  // 枚举值非法：未登记校验 ⇒ 宽容退默认档
+    props.set("mode", Json{"Bogus"});  // 枚举成员名非法：拒写保原值并上报降级
     wv.deserialize_props(props);
 
     AURORA_TEST_CHECK(wv.url() == "https://example.invalid/new");
     AURORA_TEST_CHECK(wv.zoom_factor() == 1.0F);  // 撤表态 ⇒ 回落基线，而不是保留 2.0
     AURORA_TEST_CHECK_FALSE(wv.present(webview::WebViewProps::zoom_factor_row()));
     AURORA_TEST_CHECK_EQ(static_cast<int>(wv.mode()), static_cast<int>(webview::WebViewMode::Interactive));
-    AURORA_TEST_CHECK_EQ(Diagnostics::count(), baseline + 1U);  // 只有形态不符那一行上报
+    AURORA_TEST_CHECK_EQ(Diagnostics::count(), baseline + 2U);  // 形态不符 + 非法枚举各上报一次
 
     // 行上声明的界在迁移后第一次真正执行：迁移前的手写描述符同样写着 0.25 / 5，但反序列化只判
     // 「是不是数」，99 会被原样烘进字段；进表后同一份约束由反序列化拒写并撤表态（写件仍不夹取）。
@@ -766,7 +766,7 @@ AURORA_TEST_CASE(deserialize_withdraws_statements_on_bad_values) {
     wv.deserialize_props(above_max);
     AURORA_TEST_CHECK_FALSE(wv.present(webview::WebViewProps::zoom_factor_row()));
     AURORA_TEST_CHECK(wv.zoom_factor() == 1.0F);
-    AURORA_TEST_CHECK_EQ(Diagnostics::count(), baseline + 2U);
+    AURORA_TEST_CHECK_EQ(Diagnostics::count(), baseline + 3U);
 
     // 反证：界内的值照常装入并表态，上面的红灯不是「该行一律不吃 JSON」。
     Json in_range = Json::object();
@@ -774,7 +774,7 @@ AURORA_TEST_CASE(deserialize_withdraws_statements_on_bad_values) {
     wv.deserialize_props(in_range);
     AURORA_TEST_CHECK_TRUE(wv.present(webview::WebViewProps::zoom_factor_row()));
     AURORA_TEST_CHECK(wv.zoom_factor() == 1.5F);
-    AURORA_TEST_CHECK_EQ(Diagnostics::count(), baseline + 2U);
+    AURORA_TEST_CHECK_EQ(Diagnostics::count(), baseline + 3U);
 
     // 键缺失即整行不动：同一份属性对象里没出现的键不参与本轮写入。
     Json only_url = Json::object();
@@ -791,7 +791,7 @@ AURORA_TEST_CASE(deserialize_withdraws_statements_on_bad_values) {
     wv.deserialize_props(url_wrong_shape);
     AURORA_TEST_CHECK(wv.url().empty());
     AURORA_TEST_CHECK_TRUE(wv.present(webview::WebViewProps::url_row()));
-    AURORA_TEST_CHECK_EQ(Diagnostics::count(), baseline + 2U);
+    AURORA_TEST_CHECK_EQ(Diagnostics::count(), baseline + 3U);
 }
 
 AURORA_TEST_CASE(defaults_are_interactive_and_script_enabled) {

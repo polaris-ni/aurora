@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 
 namespace aurora {
@@ -17,6 +18,7 @@ enum class ScreenOrientation : std::uint8_t {
     Portrait,  ///< 竖屏：宽 < 高
     Landscape,  ///< 横屏：宽 ≥ 高，正方形归入 Landscape
 };
+AURORA_ENUM_STRINGIFY(ScreenOrientation, ScreenOrientation::Portrait, ScreenOrientation::Landscape);
 
 /// @brief 运行平台（编译期常量为主）。
 ///
@@ -24,10 +26,12 @@ enum class ScreenOrientation : std::uint8_t {
 enum class PlatformKind : std::uint8_t {
     Unknown,  ///< 未知 / 非 Windows 后端（Headless/GLFW）
     Windows,  ///< Win32/GDI 后端
-    MacOs,
-    Linux,
-    Web,
+    MacOs,  ///< macOS 后端
+    Linux,  ///< Linux 后端（X11 / Wayland）
+    Web,  ///< Web（Wasm）后端
 };
+AURORA_ENUM_STRINGIFY(PlatformKind, PlatformKind::Unknown, PlatformKind::Windows, PlatformKind::MacOs,
+                      PlatformKind::Linux, PlatformKind::Web);
 
 /// @brief 设备形态（编译期常量为主）。
 ///
@@ -35,9 +39,10 @@ enum class PlatformKind : std::uint8_t {
 enum class DeviceKind : std::uint8_t {
     Unknown,  ///< 未知 / 非桌面后端
     Desktop,  ///< 桌面（Win32）
-    Mobile,
-    Tablet,
+    Mobile,  ///< 移动端设备
+    Tablet,  ///< 平板设备
 };
+AURORA_ENUM_STRINGIFY(DeviceKind, DeviceKind::Unknown, DeviceKind::Desktop, DeviceKind::Mobile, DeviceKind::Tablet);
 
 /// @brief 媒体查询：当前子树可见的响应式环境上下文（specification/07-environment-modifier.md §3.1 MediaQuery）。
 ///

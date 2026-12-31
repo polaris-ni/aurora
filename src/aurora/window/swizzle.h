@@ -9,7 +9,7 @@
 #include "aurora/core/platform.h"
 
 /// @brief x86 架构判定：显式 SIMD 内核仅 x86 可用；架构判定统一走 core/platform.h 的
-/// AURORA_ARCH_*，不直接书写原生架构宏（见 06-app-platform.md §12.1）。
+/// AURORA_ARCH_*，不直接书写原生架构宏（见 06-app-platform/12-requirements.md §12.1）。
 #if defined(AURORA_ARCH_X64) || defined(AURORA_ARCH_X86)
 #define AURORA_SWIZZLE_SIMD_X86
 #endif

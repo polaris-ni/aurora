@@ -108,7 +108,7 @@ AURORA_TEST_CASE(value_kind_vocabulary_is_closed_and_round_trips) {
     AURORA_TEST_REQUIRE_EQ(kinds.size(), 9U);
     std::vector<std::string> names;
     for (const auto kind : kinds) {
-        const auto name = cli::to_string(kind);
+        const auto name = cli::cli_value_kind_text(kind);
         AURORA_TEST_CHECK_FALSE(name.empty());
         AURORA_TEST_CHECK(std::find(names.begin(), names.end(), std::string{name}) == names.end());
         names.emplace_back(name);
@@ -181,13 +181,14 @@ AURORA_TEST_CASE(every_value_kind_has_a_documented_read_type) {
         // 声明表按指针借用，故 root 必须比 parsed 活得久：两者都留在本层作用域
         const auto root = minimal({option});
         const auto parsed = cli::parse(root, Tokens{"--v=" + std::string{read.literal}});
-        AURORA_TEST_REQUIRE_MSG(
-            parsed,
-            parsed ? std::string{} : "kind " + std::string{cli::to_string(read.kind)} + ": " + parsed.error().message);
+        AURORA_TEST_REQUIRE_MSG(parsed, parsed ? std::string{}
+                                               : "kind " + std::string{cli::cli_value_kind_text(read.kind)} + ": " +
+                                                     parsed.error().message);
         const auto value = parsed.unwrap().arguments.values("v").front();
         AURORA_TEST_CHECK(value.kind() == read.kind);
         AURORA_TEST_CHECK_EQ(value.raw_text(), std::string{read.literal});
-        AURORA_TEST_CHECK_MSG(read_back(value, read.cpp_type), "kind " + std::string{cli::to_string(read.kind)} +
+        AURORA_TEST_CHECK_MSG(read_back(value, read.cpp_type), "kind " +
+                                                                   std::string{cli::cli_value_kind_text(read.kind)} +
                                                                    " unreadable as " + std::string{read.cpp_type});
     }
     // 登记到的 C++ 类型去重后 7 个；`as<T>` 另收 `int`（int64_t 的窄化别名），合计 args.h
@@ -523,6 +524,12 @@ AURORA_TEST_CASE(schema_json_encodes_arity_choices_and_bounds) {
     const auto &tag = option_of(schema, "tag");
     AURORA_TEST_CHECK_EQ(require_field<int>(tag, "max"), Arity::AURORA_UNBOUNDED);
     AURORA_TEST_CHECK_EQ(require_field<std::string>(tag, "type"), "string");
+
+    // schema 的 type 仍是 kebab 线名词表，与泛型枚举成员名分工。
+    const auto &level = option_of(schema, "level");
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(level, "type"), "log-level");
+    AURORA_TEST_CHECK_EQ(cli::cli_value_kind_text(cli::ValueKind::LogLevel), "log-level");
+    AURORA_TEST_CHECK_EQ(au::to_string(cli::ValueKind::LogLevel), "LogLevel");
 
     const auto &mode = option_of(schema, "mode");
     AURORA_TEST_REQUIRE_EQ(require_child(mode, "choices")->size(), 3U);

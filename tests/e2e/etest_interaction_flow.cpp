@@ -112,23 +112,24 @@ class InteractionBackends : public testing::TestWithParam<e2e::Backend> {};
     return dr >= -tol && dr <= tol && dg >= -tol && dg <= tol && db >= -tol && db <= tol && da >= -tol && da <= tol;
 }
 
-/// @brief 像素断言：逻辑坐标按帧/逻辑尺寸比例映射后采样，失败消息携带实测与期望 RGBA。
+/// @brief 像素断言：内容坐标经 CSD 内缩 + 帧/表面尺寸比例映射后采样，失败消息携带实测与期望 RGBA。
 ///
-/// 容差默认 8：所有采样点均取纯色区域内部（无 AA 边），容差只吸收跨后端上屏取整噪声。
-auto expect_pixel(const e2e::Frame &frame, const e2e::WindowSpec &spec, float logical_x, float logical_y,
+/// 映射基准取 `surface.size()`（整幅表面逻辑尺寸）而非建窗 spec：Wayland 的 CSD 阴影/标题栏
+/// 使整幅表面大于内容区；`content_inset()` 给出内容原点在整幅表面中的偏移，二者同源才不会
+/// 「像素与点击差一栏」。容差默认 8：采样点均在纯色内部，只吸收跨后端上屏取整噪声。
+auto expect_pixel(const e2e::Frame &frame, const e2e::Session &session, float logical_x, float logical_y,
                   const au::Color &expected, const std::string &what, int tol = 8) -> void {
-    const auto map = [](float logical, int frame_extent, int logical_extent) -> int {
-        return static_cast<int>(
-            std::lround(logical * static_cast<double>(frame_extent) / static_cast<double>(logical_extent)));
-    };
-    const au::Color actual =
-        e2e::pixel_at(frame, map(logical_x, frame.width, spec.width), map(logical_y, frame.height, spec.height));
-    const std::string detail = what + ": sample(" + std::to_string(map(logical_x, frame.width, spec.width)) + "," +
-                               std::to_string(map(logical_y, frame.height, spec.height)) + ") actual=(" +
-                               std::to_string(actual.r) + "," + std::to_string(actual.g) + "," +
-                               std::to_string(actual.b) + "," + std::to_string(actual.a) + ") expected=(" +
-                               std::to_string(expected.r) + "," + std::to_string(expected.g) + "," +
-                               std::to_string(expected.b) + "," + std::to_string(expected.a) + ")";
+    const au::Size logical = session.surface().size();
+    const double sx = logical.width > 0.0F ? static_cast<double>(frame.width) / logical.width : 1.0;
+    const double sy = logical.height > 0.0F ? static_cast<double>(frame.height) / logical.height : 1.0;
+    const auto map_x = [&](float v) -> int { return static_cast<int>(std::lround(v * sx)); };
+    const auto map_y = [&](float v) -> int { return static_cast<int>(std::lround(v * sy)); };
+    const au::Color actual = e2e::pixel_at(frame, map_x(logical_x), map_y(logical_y));
+    const std::string detail =
+        what + ": sample(" + std::to_string(map_x(logical_x)) + "," + std::to_string(map_y(logical_y)) + ") actual=(" +
+        std::to_string(actual.r) + "," + std::to_string(actual.g) + "," + std::to_string(actual.b) + "," +
+        std::to_string(actual.a) + ") expected=(" + std::to_string(expected.r) + "," + std::to_string(expected.g) +
+        "," + std::to_string(expected.b) + "," + std::to_string(expected.a) + ")";
     AURORA_TEST_CHECK_MSG(color_near(actual, expected, tol), detail);
 }
 
@@ -270,11 +271,11 @@ AURORA_TEST_P(InteractionBackends, interaction_round_trip) {
 
     // ---- 交互前基准帧：各采样点取纯色内部，初始态即校验（同时防采样点选偏）----
     const e2e::Frame baseline = read_checked(session);
-    expect_pixel(baseline, spec, tg.origin.x + 12.0F, tg.origin.y + (tg.size.height * 0.5F), AURORA_KNOB,
+    expect_pixel(baseline, session, tg.origin.x + 12.0F, tg.origin.y + (tg.size.height * 0.5F), AURORA_KNOB,
                  "switch thumb at rest (off state, left end)");
-    expect_pixel(baseline, spec, sl.origin.x + (sl.size.width * 0.5F), sl.origin.y + (sl.size.height * 0.5F),
+    expect_pixel(baseline, session, sl.origin.x + (sl.size.width * 0.5F), sl.origin.y + (sl.size.height * 0.5F),
                  AURORA_SLIDER_OFF, "slider track at rest (value 0, no fill)");
-    expect_pixel(baseline, spec, scb.origin.x + (scb.size.width * 0.5F), scb.origin.y + (scb.size.height * 0.5F),
+    expect_pixel(baseline, session, scb.origin.x + (scb.size.width * 0.5F), scb.origin.y + (scb.size.height * 0.5F),
                  AURORA_BLOCK_0, "scroll viewport initial content (block 0)");
     AURORA_TEST_CHECK_MSG(scene.input->value().empty(), "text input initial value is empty");
 
@@ -283,7 +284,7 @@ AURORA_TEST_P(InteractionBackends, interaction_round_trip) {
     AURORA_TEST_CHECK_EQ(*scene.clicks, 1);
     AURORA_TEST_CHECK_TRUE(scene.toggle->value());
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump(2)));
-    expect_pixel(read_checked(session), spec, tg.origin.x + 12.0F, tg.origin.y + (tg.size.height * 0.5F),
+    expect_pixel(read_checked(session), session, tg.origin.x + 12.0F, tg.origin.y + (tg.size.height * 0.5F),
                  AURORA_SWITCH_ON, "switch track after click (on-state color, thumb moved right)");
 
     // ---- 拖拽：Slider 值随指针位移（状态通道：值解析式；像素通道：填充段扩张）----
@@ -295,9 +296,9 @@ AURORA_TEST_P(InteractionBackends, interaction_round_trip) {
     AURORA_TEST_CHECK_NEAR(scene.slider->value(), expected_value, 1e-3);
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump(2)));
     const e2e::Frame after_drag = read_checked(session);
-    expect_pixel(after_drag, spec, sl.origin.x + (sl.size.width * 0.5F), sl.origin.y + (sl.size.height * 0.5F),
+    expect_pixel(after_drag, session, sl.origin.x + (sl.size.width * 0.5F), sl.origin.y + (sl.size.height * 0.5F),
                  AURORA_SLIDER_ON, "filled segment covers the track midpoint after drag");
-    expect_pixel(after_drag, spec, sl.origin.x + sl.size.width - 12.0F, sl.origin.y + (sl.size.height * 0.5F),
+    expect_pixel(after_drag, session, sl.origin.x + sl.size.width - 12.0F, sl.origin.y + (sl.size.height * 0.5F),
                  AURORA_SLIDER_OFF, "filled segment has not passed the track tail after drag");
 
     // ---- 滚动：滚轮注入到底（状态通道：偏移 = 内容高 - 视口高；像素通道：视口内容换块）----
@@ -306,7 +307,7 @@ AURORA_TEST_P(InteractionBackends, interaction_round_trip) {
     AURORA_TEST_REQUIRE(static_cast<bool>(session.scroll(*scene.scroller, 0.0F, -1000.0F)));
     AURORA_TEST_CHECK_NEAR(scene.scroller->offset_y(), 240.0F - viewport_h, 0.5F);
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump(2)));
-    expect_pixel(read_checked(session), spec, scb.origin.x + (scb.size.width * 0.5F),
+    expect_pixel(read_checked(session), session, scb.origin.x + (scb.size.width * 0.5F),
                  scb.origin.y + (scb.size.height * 0.5F), AURORA_BLOCK_2,
                  "viewport content after scrolling to bottom (block 2)");
 
@@ -315,7 +316,7 @@ AURORA_TEST_P(InteractionBackends, interaction_round_trip) {
     AURORA_TEST_CHECK_MSG(scene.input->value() == "hi", "text input landed on target widget (value=\"" +
                                                             scene.input->value() + "\", expected \"hi\")");
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump(2)));
-    expect_pixel(read_checked(session), spec, inp.origin.x + inp.size.width - 8.0F,
+    expect_pixel(read_checked(session), session, inp.origin.x + inp.size.width - 8.0F,
                  inp.origin.y + (inp.size.height * 0.5F), AURORA_INPUT_FOCUSED,
                  "focused background after text input (empty area on the right)");
 }
@@ -341,14 +342,17 @@ AURORA_TEST_P(InteractionBackends, focus_and_keyboard_routing_via_window_dispatc
     // 否则点击输入框时 request_focus() 静默 no-op，后续键盘事件到不了控件。
     au::FocusManager fm;
     fm.set_root(&scene.root.widget());
-    auto route = [&root = scene.root, &fm](au::Event &e) -> void {
-        auto &wd = root.widget();
+    // 位置类事件与框架 `WindowHost::dispatch` 同口径：以 `hit_root()`（含 CSD 内缩下沉壳）
+    // 为命中根；键盘/文本不经命中链，仍走场景根。inset 恒零后端二者逐位等价。
+    auto route = [&session, &scene, &fm](au::Event &e) -> void {
+        auto &wd = scene.root.widget();
+        auto &hit = session.window().hit_root().widget();
         if (auto *me = dynamic_cast<au::MouseEvent *>(&e)) {
-            au::EventDispatcher::dispatch(wd, *me, &fm);
+            au::EventDispatcher::dispatch(hit, *me, &fm);
         } else if (auto *ke = dynamic_cast<au::KeyEvent *>(&e)) {
             au::EventDispatcher::dispatch(wd, *ke, fm);
         } else if (auto *se = dynamic_cast<au::ScrollEvent *>(&e)) {
-            au::EventDispatcher::dispatch(wd, *se);
+            au::EventDispatcher::dispatch(hit, *se);
         } else if (auto *te = dynamic_cast<au::TextInputEvent *>(&e)) {
             au::EventDispatcher::dispatch(wd, *te, fm);
         }
@@ -377,7 +381,7 @@ AURORA_TEST_P(InteractionBackends, focus_and_keyboard_routing_via_window_dispatc
 
     // 像素通道：聚焦背景生效（采样输入框右侧无文本区）。
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump(2)));
-    expect_pixel(read_checked(session), spec, inp.origin.x + inp.size.width - 8.0F,
+    expect_pixel(read_checked(session), session, inp.origin.x + inp.size.width - 8.0F,
                  inp.origin.y + (inp.size.height * 0.5F), AURORA_INPUT_FOCUSED,
                  "background switched after click focus");
 
@@ -445,7 +449,7 @@ AURORA_TEST_P(InteractionBackends, animation_converges_after_interaction) {
     AURORA_TEST_REQUIRE_MSG(!scene.scroller->is_gliding(), "glide-to-rest did not converge within the frame budget");
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump(2)));
     AURORA_TEST_CHECK_NEAR(scene.scroller->offset_y(), target_offset, 0.5F);
-    expect_pixel(read_checked(session), spec, scb.origin.x + (scb.size.width * 0.5F),
+    expect_pixel(read_checked(session), session, scb.origin.x + (scb.size.width * 0.5F),
                  scb.origin.y + (scb.size.height * 0.5F), AURORA_BLOCK_2,
                  "viewport content after the animation settled (block 2)");
 }

@@ -41,12 +41,14 @@ class UndoStack {
 
     /// @brief 入栈并立即执行 redo；清空当前位置之后的重做历史。
     /// @param cmd 待入栈的命令；其 redo 在入栈前执行，undo 留待撤销时调用。
+    /// @note redo 抛出异常时栈保持原状：不截断重做分支、不压入半截命令。
     auto push(UndoCommand cmd) -> void {
-        // 截断重做分支
-        commands_.resize(index_);
+        // 先执行 redo 再截断/入栈：redo 抛异常时历史原样保留，不会丢重做分支又没入栈。
         if (cmd.redo) {
             cmd.redo();
         }
+        // 截断重做分支
+        commands_.resize(index_);
         commands_.push_back(std::move(cmd));
         ++index_;
         // 深度上限：丢弃最旧

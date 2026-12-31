@@ -48,6 +48,10 @@ class Dialog : public Container {
     /// @return 字面量 `"Dialog"`。
     [[nodiscard]] auto type_name() const -> const char * override { return "Dialog"; }
 
+    /// @brief 无障碍语义角色：对话框。
+    /// @return 恒为 `AccessibilityRole::Dialog`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Dialog; }
+
     /// @brief 运行时自描述（规格附录 B）。
     /// @return 名为 "Dialog" 的描述表：属性 `open`、事件 `on_close`、子节点策略 "single"。
     [[nodiscard]] static auto describe_static() -> WidgetDescriptor {
@@ -166,8 +170,11 @@ class Dialog : public Container {
         }
         // 对话框占满父约束
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 400.0F, .height = 300.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 400.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 300.0F;
         }
         // 布局子节点（内容限于容器盒的 0.8 倍）并把居中后的盒写入 children_[0]：
         // 几何权威唯一落在 Node::bounds_，on_paint 与命中链共用它（见类注释「几何与命中契约」）。

@@ -99,22 +99,21 @@ class MultiWindowBackends : public testing::TestWithParam<e2e::Backend> {};
     return dr >= -tol && dr <= tol && dg >= -tol && dg <= tol && db >= -tol && db <= tol && da >= -tol && da <= tol;
 }
 
-/// @brief 像素断言：逻辑坐标按帧/逻辑尺寸比例映射后采样，失败消息携带实测与期望 RGBA。
+/// @brief 像素断言：内容坐标经 CSD 内缩 + 帧/表面尺寸比例映射后采样，失败消息携带实测与期望 RGBA。
 ///
-/// 逻辑尺寸显式传参（区别于 etest_interaction_flow 的 spec 绑定形态）：resize 用例中
-/// 窗口逻辑尺寸在用例内变化，须以采样当时的逻辑尺寸为映射基准。容差默认 8：所有采样点
-/// 均取纯色区域内部（无 AA 边），容差只吸收跨后端上屏取整噪声。
-auto expect_pixel(const e2e::Frame &frame, float logical_w, float logical_h, float logical_x, float logical_y,
+/// 映射基准取采样当时的 `session.surface().size()`（整幅表面逻辑尺寸）——resize 用例中它随窗
+/// 口变化；Wayland 的 CSD 阴影/标题栏使整幅表面大于内容区，`content_inset()` 给出内容原点偏移，
+/// 二者同源才不会「像素与点击差一栏」。容差默认 8：采样点均在纯色内部，只吸收取整噪声。
+auto expect_pixel(const e2e::Frame &frame, const e2e::Session &session, float logical_x, float logical_y,
                   const au::Color &expected, const std::string &what, int tol = 8) -> void {
-    const auto map = [](float logical, int frame_extent, int logical_extent) -> int {
-        return static_cast<int>(
-            std::lround(logical * static_cast<double>(frame_extent) / static_cast<double>(logical_extent)));
-    };
-    const au::Color actual = e2e::pixel_at(frame, map(logical_x, frame.width, static_cast<int>(logical_w)),
-                                           map(logical_y, frame.height, static_cast<int>(logical_h)));
+    const au::Size logical = session.surface().size();
+    const double sx = logical.width > 0.0F ? static_cast<double>(frame.width) / logical.width : 1.0;
+    const double sy = logical.height > 0.0F ? static_cast<double>(frame.height) / logical.height : 1.0;
+    const auto map_x = [&](float v) -> int { return static_cast<int>(std::lround(v * sx)); };
+    const auto map_y = [&](float v) -> int { return static_cast<int>(std::lround(v * sy)); };
+    const au::Color actual = e2e::pixel_at(frame, map_x(logical_x), map_y(logical_y));
     const std::string detail =
-        what + ": sample(" + std::to_string(map(logical_x, frame.width, static_cast<int>(logical_w))) + "," +
-        std::to_string(map(logical_y, frame.height, static_cast<int>(logical_h))) + ") actual=(" +
+        what + ": sample(" + std::to_string(map_x(logical_x)) + "," + std::to_string(map_y(logical_y)) + ") actual=(" +
         std::to_string(actual.r) + "," + std::to_string(actual.g) + "," + std::to_string(actual.b) + "," +
         std::to_string(actual.a) + ") expected=(" + std::to_string(expected.r) + "," + std::to_string(expected.g) +
         "," + std::to_string(expected.b) + "," + std::to_string(expected.a) + ")";
@@ -186,17 +185,20 @@ struct TwinScene {
 
 /// @brief 窗口事件路由接线：计数器 + 独立 FocusManager，对齐 demo_common.h run_demo 纪律
 /// （鼠标/键盘/文本派发必须携带 FocusManager）。
-[[nodiscard]] auto make_route(au::Node &root, au::FocusManager &fm, int &counter) -> std::function<void(au::Event &)> {
+[[nodiscard]] auto make_route(e2e::Session &session, au::Node &root, au::FocusManager &fm, int &counter)
+    -> std::function<void(au::Event &)> {
     fm.set_root(&root.widget());
-    return [&root, &fm, &counter](au::Event &e) -> void {
+    return [&session, &root, &fm, &counter](au::Event &e) -> void {
         ++counter;
         auto &wd = root.widget();
+        // 与 WindowHost::dispatch 同口径：位置事件命中带 CSD 内缩的下沉壳，键盘/文本走场景根。
+        auto &hit = session.window().hit_root().widget();
         if (auto *me = dynamic_cast<au::MouseEvent *>(&e)) {
-            au::EventDispatcher::dispatch(wd, *me, &fm);
+            au::EventDispatcher::dispatch(hit, *me, &fm);
         } else if (auto *ke = dynamic_cast<au::KeyEvent *>(&e)) {
             au::EventDispatcher::dispatch(wd, *ke, fm);
         } else if (auto *se = dynamic_cast<au::ScrollEvent *>(&e)) {
-            au::EventDispatcher::dispatch(wd, *se);
+            au::EventDispatcher::dispatch(hit, *se);
         } else if (auto *te = dynamic_cast<au::TextInputEvent *>(&e)) {
             au::EventDispatcher::dispatch(wd, *te, fm);
         }
@@ -274,16 +276,16 @@ AURORA_TEST_P(MultiWindowBackends, two_windows_render_route_focus_independently)
     // ---- 独立渲染：帧等比率 + 色块区中心色各自命中 ----
     expect_frame_ratio(session_a, "window A frame ratio");
     expect_frame_ratio(session_b, "window B frame ratio");
-    expect_pixel(read_checked(session_a), 240.0F, 160.0F, 120.0F, 60.0F, AURORA_WIN_RED, "window A center color");
-    expect_pixel(read_checked(session_b), 200.0F, 140.0F, 100.0F, 50.0F, AURORA_WIN_BLUE, "window B center color");
+    expect_pixel(read_checked(session_a), session_a, 120.0F, 60.0F, AURORA_WIN_RED, "window A center color");
+    expect_pixel(read_checked(session_b), session_b, 100.0F, 50.0F, AURORA_WIN_BLUE, "window B center color");
 
     // ---- 独立事件路由：每窗各自 handler + 计数器，事件互不串台 ----
     au::FocusManager fm_a;
     au::FocusManager fm_b;
     int events_a = 0;
     int events_b = 0;
-    auto route_a = make_route(scene_a.root, fm_a, events_a);
-    auto route_b = make_route(scene_b.root, fm_b, events_b);
+    auto route_a = make_route(session_a, scene_a.root, fm_a, events_a);
+    auto route_b = make_route(session_b, scene_b.root, fm_b, events_b);
     session_a.surface().set_event_handler(route_a);
     session_b.surface().set_event_handler(route_b);
 
@@ -306,7 +308,7 @@ AURORA_TEST_P(MultiWindowBackends, two_windows_render_route_focus_independently)
     // 像素通道：B 获焦后其聚焦背景生效（采样输入框右侧无文本区）。
     AURORA_TEST_REQUIRE(static_cast<bool>(session_b.pump(2)));
     const au::Rect &inp_b = scene_b.input->paint_bounds();
-    expect_pixel(read_checked(session_b), 200.0F, 140.0F, inp_b.origin.x + inp_b.size.width - 8.0F,
+    expect_pixel(read_checked(session_b), session_b, inp_b.origin.x + inp_b.size.width - 8.0F,
                  inp_b.origin.y + (inp_b.size.height * 0.5F), AURORA_INPUT_FOCUSED, "window B focused background");
 }
 
@@ -328,13 +330,12 @@ AURORA_TEST_P(MultiWindowBackends, lifecycle_close_rebuild_and_raii) {
         SolidScene scene_kept = SolidScene::build(200.0F, 140.0F, AURORA_WIN_BLUE);
         AURORA_TEST_REQUIRE(static_cast<bool>(closing.present(scene_closing.root)));
         AURORA_TEST_REQUIRE(static_cast<bool>(kept.present(scene_kept.root)));
-        expect_pixel(read_checked(closing), 220.0F, 150.0F, 110.0F, 75.0F, AURORA_WIN_RED,
+        expect_pixel(read_checked(closing), closing, 110.0F, 75.0F, AURORA_WIN_RED,
                      "window A center color before close");
         keep = std::move(kept);  // 移出子作用域；closing 在作用域结束即析构关闭
     }
     AURORA_TEST_REQUIRE(static_cast<bool>(keep.pump(2)));
-    expect_pixel(read_checked(keep), 200.0F, 140.0F, 100.0F, 70.0F, AURORA_WIN_BLUE,
-                 "window B still readable after A closed");
+    expect_pixel(read_checked(keep), keep, 100.0F, 70.0F, AURORA_WIN_BLUE, "window B still readable after A closed");
 
     // ---- RAII 兜底：中途故意失败（异常路径）不留窗口 ----
     bool threw = false;
@@ -354,7 +355,7 @@ AURORA_TEST_P(MultiWindowBackends, lifecycle_close_rebuild_and_raii) {
         SolidScene scene_rebuilt = SolidScene::build(220.0F, 150.0F, AURORA_WIN_GREEN);
         AURORA_TEST_REQUIRE_MSG(static_cast<bool>(rebuilt.present(scene_rebuilt.root)),
                                 "rebuild round " + std::to_string(round) + " present failed");
-        expect_pixel(read_checked(rebuilt), 220.0F, 150.0F, 110.0F, 75.0F, AURORA_WIN_GREEN,
+        expect_pixel(read_checked(rebuilt), rebuilt, 110.0F, 75.0F, AURORA_WIN_GREEN,
                      "rebuild round " + std::to_string(round) + " render");
     }
 }
@@ -399,16 +400,15 @@ AURORA_TEST_P(MultiWindowBackends, resize_relayout_converges) {
     // ---- 初始尺寸：240×160，块区恰好满屏 ----
     AURORA_TEST_REQUIRE(static_cast<bool>(session.present(root)));
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump_until_settled()));
-    const au::Size initial_logical = session.window().size();
     const e2e::Frame initial_frame = read_checked(session);
     expect_frame_ratio(session, "frame ratio before resize");
-    expect_pixel(initial_frame, initial_logical.width, initial_logical.height, 60.0F, 80.0F, AURORA_WIN_RED,
-                 "left block before resize");
-    expect_pixel(initial_frame, initial_logical.width, initial_logical.height, 180.0F, 80.0F, AURORA_WIN_BLUE,
-                 "right block before resize");
+    expect_pixel(initial_frame, session, 60.0F, 80.0F, AURORA_WIN_RED, "left block before resize");
+    expect_pixel(initial_frame, session, 180.0F, 80.0F, AURORA_WIN_BLUE, "right block before resize");
 
     // ---- 放大：320×240（重排可观测：帧随动 + 块区 dp 采样仍正确）----
     session.surface().set_size(au::Size{.width = 320.0F, .height = 240.0F});
+    // 直接经 surface 改尺寸绕过 Window 的 resize 脏标记；真实 WM 会触发重绘，测试须显式补上。
+    session.window().force_full_redraw();
     AURORA_TEST_REQUIRE_MSG(static_cast<bool>(session.pump_until_settled()), "enlarging resize did not converge");
     const e2e::Frame enlarged_frame = read_checked(session);
     AURORA_TEST_CHECK_MSG(enlarged_frame.width != initial_frame.width || enlarged_frame.height != initial_frame.height,
@@ -433,10 +433,8 @@ AURORA_TEST_P(MultiWindowBackends, resize_relayout_converges) {
     }
     // ≠100% DPI：真断言，三方偏差须在 2% 取整容差内（修复前此处正是 1.0 vs 1.5 的发散形态）。
     AURORA_TEST_CHECK_LE(std::fabs(enlarged_ratio_x - scale_reported), 0.02);
-    expect_pixel(enlarged_frame, enlarged_logical.width, enlarged_logical.height, 60.0F, 80.0F, AURORA_WIN_RED,
-                 "left block after enlarge");
-    expect_pixel(enlarged_frame, enlarged_logical.width, enlarged_logical.height, 180.0F, 80.0F, AURORA_WIN_BLUE,
-                 "right block after enlarge");
+    expect_pixel(enlarged_frame, session, 60.0F, 80.0F, AURORA_WIN_RED, "left block after enlarge");
+    expect_pixel(enlarged_frame, session, 180.0F, 80.0F, AURORA_WIN_BLUE, "right block after enlarge");
 
     // ---- 连续 resize 收敛（含缩小）：每轮收敛、帧随动、等比 ----
     const std::vector<au::Size> rounds = {au::Size{.width = 200.0F, .height = 120.0F},
@@ -445,6 +443,7 @@ AURORA_TEST_P(MultiWindowBackends, resize_relayout_converges) {
     e2e::Frame prev_frame = enlarged_frame;
     for (std::size_t i = 0; i < rounds.size(); ++i) {
         session.surface().set_size(rounds[i]);  // NOLINT(*-pro-bounds-avoid-unchecked-container-access)
+        session.window().force_full_redraw();
         AURORA_TEST_REQUIRE_MSG(static_cast<bool>(session.pump_until_settled()),
                                 "resize round " + std::to_string(i) + " did not converge");
         const e2e::Frame round_frame = read_checked(session);
@@ -459,9 +458,7 @@ AURORA_TEST_P(MultiWindowBackends, resize_relayout_converges) {
 
     // ---- 末轮像素：缩小后红块仍覆盖窗口左上（160×100 ⊂ 红块 120×160 的前段？否——
     // 红块 [0,120)×[0,160)，窗口 [0,160)×[0,100)：红块内采样 (60,50)dp 命中 ----
-    const au::Size final_logical = session.window().size();
-    expect_pixel(prev_frame, final_logical.width, final_logical.height, 60.0F, 50.0F, AURORA_WIN_RED,
-                 "red block area after shrink");
+    expect_pixel(prev_frame, session, 60.0F, 50.0F, AURORA_WIN_RED, "red block area after shrink");
 }
 
 // ============================================================
@@ -477,7 +474,7 @@ AURORA_TEST_P(MultiWindowBackends, partial_dirty_preserves_previous_pixels) {
     // ---- 帧 1：全屏旧色 ----
     AURORA_TEST_REQUIRE(static_cast<bool>(session.present(scene.root)));
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump_until_settled()));
-    expect_pixel(read_checked(session), 200.0F, 160.0F, 100.0F, 80.0F, AURORA_PROBE_STALE, "frame 1 probe color");
+    expect_pixel(read_checked(session), session, 100.0F, 80.0F, AURORA_PROBE_STALE, "frame 1 probe color");
     const int frames_after_first = session.frame_count();
 
     // ---- 数据变化但无脏登记 → idle 跳帧，帧计数不增 ----
@@ -499,16 +496,16 @@ AURORA_TEST_P(MultiWindowBackends, partial_dirty_preserves_previous_pixels) {
     AURORA_TEST_CHECK_TRUE(session.has_pending_dirty());
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump(1)));
     AURORA_TEST_CHECK_FALSE(session.is_idle_frame());
-    expect_pixel(read_checked(session), 200.0F, 160.0F, 50.0F, 80.0F, AURORA_PROBE_STALE,
+    expect_pixel(read_checked(session), session, 50.0F, 80.0F, AURORA_PROBE_STALE,
                  "pixels outside the dirty rect keep the previous frame");
-    expect_pixel(read_checked(session), 200.0F, 160.0F, 150.0F, 80.0F, AURORA_PROBE_FRESH,
+    expect_pixel(read_checked(session), session, 150.0F, 80.0F, AURORA_PROBE_FRESH,
                  "inside the dirty rect repaints new content");
 
     // ---- 再标脏左半：这次左半真重绘，新色生效 ----
     session.window().mark_dirty(au::Rect{.origin = au::Point{.x = 0.0F, .y = 0.0F},
                                          .size = au::Size{.width = half_w, .height = static_cast<float>(spec.height)}});
     AURORA_TEST_REQUIRE(static_cast<bool>(session.pump(1)));
-    expect_pixel(read_checked(session), 200.0F, 160.0F, 50.0F, 80.0F, AURORA_PROBE_FRESH,
+    expect_pixel(read_checked(session), session, 50.0F, 80.0F, AURORA_PROBE_FRESH,
                  "left half repaints after the extra dirty mark");
 }
 
@@ -543,10 +540,10 @@ AURORA_TEST_P(MultiWindowBackends, visibility_modes_coexist) {
     AURORA_TEST_REQUIRE(static_cast<bool>(hid_b.pump_until_settled()));
 
     // 各窗中心色独立命中 + 帧计数独立推进。
-    expect_pixel(read_checked(na_a), 220.0F, 140.0F, 110.0F, 70.0F, AURORA_WIN_RED, "NoActivate A center color");
-    expect_pixel(read_checked(na_b), 200.0F, 130.0F, 100.0F, 65.0F, AURORA_WIN_BLUE, "NoActivate B center color");
-    expect_pixel(read_checked(hid_a), 180.0F, 120.0F, 90.0F, 60.0F, AURORA_WIN_GREEN, "Hidden A center color");
-    expect_pixel(read_checked(hid_b), 160.0F, 110.0F, 80.0F, 55.0F, AURORA_WIN_YELLOW, "Hidden B center color");
+    expect_pixel(read_checked(na_a), na_a, 110.0F, 70.0F, AURORA_WIN_RED, "NoActivate A center color");
+    expect_pixel(read_checked(na_b), na_b, 100.0F, 65.0F, AURORA_WIN_BLUE, "NoActivate B center color");
+    expect_pixel(read_checked(hid_a), hid_a, 90.0F, 60.0F, AURORA_WIN_GREEN, "Hidden A center color");
+    expect_pixel(read_checked(hid_b), hid_b, 80.0F, 55.0F, AURORA_WIN_YELLOW, "Hidden B center color");
 
     const int frames_na_a = na_a.frame_count();
     const int frames_na_b = na_b.frame_count();

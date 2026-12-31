@@ -49,6 +49,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora {
@@ -138,6 +139,8 @@ enum class PercentSet {
     QueryParam,  ///< 查询串里的**单个键或值**：额外保留 `:` `@` `/` `?`，但 `&` 与 `=` 是定界符故转义
     Fragment,  ///< 额外保留 `:` `@` `/` `?` `#`（片段里的 `#` 不再是定界符）
 };
+AURORA_ENUM_STRINGIFY(PercentSet, PercentSet::Unreserved, PercentSet::PathSegment, PercentSet::QueryParam,
+                      PercentSet::Fragment);
 
 /// @brief 按分量字符集做百分号编码。
 ///
@@ -170,6 +173,7 @@ enum class UrlHostKind {
     Ipv4,  ///< IPv4 点分十进制字面量
     Ipv6,  ///< IPv6 字面量（URL 内带方括号，本类型存去括号形态）
 };
+AURORA_ENUM_STRINGIFY(UrlHostKind, UrlHostKind::Empty, UrlHostKind::Name, UrlHostKind::Ipv4, UrlHostKind::Ipv6);
 
 /// @brief 已解析、已规范化的 URL 值类型。
 /// @note Thread: thread-safe（拷贝、比较与访问均无共享状态）

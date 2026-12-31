@@ -22,6 +22,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "aurora/app/detail/clipboard_backend.h"  // 富格式剪贴板后端单槽（变更回调经 fire_change 派发）
@@ -1823,6 +1824,16 @@ auto WaylandSurface::data() const -> const std::uint8_t * {
     return nullptr;
 }
 
+auto WaylandSurface::framebuffer_size() const -> Size {
+    const Impl &d = *impl_;
+    if (d.painter.width() > 0 && d.painter.height() > 0) {
+        return Size{.width = static_cast<float>(d.painter.width()), .height = static_cast<float>(d.painter.height())};
+    }
+    const Size logical = d.full_size();
+    const auto s = static_cast<float>(d.scale);
+    return Size{.width = logical.width * s, .height = logical.height * s};
+}
+
 auto WaylandSurface::Impl::decoration_state() const -> csd::TitleBarPaintState {
     // 装配本帧状态迁到 detail::csd_decoration.h（跨后端共用同一装配口径）；本函数只负责收集宿主侧的值。
     const int m = shadow_margin();
@@ -2070,7 +2081,7 @@ auto WaylandSurface::set_present_dirty(const std::vector<Rect> &device_rects) ->
     impl_->present_dirty = device_rects;
 }
 
-auto WaylandSurface::set_event_handler(const EventHandler &h) -> void { impl_->handler = h; }
+auto WaylandSurface::set_event_handler(EventHandler h) -> void { impl_->handler = std::move(h); }
 
 auto WaylandSurface::set_title(const std::string &title) -> void {
     Impl &d = *impl_;

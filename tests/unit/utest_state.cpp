@@ -12,6 +12,7 @@
 
 #include "aurora/state/computed.h"
 #include "aurora/state/effect.h"
+#include "aurora/state/publish.h"
 #include "aurora/state/read_only_state.h"
 #include "aurora/state/state.h"
 #include "framework/aurora_test.h"
@@ -170,6 +171,43 @@ AURORA_TEST_CASE(state_copy_shares_source_and_assignment_rebinds) {
     AURORA_TEST_CHECK_EQ(ro.get(), 6);
 }
 
+AURORA_TEST_CASE(state_move_keeps_source_valid) {
+    // 右值交接按保源复制语义：源句柄仍指向同一来源，不出现空来源。
+    // 被移动对象按契约保持有效，读取它是本用例的断言目标，并非误用。
+    // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    State<int> a{1};
+    State<int> b = std::move(a);
+    AURORA_TEST_CHECK_EQ(a.get(), 1);
+    AURORA_TEST_CHECK_EQ(b.get(), 1);
+    b.set(2);
+    AURORA_TEST_CHECK_EQ(a.get(), 2);
+
+    State<int> c{9};
+    c = std::move(b);
+    AURORA_TEST_CHECK_EQ(c.get(), 2);
+    b.set(3);
+    AURORA_TEST_CHECK_EQ(a.get(), 3);
+    AURORA_TEST_CHECK_EQ(c.get(), 3);
+
+    // 只读句柄同样保源：移动后源句柄仍可读，且与目的共享同一来源。
+    ReadOnlyState<int> ro_src = a;
+    ReadOnlyState<int> ro_dst = std::move(ro_src);
+    AURORA_TEST_CHECK_EQ(ro_src.get(), 3);
+    AURORA_TEST_CHECK_EQ(ro_dst.get(), 3);
+    a.set(4);
+    AURORA_TEST_CHECK_EQ(ro_src.get(), 4);
+    AURORA_TEST_CHECK_EQ(ro_dst.get(), 4);
+
+    ReadOnlyState<int> ro_assigned{0};
+    ro_assigned = std::move(ro_dst);
+    AURORA_TEST_CHECK_EQ(ro_dst.get(), 4);
+    AURORA_TEST_CHECK_EQ(ro_assigned.get(), 4);
+    a.set(5);
+    AURORA_TEST_CHECK_EQ(ro_dst.get(), 5);
+    AURORA_TEST_CHECK_EQ(ro_assigned.get(), 5);
+    // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+}
+
 AURORA_TEST_CASE(read_only_state_assign_rebinds_without_touching_shared_source) {
     // 只读句柄的赋值是重绑：其他副本仍指向原来源，原来源的值不受影响。
     ReadOnlyState<int> a{1};
@@ -316,6 +354,32 @@ AURORA_TEST_CASE(state_sink_collects_sources_and_watch_fans_out) {
     AURORA_TEST_CHECK_EQ(runs, 3);  // 只有 a 的订阅触发
     b.set(4);
     AURORA_TEST_CHECK_EQ(runs, 4);
+}
+
+AURORA_TEST_CASE(state_sink_watch_callback_can_cancel_reentrantly) {
+    // 回调内退订自身与他人：取消立即生效，后续来源提交不再触发任何回调。
+    State<int> a{0};
+    State<int> b{0};
+    StateSink sink;
+    sink.push(a);
+    sink.push(b);
+
+    std::vector<Subscription> subscriptions;
+    int runs = 0;
+    subscriptions = sink.watch([&]() {
+        ++runs;
+        if (runs == 3) {
+            for (auto &sub : subscriptions) {
+                sub.reset();
+            }
+        }
+    });
+    AURORA_TEST_CHECK_EQ(runs, 2);  // 两条订阅各首跑一次
+    a.set(1);  // 触发 a 的订阅：回调内取消全部订阅
+    AURORA_TEST_CHECK_EQ(runs, 3);
+    b.set(2);
+    a.set(3);
+    AURORA_TEST_CHECK_EQ(runs, 3);  // 回调内退订后其余来源不再交付
 }
 
 }  // namespace aurora::test_cases::utest_state

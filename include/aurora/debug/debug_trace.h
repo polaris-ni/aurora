@@ -1,6 +1,6 @@
 #pragma once
 
-// why_trace 热路径埋点声明（specification/06-app-platform.md §11.2 / why_trace）。
+// why_trace 热路径埋点声明（specification/06-app-platform/11-debug-facade.md §11.2 / why_trace）。
 //
 // 设计要点：
 // - 极轻量：仅前向声明枚举与记录函数，**不 include `widget.h`**，避免与 `Widget` 形成
@@ -9,6 +9,8 @@
 //   调用点被宏包裹不编译，故此声明在 Release 仅被前向引用、无定义需求（不存在 ODR-use）。
 
 #include <cstdint>
+
+#include "aurora/core/enum_traits.h"
 
 namespace aurora::debug {
 
@@ -27,3 +29,7 @@ auto record_dirty(DirtyKind kind, const char *type_name, std::uint64_t frame, bo
 
 }  // namespace detail
 }  // namespace aurora::debug
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(debug::DirtyKind, debug::DirtyKind::Layout, debug::DirtyKind::Paint);
+}  // namespace aurora

@@ -81,6 +81,11 @@ class X11Surface final : public Surface {
     /// Release（未开 `AURORA_ENABLE_DEBUG`）回落基类默认值 nullptr，使 `save_snapshot` 返回 disabled。
     /// @return 当前帧 RGBA 像素首指针；Release 构建返回 nullptr。
     [[nodiscard]] auto data() const -> const std::uint8_t * override;
+    /// @brief 帧缓冲物理像素尺寸：X11 painter 按 DPI 物理分辨率分配（`begin` 的逻辑 dp × scale），
+    /// 故返回 painter 缓冲像素尺寸而非逻辑 `size()`——缩放比≠1 时二者不同，漏覆写会让
+    /// `save_snapshot` 写出的 PNG 宽高与像素数据错位、像素读回只取到缓冲左上角一块。
+    /// @return Painter 帧缓冲的物理像素尺寸；缓冲未分配时回退逻辑尺寸 × scale。
+    [[nodiscard]] auto framebuffer_size() const -> Size override;
     /// @brief 真实窗口截图：`XGetImage` 抓窗口 → 按 Visual 掩码提取 RGBA → `write_png`。
     /// 覆写基类默认（unsupported）；Release（未开 `AURORA_ENABLE_DEBUG`）回落 unsupported 错误。
     /// @param path 输出 PNG 文件路径。
@@ -154,6 +159,9 @@ class X11Surface final : public Surface {
     ///        置的位可清（ICCCM 语义下客户端本就可以不销毁窗口）；`DestroyNotify` 置的位
     ///        **拒绝清**（XID 已失效，清位会造出收不掉的僵尸宿主并触发 BadWindow）。
     auto cancel_close() -> void override;
+    /// @brief 程序化请求关闭：向本窗口发送 `WM_DELETE_WINDOW` ClientMessage（与 OS 关闭钮同路径，
+    ///        由事件泵置位 `close_requested`，等效于用户点 ×）；未连接或窗口已销毁时忽略。
+    auto close() -> void override;
     /// @brief 非阻塞抽取并派发 X 队列中的全部事件（翻译为 aurora `Event` 后上抛）。
     auto poll_platform_events() -> void override;
     /// @brief 阻塞等待 X 事件/唤醒/超时：poll(2) 于 X 连接 fd + 自唤醒管道。
@@ -174,7 +182,7 @@ class X11Surface final : public Surface {
 
     /// @brief 事件处理器：Xlib 事件翻译为 aurora `Event` 后上抛，由 Application 统一派发。
     /// @param h 事件回调，接收翻译后的归一化事件。
-    auto set_event_handler(const EventHandler &h) -> void override;
+    auto set_event_handler(EventHandler h) -> void override;
     /// @brief 运行时更新窗口标题（XStoreName + _NET_WM_NAME，UTF-8）。
     /// @param title 新窗口标题（UTF-8）。
     auto set_title(const std::string &title) -> void override;

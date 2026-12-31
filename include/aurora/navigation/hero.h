@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/build_context.h"
 #include "aurora/widget/widget.h"
@@ -24,6 +25,7 @@ struct HeroEntry {
 /// 宿主每帧在绘制前把上一帧计算出的 `morphing` 集合写入，Hero 据以跳过自绘；
 /// 绘制旧页/新页时分别把当前 Hero 几何记录到 `source`/`target`，供覆盖层配对。
 struct HeroRegistry {
+    /// @brief 当前 paint 的捕获阶段（旧页 / 新页）。
     enum class CaptureMode : std::uint8_t { None, Source, Target };
 
     CaptureMode capture_mode = CaptureMode::None;  ///< 当前 paint 正在捕获旧页(Source)还是新页(Target)。
@@ -157,4 +159,9 @@ class Hero : public SingleChild {
     float radius_ = 0.0F;  ///< 形状插值半径（dp，0 = 直角）
 };
 
+}  // namespace aurora
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(HeroRegistry::CaptureMode, HeroRegistry::CaptureMode::None, HeroRegistry::CaptureMode::Source,
+                      HeroRegistry::CaptureMode::Target);
 }  // namespace aurora

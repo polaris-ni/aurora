@@ -23,7 +23,7 @@
 // 一份链引擎——链构建与名字核对是最容易两条腿分叉的地方。追加是**合并**而非替换：
 // `SSL_CTX_set_default_verify_paths` 先把系统缺省根装进 ctx 自己的 store，PEM 再逐张加进同一枚
 // store；因此对接公网端点的证书照旧可信。主机名校验**手写**而非交给 `SSL_set1_host`：OpenSSL 内建通路
-// 在「SAN 存在但无 dNSName」时会回落 CN，与 CHG-068 的语义（有 SAN 即只认 dNSName、否则拒）冲突，故本层
+// 在「SAN 存在但无 dNSName」时会回落 CN，与「有 SAN 即只认 dNSName、否则拒」的语义冲突，故本层
 // 仿 Schannel 腿（见 `certificate_dns_names` / `dns_name_matches` / `verify_hostname`）自取 SAN 的 dNSName：
 // SAN 扩展存在即只比对 dNSName（含通配，仅最左标签且不跨点），无匹配即拒、绝不回看 CN；只有 SAN 扩展完全
 // 不存在才回落 CN。与 Schannel 腿相同的是「名字判定留在各自那一侧、不另写一条公共匹配规则」这条取舍，
@@ -778,8 +778,8 @@ auto OpenSslBackend::create(const TlsContext &context, std::string_view server_n
         // SNI：公共面把 `server_name` 同时用作 SNI 与主机名校验目标（见 `net/tls.h`），两者因此
         // 必须来自同一枚字符串，不然「校验过了」与「问的机器」就是两件事。宏内部复制正文，
         // 故这里传入的缓冲不需要活过本次调用。主机名核对不在此处登记：OpenSSL 内建 `SSL_set1_host`
-        // 在「SAN 存在但无 dNSName」时会回落 CN，违背 CHG-068 的语义，故交由 `verify_hostname` 手写判定
-        // （与链校验同归于 `net-tls-cert-rejected`，见 `verification_verdict`）。
+        // 在「SAN 存在但无 dNSName」时会回落 CN，违背「有 SAN 即只认 dNSName、否则拒」的语义，故交由
+        // `verify_hostname` 手写判定（与链校验同归于 `net-tls-cert-rejected`，见 `verification_verdict`）。
         (void)::SSL_set_tlsext_host_name(ssl, backend->host_.c_str());
     }
     return Result<std::unique_ptr<OpenSslBackend>>{std::move(backend)};

@@ -389,14 +389,14 @@ auto D3D11Surface::begin_frame(int width, int height) -> Result<bool> {
     // Painter 内部 ×scale_ 分配物理缓冲；故设置 scale 后传逻辑 w/h（与 Win32Surface 同源）。
     painter_.set_scale(s);
     // 本帧紧接着以不透明底色铺满整块缓冲，故同尺寸帧可跳过 `begin` 的整缓冲清零。
-    detail::begin_frame(painter_, width, height, detail::FrameBase{.color = Color{245, 245, 245, 255}});
+    detail::begin_frame(painter_, width, height, detail::FrameBase{.color = Color{245, 245, 247, 255}});
     // 用不透明背景色填充 painter 缓冲区（与 present() 的 ClearRenderTargetView 颜色一致）。
     // Painter 的 set_pixel 在混合后将 alpha 强制写 255，若缓冲区初始为透明黑(0,0,0,0)，
     // 文字抗锯齿边缘会与黑色混合导致发暗/黑边。预填不透明背景使抗锯齿与正确底色混合。
     // 传逻辑尺寸：Painter 内部 ×scale_ 映射到物理像素，覆盖整个缓冲区。
     painter_.fill_rect(Rect{.origin = Point{.x = 0.0F, .y = 0.0F},
                             .size = Size{.width = static_cast<float>(width), .height = static_cast<float>(height)}},
-                       Color{245, 245, 245, 255});
+                       Color{245, 245, 247, 255});
     if (ok_) {
         ensure_swap_chain(dev_w_, dev_h_);
     }
@@ -503,7 +503,7 @@ auto D3D11Surface::present() -> Result<bool> {
     vp.MinDepth = 0.0F;
     vp.MaxDepth = 1.0F;
     impl_->ctx->RSSetViewports(1, &vp);
-    constexpr std::array clear = {0.96F, 0.96F, 0.96F, 1.0F};
+    constexpr std::array clear = {245.0F / 255.0F, 245.0F / 255.0F, 247.0F / 255.0F, 1.0F};
     impl_->ctx->ClearRenderTargetView(impl_->rtv, clear.data());
     // 上传纹理数据（清屏后执行）。
     if (!upload_ok) {

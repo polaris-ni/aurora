@@ -24,6 +24,8 @@
 # （库 + runner + bench/tools + demos + verify 探针）零 C 告警已经本机 VS18 实测验证——
 # 唯一遗留是 jpeg TU 刻意 /EHa 触发的驱动层提示 D9025（/wd 只收 C 告警号、不可抑制，/WX
 # 不将其升为错误；该 TU 已关 PCH 消除 C4652），见 cmake/AuroraImageCodecs.cmake。
+# 无独立开关：-Werror / /WX 是恒开约束（不存在 AURORA_ENABLE_WERROR 之类的 -D 旋钮，
+# 也不随构建类型 / 插桩放宽）；口径见 codespec/BUILD_OPTIONS.md §8。
 function(aurora_compiler_library_warnings _tgt)
     if (MSVC)
         target_compile_options(${_tgt} PRIVATE /WX)

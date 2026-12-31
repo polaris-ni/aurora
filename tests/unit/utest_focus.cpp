@@ -410,4 +410,38 @@ AURORA_TEST_CASE(dialog_show_traps_focus_and_close_restores) {
     set_current_focus_manager(nullptr);  // 复原槽位
 }
 
+AURORA_TEST_CASE(scope_entry_focus_is_quiet_and_restore_preserves_arrival) {
+    auto [row, probes] = make_row(2);
+    FocusManager fm;
+    fm.set_root(row.get());
+
+    // 鼠标打开弹层：触发控件按 Pointer 获焦（无环），push_scope 入口落点按 ScopeEntry 送达（无环）。
+    fm.set_focus(probes[0].get(), FocusDirection::Forward, FocusArrival::Pointer);
+    AURORA_TEST_REQUIRE_FALSE(probes[0]->focus_ring_shown());
+    fm.push_scope(probes[1].get());
+    AURORA_TEST_CHECK_TRUE(fm.has_focus(probes[1].get()));
+    AURORA_TEST_CHECK(probes[1]->focus_arrival() == FocusArrival::ScopeEntry);
+    AURORA_TEST_CHECK_FALSE(probes[1]->focus_ring_shown());
+
+    // 键盘首导航：ScopeEntry → Keyboard，焦点环出现（单候选回卷到自身）。
+    AURORA_TEST_REQUIRE_TRUE(fm.move_focus(FocusDirection::Forward));
+    AURORA_TEST_CHECK_TRUE(fm.has_focus(probes[1].get()));
+    AURORA_TEST_CHECK(probes[1]->focus_arrival() == FocusArrival::Keyboard);
+    AURORA_TEST_CHECK_TRUE(probes[1]->focus_ring_shown());
+
+    // 关闭弹层：恢复打开前焦点并沿用其 Pointer 到达方式（不在触发控件上凭空留环）。
+    fm.pop_scope();
+    AURORA_TEST_CHECK_TRUE(fm.has_focus(probes[0].get()));
+    AURORA_TEST_CHECK(probes[0]->focus_arrival() == FocusArrival::Pointer);
+    AURORA_TEST_CHECK_FALSE(probes[0]->focus_ring_shown());
+
+    // 键盘链路：打开前焦点是 Keyboard，关闭恢复后环保持。
+    fm.set_focus(probes[0].get(), FocusDirection::Forward, FocusArrival::Keyboard);
+    fm.push_scope(probes[1].get());
+    fm.pop_scope();
+    AURORA_TEST_CHECK_TRUE(fm.has_focus(probes[0].get()));
+    AURORA_TEST_CHECK(probes[0]->focus_arrival() == FocusArrival::Keyboard);
+    AURORA_TEST_CHECK_TRUE(probes[0]->focus_ring_shown());
+}
+
 }  // namespace aurora::test_cases::utest_focus

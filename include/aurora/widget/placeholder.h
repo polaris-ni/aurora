@@ -192,8 +192,8 @@ class Placeholder : public Widget {
     }
 
   protected:
-    auto on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size override {
-        const Font f{.size_pt = 14.0F};
+    auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
+        const Font f{.family = inherit_font_family(ctx), .size_pt = 14.0F};
         const std::string s = message_.empty() ? "(placeholder)" : message_;
         const float w = render::FontEngine::measure_width(s, f) + 16.0F;
         const float h = render::FontEngine::measure_height(f) + 12.0F;
@@ -206,7 +206,8 @@ class Placeholder : public Widget {
         p.draw_rect(bounds, resolve_border(ctx));
         const Rect inner{.origin = Point{.x = bounds.origin.x + 6.0F, .y = bounds.origin.y + 6.0F},
                          .size = Size{.width = bounds.size.width - 12.0F, .height = bounds.size.height - 12.0F}};
-        p.draw_text(inner, message_.empty() ? "(placeholder)" : message_, Font{.size_pt = 14.0F}, resolve_text(ctx));
+        p.draw_text(inner, message_.empty() ? "(placeholder)" : message_,
+                    Font{.family = inherit_font_family(ctx), .size_pt = 14.0F}, resolve_text(ctx));
     }
 
   private:

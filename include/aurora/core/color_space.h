@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 
 /// @brief Aurora 根命名空间：库的全部公共类型与自由函数均在此命名空间下（推荐别名 `au`）。
 namespace aurora {
@@ -19,6 +20,7 @@ enum class ColorSpace : std::uint8_t {
     SRGB,  ///< sRGB（默认；golden 基准唯一色彩空间）
     DisplayP3,  ///< Display P3（D65 白点 + sRGB 传递曲线，ECMA-386 惯例）
 };
+AURORA_ENUM_STRINGIFY(ColorSpace, ColorSpace::SRGB, ColorSpace::DisplayP3);
 
 /// @brief golden 基准唯一色彩空间（软件参考路径 SSOT，逐位确定性红线；重构约束）。
 /// utest_offscreen 的 golden 注记（`colorspace` 字段）与本常量共同守卫该约定。

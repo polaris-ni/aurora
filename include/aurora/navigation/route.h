@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "aurora/animation/easing.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -17,6 +18,8 @@ enum class TransitionKind : std::uint8_t {
     Zoom,  ///< 缩放穿越：旧页放大淡出（1 → 1.12），新页自 0.88 放大淡入（对照 Material fade-through）
     ContainersTransform,  ///< 容器变换：旧页缩回并淡出（1 → 0.92），新页自 0.92 放大淡入并轻微上抬
 };
+AURORA_ENUM_STRINGIFY(TransitionKind, TransitionKind::Fade, TransitionKind::Slide, TransitionKind::Cupertino,
+                      TransitionKind::Zoom, TransitionKind::ContainersTransform);
 
 /// @brief 路由转场配置（specification/05-event-navigation.md §7.1）：驱动 NavigatorHost 的视觉合成。
 struct RouteTransition {

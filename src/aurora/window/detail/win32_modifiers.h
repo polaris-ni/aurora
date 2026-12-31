@@ -200,12 +200,12 @@ class ModifierKeyTracker {
 /// | Delete | `0x53`, 0 | `0x53`, 1 | 否（仅 extended 位不同） |
 ///
 /// 也就是说 **extended 位不足以判别**：主键盘的 PgUp / PgDn 本身就带 E0 前缀，把「带 E0」
-/// 当成「来自小键盘」会把主键盘那两个键一起误判成 `KP_Prior` / `KP_Next`——那比不判更糟。
+/// 当成「来自小键盘」会把主键盘那两个键一起误判成 `KeypadPrior` / `KeypadNext`——那比不判更糟。
 /// 故本判据**只认 `Home` 的扫描码差异**（`0x47` = 主键盘、`0x4E` = 小键盘），其余五个键一律
 /// 返回 false，即恒给主键码、维持现网行为。
 ///
-/// 代价是明确的：Win32 后端只产 `KP_Home`，`KP_End` / `KP_Prior` / `KP_Next` / `KP_Insert` /
-/// `KP_Delete` 在本后端**恒不产生**。X11 / Wayland 侧 keysym 天然分得开、GLFW 侧键码表本身
+/// 代价是明确的：Win32 后端只产 `KeypadHome`，`KeypadEnd` / `KeypadPrior` / `KeypadNext` / `KeypadInsert` /
+/// `KeypadDelete` 在本后端**恒不产生**。X11 / Wayland 侧 keysym 天然分得开、GLFW 侧键码表本身
 /// 就缺这几项，故三后端键码集不完全一致——这是平台事实而非疏漏，`keycode.h` 的小键盘口径
 /// 注释已写明。消费方需要这几项时应走 X11 / Wayland 后端，或按平台兜底。
 ///

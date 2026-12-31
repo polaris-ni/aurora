@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief 对话框动作按钮的排布惯例（同一组按钮，谁在前、怎么对齐）。
@@ -17,12 +19,15 @@ enum class DialogButtonOrder : std::uint8_t {
     AcceptLast,  ///< 水平行内接受钮在后（右），拒绝钮在前。
     VerticalRightAligned,  ///< 竖排、整体右对齐，接受钮在上（macOS 口径）。
 };
+AURORA_ENUM_STRINGIFY(DialogButtonOrder, DialogButtonOrder::AcceptFirst, DialogButtonOrder::AcceptLast,
+                      DialogButtonOrder::VerticalRightAligned);
 
 /// @brief 对话框标题的水平对齐惯例。
 enum class DialogTitleAlignment : std::uint8_t {
     Leading,  ///< 与正文同侧起排（左对齐，随书写方向）。
     Centered,  ///< 相对对话框居中。
 };
+AURORA_ENUM_STRINGIFY(DialogTitleAlignment, DialogTitleAlignment::Leading, DialogTitleAlignment::Centered);
 
 /// @brief 应用级菜单栏的位置惯例。
 ///
@@ -32,12 +37,14 @@ enum class MenuBarPlacement : std::uint8_t {
     InWindow,  ///< 窗口内自绘菜单栏（GNOME / KDE / Windows 应用内菜单常见）。
     NativePreferred,  ///< 优先使用系统原生菜单栏（macOS 的唯一位置）。
 };
+AURORA_ENUM_STRINGIFY(MenuBarPlacement, MenuBarPlacement::InWindow, MenuBarPlacement::NativePreferred);
 
 /// @brief 滚动条的占位模式。
 enum class ScrollbarMode : std::uint8_t {
     Classic,  ///< 经典占位：滚动条计入布局尺寸，内容区随之收窄。
     Overlay,  ///< 覆盖式：滚动条浮在内容之上、不占布局（空闲时可隐藏）。
 };
+AURORA_ENUM_STRINGIFY(ScrollbarMode, ScrollbarMode::Classic, ScrollbarMode::Overlay);
 
 /// @brief 焦点环的呈现方式。
 ///
@@ -47,6 +54,7 @@ enum class FocusRingStyle : std::uint8_t {
     OuterGlow,  ///< 控件外侧外扩发光（macOS 口径）。
     None,  ///< 不画焦点环（改由其它视觉提示表达焦点）。
 };
+AURORA_ENUM_STRINGIFY(FocusRingStyle, FocusRingStyle::Outline, FocusRingStyle::OuterGlow, FocusRingStyle::None);
 
 /// @brief 布局与交互惯例组：一套设计语言里「不是颜色也不是尺寸」的那部分约定。
 ///

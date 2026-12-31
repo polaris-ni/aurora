@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/log.h"
 #include "aurora/widget/serialization.h"
 
@@ -177,7 +178,7 @@ struct PropTarget {
     }
     AURORA_LOG_WARN("codegen", type,
                     " has no constructible form to emit (needs template or positional arguments); "
-                    "the au::",
+                    "the ",
                     type, "{} in the output must be rewritten by hand before it compiles");
     return true;
 }
@@ -186,18 +187,17 @@ struct PropTarget {
 ///
 /// 任何 `*Props` 聚合都没有这些同名成员（宽度/高度是 `width()`/`height()` 链式 setter +
 /// protected 字段，可见性是公有 `State<bool> show`，a11y 三键是 `set_*()`），所以它们只能
-/// 在构造后写入。`overflow` 是双关键：Text 用同名键承载自己的 `TextOverflow` 聚合成员
-/// （`Text::serialize_props` 覆盖了基类写入），其余类型才是基类 `OverflowStrategy`。
+/// 在构造后写入。`overflow` 属基类 `OverflowStrategy`（所有类型同名成立；`Text` 的文本溢出是独立键
+/// `text_overflow`，不再占用基类键）。
 /// 同理 `Skeleton` 的 `width`/`height` 是自己的占位尺寸（float，经 `set_size` 一次给出）、
 /// `TitleBar` 的 `height` 是自己的标题栏高度（float，经 `set_height`），都不是基类 `Length` 约束。
 ///
 /// @param key 快照属性键名。
 /// @param type 序列化 type 名（用于同名键消歧）。
-/// @return 是否为只能构造后写入的基类属性键；Text 的 overflow、Skeleton/TitleBar 自有
-///         width/height 等同名例外返回 false。
+/// @return 是否为只能构造后写入的基类属性键；Skeleton/TitleBar 自有 width/height 等同名例外返回 false。
 [[nodiscard]] inline auto is_base_key(const std::string &key, const std::string &type) -> bool {
     if (key == "overflow") {
-        return type != "Text";
+        return true;
     }
     if (key == "width") {
         return type != "Skeleton";
@@ -247,7 +247,7 @@ struct PropTarget {
 ///
 /// @return 函数级 static 只读表（键为 type.key 拼接串），首次调用构造、此后只读缓存。
 [[nodiscard]] inline auto prop_target_table() -> const std::unordered_map<std::string, PropTarget> & {
-    // NOLINTNEXTLINE(bugprone-dynamic-static-initializers) 函数级只读表，理由同 enum_type_for_key
+    // NOLINTNEXTLINE(bugprone-dynamic-static-initializers) 函数级只读表，理由同 descriptors_for
     static const std::unordered_map<std::string, PropTarget> M = {
         // Stack 的 `fit` 有公开 setter；`alignment` 只能进构造形参，故落到「未登记 → 告警省略」。
         {"Stack.fit", {.lhs = "set_fit", .via_setter = true}},
@@ -302,7 +302,7 @@ struct PropTarget {
 /// @param key 快照属性键名。
 /// @return 键是否属已确认无写入通道的集合（运行态/派生值，静默省略）。
 [[nodiscard]] inline auto no_write_path(const std::string &type, const std::string &key) -> bool {
-    // NOLINTNEXTLINE(bugprone-dynamic-static-initializers) 函数级只读表，理由同 enum_type_for_key
+    // NOLINTNEXTLINE(bugprone-dynamic-static-initializers) 函数级只读表，理由同 descriptors_for
     static const std::array<std::string, 4> K_NONE = {"Scroll.offset", "LazyRow.offset", "Image.image_width",
                                                       "Image.image_height"};
     return std::ranges::find(K_NONE, type + "." + key) != K_NONE.end();
@@ -348,11 +348,13 @@ struct PropTarget {
 
 // ---------- emit_props 辅助：自描述属性表 + 枚举映射 + 值分派 ----------
 
-/// @brief 一个属性在自描述里的事实：声明序、C++ 声明类型、（若为枚举）合法取值名。
+/// @brief 一个属性在自描述里的事实：声明序、C++ 声明类型、（若为枚举）合法成员名与枚举 C++ 路径。
 struct PropDescriptor {
     std::size_t order{};  ///< 在 `props` 表里的下标 = `*Props` 成员声明序
     std::string cpp_type;  ///< C++ 声明类型名（`StackFit`/`BoxFit`/`float`…）
-    std::vector<std::string> enum_values;  ///< 枚举取值名；非枚举属性为空
+    std::vector<std::string> enum_values;  ///< 枚举合法成员名；非枚举属性为空
+    std::string enum_cpp;  ///< 枚举类型相对 `aurora` 的 C++ 限定路径；非枚举属性为空
+    bool flags = false;  ///< 是否为位掩码 flags 枚举（JSON 值为成员名数组，零值成员名恒为 "None"）
 };
 
 /// @brief 该类型只读属性描述表（键 → PropDescriptor），数据源是 `describe_component()` 的 `props` 表。
@@ -361,9 +363,9 @@ struct PropDescriptor {
 /// ① **表序**——`props` 数组下标就是权威表的点名序，发射按它排序，产物才能与 schema、描述符逐行对照
 /// （链式写件之间没有顺序约束，这曾是指定初始化器的硬判据：乱序直接编译失败）；② **声明类型**——同名键
 /// 在不同控件上是不同枚举（`fit` 在 `Stack` 是 `StackFit`、在 `Image` 是 `BoxFit`），只有描述符的 `type`
-/// 字段能消歧；③ **取值名**——`enum` 字段列出合法取值，
-/// 用于把快照里的大小写变体（`"left"`）规范化回 `DrawerSide::Left`。
-/// 未注册类型返回空表，调用方回落到按键名的静态表。
+/// 字段能消歧；③ **枚举身份与取值名**——`enum` 列出合法成员名，`enum_cpp` 给出 C++ 枚举限定路径，
+/// `flags` 区分位掩码数组形态；枚举表达式按 `enum` 精确校验成员名并按 `enum_cpp` 生成。
+/// 未注册类型返回空表。
 ///
 /// @param type 序列化 type 名。
 /// @return 该类型只读属性描述表；未注册类型为空表。
@@ -399,6 +401,14 @@ struct PropDescriptor {
                             pd.enum_values.push_back(e.as_or<std::string>(""));
                         }
                     }
+                }
+                const auto *enum_cpp_val = d.at("enum_cpp");
+                if (enum_cpp_val != nullptr && enum_cpp_val->is_string()) {
+                    pd.enum_cpp = enum_cpp_val->as_or<std::string>("");
+                }
+                const auto *flags_val = d.at("flags");
+                if (flags_val != nullptr && flags_val->is_bool()) {
+                    pd.flags = flags_val->as_or<bool>(false);
                 }
                 table.emplace(name_val->as_or<std::string>(""), std::move(pd));
             }
@@ -437,136 +447,92 @@ struct PropDescriptor {
     return std::ranges::find(k_numeric, std::string_view{cpp_type}) != k_numeric.end();
 }
 
-/// @brief 按自描述把字符串取值还原为 `au::枚举类型::取值`；该键不是枚举属性时返回空串。
-/// @note 取值名按 `enum` 列表**忽略大小写**规范化（快照可能写 `"left"`，声明是 `Left`）；列表里没有
-/// 该取值时保留原样输出，交由类型体检暴露——不猜别的枚举类型，也不静默丢属性。
-/// @param type 序列化 type 名。
-/// @param key 快照属性键名。
-/// @param json_val 快照里的字符串取值。
-/// @return au::类型::取值 表达式；该键非枚举属性、或取值名不是合法 C++ 标识符时返回空串。
-[[nodiscard]] inline auto descriptor_enum_expression(const std::string &type, const std::string &key,
-                                                     const std::string &json_val) -> std::string {
-    const auto &table = descriptors_for(type);
-    const auto it = table.find(key);
-    if (it == table.end() || it->second.enum_values.empty() || it->second.cpp_type.empty()) {
-        return {};
+/// @brief 判断取值名是否精确属于该行的合法成员列表。
+/// @param values 合法成员名列表。
+/// @param name 待校验取值名。
+/// @return 是否命中。
+[[nodiscard]] inline auto enum_member_contains(const std::vector<std::string> &values, std::string_view name) -> bool {
+    return std::ranges::find(values, std::string_view{name}) != values.end();
+}
+
+/// @brief 拼出一个枚举成员限定表达式：`<ns><enum_cpp>::<member>`。
+/// @param ns 已含尾随 `::` 的命名空间限定前缀（如 `aurora::`）。
+/// @param enum_cpp 枚举类型相对 `aurora` 的限定路径（如 `webview::WebViewMode`）。
+/// @param member 成员名。
+/// @return 限定表达式。
+[[nodiscard]] inline auto make_enum_member(const std::string &ns, std::string_view enum_cpp, std::string_view member)
+    -> std::string {
+    std::string out;
+    out.reserve(ns.size() + enum_cpp.size() + 2 + member.size());
+    out += ns;
+    out += enum_cpp;
+    out += "::";
+    out += member;
+    return out;
+}
+
+/// @brief 按 schema 的 `enum`/`enum_cpp`/`flags` 三键把枚举属性值发射为 C++ 枚举表达式。
+///
+/// 普通枚举要求值是 JSON 字符串且精确等于 `enum` 中某一成员名；flags 要求非空字符串数组、逐项精确匹配，
+/// 零值成员 `"None"` 只能单独出现。任何不符（旧小写/数字线名、未知成员、非字符串、空数组）一律
+/// `AURORA_LOG_WARN` 告警并返回 `/* unknown */` 交由调用方省略该属性赋值，不做忽略大小写回译或列表外拼接。
+/// @param type 序列化 type 名（仅诊断）。
+/// @param key 属性键名（仅诊断）。
+/// @param value 属性 JSON 值。
+/// @param pd 该键的描述符（`enum_values` 非空）。
+/// @param ns 已含尾随 `::` 的命名空间限定前缀。
+/// @return C++ 枚举表达式；非法输入返回 `/* unknown */`。
+[[nodiscard]] inline auto emit_enum_expression(const std::string &type, const std::string &key, const Json &value,
+                                               const PropDescriptor &pd, const std::string &ns) -> std::string {
+    auto reject = [&](std::string_view why) -> std::string {
+        AURORA_LOG_WARN("codegen", type, ".", key, " has invalid enum value ", json::dump(value).unwrap(), " (", why,
+                        "), omitted");
+        return "/* unknown */";
+    };
+    if (pd.enum_cpp.empty()) {
+        return reject("missing enum_cpp in schema");
     }
-    const auto same_ignore_case = [](const std::string &a, const std::string &b) {
-        return std::ranges::equal(a, b, [](const char x, const char y) {
-            return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-        });
-    };
-    // 取值名必须能当 C++ 标识符用：`FontWeight` 的快照取值是 `"400"` 这类 CSS 数值，
-    // 落点 `Font::weight` 本来就是 int，发 `au::FontWeight::400` 是语法错误——交回后续分支处理。
-    const auto identifier_shaped = [](const std::string &s) {
-        const char first = s.empty() ? '\0' : s.front();
-        return std::isalpha(static_cast<unsigned char>(first)) != 0 || first == '_';
-    };
-    const std::string ns{cpp_namespace(type)};
-    // 单串拼接走 append：链式 `operator+` 会在每一步产生临时串分配（clang-tidy
-    // performance-inefficient-string-concatenation），此处改为一次预留 + 追加。
-    // 取值名须为合法 C++ 标识符才发射限定名，否则退回空串交由类型体检暴露。
-    const auto emit_typed = [&](const std::string &value) -> std::string {
-        if (!identifier_shaped(value)) {
-            return std::string{};
+    if (pd.enum_values.empty()) {
+        return reject("empty enum list in schema");
+    }
+    if (pd.flags) {
+        if (!value.is_array() || value.empty()) {
+            return reject("flags property requires a non-empty array of member names");
         }
         std::string out;
-        out.reserve(4 + ns.size() + it->second.cpp_type.size() + 2 + value.size());
-        out += "au::";
-        out += ns;
-        out += it->second.cpp_type;
-        out += "::";
-        out += value;
+        bool seen_none = false;
+        bool first = true;
+        for (const auto &item : value) {
+            if (!item.is_string()) {
+                return reject("flags array element must be a string");
+            }
+            const auto member = item.as_or<std::string>("");
+            if (!enum_member_contains(pd.enum_values, member)) {
+                return reject("member name is not in the schema enum list");
+            }
+            if (member == "None") {
+                if (value.size() != 1 || seen_none) {
+                    return reject("zero-value member None must appear alone");
+                }
+                seen_none = true;
+            }
+            const std::string expr = make_enum_member(ns, pd.enum_cpp, member);
+            if (!first) {
+                out += " | ";
+            }
+            out += expr;
+            first = false;
+        }
         return out;
-    };
-    for (const std::string &candidate : it->second.enum_values) {
-        if (same_ignore_case(candidate, json_val)) {
-            return emit_typed(candidate);
-        }
     }
-    // 列表里没有该取值：保留原样输出（交由类型体检暴露），但同样不发射非标识符形态。
-    return emit_typed(json_val);
-}
-
-/// @brief JSON 属性名 → C++ 枚举类型名（用于 codegen 输出 `au::EnumType::Value`）。
-/// @note 键必须同时覆盖「库自描述里真实出现的属性名」（`to_json` 产出即此名，如 Stack 的
-/// `alignment`、Text 的 `overflow`、Drawer 的 `side`、ToastHost 的 `position`）与历史
-/// 合成名（`text_overflow` / `stack_fit` / `box_fit` / `overflow_strategy`，供手工 JSON 使用）：
-/// 缺前者会让真实 UI 树的枚举属性退化成裸字符串，生成的代码编译不过。
-/// @note 同名键在不同控件上属于不同枚举（`fit` 在 Stack 上是 `StackFit`、在 Image/VideoPlayer 上是
-/// `BoxFit`；`orientation` 在 Divider 上是 `Orientation`、在 Splitter 上是
-/// `SplitterOrientation`）。生成时**已知类型**，故按 (type, key) 消歧；类型未知或未登记时
-/// 返回空串（保持字符串输出），避免猜错类型发出臆造枚举。
-/// @param key 快照属性键名。
-/// @param type 序列化 type 名（同名键消歧用）。
-/// @return 枚举类型名；未登记返回空串（保持字符串输出）。
-[[nodiscard]] inline auto enum_type_for_key(const std::string &key, const std::string &type) -> std::string {
-    // 同名键按类型消歧的那几组先走；其余键的映射与类型无关。
-    if (key == "fit") {
-        if (type == "Stack") {
-            return "StackFit";
-        }
-        if (type == "Image" || type == "VideoPlayer") {
-            return "BoxFit";
-        }
-        return {};
+    if (!value.is_string()) {
+        return reject("enum property requires a member-name string");
     }
-    if (key == "orientation") {
-        if (type == "Divider") {
-            return "Orientation";
-        }
-        if (type == "Splitter") {
-            return "SplitterOrientation";
-        }
-        return {};
+    const auto member = value.as_or<std::string>("");
+    if (!enum_member_contains(pd.enum_values, member)) {
+        return reject("member name is not in the schema enum list");
     }
-    if (key == "overflow") {
-        // Text 的同名键是自己的 `TextOverflow`，其余类型是基类 `OverflowStrategy`。
-        return type == "Text" ? "TextOverflow" : "OverflowStrategy";
-    }
-    // NOLINTNEXTLINE(bugprone-dynamic-static-initializers) 惰性构造的函数内 static 表，跨 TU 初始化顺序无关
-    static const std::unordered_map<std::string, std::string> M = {
-        {"text_align", "TextAlign"},
-        {"text_overflow", "TextOverflow"},
-        {"direction", "TextDirection"},  // Text 的真实属性名
-        {"decoration", "TextDecoration"},  // Text 的真实属性名（字符串形态；数组形态另处理）
-        {"main_axis_alignment", "MainAxisAlignment"},
-        {"cross_axis_alignment", "CrossAxisAlignment"},
-        {"main_axis_size", "MainAxisSize"},
-        {"stack_fit", "StackFit"},
-        {"alignment", "Alignment"},  // Stack 的真实属性名
-        {"box_fit", "BoxFit"},
-        {"overflow_strategy", "OverflowStrategy"},
-        {"font_style", "FontStyle"},
-        {"snap_alignment", "ScrollSnapAlignment"},  // Scroll 的真实属性名
-        {"side", "DrawerSide"},  // Drawer 的真实属性名
-        {"position", "ToastPosition"},  // ToastHost 的真实属性名
-    };
-    const auto it = M.find(key);
-    return it != M.end() ? it->second : std::string{};
-}
-
-/// @brief 把 PascalCase 枚举值字符串转为 codegen 用的 `au::EnumType::Value` 表达式。
-/// @param enum_type 枚举类型名（不含 au:: 前缀）。
-/// @param json_val 快照里的取值名。
-/// @return au::EnumType::Value 形式的限定枚举表达式。
-[[nodiscard]] inline auto emit_enum_value(std::string_view enum_type, std::string_view json_val) -> std::string {
-    return "au::" + std::string{enum_type} + std::string{"::"} + std::string{json_val};
-}
-
-/// @brief FontWeight 特殊处理：JSON 存为数值字符串 "100".."900"，而落点 `Font::weight` 就是 int。
-/// @param value JSON 取值：数字字符串或数字。
-/// @return 解析后字重的十进制字符串，无法解析时为 400。
-[[nodiscard]] inline auto emit_font_weight(const Json &value) -> std::string {
-    int w = 400;
-    if (value.is_string()) {
-        const auto s = value.as_or<std::string>("");
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) std::from_chars 需要首尾指针
-        std::from_chars(s.data(), s.data() + s.size(), w);
-    } else if (value.is_number()) {
-        w = value.as_or<std::int32_t>(0);
-    }
-    return std::to_string(w);
+    return make_enum_member(ns, pd.enum_cpp, member);
 }
 
 /// @brief float → C++ 字面量：带 `f` 后缀且**保证有小数点**。
@@ -582,45 +548,6 @@ struct PropDescriptor {
         s += ".0";
     }
     return s + "f";
-}
-
-/// @brief TextDecoration 特殊处理：JSON 存储为字符串数组 ["Underline", ...]，按位或组合。
-/// @param value JSON 取值：装饰名字符串或字符串数组。
-/// @return 按位或组合的 au::TextDecoration 表达式；空数组或非字符串取值为 None。
-[[nodiscard]] inline auto emit_text_decoration(const Json &value) -> std::string {
-    const auto one = [](const std::string &s) -> std::string {
-        if (s == "Underline") {
-            return "au::TextDecoration::Underline";
-        }
-        if (s == "Overline") {
-            return "au::TextDecoration::Overline";
-        }
-        if (s == "LineThrough") {
-            return "au::TextDecoration::LineThrough";
-        }
-        return "au::TextDecoration::None";
-    };
-    if (value.is_array()) {
-        std::string result{};
-        for (const auto &item : value) {
-            if (!item.is_string()) {
-                continue;
-            }
-            const auto s = item.as_or<std::string>("");
-            if (s == "None") {
-                return "au::TextDecoration::None";
-            }
-            if (!result.empty()) {
-                result += " | ";
-            }
-            result += one(s);
-        }
-        return result.empty() ? "au::TextDecoration::None" : result;
-    }
-    if (value.is_string()) {
-        return one(value.as_or<std::string>(""));
-    }
-    return "au::TextDecoration::None";
 }
 
 /// @brief 转义字符串中的双引号、反斜杠、换行、回车与制表符等 C++ 特殊字符。
@@ -655,37 +582,30 @@ struct PropDescriptor {
 }
 
 /// @brief 智能分派：根据 (类型, 键名) 与 value 的 JSON 类型生成 C++ 表达式。
-/// @note 产物一律 `au::` 限定（与 examples/demos 的书写口径一致），使生成的代码在任何命名空间都能编译。
+/// @note 产物一律以 `ns`（已含尾随 `::`，默认 `aurora::`）限定公共库符号，使生成的代码在任何命名空间都能编译。
 /// @param key 快照属性键名。
 /// @param value 快照属性取值。
 /// @param type 序列化 type 名。
+/// @param ns 已含尾随 `::` 的命名空间限定前缀。
 /// @return C++ 值表达式；无法还原时告警并返回 /* unknown */ 占位（调用方据此省略发射）。
-[[nodiscard]] inline auto emit_prop_value(const std::string &key, const Json &value, const std::string &type)
-    -> std::string {
-    // --- 枚举属性（string → au::EnumType::Value）---
+[[nodiscard]] inline auto emit_prop_value(const std::string &key, const Json &value, const std::string &type,
+                                          const std::string &ns) -> std::string {
+    // --- 枚举属性：只认 schema 的 enum/enum_cpp/flags 三键 ---
+    const auto &table = descriptors_for(type);
+    const auto found = table.find(key);
+    if (found != table.end() && !found->second.enum_values.empty()) {
+        return emit_enum_expression(type, key, value, found->second, ns);
+    }
+    // --- 字符串：Length 关键字或普通字符串 ---
     if (value.is_string()) {
-        // 自描述优先：描述符带枚举取值集时，类型名与取值名都是控件自己声明的，无需按键名猜。
-        std::string declared = descriptor_enum_expression(type, key, value.as_or<std::string>(""));
-        if (!declared.empty()) {
-            return declared;
+        const auto text = value.as_or<std::string>("");
+        if (text == "auto") {
+            return ns + "auto_length()";
         }
-        const std::string enum_type = enum_type_for_key(key, type);
-        if (!enum_type.empty()) {
-            return emit_enum_value(enum_type, value.as_or<std::string>(""));
+        if (text == "fill") {
+            return ns + "fill()";
         }
-        // FontWeight: 数值字符串 → 数值字面量（落点 `Font::weight` 是 int）
-        if (key == "font_weight") {
-            return emit_font_weight(value);
-        }
-        // Length 特殊字符串
-        if (value.as_or<std::string>("") == "auto") {
-            return "au::auto_length()";
-        }
-        if (value.as_or<std::string>("") == "fill") {
-            return "au::fill()";
-        }
-        // 普通字符串
-        return "\"" + escape_cpp_string(value.as_or<std::string>("")) + "\"";
+        return "\"" + escape_cpp_string(text) + "\"";
     }
     // --- bool ---
     if (value.is_bool()) {
@@ -697,10 +617,8 @@ struct PropDescriptor {
         // 不可隐式转换的 `Length` 构造，按 px 语义包装才成立。
         const std::string cpp_type = declared_type(type, key);
         if (cpp_type == "Length") {
-            return std::string{"au::px("} + emit_float_literal(value.as_or<float>(0.0F)) + std::string{")"};
+            return ns + "px(" + emit_float_literal(value.as_or<float>(0.0F)) + ")";
         }
-        // 枚举属性遇数字取值（`fit: 2`）：自描述没给取值名，按序号猜枚举项等于臆造 API，
-        // 只能告警省略——数字既不是该类型的字面量，也没有名可发。
         if (!cpp_type.empty() && !is_numeric_declared_type(cpp_type)) {
             AURORA_LOG_WARN("codegen", type, ".", key, " is an enum property (", cpp_type,
                             ") but was given a numeric value; it cannot be restored to an enum expression, omitted");
@@ -711,43 +629,39 @@ struct PropDescriptor {
         }
         return std::to_string(value.as_or<std::int32_t>(0));
     }
-    // --- array: Length ["px"/"percent", N] | Color [r,g,b,a] | TextDecoration [...] ---
+    // --- array: Length ["px"/"percent", N] | Color [r,g,b,a] ---
     if (value.is_array()) {
         if (value.size() == 2 && value.at(0)->is_string()) {
             const auto unit = value.at(0)->as_or<std::string>("");
             if (unit == "px") {
-                return std::string{"au::px("} + emit_float_literal(value.at(1)->as_or<float>(0.0F)) + std::string{")"};
+                return ns + "px(" + emit_float_literal(value.at(1)->as_or<float>(0.0F)) + ")";
             }
             if (unit == "percent") {
-                return std::string{"au::percent("} + emit_float_literal(value.at(1)->as_or<float>(0.0F)) +
-                       std::string{")"};
+                return ns + "percent(" + emit_float_literal(value.at(1)->as_or<float>(0.0F)) + ")";
             }
         }
         if (value.size() >= 4 && value.at(0)->is_number()) {
-            return std::string{"au::Color{"} + std::to_string(value.at(0)->as_or<std::int32_t>(0)) + std::string{","} +
-                   std::to_string(value.at(1)->as_or<std::int32_t>(0)) + std::string{","} +
-                   std::to_string(value.at(2)->as_or<std::int32_t>(0)) + std::string{","} +
-                   std::to_string(value.at(3)->as_or<std::int32_t>(0)) + std::string{"}"};
-        }
-        if (key == "text_decoration" || key == "decoration") {
-            return emit_text_decoration(value);
+            return ns + "Color{" + std::to_string(value.at(0)->as_or<std::int32_t>(0)) + "," +
+                   std::to_string(value.at(1)->as_or<std::int32_t>(0)) + "," +
+                   std::to_string(value.at(2)->as_or<std::int32_t>(0)) + "," +
+                   std::to_string(value.at(3)->as_or<std::int32_t>(0)) + "}";
         }
     }
     // --- object: EdgeInsets {top,right,bottom,left} | legacy Length {value,unit} ---
     if (value.is_object()) {
         if (value.contains("top") && value.contains("left") && value.contains("right") && value.contains("bottom")) {
-            return std::string{"au::EdgeInsets{"} + emit_float_literal(value.at("top")->as_or<float>(0.0F)) +
-                   std::string{","} + emit_float_literal(value.at("right")->as_or<float>(0.0F)) + std::string{","} +
-                   emit_float_literal(value.at("bottom")->as_or<float>(0.0F)) + std::string{","} +
-                   emit_float_literal(value.at("left")->as_or<float>(0.0F)) + std::string{"}"};
+            return ns + "EdgeInsets{" + emit_float_literal(value.at("top")->as_or<float>(0.0F)) + "," +
+                   emit_float_literal(value.at("right")->as_or<float>(0.0F)) + "," +
+                   emit_float_literal(value.at("bottom")->as_or<float>(0.0F)) + "," +
+                   emit_float_literal(value.at("left")->as_or<float>(0.0F)) + "}";
         }
         if (value.contains("value") && value.contains("unit")) {
             const auto unit = value.at("unit")->as_or<std::string>("");
             const auto v = value.at("value")->as_or<float>(0.0F);
             if (unit == "pct") {
-                return std::string{"au::percent("} + emit_float_literal(v) + std::string{")"};
+                return ns + "percent(" + emit_float_literal(v) + ")";
             }
-            return std::string{"au::px("} + emit_float_literal(v) + std::string{")"};
+            return ns + "px(" + emit_float_literal(v) + ")";
         }
     }
     // --- fallback ---
@@ -772,13 +686,14 @@ struct PropEmit {
 /// @param type 序列化 type 名。
 /// @param props 快照属性对象。
 /// @param use_statement true = 构造后语句口径（含基类属性）；false = 构造表达式口径（仅链式写件可装入的键）。
+/// @param ns 已含尾随 `::` 的命名空间限定前缀。
 /// @return 按 *Props 成员声明序排序的 PropEmit 列表。
-[[nodiscard]] inline auto emit_prop_targets(const std::string &type, const Json &props, bool use_statement)
-    -> std::vector<PropEmit> {
+[[nodiscard]] inline auto emit_prop_targets(const std::string &type, const Json &props, bool use_statement,
+                                            const std::string &ns) -> std::vector<PropEmit> {
     std::vector<PropEmit> out{};  // 发射序列累加容器（过滤后按成员声明序稳定排序）
     for (const auto &e : props.entries()) {
         const auto key = std::string(e.key);
-        std::string expr = emit_prop_value(key, e.value, type);
+        std::string expr = emit_prop_value(key, e.value, type, ns);
         if (expr == "/* unknown */") {
             continue;
         }
@@ -815,10 +730,12 @@ struct PropEmit {
 /// @param props 快照属性对象。
 /// @param prefix 每个落点的前导点（当前传 `.`，为嵌套落点预留；链式调用同样以 `.` 起头）。
 /// @param type 序列化 type 名。
+/// @param ns 已含尾随 `::` 的命名空间限定前缀。
 /// @return 片段串；无可用属性时为空串。
-[[nodiscard]] inline auto emit_props(const Json &props, const char *prefix, const std::string &type) -> std::string {
+[[nodiscard]] inline auto emit_props(const Json &props, const char *prefix, const std::string &type,
+                                     const std::string &ns) -> std::string {
     std::string out{};
-    for (const auto &emit : emit_prop_targets(type, props, false)) {
+    for (const auto &emit : emit_prop_targets(type, props, false, ns)) {
         if (!emit.via_setter) {
             AURORA_LOG_WARN("codegen", type, ".", emit.key,
                             " resolves to a member assignment, which the construction expression cannot carry; "
@@ -830,14 +747,15 @@ struct PropEmit {
     return out;
 }
 
-/// @brief 把 Props 形片段包成构造表达式：`au::T(au::TProps() 片段)`（片段自身已带 `.set_x(值)` 前导点）。
+/// @brief 把 Props 形片段包成构造表达式：`<ns>T(<ns>TProps() 片段)`（片段自身已带 `.set_x(值)` 前导点）。
 /// @param cls C++ 类名（已去命名空间）。
 /// @param pr Props 类名。
 /// @param body Props 形片段。
+/// @param ns 已含尾随 `::` 的命名空间限定前缀。
 /// @return 该节点的构造表达式。
-[[nodiscard]] inline auto wrap_props_ctor(const std::string &cls, const std::string &pr, const std::string &body)
-    -> std::string {
-    return "au::" + cls + "(au::" + pr + "()" + body + ")";
+[[nodiscard]] inline auto wrap_props_ctor(const std::string &cls, const std::string &pr, const std::string &body,
+                                          const std::string &ns) -> std::string {
+    return ns + cls + "(" + ns + pr + "()" + body + ")";
 }
 
 /// @brief 子节点是**构造首参**（`T(Node, TProps = {})`）的链式单子容器。
@@ -944,9 +862,11 @@ struct PropEmit {
 ///                      `TProps()` 之后）。
 /// @param kids_all      已递归生成的子节点表达式（bespoke 构造类型可能被告警丢弃）。
 /// @param indent        缩进层级（一级 4 空格）。
+/// @param ns            已含尾随 `::` 的命名空间限定前缀。
 /// @return 该节点的构造表达式。
 [[nodiscard]] inline auto emit_node(const std::string &type, const std::string &props_str,
-                                    const std::vector<std::string> &kids_all, int indent) -> std::string {
+                                    const std::vector<std::string> &kids_all, int indent, const std::string &ns)
+    -> std::string {
     const std::string cls = cpp_class(type);
     (void)note_construction(type);
     const std::vector<std::string> kids = accept_children(type, kids_all);
@@ -956,27 +876,26 @@ struct PropEmit {
         if (!kids.empty()) {
             AURORA_LOG_WARN("codegen", type, " has ", kids.size(), " child node(s) but takes no child slot; omitted");
         }
-        return "au::Node{std::make_shared<au::" + cls + ">(au::" + pr + "()" + props_str + ")}";
+        return ns + "Node{std::make_shared<" + ns + cls + ">(" + ns + pr + "()" + props_str + ")}";
     }
     if (!props_chain_writers(type)) {
-        return "au::" + cls + (kids.empty() ? std::string{"{}"} : emit_child_list(kids, indent));
+        return ns + cls + (kids.empty() ? std::string{"{}"} : emit_child_list(kids, indent));
     }
     if (kids.empty()) {
-        return wrap_props_ctor(cls, pr, props_str);
+        return wrap_props_ctor(cls, pr, props_str, ns);
     }
     if (kids_first_ctor(type)) {
         const std::string list = emit_child_list(kids, indent);
-        return props_str.empty() ? "au::" + cls + list
-                                 : "au::" + cls + "(" + list + ", au::" + pr + "()" + props_str + ")";
+        return props_str.empty() ? ns + cls + list : ns + cls + "(" + list + ", " + ns + pr + "()" + props_str + ")";
     }
     if (single_child_first_ctor(type)) {
         const std::string &kid = kids.front();
-        return props_str.empty() ? "au::" + cls + "(" + kid + ")"
-                                 : "au::" + cls + "(" + kid + ", au::" + pr + "()" + props_str + ")";
+        return props_str.empty() ? ns + cls + "(" + kid + ")"
+                                 : ns + cls + "(" + kid + ", " + ns + pr + "()" + props_str + ")";
     }
     AURORA_LOG_WARN("codegen", type, " has ", kids.size(),
                     " child node(s) but neither a child vector nor a single Node is a constructor argument; omitted");
-    return wrap_props_ctor(cls, pr, props_str);
+    return wrap_props_ctor(cls, pr, props_str, ns);
 }
 }  // namespace detail
 
@@ -985,8 +904,10 @@ struct PropEmit {
 /// @param node 子树快照 JSON。
 /// @param style 代码生成风格（Fluent / DesignatedInit 同路径）。
 /// @param indent 缩进层级（一级 4 空格）。
+/// @param ns 已含尾随 `::` 的命名空间限定前缀。
 /// @return 该子树的构造表达式串。
-[[nodiscard]] inline auto to_code_expr(const Json &node, CodeStyle style, int indent) -> std::string {
+[[nodiscard]] inline auto to_code_expr(const Json &node, CodeStyle style, int indent, const std::string &ns)
+    -> std::string {
     const std::string type = node.contains("type") ? node.at("type")->as_or<std::string>("") : "Column";
     const Json &props = node.contains("props") ? *node.at("props") : Json::object();
     std::vector<std::string> kids{};
@@ -994,11 +915,11 @@ struct PropEmit {
     if (children_val != nullptr && children_val->is_array()) {
         for (const auto &kid : *children_val) {
             if (kid.is_object()) {
-                kids.push_back(to_code_expr(kid, style, indent + 2));
+                kids.push_back(to_code_expr(kid, style, indent + 2, ns));
             }
         }
     }
-    return detail::emit_node(type, detail::emit_props(props, ".", type), kids, indent);
+    return detail::emit_node(type, detail::emit_props(props, ".", type, ns), kids, indent, ns);
 }
 
 /// @brief 生成 DesignatedInit 形式（indent 为缩进层级）：与 Fluent **逐字节相同**的别名入口。
@@ -1009,9 +930,12 @@ struct PropEmit {
 /// 的 `style=2` 不破约；itest_to_code 逐字节钉住两风格同产物，别名一旦悄悄分叉即红。
 /// @param node 子树快照 JSON。
 /// @param indent 缩进层级（一级 4 空格）。
+/// @param ns_prefix 命名空间限定前缀（默认 `"aurora"`；空串按 `"aurora"` 处理）。
 /// @return 与 Fluent 相同的构造表达式串。
-[[nodiscard]] inline auto to_code_di(const Json &node, int indent) -> std::string {
-    return to_code_expr(node, CodeStyle::DesignatedInit, indent);
+[[nodiscard]] inline auto to_code_di(const Json &node, int indent, std::string_view ns_prefix = "aurora")
+    -> std::string {
+    const std::string base = ns_prefix.empty() ? std::string{"aurora"} : std::string{ns_prefix};
+    return to_code_expr(node, CodeStyle::DesignatedInit, indent, base + "::");
 }
 
 /// @brief 分步赋值形式：`auto __wN = au::T{…};` 后逐属性 `__wN.key = value;`，返回本节点变量名。
@@ -1029,9 +953,10 @@ struct PropEmit {
 /// @param indent 缩进层级（一级 4 空格）。
 /// @param os 语句流（后序落盘）。
 /// @param counter 变量编号计数器（根分配 `__w0`）。
+/// @param ns 已含尾随 `::` 的命名空间限定前缀。
 /// @return 本节点对应的变量名。
-[[nodiscard]] inline auto to_code_sb(const Json &node, int indent, std::ostringstream &os, int &counter)
-    -> std::string {
+[[nodiscard]] inline auto to_code_sb(const Json &node, int indent, std::ostringstream &os, int &counter,
+                                     const std::string &ns) -> std::string {
     const std::string pad(static_cast<std::size_t>(indent) * 4, ' ');  // 本层行首缩进串（层级 × 4 空格）
     const std::string type = node.contains("type") ? node.at("type")->as_or<std::string>("") : "Column";
     const Json &props = node.contains("props") ? *node.at("props") : Json::object();
@@ -1045,11 +970,20 @@ struct PropEmit {
             if (!kid.is_object()) {
                 continue;
             }
-            const std::string kid_var = to_code_sb(kid, indent, os, counter);
+            const std::string kid_var = to_code_sb(kid, indent, os, counter, ns);
             const std::string kid_type = kid.contains("type") ? kid.at("type")->as_or<std::string>("") : "Column";
             // 共享持有的子件交出指针副本（它不可移动）；其余控件移动交出所有权。
-            all_kids.push_back(detail::shared_ptr_owned(kid_type) ? "au::Node{" + kid_var + "}"
-                                                                  : "au::Node{std::move(" + kid_var + ")}");
+            std::string node_expr = ns;
+            node_expr += "Node{";
+            if (detail::shared_ptr_owned(kid_type)) {
+                node_expr += kid_var;
+            } else {
+                node_expr += "std::move(";
+                node_expr += kid_var;
+                node_expr += ")";
+            }
+            node_expr += "}";
+            all_kids.push_back(std::move(node_expr));
         }
     }
 
@@ -1064,16 +998,16 @@ struct PropEmit {
     }
     if (owned) {
         // 拷贝与移动均 delete ⇒ 只能是堆对象（见 shared_ptr_owned），属性写件因而走 `->`。
-        os << "std::make_shared<au::" << cls << ">()";
+        os << "std::make_shared<" << ns << cls << ">()";
     } else if (kids.empty()) {
-        os << "au::" << cls << "{}";
+        os << ns << cls << "{}";
     } else {
         // 子节点只能在构造期传入：构造后再给继承来的 `children_` 赋值是静默 no-op。
-        os << "au::" << cls << detail::emit_child_list(kids, indent);
+        os << ns << cls << detail::emit_child_list(kids, indent);
     }
     os << ";\n";
     const std::string ref = owned ? var + "->" : var + ".";
-    for (const auto &emit : detail::emit_prop_targets(type, props, true)) {
+    for (const auto &emit : detail::emit_prop_targets(type, props, true, ns)) {
         os << pad << ref << emit.lhs;
         if (emit.via_setter) {
             os << '(' << emit.expr << ");\n";
@@ -1098,35 +1032,50 @@ struct PropEmit {
 ///
 /// @param node to_json(widget) 的结构快照。
 /// @param indent 缩进层级（一级 4 空格）。
+/// @param ns_prefix 命名空间限定前缀（默认 `"aurora"`，产物形如 `aurora::Button`；空串按 `"aurora"` 处理）。
 /// @return Fluent 风格 C++ 源码串。
-[[nodiscard]] inline auto to_code(const Json &node, int indent = 0) -> std::string {
-    return to_code_expr(node, CodeStyle::Fluent, indent);
+[[nodiscard]] inline auto to_code(const Json &node, int indent = 0, std::string_view ns_prefix = "aurora")
+    -> std::string {
+    const std::string base = ns_prefix.empty() ? std::string{"aurora"} : std::string{ns_prefix};
+    return to_code_expr(node, CodeStyle::Fluent, indent, base + "::");
 }
 
 /// @brief 按指定风格生成代码（需求 SPEC.FEAT.TOOLING.UI-TO-CODE.001）。默认 Fluent，与 to_code(node, int) 行为一致。
 /// @param node to_json(widget) 的结构快照。
 /// @param style 目标代码风格。
 /// @param indent 缩进层级（一级 4 空格）。
+/// @param ns_prefix 命名空间限定前缀（默认 `"aurora"`；空串按 `"aurora"` 处理）。
 /// @return 按风格生成的 C++ 源码串。
-[[nodiscard]] inline auto to_code(const Json &node, CodeStyle style, int indent = 0) -> std::string {
+[[nodiscard]] inline auto to_code(const Json &node, CodeStyle style, int indent = 0,
+                                  std::string_view ns_prefix = "aurora") -> std::string {
+    const std::string base = ns_prefix.empty() ? std::string{"aurora"} : std::string{ns_prefix};
+    const std::string ns = base + "::";
     switch (style) {
         case CodeStyle::DesignatedInit:
-            return to_code_di(node, indent);
+            return to_code_di(node, indent, ns_prefix);
         case CodeStyle::StepByStep: {
             std::ostringstream os{};
             int counter = 0;
-            (void)to_code_sb(node, indent, os, counter);
+            (void)to_code_sb(node, indent, os, counter, ns);
             return os.str();
         }
         case CodeStyle::Fluent:
         default:
-            return to_code(node, indent);
+            return to_code(node, indent, ns_prefix);
     }
 }
 
 /// @brief 便捷：直接对 widget 取快照再生成代码。
 /// @param w 待生成的控件。
+/// @param ns_prefix 命名空间限定前缀（默认 `"aurora"`；空串按 `"aurora"` 处理）。
 /// @return 控件快照的 C++ 源码串。
-[[nodiscard]] inline auto to_code(const Widget &w) -> std::string { return to_code(to_json(w)); }
+[[nodiscard]] inline auto to_code(const Widget &w, std::string_view ns_prefix = "aurora") -> std::string {
+    return to_code(to_json(w), 0, ns_prefix);
+}
 
 }  // namespace aurora::serialization
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(serialization::CodeStyle, serialization::CodeStyle::Fluent, serialization::CodeStyle::StepByStep,
+                      serialization::CodeStyle::DesignatedInit);
+}  // namespace aurora

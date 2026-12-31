@@ -40,6 +40,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/headers.h"
 #include "aurora/core/result.h"
 #include "aurora/core/url.h"
@@ -740,3 +741,14 @@ enum class HttpErrorClass : std::uint8_t {
 [[nodiscard]] auto error_class_text(HttpErrorClass error_class) -> std::string_view;
 
 }  // namespace aurora::net::http
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::http::Method, net::http::Method::Get, net::http::Method::Head, net::http::Method::Post,
+                      net::http::Method::Put, net::http::Method::Patch, net::http::Method::Delete);
+AURORA_ENUM_STRINGIFY(net::http::ProgressPhase, net::http::ProgressPhase::Upload, net::http::ProgressPhase::Download);
+AURORA_ENUM_STRINGIFY(net::http::HttpErrorClass, net::http::HttpErrorClass::Invalid, net::http::HttpErrorClass::Dns,
+                      net::http::HttpErrorClass::Unreachable, net::http::HttpErrorClass::Proxy,
+                      net::http::HttpErrorClass::Tls, net::http::HttpErrorClass::Timeout,
+                      net::http::HttpErrorClass::Protocol, net::http::HttpErrorClass::Status,
+                      net::http::HttpErrorClass::Cancelled);
+}  // namespace aurora

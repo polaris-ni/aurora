@@ -3,6 +3,7 @@
 /// 测试说明: UndoStack 的空栈不变量、push 执行 redo 与描述查询、undo/redo 光标往返、push
 /// 截断重做分支、深度上限丢弃最旧与 0 钳制、clear 清空，以及 macro 顺序重做/逆序撤销
 
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -193,6 +194,34 @@ AURORA_TEST_CASE(clear_resets_history_and_cursor) {
     AURORA_TEST_CHECK_EQ(stack.undo_description(), std::string{"after clear"});
     AURORA_TEST_CHECK_TRUE(stack.undo());
     AURORA_TEST_CHECK_EQ(value, 0);
+}
+
+AURORA_TEST_CASE(push_redo_exception_leaves_history_unchanged) {
+    // redo 抛异常：不截断重做分支、不压入半截命令，历史与光标保持原状。
+    UndoStack stack;
+    int value = 1;
+    stack.push(
+        UndoCommand{.redo = [&]() -> void { value = 2; }, .undo = [&]() -> void { value = 1; }, .description = "A"});
+    stack.push(
+        UndoCommand{.redo = [&]() -> void { value = 3; }, .undo = [&]() -> void { value = 2; }, .description = "B"});
+    AURORA_TEST_REQUIRE_TRUE(stack.undo());
+    AURORA_TEST_CHECK_EQ(stack.count(), 2U);
+    AURORA_TEST_CHECK_EQ(stack.index(), 1U);
+
+    bool threw = false;
+    try {
+        stack.push(UndoCommand{.redo = []() -> void { throw std::runtime_error{"redo boom"}; },
+                               .undo = []() -> void {},
+                               .description = "throws"});
+    } catch (const std::runtime_error &) {
+        threw = true;
+    }
+    AURORA_TEST_CHECK_TRUE(threw);
+    AURORA_TEST_CHECK_EQ(stack.count(), 2U);  // 未压入新命令
+    AURORA_TEST_CHECK_EQ(stack.index(), 1U);
+    AURORA_TEST_CHECK_TRUE(stack.can_redo());  // 重做分支 B 仍在
+    AURORA_TEST_CHECK_TRUE(stack.redo());
+    AURORA_TEST_CHECK_EQ(value, 3);
 }
 
 AURORA_TEST_CASE(macro_replays_redo_in_order_and_undo_in_reverse) {

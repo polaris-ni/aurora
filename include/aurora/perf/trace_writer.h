@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/perf/counters.h"
 #include "aurora/perf/profiler.h"
@@ -49,6 +50,7 @@ enum class TracePhase : std::uint8_t {
     Complete,  ///< `"X"`：带时长的完整事件（zone），构成火焰图的一根柱子
     Instant,  ///< `"i"`：瞬时标记（帧边界、长任务点）
 };
+AURORA_ENUM_STRINGIFY(TracePhase, TracePhase::Complete, TracePhase::Instant);
 
 /// @brief 单条追踪事件（POD，热路径按值拷贝）。
 ///

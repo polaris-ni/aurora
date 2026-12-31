@@ -52,6 +52,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/net/http.h"
 #include "aurora/net/observability.h"
 
@@ -211,3 +212,9 @@ auto clear_network_activity() -> void;
 [[nodiscard]] auto timelines_of(std::string_view request_id) -> std::vector<HttpRequestTimeline>;
 
 }  // namespace aurora::net::http
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::http::HttpStage, net::http::HttpStage::Connect, net::http::HttpStage::TlsHandshake,
+                      net::http::HttpStage::ConnectionAcquired, net::http::HttpStage::RequestSent,
+                      net::http::HttpStage::FirstByte, net::http::HttpStage::BodyDone);
+}  // namespace aurora

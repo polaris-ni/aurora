@@ -48,6 +48,7 @@
 #include <span>
 #include <string_view>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/net/address.h"
 #include "aurora/net/cancellation.h"
@@ -376,3 +377,7 @@ class StreamListener {
 };
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::ShutdownMode, net::ShutdownMode::Read, net::ShutdownMode::Write, net::ShutdownMode::Both);
+}  // namespace aurora

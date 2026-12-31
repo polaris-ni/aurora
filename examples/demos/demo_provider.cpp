@@ -19,5 +19,5 @@ auto main() -> int {
 
     au::Node root =
         Card{au::MediaQueryProvider{mq, au::LocaleProvider{zh, au::ThemeProvider{light, std::move(content)}}}};
-    return run_demo(std::move(root), "Provider · Aurora Demo", 520.0F, 420.0F);
+    return run_demo(root, "Provider · Aurora Demo", 520.0F, 420.0F);
 }

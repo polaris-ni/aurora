@@ -18,6 +18,8 @@
 #include <functional>
 #include <string>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief 单帧读数，是帧末批量投递的元素。
@@ -42,6 +44,7 @@ enum class MetricError : std::uint8_t {
     DuplicateName = 1,  ///< 名称已被占用，既有指标未被覆盖
     InvalidName = 2,  ///< 名称为空或含控制字符
 };
+AURORA_ENUM_STRINGIFY(MetricError, MetricError::None, MetricError::DuplicateName, MetricError::InvalidName);
 
 /// @brief 门面运行期诊断计数，用于零开销判据与背压观测。
 ///

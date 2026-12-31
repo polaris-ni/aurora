@@ -471,6 +471,73 @@ AURORA_TEST_CASE(lsp_diagnostics_reports_bad_enum_value) {
     AURORA_TEST_CHECK(validate_enum_values("au::Alignment::BottomCenter", schema).empty());
 }
 
+AURORA_TEST_CASE(lsp_enum_qualified_names_and_validation) {
+    const Schema schema = live_schema();
+
+    // 限定名解析：扁平键、子命名空间 C++ 限定名、带成员全链、au::/aurora:: 前缀均可命中。
+    const auto *a0 = schema.find_enum_qualified("Alignment");
+    const auto *a1 = schema.find_enum_qualified("au::Alignment");
+    const auto *w0 = schema.find_enum_qualified("webview::WebViewMode");
+    const auto *w1 = schema.find_enum_qualified("au::webview::WebViewMode");
+    const auto *w2 = schema.find_enum_qualified("au::webview::WebViewMode::Snapshot");
+    const auto *m0 = schema.find_enum_qualified("net::http::Method");
+    const auto *m1 = schema.find_enum_qualified("au::net::http::Method::Delete");
+    AURORA_TEST_REQUIRE(a0 != nullptr);
+    AURORA_TEST_REQUIRE(a1 != nullptr);
+    AURORA_TEST_REQUIRE(w0 != nullptr);
+    AURORA_TEST_REQUIRE(w1 != nullptr);
+    AURORA_TEST_REQUIRE(w2 != nullptr);
+    AURORA_TEST_REQUIRE(m0 != nullptr);
+    AURORA_TEST_REQUIRE(m1 != nullptr);
+    AURORA_TEST_CHECK(a0->name == "Alignment");
+    AURORA_TEST_CHECK(a1->name == "Alignment");
+    AURORA_TEST_CHECK(w0->name == "WebViewMode");
+    AURORA_TEST_CHECK(w1->name == "WebViewMode");
+    AURORA_TEST_CHECK(w2->name == "WebViewMode");
+    AURORA_TEST_CHECK(w0->cpp_name == "webview::WebViewMode");
+    AURORA_TEST_CHECK(m0->name == "Method");
+    AURORA_TEST_CHECK(m1->name == "Method");
+    AURORA_TEST_CHECK(m0->cpp_name == "net::http::Method");
+    AURORA_TEST_CHECK(schema.is_known_ref("au::webview::WebViewMode::Snapshot"));
+    AURORA_TEST_CHECK(schema.is_known_ref("au::net::http::Method::Delete"));
+
+    // au:: 后的枚举类型补全使用 cpp_name：子命名空间枚举不再生成不存在的扁平类型。
+    const std::string doc = "au::";
+    const Document d = analyze(doc);
+    auto [l, c] = pos_after(doc, "au::");
+    const auto items = completions(doc, d, schema, l, c);
+    AURORA_TEST_CHECK(has_item_kind(items, "Alignment", "Enum"));
+    AURORA_TEST_CHECK(has_item_kind(items, "CurveKind", "Enum"));
+    AURORA_TEST_CHECK(has_item_kind(items, "webview::WebViewMode", "Enum"));
+    AURORA_TEST_CHECK(!has_item(items, "ColorPalette"));
+    AURORA_TEST_CHECK(!has_item(items, "Curve"));
+
+    // 子命名空间枚举限定成员补全。
+    const std::string wdoc = "au::webview::WebViewMode::";
+    const Document wd = analyze(wdoc);
+    auto [wl, wc] = pos_after(wdoc, "au::webview::WebViewMode::");
+    const auto witems = completions(wdoc, wd, schema, wl, wc);
+    AURORA_TEST_CHECK(has_item_kind(witems, "Interactive", "EnumMember"));
+    AURORA_TEST_CHECK(has_item_kind(witems, "Snapshot", "EnumMember"));
+
+    // 枚举值校验覆盖完整限定链。
+    AURORA_TEST_CHECK(validate_enum_values("au::Alignment::BottomCenter", schema).empty());
+    AURORA_TEST_CHECK(validate_enum_values("au::webview::WebViewMode::Snapshot", schema).empty());
+    AURORA_TEST_CHECK(validate_enum_values("au::net::http::Method::Delete", schema).empty());
+    AURORA_TEST_CHECK(has_message(validate_enum_values("au::Alignment::Sideways", schema), "Sideways"));
+    AURORA_TEST_CHECK(has_message(validate_enum_values("au::webview::WebViewMode::Bogus", schema), "Bogus"));
+    AURORA_TEST_CHECK(has_message(validate_enum_values("au::net::http::Method::BogusMethod", schema), "BogusMethod"));
+
+    // 枚举 hover 文本格式保持既有口径。
+    const std::string hdoc = "au::Alignment::Center";
+    const Document hd = analyze(hdoc);
+    auto [hl, hc] = pos_in(hdoc, "Alignment");
+    const auto h = hover(hd, schema, hl, hc);
+    AURORA_TEST_REQUIRE(h.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    AURORA_TEST_CHECK(h.value().content.find("enum Alignment") != std::string::npos);
+}
+
 AURORA_TEST_CASE(lsp_live_schema_writers_match_codegen) {
     const Schema live = live_schema();
 

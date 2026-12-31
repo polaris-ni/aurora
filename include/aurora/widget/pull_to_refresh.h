@@ -9,11 +9,13 @@
 #include "aurora/animation/animator.h"
 #include "aurora/core/accessibility.h"
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/environment/build_context.h"  // 带上下文的读件需完整类型以解主题作用域
 #include "aurora/event/gesture.h"
 #include "aurora/render/font_engine.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/color_roles.h"  // 活令牌回落点：roles.primary / surface / on_surface_variant
+#include "aurora/theming/theme_scope.h"  // inherit_font_family
 #include "aurora/widget/descriptor.h"
 #include "aurora/widget/props.h"
 #include "aurora/widget/scroll_viewport.h"
@@ -27,6 +29,8 @@ enum class PullToRefreshState : std::uint8_t {
     Pulling,  ///< 下拉中（橡皮筋跟手）
     Refreshing,  ///< 刷新中（spinner 持续旋转，待 `finish_refresh()` 收拢）
 };
+AURORA_ENUM_STRINGIFY(PullToRefreshState, PullToRefreshState::Idle, PullToRefreshState::Pulling,
+                      PullToRefreshState::Refreshing);
 
 /// @brief `PullToRefresh` 的属性权威表：阈值与上限两行常量档、三处主题色三行活令牌档，
 ///        被包裹的滚动子树不入表。
@@ -410,9 +414,12 @@ class PullToRefresh : public SingleChild, public PullToRefreshProps {
     /// @param ctx 构建上下文（透传给子树）。
     /// @return 夹取后的容器尺寸（子树占满）。
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
-        Size self = c.max;  // 默认吃满父约束上限（视口透传）
-        if (!c.max.is_finite()) {
-            self = Size{.width = 320.0F, .height = 480.0F};
+        Size self = c.max;  // 默认吃满父约束上限（视口透传），逐轴判定有界性
+        if (!c.max.has_finite_width()) {
+            self.width = 320.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 480.0F;
         }
         if (child_) {
             const Constraints inner{.min = Size{.width = 0.0F, .height = 0.0F}, .max = self};
@@ -444,11 +451,13 @@ class PullToRefresh : public SingleChild, public PullToRefreshProps {
             Point{.x = band.origin.x + (band.size.width / 2.0F), .y = band.origin.y + (band.size.height / 2.0F)}, 10.0F,
             2.5F, angle, angle + (4.712389F * std::clamp(progress(), 0.25F, 1.0F)), accent);
         if (state_ == PullToRefreshState::Refreshing) {
-            const float th = render::FontEngine::measure_height(Font{.size_pt = 11.0F});
+            const float th =
+                render::FontEngine::measure_height(Font{.family = inherit_font_family(ctx), .size_pt = 11.0F});
             // CJK-LITERAL: on-screen-demo - 刷新中 提示绘制在下拉带上，属上屏文案，不经控制台输出
             p.draw_text(Rect{.origin = Point{.x = band.origin.x, .y = band.origin.y + pull_ - th - 4.0F},
                              .size = Size{.width = band.size.width, .height = th}},
-                        "刷新中…", Font{.size_pt = 11.0F}, refreshing_text_color(ctx));
+                        "刷新中…", Font{.family = inherit_font_family(ctx), .size_pt = 11.0F},
+                        refreshing_text_color(ctx));
         }
     }
 

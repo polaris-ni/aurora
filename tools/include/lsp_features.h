@@ -28,6 +28,27 @@
 
 namespace aurora::tools {
 
+// Walk back from `pos` over an identifier chain, crossing `::` separators, and return the full
+// qualified text (e.g. "au::webview::WebViewMode" for `prefix` ending at the trailing `::`).
+[[nodiscard]] inline auto qualified_ident_before(const std::string &s, size_t pos) -> std::string {
+    size_t begin = pos;
+    while (begin > 0 && is_ident_char(s[begin - 1])) {
+        --begin;
+    }
+    while (begin >= 2 && s[begin - 1] == ':' && s[begin - 2] == ':') {
+        const size_t prev_end = begin - 2;
+        size_t prev_begin = prev_end;
+        while (prev_begin > 0 && is_ident_char(s[prev_begin - 1])) {
+            --prev_begin;
+        }
+        if (prev_begin == prev_end) {
+            break;
+        }
+        begin = prev_begin;
+    }
+    return s.substr(begin, pos - begin);
+}
+
 // --------------------------- completion / hover / diagnostics ------------------------------
 struct CompletionItem {
     std::string label;  // completion text (inserted verbatim: no insertText / snippet is negotiated)
@@ -196,9 +217,10 @@ struct CodeAction {
             }
         }
         for (const auto &e : schema.enums) {
-            if (word.empty() || e.name.starts_with(word)) {
+            const std::string spell = e.cpp_name.empty() ? e.name : e.cpp_name;
+            if (word.empty() || spell.starts_with(word)) {
                 CompletionItem it;
-                it.label = e.name;
+                it.label = spell;
                 it.kind = "Enum";
                 it.detail = "enum";
                 it.documentation = "values: " + join(e.values, ", ");
@@ -243,12 +265,8 @@ struct CodeAction {
     // 3a) the au::Enum:: form.
     auto dcolon = prefix.rfind("::");
     if (dcolon != std::string::npos) {
-        // Take the identifier before :: as the enum name (it may carry au::).
-        size_t es = dcolon;
-        while (es > 0 && is_ident_char(prefix[es - 1])) {
-            --es;
-        }
-        std::string const ename = prefix.substr(es, dcolon - es);
+        // Take the full qualified chain before :: as the enum name (e.g. au::webview::WebViewMode).
+        std::string const ename = qualified_ident_before(prefix, dcolon);
         const auto *en = schema.find_enum_qualified(ename);
         if (en != nullptr) {
             for (const auto &v : en->values) {
@@ -460,13 +478,9 @@ struct CodeAction {
                 break;
             }
         }
-        // Find the identifier before :: (the enum name).
+        // Find the full qualified chain before :: (the enum name, e.g. au::webview::WebViewMode).
         if (text[i] == ':' && i + 1 < n && text[i + 1] == ':') {
-            size_t es = i;
-            while (es > 0 && is_ident_char(text[es - 1])) {
-                --es;
-            }
-            std::string const ename = text.substr(es, i - es);
+            std::string const ename = qualified_ident_before(text, i);
             size_t vs = i + 2;
             while (vs < n && is_ident_char(text[vs])) {
                 ++vs;

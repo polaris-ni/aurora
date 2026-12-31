@@ -3,7 +3,10 @@
 /// 测试说明: 覆盖 ImageCache 单例的命中/未命中路径、失败结果不入缓存、条目移除与清空、字节账目、
 /// LRU 提升顺序与超限淘汰，以及单图超过总上限时不入缓存的降级
 
+#include <atomic>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "aurora/core/image.h"
 #include "aurora/render/image_cache.h"
@@ -149,6 +152,36 @@ AURORA_TEST_F(CacheGuard, lowering_limit_triggers_immediate_eviction) {
     cache.set_max_bytes(64);  // 立即按新上限淘汰
     AURORA_TEST_CHECK_LE(cache.current_bytes(), 64U);
     AURORA_TEST_CHECK_EQ(cache.count(), 1U);
+}
+
+AURORA_TEST_F(CacheGuard, concurrent_gets_and_stats_are_consistent) {
+    AURORA_TEST_REQUIRE_THREADS();
+    auto &cache = ImageCache::instance();
+    cache.put("shared.png", make_image(4, 4));
+
+    constexpr int thread_count = 4;
+    constexpr int iterations = 200;
+    const std::size_t hits_before = cache.hit_count();
+    std::atomic<int> failures{0};
+    std::vector<std::thread> workers;
+    workers.reserve(thread_count);
+    for (int t = 0; t < thread_count; ++t) {
+        workers.emplace_back([&cache, &failures]() {
+            for (int i = 0; i < iterations; ++i) {
+                if (!cache.get("shared.png").ok()) {
+                    failures.fetch_add(1);
+                }
+                (void)cache.hit_count();
+                (void)cache.max_bytes();
+            }
+        });
+    }
+    for (auto &worker : workers) {
+        worker.join();
+    }
+
+    AURORA_TEST_CHECK_EQ(failures.load(), 0);
+    AURORA_TEST_CHECK_EQ(cache.hit_count(), hits_before + static_cast<std::size_t>(thread_count * iterations));
 }
 
 }  // namespace aurora::test_cases::utest_image_cache

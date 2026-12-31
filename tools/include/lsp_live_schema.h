@@ -37,10 +37,15 @@ namespace aurora::tools {
 ///         known-enum registry.
 [[nodiscard]] inline auto live_schema() -> Schema {
     Schema result;
+    const auto cpp_names = known_enum_cpp_names();
     for (const auto &kv : known_enums()) {
         EnumSchema e;
         e.name = kv.first;
         e.values = kv.second;
+        const auto cpp_it = cpp_names.find(kv.first);
+        if (cpp_it != cpp_names.end()) {
+            e.cpp_name = cpp_it->second;
+        }
         result.enums.push_back(std::move(e));
     }
     for (const std::string &t : au::list_all_components()) {

@@ -52,6 +52,7 @@
 #include <utility>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"  // Error / Result（Error 连带 ErrorCode）
 #include "aurora/core/thread_pool.h"  // 去抖延时通道走同一线程池（async.h 已含，此处显式列依赖意图）
 #include "aurora/state/async.h"  // Task<T>、detail::post_to_main、到期看守登记
@@ -65,12 +66,14 @@ enum class ResourcePhase : std::uint8_t {
     Ready,  ///< 作业成功：值可读（流式：至少提交过一条，数据可读）
     Failed,  ///< 作业失败：错误可读；一次性资源此时值必为空
 };
+AURORA_ENUM_STRINGIFY(ResourcePhase, ResourcePhase::Loading, ResourcePhase::Ready, ResourcePhase::Failed);
 
 /// @brief 流式资源每批数据的落定策略（`StreamResource<T>` 的选项）。
 enum class StreamPolicy : std::uint8_t {
     Append,  ///< 追加：本批数据接在既有列表之后（增量流，如逐条事件）
     Replace,  ///< 替换：只保留本批最后一条（整包快照流，如全量状态帧）
 };
+AURORA_ENUM_STRINGIFY(StreamPolicy, StreamPolicy::Append, StreamPolicy::Replace);
 
 /// @brief `Resource<T>` 的行为选项；全部默认值在声明处可见。
 /// @note Thread: thread-safe（纯值类型，构造后只读）
@@ -248,9 +251,13 @@ class ResourceCore : public std::enable_shared_from_this<ResourceCore<T>> {
                     job_->cancel();  // 重发：自动取消上一次未完成的作业
                 }
                 job_ = producer_();  // 作业来源产出一个刚启动的新作业
+                timeout_armed_ = false;  // 新作业尚未挂超时看守
             }
-            if (job_ && opts_.timeout.count() > 0) {
-                job_->with_timeout(opts_.timeout);  // 默认 30 s；已自挂超时的作业由 delivered 单点裁决
+            if (job_ && !timeout_armed_) {
+                if (opts_.timeout.count() > 0) {
+                    job_->with_timeout(opts_.timeout);  // 默认 30 s；每个作业只挂一次，delivered 单点裁决
+                }
+                timeout_armed_ = true;  // 同一作业重复 reload 不再叠加看守
             }
             gen = ++generation_;
             // 复位到 Loading：保留上一次的残留值（stale-while-revalidate），清掉旧错误。
@@ -305,6 +312,7 @@ class ResourceCore : public std::enable_shared_from_this<ResourceCore<T>> {
     std::mutex mutex_;  ///< 保护下方全部簿记字段
     std::function<Task<T>()> producer_;  ///< 作业来源；外部作业句柄形态为空
     std::optional<Task<T>> job_;  ///< 当前（或唯一）作业句柄
+    bool timeout_armed_ = false;  ///< 当前作业是否已挂超时看守（同一作业只挂一次）
     ResourceOptions opts_;  ///< 超时与去抖窗口
     std::uint64_t generation_ = 0;  ///< 发送代次：迟到结果的裁决依据
     std::uint64_t debounce_token_ = 0;  ///< 去抖代数：窗口内后来者作废先前的登记
@@ -444,6 +452,36 @@ class Resource {
     /// @brief 禁默认构造：没有作业的资源不是一个可落定的三态源。
     Resource() = delete;
 
+    /// @brief 拷贝构造：与控制核共享所有权（句柄可自由拷贝）。
+    /// @param other 源句柄；复制后仍有效且指向同一控制核。
+    Resource(const Resource &other) = default;
+
+    /// @brief 移动构造：按保源复制语义与控制核共享所有权，源句柄仍有效。
+    ///
+    /// 刻意不用 `shared_ptr` 的移动（会掏空源句柄，令其任何读取解引用空指针）：
+    /// 规范承诺右值交接不出现空来源。
+    /// @param other 源句柄；交接后仍指向同一控制核。
+    /// NOLINTNEXTLINE(performance-move-constructor-init): 保源复制语义刻意复制 shared_ptr，不掏空源句柄
+    Resource(Resource &&other) noexcept : core_(other.core_) {}
+
+    /// @brief 拷贝赋值：仅把本句柄重绑到源句柄的控制核，不影响已有订阅与源句柄。
+    /// @param other 源句柄。
+    /// @return 引用 `*this`。
+    auto operator=(const Resource &other) -> Resource & = default;
+
+    /// @brief 移动赋值：语义同拷贝赋值（重绑到控制核，源句柄保持有效）。
+    /// @param other 源句柄。
+    /// @return 引用 `*this`。
+    auto operator=(Resource &&other) noexcept -> Resource & {
+        if (this != &other) {
+            core_ = other.core_;
+        }
+        return *this;
+    }
+
+    /// @brief 析构：释放本句柄持有的控制核引用（最后一个持有者放手即取消未完成作业）。
+    ~Resource() = default;
+
     /// @brief 由「已启动作业」创建资源并立即开始等待其结果。
     ///
     /// 作业由调用方启动（典型为 `aurora::async(fn)`）。该形态没有可重发的来源，故 `reload()`
@@ -538,7 +576,7 @@ class Resource {
 /// 不是数据——`batch_bytes()` 给出的是这一批的累计字节，不是最后一条的大小。无在岗循环时
 /// 提交被打烊取消（丢弃并计数），不会在任何线程直写状态。
 /// @tparam T 单条数据类型。
-/// @note Thread: 读取与提交限主线程；`push()` / `fail()` 从其它线程调用前须自行回投主线程
+/// @note Thread: 读取与 `fail()` 限主线程；`push()` 线程安全（簿记由互斥量保护，提交经主线程队列回投）
 /// @note Side-effects: none
 /// @note Rebuildable: no
 template <typename T>
@@ -546,6 +584,36 @@ class StreamResource {
   public:
     /// @brief 禁默认构造：无内核的流不是一个可写入的槽位。
     StreamResource() = delete;
+
+    /// @brief 拷贝构造：与控制核共享所有权（句柄可自由拷贝）。
+    /// @param other 源句柄；复制后仍有效且指向同一控制核。
+    StreamResource(const StreamResource &other) = default;
+
+    /// @brief 移动构造：按保源复制语义与控制核共享所有权，源句柄仍有效。
+    ///
+    /// 刻意不用 `shared_ptr` 的移动（会掏空源句柄，令其任何读取解引用空指针）：
+    /// 规范承诺右值交接不出现空来源。
+    /// @param other 源句柄；交接后仍指向同一控制核。
+    /// NOLINTNEXTLINE(performance-move-constructor-init): 保源复制语义刻意复制 shared_ptr，不掏空源句柄
+    StreamResource(StreamResource &&other) noexcept : core_(other.core_) {}
+
+    /// @brief 拷贝赋值：仅把本句柄重绑到源句柄的控制核，不影响已有订阅与源句柄。
+    /// @param other 源句柄。
+    /// @return 引用 `*this`。
+    auto operator=(const StreamResource &other) -> StreamResource & = default;
+
+    /// @brief 移动赋值：语义同拷贝赋值（重绑到控制核，源句柄保持有效）。
+    /// @param other 源句柄。
+    /// @return 引用 `*this`。
+    auto operator=(StreamResource &&other) noexcept -> StreamResource & {
+        if (this != &other) {
+            core_ = other.core_;
+        }
+        return *this;
+    }
+
+    /// @brief 析构：释放本句柄持有的控制核引用（共享所有权，计数归零才销毁内核）。
+    ~StreamResource() = default;
 
     /// @brief 打开一个等待写入的流槽位（阶段为 Loading）。
     /// @param opts 提交策略，默认追加。

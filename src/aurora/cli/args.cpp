@@ -393,7 +393,7 @@ auto convert_literal(ValueKind kind, std::string_view token, std::string_view op
 
 auto invalid_literal(std::string_view option_display, ValueKind kind, std::string_view token) -> Error {
     return make_error(ErrorCode::CliInvalidValue, ErrorParams{{"option", std::string{option_display}},
-                                                              {"kind", std::string{to_string(kind)}},
+                                                              {"kind", std::string{cli_value_kind_text(kind)}},
                                                               {"value", std::string{token}}});
 }
 
@@ -804,9 +804,10 @@ class Parser {
         }
         auto converted = detail::convert_literal(slot->kind, token, slot->name);
         if (!converted) {
-            return make_error(ErrorCode::CliInvalidValue, ErrorParams{{"option", slot->name},
-                                                                      {"kind", std::string{to_string(slot->kind)}},
-                                                                      {"value", std::string{token}}});
+            return make_error(ErrorCode::CliInvalidValue,
+                              ErrorParams{{"option", slot->name},
+                                          {"kind", std::string{cli_value_kind_text(slot->kind)}},
+                                          {"value", std::string{token}}});
         }
         if (!slot->choices.empty() &&
             std::find(slot->choices.begin(), slot->choices.end(), token) == slot->choices.end()) {
@@ -1247,7 +1248,7 @@ auto all_value_kinds() -> std::vector<ValueKind> {
     return std::vector<ValueKind>{AURORA_ALL_VALUE_KINDS.begin(), AURORA_ALL_VALUE_KINDS.end()};
 }
 
-auto to_string(ValueKind kind) noexcept -> std::string_view {
+auto cli_value_kind_text(ValueKind kind) noexcept -> std::string_view {
     switch (kind) {
         case ValueKind::Bool:
             return "bool";
@@ -1268,13 +1269,13 @@ auto to_string(ValueKind kind) noexcept -> std::string_view {
         case ValueKind::Duration:
             return "duration";
     }
-    return "unknown";
+    return "";
 }
 
 auto value_kind_from_name(std::string_view name) noexcept -> std::optional<ValueKind> {
     // 走 constexpr 表而非 all_value_kinds()：后者返回 vector，在 noexcept 函数里即抛出路径。
     for (const auto kind : AURORA_ALL_VALUE_KINDS) {
-        if (to_string(kind) == name) {
+        if (cli_value_kind_text(kind) == name) {
             return kind;
         }
     }

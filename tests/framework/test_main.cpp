@@ -27,6 +27,7 @@
 #include "death_test.h"
 #include "isolation.h"
 #include "reporter.h"
+#include "test_fonts.h"
 #include "test_selftest.h"
 
 namespace {
@@ -448,6 +449,10 @@ auto main(int argc, char **argv) -> int {
         print_list(options);
         return static_cast<int>(ExitCode::AllPassed);
     }
+
+    // 确定性测试字体：默认链首 = 仓库随发的 Noto Sans（golden 基线不漂移）。--list 与
+    // 框架自检不消费字体，不在此两支注册；死亡测试子进程重跑 main 同样走到本调用。
+    aurora::testing::ensure_test_fonts();
 
     const auto &registry = TestRegistry::instance();
     const auto selected = aurora::testing::select_cases(registry.cases(), options.run_suite, options.name_filter);

@@ -1,7 +1,7 @@
 #pragma once
 #include "aurora/core/platform.h"  // NOLINT
 
-// WASM/ARIA 无障碍桥（specification/06-app-platform.md §2.4 / ARCHITECTURE.md §8.4）：
+// WASM/ARIA 无障碍桥（specification/06-app-platform/02-application-scene-2.md §2.4 / ARCHITECTURE.md §8.4）：
 // 仅在 defined(AURORA_PLATFORM_WASM) && defined(AURORA_BACKEND_WASM) 时提供。
 //
 // 形态：语义树快照 → 页面隐藏镜像容器（`<div id="aurora-a11y-<canvasId>">`，视觉隐藏但

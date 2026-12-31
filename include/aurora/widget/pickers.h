@@ -397,6 +397,7 @@ class DatePicker : public Widget {
         const Color bg = resolve_background_color(ctx);
         const Color border = resolve_border_color(ctx);
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = 12.0F;
         p.fill_rect(bounds, bg);
         p.draw_rect(bounds, border);
@@ -716,6 +717,7 @@ class TimePicker : public Widget {
 
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = 18.0F;
         const Color bg = resolve_background_color(ctx);
         const Color border = resolve_border_color(ctx);

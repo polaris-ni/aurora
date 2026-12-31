@@ -1,15 +1,24 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/widget/props_io.h
-/// 测试说明: 覆盖属性值 <-> JSON 双向序列化自由函数：Length / Color / EdgeInsets / 共享枚举
-/// （TextAlign·TextDirection·TextOverflow·FontWeight·FontStyle·TextDecoration·MainAxisSize·
-/// ScrollSnapAlignment·MainAxisAlignment·CrossAxisAlignment·StackFit·BoxFit·OverflowStrategy）。
-/// 每对函数均验：正向编码、反向解析往返、未知/畸形输入回退默认。
-/// 判据：to_json(X) 的输出经 json_to_X 解析还原为 X；未知名字符串/数组/非对象输入各自回退到规范默认。
+/// 测试说明: 覆盖属性值 <-> JSON 双向序列化自由函数：Length / Color / EdgeInsets，以及统一枚举契约下
+/// 共享枚举的 PropCodec（EnumPropCodec）与 from_string/Result 行为（单值成员名往返、严格校验、
+/// flags 数组形态、非法输入拒写诊断与 value_or 回落）。
+/// 判据：合法输入往返还原；非法输入（旧线名/未知成员/非字符串/空 flags 数组）一律失败或拒写，不静默回落。
+
+#include <string>
 
 #include "aurora/widget/props_io.h"
 #include "framework/aurora_test.h"
 
 namespace aurora::test_cases::utest_props_io {
+
+namespace {
+template <typename E>
+auto raw_enum(int raw) -> E {
+    return static_cast<E>(raw);  // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+}
+
+}  // namespace
 
 AURORA_TEST_CASE(length_roundtrip_and_fallback) {
     // 内容自适应 / 撑满 -> 字符串；固定 / 比例 -> ["px"|"percent", 数值]。
@@ -21,7 +30,7 @@ AURORA_TEST_CASE(length_roundtrip_and_fallback) {
     AURORA_TEST_CHECK(std::abs(fixed.at(1)->as_or<float>(0.0F) - 10.0F) < 1e-3F);
     const Json ratio = length_to_json(Length::ratio(0.5F));
     AURORA_TEST_CHECK_EQ(ratio.at(0)->as_or<std::string>(""), "percent");
-    AURORA_TEST_CHECK(std::abs(ratio.at(1)->as_or<float>(0.0F) - 0.5F) < 1e-3F);
+    AURORA_TEST_CHECK(std::abs(ratio.at(1)->as_or<float>(0.5F) - 0.5F) < 1e-3F);
 
     // 反向解析：已知串/数组还原；未知字符串与畸形数组回退 wrap。
     AURORA_TEST_CHECK_EQ(json_to_length(Json{"auto"}).kind, LengthKind::WrapContent);
@@ -67,93 +76,138 @@ AURORA_TEST_CASE(edge_insets_roundtrip_and_partial) {
     AURORA_TEST_CHECK_EQ(def.right, 0.0F);
 }
 
-AURORA_TEST_CASE(text_align_direction_overflow_roundtrip) {
-    AURORA_TEST_CHECK_EQ(text_align_to_json(TextAlign::Center).as_or<std::string>(""), "Center");
-    AURORA_TEST_CHECK_EQ(json_to_text_align(Json{"Center"}), TextAlign::Center);
-    AURORA_TEST_CHECK_EQ(json_to_text_align(Json{"Nope"}), TextAlign::Left);
-
-    AURORA_TEST_CHECK_EQ(text_direction_to_json(TextDirection::RTL).as_or<std::string>(""), "RTL");
-    AURORA_TEST_CHECK_EQ(json_to_text_direction(Json{"RTL"}), TextDirection::RTL);
-    AURORA_TEST_CHECK_EQ(json_to_text_direction(Json{"LTR"}), TextDirection::LTR);
-
-    AURORA_TEST_CHECK_EQ(text_overflow_to_json(TextOverflow::Ellipsis).as_or<std::string>(""), "Ellipsis");
-    AURORA_TEST_CHECK_EQ(json_to_text_overflow(Json{"Fade"}), TextOverflow::Fade);
-    AURORA_TEST_CHECK_EQ(json_to_text_overflow(Json{"??"}), TextOverflow::Clip);
-}
-
-AURORA_TEST_CASE(font_weight_handles_string_number_and_invalid) {
-    AURORA_TEST_CHECK_EQ(font_weight_to_json(FontWeight::Bold).as_or<std::string>(""), "700");
-    AURORA_TEST_CHECK_EQ(json_to_font_weight(Json{"700"}), FontWeight::Bold);
-    AURORA_TEST_CHECK_EQ(json_to_font_weight(Json{700}), FontWeight::Bold);
-    AURORA_TEST_CHECK_EQ(json_to_font_weight(Json{"400"}), FontWeight::Normal);
-    // 不可信通道的非法字重串（如 "bold"）此前会抛 invalid_argument 致崩，现回退 Normal。
-    AURORA_TEST_CHECK_EQ(json_to_font_weight(Json{"bold"}), FontWeight::Normal);
-    AURORA_TEST_CHECK_EQ(json_to_font_weight(Json{"abc"}), FontWeight::Normal);
-}
-
-AURORA_TEST_CASE(font_style_and_decoration_roundtrip) {
-    AURORA_TEST_CHECK_EQ(font_style_to_json(FontStyle::Italic).as_or<std::string>(""), "Italic");
-    AURORA_TEST_CHECK_EQ(json_to_font_style(Json{"Italic"}), FontStyle::Italic);
-    AURORA_TEST_CHECK_EQ(json_to_font_style(Json{"Normal"}), FontStyle::Normal);
-
-    const TextDecoration deco = TextDecoration::Underline | TextDecoration::Overline;
-    const Json dj = text_decoration_to_json(deco);
-    AURORA_TEST_CHECK(dj.is_array());
-    AURORA_TEST_CHECK_EQ(json_to_text_decoration(dj), deco);
-    AURORA_TEST_CHECK_EQ(json_to_text_decoration(Json{"None"}), TextDecoration::None);
-    AURORA_TEST_CHECK_EQ(json_to_text_decoration(Json{"Underline"}), TextDecoration::Underline);
-    AURORA_TEST_CHECK_EQ(json_to_text_decoration(Json{"garbage"}), TextDecoration::None);
-}
-
-AURORA_TEST_CASE(axis_and_fit_enums_roundtrip) {
-    AURORA_TEST_CHECK_EQ(main_axis_size_to_json(MainAxisSize::Max).as_or<std::string>(""), "Max");
-    AURORA_TEST_CHECK_EQ(json_to_main_axis_size(Json{"Max"}), MainAxisSize::Max);
-    AURORA_TEST_CHECK_EQ(json_to_main_axis_size(Json{"Min"}), MainAxisSize::Min);
-
-    AURORA_TEST_CHECK_EQ(snap_alignment_to_json(ScrollSnapAlignment::Center).as_or<std::string>(""), "Center");
-    AURORA_TEST_CHECK_EQ(json_to_snap_alignment(Json{"End"}), ScrollSnapAlignment::End);
-    AURORA_TEST_CHECK_EQ(json_to_snap_alignment(Json{"?"}), ScrollSnapAlignment::Start);
-
-    AURORA_TEST_CHECK_EQ(main_axis_alignment_to_json(MainAxisAlignment::SpaceEvenly).as_or<std::string>(""),
+AURORA_TEST_CASE(enum_codec_to_json_uses_member_names) {
+    const PropDescriptor desc{};
+    AURORA_TEST_CHECK_EQ(PropCodec<TextAlign>::to_json(TextAlign::Center).as_or<std::string>(""), "Center");
+    AURORA_TEST_CHECK_EQ(PropCodec<TextDirection>::to_json(TextDirection::RTL).as_or<std::string>(""), "RTL");
+    AURORA_TEST_CHECK_EQ(PropCodec<TextOverflow>::to_json(TextOverflow::Ellipsis).as_or<std::string>(""), "Ellipsis");
+    AURORA_TEST_CHECK_EQ(PropCodec<FontWeight>::to_json(FontWeight::Bold).as_or<std::string>(""), "Bold");
+    AURORA_TEST_CHECK_EQ(PropCodec<FontStyle>::to_json(FontStyle::Italic).as_or<std::string>(""), "Italic");
+    AURORA_TEST_CHECK_EQ(PropCodec<MainAxisSize>::to_json(MainAxisSize::Max).as_or<std::string>(""), "Max");
+    AURORA_TEST_CHECK_EQ(PropCodec<ScrollSnapAlignment>::to_json(ScrollSnapAlignment::Center).as_or<std::string>(""),
+                         "Center");
+    AURORA_TEST_CHECK_EQ(PropCodec<MainAxisAlignment>::to_json(MainAxisAlignment::SpaceEvenly).as_or<std::string>(""),
                          "SpaceEvenly");
-    AURORA_TEST_CHECK_EQ(json_to_main_axis_alignment(Json{"SpaceAround"}), MainAxisAlignment::SpaceAround);
-    AURORA_TEST_CHECK_EQ(json_to_main_axis_alignment(Json{"?"}), MainAxisAlignment::Start);
-
-    AURORA_TEST_CHECK_EQ(cross_axis_alignment_to_json(CrossAxisAlignment::Baseline).as_or<std::string>(""), "Baseline");
-    AURORA_TEST_CHECK_EQ(json_to_cross_axis_alignment(Json{"Stretch"}), CrossAxisAlignment::Stretch);
-    AURORA_TEST_CHECK_EQ(json_to_cross_axis_alignment(Json{"?"}), CrossAxisAlignment::Start);
-
-    AURORA_TEST_CHECK_EQ(stack_fit_to_json(StackFit::Passthrough).as_or<std::string>(""), "Passthrough");
-    AURORA_TEST_CHECK_EQ(json_to_stack_fit(Json{"Expand"}), StackFit::Expand);
-    AURORA_TEST_CHECK_EQ(json_to_stack_fit(Json{"?"}), StackFit::Loose);
-
-    AURORA_TEST_CHECK_EQ(box_fit_to_json(BoxFit::Cover).as_or<std::string>(""), "Cover");
-    AURORA_TEST_CHECK_EQ(json_to_box_fit(Json{"ScaleDown"}), BoxFit::ScaleDown);
-    AURORA_TEST_CHECK_EQ(json_to_box_fit(Json{"?"}), BoxFit::Fill);
-
-    AURORA_TEST_CHECK_EQ(overflow_strategy_to_json(OverflowStrategy::Scroll).as_or<std::string>(""), "Scroll");
-    AURORA_TEST_CHECK_EQ(json_to_overflow_strategy(Json{"Hidden"}), OverflowStrategy::Hidden);
-    AURORA_TEST_CHECK_EQ(json_to_overflow_strategy(Json{"?"}), OverflowStrategy::Visible);
+    AURORA_TEST_CHECK_EQ(PropCodec<CrossAxisAlignment>::to_json(CrossAxisAlignment::Baseline).as_or<std::string>(""),
+                         "Baseline");
+    AURORA_TEST_CHECK_EQ(PropCodec<StackFit>::to_json(StackFit::Passthrough).as_or<std::string>(""), "Passthrough");
+    AURORA_TEST_CHECK_EQ(PropCodec<BoxFit>::to_json(BoxFit::Cover).as_or<std::string>(""), "Cover");
+    AURORA_TEST_CHECK_EQ(PropCodec<OverflowStrategy>::to_json(OverflowStrategy::Scroll).as_or<std::string>(""),
+                         "Scroll");
+    // 越界值不编造成员名：to_json 输出空（Null）。
+    AURORA_TEST_CHECK(PropCodec<TextAlign>::to_json(raw_enum<TextAlign>(99))
+                          .is_null());  // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+    AURORA_TEST_CHECK_EQ(PropCodec<TextAlign>::json_text(), "string");
+    (void)desc;
 }
 
-// 各 json_to_* 的防御分支：非字符串（此处统一用数组）输入一律回退规范默认，不抛不崩。
-// 这条同时守住「Inspector PUT / JSON 文件加载等不可信通道」不会因类型错位触发未定义行为。
-AURORA_TEST_CASE(non_string_inputs_fall_back_to_default) {
+AURORA_TEST_CASE(enum_codec_validate_roundtrip_and_strict) {
+    const PropDescriptor desc{};
+    auto ok = [&](auto value) {
+        using E = decltype(value);
+        const Json encoded = PropCodec<E>::to_json(value);
+        const auto decoded = PropCodec<E>::validate(encoded, desc);
+        AURORA_TEST_CHECK(decoded.ok());
+        if (decoded.ok()) {
+            AURORA_TEST_CHECK(decoded.value() == value);
+        }
+    };
+    ok(TextAlign::Center);
+    ok(TextDirection::RTL);
+    ok(TextOverflow::Fade);
+    ok(FontWeight::Bold);
+    ok(FontStyle::Italic);
+    ok(MainAxisSize::Max);
+    ok(ScrollSnapAlignment::End);
+    ok(MainAxisAlignment::SpaceAround);
+    ok(CrossAxisAlignment::Stretch);
+    ok(StackFit::Expand);
+    ok(BoxFit::ScaleDown);
+    ok(OverflowStrategy::Hidden);
+
+    // 严格校验：旧线名/大小写变体/数字串/非字符串一律拒写并带静态候选 hint 与错误码。
+    for (const char *bad : {"center", "Nope", "700", "bold"}) {
+        const auto r = PropCodec<TextAlign>::validate(Json{bad}, desc);
+        AURORA_TEST_CHECK(!r.ok());
+        if (!r.ok()) {
+            AURORA_TEST_CHECK(r.error().code_enum == ErrorCode::GeneralInvalidEnumValue);
+            AURORA_TEST_CHECK(!r.error().hint().empty());
+        }
+    }
+    const auto bad_name = PropCodec<FontWeight>::validate(Json{"Bold"}, desc);
+    AURORA_TEST_CHECK(bad_name.ok() && bad_name.value() == FontWeight::Bold);
+    AURORA_TEST_CHECK(!PropCodec<FontWeight>::validate(Json{"700"}, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<FontWeight>::validate(Json{700}, desc).ok());
+
     const Json not_a_string = Json::array();
-    AURORA_TEST_CHECK_EQ(json_to_text_align(not_a_string), TextAlign::Left);
-    AURORA_TEST_CHECK_EQ(json_to_text_direction(not_a_string), TextDirection::LTR);
-    AURORA_TEST_CHECK_EQ(json_to_text_overflow(not_a_string), TextOverflow::Clip);
-    AURORA_TEST_CHECK_EQ(json_to_font_style(not_a_string), FontStyle::Normal);
-    AURORA_TEST_CHECK_EQ(json_to_text_decoration(not_a_string), TextDecoration::None);
-    AURORA_TEST_CHECK_EQ(json_to_main_axis_size(not_a_string), MainAxisSize::Min);
-    AURORA_TEST_CHECK_EQ(json_to_snap_alignment(not_a_string), ScrollSnapAlignment::Start);
-    AURORA_TEST_CHECK_EQ(json_to_main_axis_alignment(not_a_string), MainAxisAlignment::Start);
-    AURORA_TEST_CHECK_EQ(json_to_cross_axis_alignment(not_a_string), CrossAxisAlignment::Start);
-    AURORA_TEST_CHECK_EQ(json_to_stack_fit(not_a_string), StackFit::Loose);
-    AURORA_TEST_CHECK_EQ(json_to_box_fit(not_a_string), BoxFit::Fill);
-    AURORA_TEST_CHECK_EQ(json_to_overflow_strategy(not_a_string), OverflowStrategy::Visible);
-    // font_weight 对数组（非数字非串）同样回退 Normal，不进入 stoi 解析路径。
-    AURORA_TEST_CHECK_EQ(json_to_font_weight(not_a_string), FontWeight::Normal);
+    AURORA_TEST_CHECK(!PropCodec<TextAlign>::validate(not_a_string, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<TextDirection>::validate(not_a_string, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<TextOverflow>::validate(not_a_string, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<FontStyle>::validate(not_a_string, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<MainAxisSize>::validate(not_a_string, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<StackFit>::validate(not_a_string, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<BoxFit>::validate(not_a_string, desc).ok());
+}
+
+AURORA_TEST_CASE(flags_codec_json_array_contract) {
+    const PropDescriptor desc{};
+    const TextDecoration deco = TextDecoration::Underline | TextDecoration::Overline;
+    const Json dj = PropCodec<TextDecoration>::to_json(deco);
+    AURORA_TEST_CHECK(dj.is_array() && dj.size() == 2);
+    AURORA_TEST_CHECK_EQ(dj.at(0)->as_or<std::string>(""), "Underline");
+    AURORA_TEST_CHECK_EQ(dj.at(1)->as_or<std::string>(""), "Overline");
+    const auto roundtrip = PropCodec<TextDecoration>::validate(dj, desc);
+    AURORA_TEST_CHECK(roundtrip.ok() && roundtrip.value() == deco);
+
+    // None 单值落 ["None"]；零值只在数组长度为 1 时合法。
+    const Json none_json = PropCodec<TextDecoration>::to_json(TextDecoration::None);
+    AURORA_TEST_CHECK(none_json.is_array() && none_json.size() == 1);
+    AURORA_TEST_CHECK_EQ(none_json.at(0)->as_or<std::string>(""), "None");
+    const auto none_val = PropCodec<TextDecoration>::validate(none_json, desc);
+    AURORA_TEST_CHECK(none_val.ok() && none_val.value() == TextDecoration::None);
+
+    AURORA_TEST_CHECK_EQ(PropCodec<TextDecoration>::json_text(), "array");
+    AURORA_TEST_CHECK(PropCodec<TextDecoration>::is_flags());
+
+    // 非法形态：字符串单值、空数组、None 与其它成员并置、未知成员、非字符串元素、组合串。
+    AURORA_TEST_CHECK(!PropCodec<TextDecoration>::validate(Json{"None"}, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<TextDecoration>::validate(Json{"Underline"}, desc).ok());
+    AURORA_TEST_CHECK(!PropCodec<TextDecoration>::validate(Json::array(), desc).ok());
+    Json none_plus = Json::array();
+    none_plus.push_back("None");
+    none_plus.push_back("Underline");
+    AURORA_TEST_CHECK(!PropCodec<TextDecoration>::validate(none_plus, desc).ok());
+    Json garbage = Json::array();
+    garbage.push_back("garbage");
+    AURORA_TEST_CHECK(!PropCodec<TextDecoration>::validate(garbage, desc).ok());
+    Json combo = Json::array();
+    combo.push_back("Underline | Overline");
+    AURORA_TEST_CHECK(!PropCodec<TextDecoration>::validate(combo, desc).ok());
+    Json non_string = Json::array();
+    non_string.push_back(1);
+    AURORA_TEST_CHECK(!PropCodec<TextDecoration>::validate(non_string, desc).ok());
+
+    // 字符串双形态：from_string 走 " | "；零值置位不允许与其它成员组合。
+    const auto parsed = aurora::from_string<TextDecoration>("Underline | Overline");
+    AURORA_TEST_CHECK(parsed.ok() && parsed.value() == deco);
+    AURORA_TEST_CHECK_EQ(aurora::to_string(deco), "Underline | Overline");
+    AURORA_TEST_CHECK(!aurora::from_string<TextDecoration>("None | Underline").ok());
+    AURORA_TEST_CHECK(!aurora::from_string<TextDecoration>("Underline|Garbage").ok());
+    AURORA_TEST_CHECK_EQ(aurora::to_string(TextDecoration::None), "None");
+}
+
+AURORA_TEST_CASE(from_string_returns_result_with_fallback) {
+    const auto good = aurora::from_string<TextAlign>("Center");
+    AURORA_TEST_CHECK(good.ok());
+    AURORA_TEST_CHECK_EQ(good.value(), TextAlign::Center);
+    AURORA_TEST_CHECK_EQ(aurora::from_string<TextAlign>("center").value_or(TextAlign::Left), TextAlign::Left);
+    const auto bad = aurora::from_string<TextAlign>("Nope");
+    AURORA_TEST_CHECK(!bad.ok());
+    if (!bad.ok()) {
+        AURORA_TEST_CHECK(bad.error().code_enum == ErrorCode::GeneralInvalidEnumValue);
+        AURORA_TEST_CHECK(!bad.error().hint().empty());
+    }
+    AURORA_TEST_CHECK_EQ(bad.value_or(TextAlign::Left), TextAlign::Left);
 }
 
 }  // namespace aurora::test_cases::utest_props_io

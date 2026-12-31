@@ -190,7 +190,7 @@ auto emit(Args &&...args) -> void {
 auto report_option(const cli::Arguments &args, const cli::OptionSchema &option) -> void {
     const auto many = args.values(option.long_name);
     if (many.empty()) {
-        emit("  --", option.long_name, " [", cli::to_string(option.kind), "] = <not given>");
+        emit("  --", option.long_name, " [", cli::cli_value_kind_text(option.kind), "] = <not given>");
         return;
     }
     std::string joined;
@@ -200,8 +200,9 @@ auto report_option(const cli::Arguments &args, const cli::OptionSchema &option) 
         }
         joined += '"' + value.raw_text() + '"';
     }
-    emit("  --", option.long_name, " [", cli::to_string(option.kind), "] = ", joined, " (", std::to_string(many.size()),
-         " occurrence(s)", args.explicitly_given(option.long_name) ? "" : ", default value", ')');
+    emit("  --", option.long_name, " [", cli::cli_value_kind_text(option.kind), "] = ", joined, " (",
+         std::to_string(many.size()), " occurrence(s)",
+         args.explicitly_given(option.long_name) ? "" : ", default value", ')');
 }
 
 /// @brief 强类型出口：证明字面量真的变成了 Length / Color / LogLevel / Duration，而非字符串。

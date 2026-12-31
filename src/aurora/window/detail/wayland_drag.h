@@ -146,11 +146,6 @@ class WaylandDragBridge final {
 
   private:
     std::unique_ptr<Impl> impl_;  ///< 状态机（唯一所有权）
-    void *display_ = nullptr;  ///< `wl_display *`（void 形态：本头不引 wayland 头）
-    void *manager_ = nullptr;  ///< `wl_data_device_manager *`（void 形态）
-    std::uint32_t manager_version_ = 0;  ///< 绑 manager 时采用的版本（≥3 才有 v3 动作协商）
-    void *seat_ = nullptr;  ///< `wl_seat *`（void 形态）
-    void *surface_ = nullptr;  ///< 发起拖出的 origin surface（`wl_surface *` 的 void 形态）
     Hooks hooks_;  ///< 上层通道
 
     /// @brief 发起一次拖出会话（进程级后端槽的唯一落点；由 `system_drag::begin` 经后端进入）。

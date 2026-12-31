@@ -15,7 +15,7 @@ auto main() -> int {
         au::Text{au::TextProps()
                      .set_content(au::LocalizedString{"Bold 22pt blue"})
                      .set_font_size(22.0F)
-                     .set_font_weight(700)
+                     .set_font_weight(au::FontWeight::Bold)
                      .set_color(pal::AURORA_PRIMARY)},
         au::Text{au::TextProps()
                      .set_content(au::LocalizedString{"Muted 16pt"})

@@ -1,7 +1,7 @@
 # 响应式状态与异步（state）
 
-> 覆盖 `include/aurora/state/`（10 个公共头 + 2 个内核细节头）。本文件是状态句柄、派生与订阅、依赖图与异步编程的**唯一权威**。
-> 线程模型与所有权不变量见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §组件树；错误与结果类型见 [`01-core.md`](01-core.md) §3。
+> 覆盖 `include/aurora/state/`（11 个公共头 + 2 个内核细节头）。本文件是状态句柄、派生与订阅、依赖图与异步编程的**唯一权威**。
+> 线程模型与所有权不变量见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §组件树；错误与结果类型见 [`01-core.md`](01-core.md#3-错误与结果) §3。
 
 ---
 
@@ -11,6 +11,7 @@
 |:---|:---|
 | 可写状态与只读状态句柄、采集出口 | `state.h`、`read_only_state.h` |
 | 派生与副作用工厂 | `computed.h`、`effect.h` |
+| 发布语义标记（`AlwaysPublish` / `always_publish`） | `publish.h` |
 | 订阅凭证 | `subscription.h` |
 | 异步任务 | `async.h`、`coroutine.h` |
 | 三态资源绑定与公开快照 | `resource.h`（`Resource<T>` / `StreamResource<T>` / `ResourceSnapshot<T>` / `StreamSnapshot<T>`） |
@@ -135,7 +136,7 @@ State → ReadOnlyState 单向；写权限靠类型，不靠 const
 比较策略在**来源创建时**确定并由全部别名共享，不允许从读句柄修改：
 
 - `State<T>{initial}` 与 `computed(fn)` 默认在 T 满足 `std::equality_comparable<T>` 时调用相等比较，否则每次保守发布。
-- 关闭去重使用具名标记：`State<T>{initial, au::always_publish}` 与 `computed(fn, au::always_publish)`。不接受空函数对象充当开关。
+- 关闭去重使用具名标记（`publish.h`）：`State<T>{initial, au::always_publish}` 与 `computed(fn, au::always_publish)`。不接受空函数对象充当开关。
 - 自定义等价使用可调用体作第二参数：`State<T>{initial, eq}`、`computed(fn, eq)`，签名为 `(const T&, const T&) -> bool`，返回 true 表示可观察等价。
 - 比较器不进入 `State` 的模板参数。`State<T, Eq>` 无法绑定 `State<T>` 形参，`Checkbox(State<bool>)`、`Provider<State<T>>` 一类入口会静默拒绝自定义比较的来源；实现可为无捕获比较体保留快速路径，不作为公开契约。
 - computed 的结果 T 取 callable 返回值去除 cv/ref 后的类型；需要指定结果类型时使用 lambda 的显式返回类型，不再另设 `computed<T>` 入口。比较器参数不参与 T 的推导。
@@ -229,7 +230,7 @@ count.set(1);   // → effect 重跑
 | `on_cancel(hook)` | 登记取消观察者（`async.h`）：`cancel()` 置位那一刻在**调用线程**上同步触发一次。三条契约与 `net::Cancellation::on_cancel` 同构——只保留最后登记的一枚（传空即撤销）、至多触发一次、**登记时若已取消则在当前线程立即触发**（不留「登记即失效」的窗口）。观察者不得阻塞，也不得假设自己跑在哪条线程上。本入口把「取消」补成可订阅的事实，于是承接侧（一条在途连接、一份待归还的句柄）能在同一刻放手，不必轮询取消标志或等自己的超时 |
 | `blocking_wait()` | 同步等待**结果本身**（`AsyncState` 就绪条件），不经投递通道、与值班 / 世代无关（`async.h`）。「打烊取消的是投递、不是结果」：持有句柄的等待者在循环打烊后照样取得 `Result<T>`；出生即取消的 Task 立即返回取消错误（不空等）。勿在循环内用它等 `then` 回调——那是投递语义，要排水才走 |
 
-**发起需循环（值班者）在场**：`then` 的回调由进程级唯一队列 `MainQueue` 回投，**只在值班循环排水时于主线程执行**（见 [`01-core.md`](01-core.md) §8.2）。发起闸门三分：在岗 ⇒ 正常发起并捕获本世世代；打烊窗口（`loop_end` 收尾排空中）⇒ 出生即取消；其余无值班 ⇒ `on_contract_violation` 硬失败（FATAL + 默认 terminate，与线程局部 strict 无关）。落地晚于打烊或世代失配 ⇒ 打烊取消（丢弃并计数，ERROR 诊断），**绝不回退到承接 worker 线程就地执行**——那会让回调跨线程写 `State`。循环外要结果用 `Task::blocking_wait()`；取消只丢弃或改道投递，`fn` 仍在 worker 上跑完。
+**发起需循环（值班者）在场**：`then` 的回调由进程级唯一队列 `MainQueue` 回投，**只在值班循环排水时于主线程执行**（见 [`01-core.md`](01-core.md#82-specfeatcoreasync-concurrency001-结构化异步与并发模型) §8.2）。发起闸门三分：在岗 ⇒ 正常发起并捕获本世世代；打烊窗口（`loop_end` 收尾排空中）⇒ 出生即取消；其余无值班 ⇒ `on_contract_violation` 硬失败（FATAL + 默认 terminate，与线程局部 strict 无关）。落地晚于打烊或世代失配 ⇒ 打烊取消（丢弃并计数，ERROR 诊断），**绝不回退到承接 worker 线程就地执行**——那会让回调跨线程写 `State`。循环外要结果用 `Task::blocking_wait()`；取消只丢弃或改道投递，`fn` 仍在 worker 上跑完。
 
 ```cpp
 auto task = au::async([] { return fetch_from_network(); });   // 须在值班循环内发起
@@ -263,7 +264,7 @@ au::launch(load());
 
 ### 5.3 使用约定
 
-- 禁止裸 `std::thread`；后台底座是有界线程池 `ThreadPool::default_pool()`（[`01-core.md`](01-core.md) §6）。
+- 禁止裸 `std::thread`；后台底座是有界线程池 `ThreadPool::default_pool()`（[`01-core.md`](01-core.md#6-异步执行底座) §6）。
 - 禁止在 `on_click` 等 UI 回调中直接阻塞。
 - 异步错误通过 `Result<T>` 传递，回调必须处理成功与失败两个分支。
 - 定时与周期任务**不属于**本模块，由 `Scheduler` / `Timer` 承担，见 [`06-app-platform.md`](06-app-platform.md)。
@@ -390,7 +391,7 @@ auto increment = [count] { count.update([](const int &old) { return old + 1; });
 
 **验收标准：** 全部后台工作都可在无 GUI 环境（headless）下完成并回到主线程；`ThreadPool` 存活期间不出现新建的游离 `std::thread`；超时与取消路径只改变结果的投递去向，绝不中断用户函数。
 
-> **口径补充（与 §5.1 同源，编号与上句文字一律保留）**：上句约束的是**作业体**，不是整条链路。取消同刻还经 `Task<T>::on_cancel` 外传给承接侧，故「绝不中断用户函数」与「取消把在途的对外作业掐停」并存——网络交付面（`net/http_binding.h`，见 [`06-app-platform.md`](06-app-platform.md) §8.8.30）就是这条外传的消费者。协程侧的对称入口是 `CoroTask<T>::on_done`（§5.2），它把「帧收尾」从轮询补成订阅。
+> **口径补充（与 §5.1 同源，编号与上句文字一律保留）**：上句约束的是**作业体**，不是整条链路。取消同刻还经 `Task<T>::on_cancel` 外传给承接侧，故「绝不中断用户函数」与「取消把在途的对外作业掐停」并存——网络交付面（`net/http_binding.h`，见 [`088-net-http-a-4.md`](06-app-platform/088-net-http-a-4.md#8830-声明式交付面一次-http-交换接成-task--resource--streamresource取消落到套接口上12-的接线件) §8.8.30）就是这条外传的消费者。协程侧的对称入口是 `CoroTask<T>::on_done`（§5.2），它把「帧收尾」从轮询补成订阅。
 
 **回投契约（值班口径，取代「无投递器则就地执行」）**
 
@@ -401,7 +402,7 @@ auto increment = [count] { count.update([](const int &old) { return old + 1; });
 
 **流式资源的终态口径**：`StreamResource<T>::fail()` 在进 `Failed` 之前把**在途未提交批先入账**（`Append` 追加 / `Replace` 只留最新一条，与 flush 同判据，`batch_bytes` 同口径）——已抵达的交付不因合批投递尚未落地而蒸发；终态之后 `push()` 丢弃。
 
-> 内存与所有权侧的所有权模型见 [`01-core.md`](01-core.md) §8.1（SPEC.QUALITY.CORE.MEMORY-SAFETY.001）；队列与值班租约的机制面（`MainQueue`、`Lease`、`closing_scope`）见 [`01-core.md`](01-core.md) §8.2；帧循环的领牌 / 还牌时序见 [`06-app-platform.md`](06-app-platform.md) §3。
+> 内存与所有权侧的所有权模型见 [`01-core.md`](01-core.md#81-specqualitycorememory-safety001-安全的内存与所有权模型) §8.1（SPEC.QUALITY.CORE.MEMORY-SAFETY.001）；队列与值班租约的机制面（`MainQueue`、`Lease`、`closing_scope`）见 [`01-core.md`](01-core.md#82-specfeatcoreasync-concurrency001-结构化异步与并发模型) §8.2；帧循环的领牌 / 还牌时序见 [`03-window-frameloop.md`](06-app-platform/03-window-frameloop.md#3-window-与帧循环) §3。
 
 ### 7.3 SPEC.FEAT.NET.DECLARATIVE-BINDING.001 异步结果三态响应式绑定
 
@@ -409,11 +410,11 @@ auto increment = [count] { count.update([](const int &old) { return old + 1; });
 
 **需求陈述：** 一次异步作业（网络请求、文件读取、进程间调用）可以直接退化成一个 widget 可读的三态只读状态源：`loading / ready / failed` 定点刷新，重发自动取消前序且旧结果不覆盖新状态，宿主失效后回调被丢弃。绑定层不认识网络，故 `net/` 不进入 `state/` 的依赖图。
 
-**API 与不变量：** 见 §5.4（`au::Resource<T>` / `au::StreamResource<T>` / `ResourceSnapshot<T>` / `StreamSnapshot<T>` / `ResourcePhase` / `StreamPolicy` / `ResourceOptions` / `StreamOptions`）。把一次 HTTP 交换送进这三态的接线件在 net 侧（`net/http_binding.h` 的 `deliver` / `bind_resource` / `deliver_stream` / `image_fetcher`），形态与判据见 [`06-app-platform.md`](06-app-platform.md) §8.8.30——本模块为它多出的只有 §5.1 的 `Task<T>::on_cancel` 与 §5.2 的 `CoroTask<T>::on_done` 两枚订阅口。
+**API 与不变量：** 见 §5.4（`au::Resource<T>` / `au::StreamResource<T>` / `ResourceSnapshot<T>` / `StreamSnapshot<T>` / `ResourcePhase` / `StreamPolicy` / `ResourceOptions` / `StreamOptions`）。把一次 HTTP 交换送进这三态的接线件在 net 侧（`net/http_binding.h` 的 `deliver` / `bind_resource` / `deliver_stream` / `image_fetcher`），形态与判据见 [`088-net-http-a-4.md`](06-app-platform/088-net-http-a-4.md#8830-声明式交付面一次-http-交换接成-task--resource--streamresource取消落到套接口上12-的接线件) §8.8.30——本模块为它多出的只有 §5.1 的 `Task<T>::on_cancel` 与 §5.2 的 `CoroTask<T>::on_done` 两枚订阅口。
 
 **验收标准：** ① 一次落定只通知一份快照、只通知一次；② `reload()` 取消前序作业，且其迟到结果不覆盖新状态（含通知内重入 reload）；③ 宿主析构后抵达的回调被丢弃，无悬垂访问；临时资源转 `ReadOnlyState` 后仍能落定，释放最后持有者才取消；④ `StreamResource` 的 `Append` / `Replace` 两策略与帧内合并批次（`batch_bytes()` 为累计量）；⑤ 快照字段符合 §5.4 的有效性表（重发保留旧值、Failed 清空 value）；⑥ 默认超时 30 s、`reload()` 不去抖，默认值在声明处可见。单测见 `tests/unit/utest_state_resource.cpp`。
 
-**约束：** 状态写入限主线程（发起须在值班循环在场，回投经 `MainQueue`）；取消只改结果的投递去向，不中断作业体（作业体之外那一半见 §5.1 的口径补充：来源登记了 `on_cancel` 时，取消同时掐停来源的在途作业——HTTP 交付面即如此，判据在 `tests/unit/utest_net_http_binding.cpp`）；去抖与超时复用 `Task<T>` 的既有通道，精度口径随其构建模式（见 §5.1）。**持续态事实不进这三态容器**：`Resource` / `StreamResource` 折算的是「一次作业的落定」，而链路态（[`06-app-platform.md`](06-app-platform.md) §8.8.41）没有落定时刻、也不由本容器驱动——宿主在 `ConnectivityMonitor::subscribe()` 的回调里写自己的 store（回调已回投主线程），故 `state/` 仍不认识网络。
+**约束：** 状态写入限主线程（发起须在值班循环在场，回投经 `MainQueue`）；取消只改结果的投递去向，不中断作业体（作业体之外那一半见 §5.1 的口径补充：来源登记了 `on_cancel` 时，取消同时掐停来源的在途作业——HTTP 交付面即如此，判据在 `tests/unit/utest_net_http_binding.cpp`）；去抖与超时复用 `Task<T>` 的既有通道，精度口径随其构建模式（见 §5.1）。**持续态事实不进这三态容器**：`Resource` / `StreamResource` 折算的是「一次作业的落定」，而链路态（[`088-net-observe-4.md`](06-app-platform/088-net-observe-4.md#8841-链路态监听同步采集腿不对称状态机与变更订阅networkstate--connectivitysource--connectivitychangecause--connectivityfact--connectivitychange--connectivityoptions--connectivitymonitor--connectivityregistration) §8.8.41）没有落定时刻、也不由本容器驱动——宿主在 `ConnectivityMonitor::subscribe()` 的回调里写自己的 store（回调已回投主线程），故 `state/` 仍不认识网络。
 
 ---
 

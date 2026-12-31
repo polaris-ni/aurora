@@ -445,7 +445,9 @@ class RadioGroup : public Widget {
         sync_display_options(ctx);
         layout_font_size_ =
             effective_font_size(ctx);  // 命中路径没有 BuildContext，按这份缓存取值（见 layout_font_size_）
+        layout_font_family_ = inherit_font_family(ctx);
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = layout_font_size_;
         if (horizontal_) {
             float w = 0.0F;
@@ -469,7 +471,9 @@ class RadioGroup : public Widget {
         // 每帧必过的主写入点：`on_layout` 在布局缓存命中时整段被跳过，不可作为唯一写入点。
         sync_display_options(ctx);
         layout_font_size_ = effective_font_size(ctx);
+        layout_font_family_ = inherit_font_family(ctx);
         Font f;
+        f.family = inherit_font_family(ctx);
         f.size_pt = layout_font_size_;
         // 状态色解析：显式设置优先，否则跟随主题角色；禁用态统一灰化。
         Color accent = active_color_.value_or(inherit_theme(ctx).roles.primary);
@@ -550,6 +554,7 @@ class RadioGroup : public Widget {
     /// @return 命中的选项序号；不落在任何行时为 -1。
     [[nodiscard]] auto hit_index_horizontal(float x) const -> int {
         Font f;
+        f.family = layout_font_family_;
         f.size_pt = layout_font_size_;  // 本路径没有 BuildContext：用布局/绘制期解好的字号，与量宽同源
         float acc = 0.0F;
         for (std::size_t i = 0; i < options_.size(); ++i) {
@@ -580,6 +585,7 @@ class RadioGroup : public Widget {
     bool enabled_ = true;  ///< 禁用态灰化并忽略点击
     float layout_font_size_ =
         TypeScale{}.body_medium.size_pt;  ///< 布局/绘制期解出的字号（pt）：供无 ctx 的命中路径复用
+    std::string layout_font_family_;  ///< 布局/绘制期解出的族名：供无 ctx 的命中路径与字号同源
     // NOLINTEND(*-non-private-member-variables-in-classes)
 };
 
@@ -1021,6 +1027,7 @@ class SpinBox : public Widget {
     auto on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void override {
         // 每帧必过的主写入点：`paint_value` 是可覆写扩展点、没有 BuildContext，字号只能由这里递过去。
         layout_font_size_ = effective_font_size(ctx);
+        layout_font_family_ = inherit_font_family(ctx);
         Color bg = background_.value_or(inherit_theme(ctx).roles.surface_container_lowest);
         Color border = border_color_.value_or(inherit_theme(ctx).roles.outline_variant);
         Color text = text_color_.value_or(inherit_theme(ctx).roles.on_surface);
@@ -1058,6 +1065,7 @@ class SpinBox : public Widget {
     /// @param text 文本色。
     virtual auto paint_value(Painter &p, const Rect &bounds, Color text) -> void {
         Font f;
+        f.family = layout_font_family_;
         f.size_pt = layout_font_size_;  // 与 on_paint 同源：本扩展点没有 BuildContext，不再另解一次字号
         const Rect text_box{
             .origin = Point{.x = bounds.origin.x + 8.0F, .y = bounds.origin.y + 8.0F},
@@ -1072,6 +1080,7 @@ class SpinBox : public Widget {
     virtual auto paint_arrows(Painter &p, const Rect &bounds, Color arrow) -> void {
         const float ax = bounds.origin.x + bounds.size.width - AURORA_ARROW_ZONE;
         Font sf;
+        sf.family = layout_font_family_;
         sf.size_pt = 9.0F;
         const Rect up_box{
             .origin = Point{.x = ax + 6.0F, .y = bounds.origin.y + 2.0F},
@@ -1107,6 +1116,7 @@ class SpinBox : public Widget {
     std::optional<float> font_size_;  ///< 数值字号 pt；空 = 跟随主题字阶正文档 `type_scale.body_medium`
     bool enabled_ = true;  ///< 禁用态灰化并忽略交互
     float layout_font_size_ = TypeScale{}.body_medium.size_pt;  ///< 绘制期解出的字号（pt）：供无 ctx 的扩展点复用
+    std::string layout_font_family_;  ///< 绘制期解出的族名：供无 ctx 的扩展点与字号同源
     // NOLINTEND(*-non-private-member-variables-in-classes)
 };
 

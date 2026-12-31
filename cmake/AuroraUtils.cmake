@@ -187,6 +187,24 @@ function(aurora_option _name _doc _auto)
             "${_name}|${_shown}|${_source}|${_reason}")
 endfunction()
 
+# aurora_option_is_explicit(<NAME> <out_var>)
+#   判断经 aurora_option 声明的开关是否为用户显式取值（true = 显式，false = 自动/未声明）。
+#   判据与 aurora_option 内部来源判定同口径：cache 现值与 INTERNAL 影子项相等（或影子项
+#   不存在但 cache 项存在）即显式；用于「默认 ON 的开关在特定构建形态下自动退化」类判断
+#   （如 clang-tidy 门禁下的 AURORA_UNITY_BUILD），避免 reconfigure 时把自动值误判为用户意图。
+#   调用前须已执行该开关的 aurora_option 声明，否则未给 -D 时 cache 项不存在、返回 false。
+function(aurora_option_is_explicit _name _out)
+    set(_explicit OFF)
+    if (DEFINED CACHE{${_name}})
+        if (DEFINED CACHE{_AURORA_AUTO_${_name}} AND "$CACHE{${_name}}" STREQUAL "$CACHE{_AURORA_AUTO_${_name}}")
+            set(_explicit OFF)
+        else ()
+            set(_explicit ON)
+        endif ()
+    endif ()
+    set(${_out} "${_explicit}" PARENT_SCOPE)
+endfunction()
+
 # aurora_option_summary()
 #   在 configure 末尾打印全量开关表（开关名 / 取值 / 来源 / 原因），每行一条 aurora_log。
 #   全局属性为空（没有任何开关经 aurora_option 声明）时静默返回。

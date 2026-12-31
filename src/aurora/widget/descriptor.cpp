@@ -58,6 +58,12 @@ auto descriptor_to_json(const PropDescriptor &p) -> Json {
         }
         j.set("conflicts_with", cw);
     }
+    if (!p.enum_cpp.empty()) {
+        j.set("enum_cpp", p.enum_cpp);
+    }
+    if (p.flags) {
+        j.set("flags", Json{true});
+    }
     return j;
 }
 

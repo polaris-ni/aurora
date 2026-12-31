@@ -22,5 +22,5 @@ auto main() -> int {
     host->show("Welcome to Aurora Toast!", 3000.0F);
 
     au::Node root{std::shared_ptr<au::Widget>(host)};
-    return run_demo(std::move(root), "Toast · Aurora Demo", 480.0F, 360.0F);
+    return run_demo(root, "Toast · Aurora Demo", 480.0F, 360.0F);
 }

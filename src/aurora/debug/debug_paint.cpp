@@ -1,4 +1,4 @@
-// 可视化调试叠层 + 控件拾取实现（specification/06-app-platform.md §11.1）。
+// 可视化调试叠层 + 控件拾取实现（specification/06-app-platform/11-debug-facade.md §11.1）。
 // 见 include/aurora/debug/debug_paint.h 的设计说明：体按 AURORA_ENABLE_DEBUG 裁切，Release 零开销。
 
 #include "aurora/debug/debug_paint.h"
@@ -109,7 +109,8 @@ auto paint_debug_overlays(Painter &p, const Widget &root, const Rect &root_bound
 
     // overdraw 热力图（控件粒度）：跳过根（背景画布），每个控件 paint_bounds 半透明叠加，
     // 重叠区域累积 alpha 形成热力（叠得越多越饱和）。零额外光栅开销（仅 N 次 fill_rect）。
-    // 这是「叠加控件层数」近似，不区分透明/局部重绘的逐像素精度（见 specification/06-app-platform.md §11.1）。
+    // 这是「叠加控件层数」近似，不区分透明/局部重绘的逐像素精度（见 specification/06-app-platform/11-debug-facade.md
+    // §11.1）。
     if (f.overdraw) {
         traverse(root, [&](const Widget &w) -> void {
             if (&w == &root) {

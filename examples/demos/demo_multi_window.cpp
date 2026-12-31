@@ -1,4 +1,4 @@
-// 多窗口 demo（specification/06-app-platform.md §2.4）：一个 Application 同时驱动多个独立窗口。
+// 多窗口 demo（specification/06-app-platform/02-application-scene-2.md §2.4）：一个 Application 同时驱动多个独立窗口。
 //
 // 每个窗口是一个 `WindowHost`：拥有自己的 Scene（UI 树）、FocusManager 与帧统计，
 // 由 `Application` 的单一帧循环统一驱动——关掉一个窗口不影响其他窗口继续渲染。

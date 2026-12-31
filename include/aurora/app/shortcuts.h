@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/event/event.h"
 #include "aurora/event/keycode.h"
 
@@ -171,6 +172,7 @@ enum class ShortcutScope : std::uint8_t {
     Global,  ///< 全局：无论焦点在哪都响应
     Focus,  ///< 焦点：仅当作用域内控件持有焦点时响应
 };
+AURORA_ENUM_STRINGIFY(ShortcutScope, ShortcutScope::Global, ShortcutScope::Focus);
 
 /// @brief 单条快捷键绑定：键组合 -> 动作。
 struct ShortcutBinding {
@@ -181,7 +183,7 @@ struct ShortcutBinding {
     std::string description;  ///< 描述（供调试/帮助面板）
 };
 
-/// @brief 快捷键注册表：集中管理应用级快捷键绑定（specification/06-app-platform.md §8.4）。
+/// @brief 快捷键注册表：集中管理应用级快捷键绑定（specification/06-app-platform/08-platform-shell-3.md §8.4）。
 ///
 /// 由 Application 持有并在键盘事件派发前查询；也可独立用于测试。
 /// 匹配成功即消费事件（返回 true），不再向焦点控件派发。

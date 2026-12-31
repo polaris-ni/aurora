@@ -69,7 +69,13 @@ if (AURORA_ENABLE_IMAGE_JPEG)
     # 优化器落实该假设后，异常会绕过 decode()/encode() 的 catch 直接终止进程（Debug 的
     # /Od 侥幸可用，/O2 实锤 abort）。该 TU 单独改 /EHa（异步模型，允许异常穿越
     # extern "C" 帧，最小复现实验确认 /O2 下 catch 恢复正常）；GCC/Clang 无此假设，不动。
-    if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    # clang-cl（Clang + MSVC 前端）同样吃 /EHsc：其对 /EHc 的落实比 MSVC 激进——MSVC 下
+    # 该假设仅作用于优化器，clang-cl（实测 23.1.6）把 extern "C" 帧按 noexcept 区域处理，
+    # 异常穿越时跳过本该匹配的 catch 直接外逸（实测 5 个图像测试报 unexpected non-standard
+    # exception；最小复现：两 TU + extern "C" 中间帧，/EHsc 终止、/EHa 恢复），Debug /Od
+    # 亦不复存在侥幸。故门控取「MSVC 前端」而非仅 MSVC 编译器。
+    if (MSVC OR (CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+                 AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"))
         # 该 TU 用 /EHa 而目标 PCH 按 /EHsc 预编，二者并存会报 C4652（选项与预编译头不一致），
         # /WX 下即成 C2220；跳过本 TU 的 PCH 即可结构性消除（少一次伞头预编，单 TU 代价可忽略）。
         # 命令行提示 D9025（/EHs 被 /EHa 重写）仍会出现：/wd 只接受 C 告警号（9025 被判无效、
@@ -116,22 +122,16 @@ if (AURORA_ENABLE_IMAGE_JPEG)
     unset(THREAD_LOCAL)
     unset(SIZE_T)
     unset(SIMD_ARCHITECTURE)
-    # Precision-dependent sources are compiled via the upstream src/wrapper/*-8/12/16.c
-    # shims, which #define BITS_IN_JSAMPLE before #include-ing the real .c. This is
-    # required because jcinit.c references the 12-bit (and, under C_LOSSLESS_SUPPORTED,
-    # 16-bit) variants of the color converter / downsampler / prep / main / coef
-    # controllers unconditionally; compiling the raw .c directly yields only the 8-bit
-    # symbols and breaks the link (undefined j12init_*). The tool-only rd*/wr* helpers
-    # (cjpeg/djpeg) are intentionally omitted — the codec uses only the libjpeg API.
+    # Multi-precision sources compile through upstream src/wrapper/*-8/12/16.c shims
+    # (they #define BITS_IN_JSAMPLE before including the real .c). jmorecfg.h defines
+    # C_LOSSLESS_SUPPORTED / D_LOSSLESS_SUPPORTED unconditionally, so jcinit.c /
+    # jdmaster.c reference the 12-bit and 16-bit variants too; all three precisions
+    # must be present. Drop tool-only rd*/wr* I/O shims plus the arithmetic-coding
+    # modules (jaricom/jcarith/jdarith), which are disabled in the generated jconfig.h
+    # (C_ARITH_CODING_SUPPORTED / D_ARITH_CODING_SUPPORTED undefined) and whose call
+    # sites are #ifdef-guarded. This trims the codec OBJECT library to the Huffman
+    # read+write paths used by jpeg_turbo_codec.cpp.
     set(_JPEG_WRAP ${_JPEG_SRC}/src/wrapper)
-    # Multi-precision sources are compiled via the upstream src/wrapper/*-8/12/16.c
-    # shims, which #define BITS_IN_JSAMPLE before #include-ing the real .c. This is
-    # required because jcinit.c references the 12-bit (and, under C_LOSSLESS_SUPPORTED,
-    # 16-bit) variants of the color converter / downsampler / prep / main / coef
-    # controllers unconditionally; compiling the raw .c directly yields only the 8-bit
-    # symbols and breaks the link (undefined j12init_*).  Collect all shims by glob
-    # (they are pure library files) but drop the cjpeg/djpeg tool I/O shims, which the
-    # codec does not need, to mirror the upstream JPEG_SOURCES library set.
     file(GLOB _JPEG_WRAP_SRCS
             ${_JPEG_WRAP}/*-8.c ${_JPEG_WRAP}/*-12.c ${_JPEG_WRAP}/*-16.c)
     list(FILTER _JPEG_WRAP_SRCS EXCLUDE REGEX
@@ -142,17 +142,18 @@ if (AURORA_ENABLE_IMAGE_JPEG)
     add_library(aurora_jpeg OBJECT
             ${_JPEG_WRAP_SRCS}
             ${_JPEG_SRC}/src/jcapimin.c
-            ${_JPEG_SRC}/src/jchuff.c ${_JPEG_SRC}/src/jcicc.c ${_JPEG_SRC}/src/jcinit.c ${_JPEG_SRC}/src/jclhuff.c
+            ${_JPEG_SRC}/src/jchuff.c ${_JPEG_SRC}/src/jcicc.c ${_JPEG_SRC}/src/jcinit.c
+            ${_JPEG_SRC}/src/jclhuff.c
             ${_JPEG_SRC}/src/jcmarker.c ${_JPEG_SRC}/src/jcmaster.c ${_JPEG_SRC}/src/jcomapi.c
             ${_JPEG_SRC}/src/jcparam.c ${_JPEG_SRC}/src/jcphuff.c
             ${_JPEG_SRC}/src/jctrans.c ${_JPEG_SRC}/src/jdapimin.c
             ${_JPEG_SRC}/src/jdatadst.c ${_JPEG_SRC}/src/jdatasrc.c
-            ${_JPEG_SRC}/src/jdhuff.c ${_JPEG_SRC}/src/jdicc.c ${_JPEG_SRC}/src/jdinput.c ${_JPEG_SRC}/src/jdlhuff.c
+            ${_JPEG_SRC}/src/jdhuff.c ${_JPEG_SRC}/src/jdicc.c ${_JPEG_SRC}/src/jdinput.c
+            ${_JPEG_SRC}/src/jdlhuff.c
             ${_JPEG_SRC}/src/jdmarker.c ${_JPEG_SRC}/src/jdmaster.c
             ${_JPEG_SRC}/src/jdphuff.c
             ${_JPEG_SRC}/src/jdtrans.c ${_JPEG_SRC}/src/jerror.c ${_JPEG_SRC}/src/jfdctflt.c
-            ${_JPEG_SRC}/src/jmemmgr.c ${_JPEG_SRC}/src/jmemnobs.c ${_JPEG_SRC}/src/jpeg_nbits.c
-            ${_JPEG_SRC}/src/jaricom.c ${_JPEG_SRC}/src/jcarith.c ${_JPEG_SRC}/src/jdarith.c)
+            ${_JPEG_SRC}/src/jmemmgr.c ${_JPEG_SRC}/src/jmemnobs.c ${_JPEG_SRC}/src/jpeg_nbits.c)
     target_include_directories(aurora_jpeg PRIVATE
             ${_JPEG_SRC}/src
             ${CMAKE_BINARY_DIR}/gen/jpeg)
@@ -180,6 +181,35 @@ if (AURORA_ENABLE_IMAGE_WEBP)
     # cpu.h enables NEON and the dispatcher omits the C fallback by default.
     file(GLOB _WEBP_SHARPYUV ${_WEBP_SRC}/sharpyuv/*.c)
     list(APPEND _WEBP_C ${_WEBP_SHARPYUV})
+    # 裁剪未使用的文件与空架构桩：
+    # - webp_codec.cpp 只用 decode/encode/demux（WebPDecodeRGBA / WebPEncode* /
+    #   WebPDemux*），不链 mux（编码容器）与 demux 的便利封装 anim_decode.c；
+    # - 各架构 SIMD 源在非目标架构下由 WEBP_USE_* 包裹成空桩，按目标架构剔除。
+    #   通用（Apple 多架构）构建按 CMAKE_OSX_ARCHITECTURES 全部保留对应切片文件。
+    list(FILTER _WEBP_C EXCLUDE REGEX "/src/mux/")
+    list(FILTER _WEBP_C EXCLUDE REGEX "/src/demux/anim_decode\\.c$")
+    set(_webp_arch_list "${CMAKE_SYSTEM_PROCESSOR}")
+    if (APPLE AND CMAKE_OSX_ARCHITECTURES)
+        set(_webp_arch_list "${CMAKE_OSX_ARCHITECTURES}")
+    endif ()
+    string(TOLOWER "${_webp_arch_list}" _webp_arch_lc)
+    set(_webp_keep_x86 OFF)
+    set(_webp_keep_arm OFF)
+    if (_webp_arch_lc MATCHES "x86_64|amd64|x86|i[3-6]86")
+        set(_webp_keep_x86 ON)
+    endif ()
+    if (_webp_arch_lc MATCHES "aarch64|arm64|armv[5-8]|arm")
+        set(_webp_keep_arm ON)
+    endif ()
+    if (NOT _webp_keep_arm)
+        list(FILTER _WEBP_C EXCLUDE REGEX "_neon\\.c$")
+    endif ()
+    if (NOT _webp_keep_x86)
+        list(FILTER _WEBP_C EXCLUDE REGEX "(_sse2|_sse41|_avx2)\\.c$")
+    endif ()
+    if (NOT _webp_arch_lc MATCHES "mips|msa")
+        list(FILTER _WEBP_C EXCLUDE REGEX "_(mips_dsp_r2|mips32|msa)\\.c$")
+    endif ()
     add_library(aurora_webp OBJECT ${_WEBP_C})
     target_include_directories(aurora_webp PRIVATE
             ${_WEBP_SRC}
@@ -191,7 +221,9 @@ if (AURORA_ENABLE_IMAGE_WEBP)
             ${_WEBP_SRC}/src/utils
             ${_WEBP_SRC}/src/mux
             ${_WEBP_SRC}/src/demux)
-    target_compile_definitions(aurora_webp PRIVATE WEBP_HAVE_SSE2=0)
+    # 不得全局定义 WEBP_HAVE_SSE2（即便 =0）：dsp 调度用 `#if defined(WEBP_HAVE_SSE2)` 判断，
+    # 在 ARM 等无 SSE2 目标上会引用已被按架构剔除的 SSE2 初始化桩导致链接失败；由 cpu.h 按
+    # `__SSE2__` / `_MSC_VER` 自行判定即可。
     target_compile_options(aurora_webp PRIVATE -w)
     # libwebp 的 `src/dsp/cpu.h` 按 `_MSC_VER` 判定 SSE2 / SSE4.1 / AVX2 可用（MSVC 允许不带目标
     # 特性旗标直接用 intrinsics）。Windows 上的 clang（vanilla clang 与 clang-cl 都算）在 MSVC ABI

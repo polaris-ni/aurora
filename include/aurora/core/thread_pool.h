@@ -7,7 +7,7 @@
 #include <thread>
 #include <vector>
 
-#include "aurora/core/platform.h"  // AURORA_PLATFORM_WASM（禁裸平台宏，见 06-app-platform.md §12.1）
+#include "aurora/core/platform.h"  // AURORA_PLATFORM_WASM（禁裸平台宏，见 06-app-platform/12-requirements.md §12.1）
 
 namespace aurora {
 

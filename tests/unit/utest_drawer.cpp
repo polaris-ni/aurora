@@ -607,21 +607,21 @@ AURORA_TEST_CASE(theme_blind_surfaces_paint_with_theme_roles) {
     AURORA_TEST_CHECK(light_panel != dark_panel);
 
     // ProgressDialog：盒 320x120 居中于 400x300，取盒内、文字上方的左上角内衬。
-    constexpr Rect small{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 400.0F, .height = 300.0F}};
+    constexpr Rect small_rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = Size{.width = 400.0F, .height = 300.0F}};
     ProgressDialog light_dialog{"working", true};
     light_dialog.show();
     light_dialog.set_progress(0.5F);
     LayoutEngine::layout(light_dialog, bounded(400.0F, 300.0F), light);
     Painter lq;
     lq.begin(400, 300);
-    light_dialog.paint(lq, small, light);
+    light_dialog.paint(lq, small_rect, light);
     ProgressDialog dark_dialog{"working", true};
     dark_dialog.show();
     dark_dialog.set_progress(0.5F);
     LayoutEngine::layout(dark_dialog, bounded(400.0F, 300.0F), dark);
     Painter dq;
     dq.begin(400, 300);
-    dark_dialog.paint(dq, small, dark);
+    dark_dialog.paint(dq, small_rect, dark);
     const Color light_box = lq.get_pixel(42, 92);
     const Color dark_box = dq.get_pixel(42, 92);
     AURORA_TEST_CHECK(light_box == inherit_theme(light).roles.surface);

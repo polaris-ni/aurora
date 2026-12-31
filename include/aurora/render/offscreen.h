@@ -53,8 +53,9 @@ namespace aurora {
                      .size = Size{.width = static_cast<float>(width), .height = static_cast<float>(height)}},
                 ctx);
 
-    root.set_bounds(Rect{.origin = Point{.x = 0.0F, .y = 0.0F},
-                         .size = Size{.width = static_cast<float>(width), .height = static_cast<float>(height)}});
+    // 几何唯一权威在 Node（与 render_to_logical_snapshot 同口径）：根盒取布局后的自身尺寸，
+    // 画布尺寸只作布局约束上界与像素缓冲大小。
+    root.set_bounds(Rect{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = root->size()});
 
     Image out;
     out.width = width;

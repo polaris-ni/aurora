@@ -35,6 +35,7 @@
 #include <string>
 
 #include "aurora/app/single_instance.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora {
@@ -45,6 +46,8 @@ enum class RunAtLoginStatus : std::uint8_t {
     Disabled = 1,  ///< 条目存在但被关闭（含用户手动禁用），或本应用从未设置过。
     Unsupported = 2,  ///< 本机 / 本形态没有可用的登录项机制（未接线、macOS 沙箱、平台缺位等）。
 };
+AURORA_ENUM_STRINGIFY(RunAtLoginStatus, RunAtLoginStatus::Enabled, RunAtLoginStatus::Disabled,
+                      RunAtLoginStatus::Unsupported);
 
 /// @brief 登录项查询结果：三态 + 不可用时的原因。
 ///

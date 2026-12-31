@@ -1,5 +1,5 @@
 // WASM/HTML5 拖放桥：把浏览器 `DataTransfer` 的四态会话接到 Aurora 的
-// `SystemDropEvent` + `DragAction` 契约上（specification/06-app-platform.md §8.9）。
+// `SystemDropEvent` + `DragAction` 契约上（specification/06-app-platform/08-platform-shell-5.md §8.9）。
 //
 // 为什么单独成 TU：Emscripten 的 `html5.h` 没有 dragenter/dragover/dragleave/drop/dragstart 回调，
 // 必须经 EM_JS 挂原生监听器；这些 JS 片段和 `extern "C"` 结算口都属于实现细节，不能进安装头。

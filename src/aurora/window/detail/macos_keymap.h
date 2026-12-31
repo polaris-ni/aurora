@@ -225,37 +225,37 @@ inline constexpr std::uint64_t AURORA_MACOS_MOD_COMMAND = 1ULL << 20U;
             return KeyCode::F12;
         // 小键盘
         case 82:
-            return KeyCode::KP_0;
+            return KeyCode::Keypad0;
         case 83:
-            return KeyCode::KP_1;
+            return KeyCode::Keypad1;
         case 84:
-            return KeyCode::KP_2;
+            return KeyCode::Keypad2;
         case 85:
-            return KeyCode::KP_3;
+            return KeyCode::Keypad3;
         case 86:
-            return KeyCode::KP_4;
+            return KeyCode::Keypad4;
         case 87:
-            return KeyCode::KP_5;
+            return KeyCode::Keypad5;
         case 88:
-            return KeyCode::KP_6;
+            return KeyCode::Keypad6;
         case 89:
-            return KeyCode::KP_7;
+            return KeyCode::Keypad7;
         case 91:
-            return KeyCode::KP_8;
+            return KeyCode::Keypad8;
         case 92:
-            return KeyCode::KP_9;
+            return KeyCode::Keypad9;
         case 65:
-            return KeyCode::KP_Decimal;
+            return KeyCode::KeypadDecimal;
         case 67:
-            return KeyCode::KP_Multiply;
+            return KeyCode::KeypadMultiply;
         case 69:
-            return KeyCode::KP_Add;
+            return KeyCode::KeypadAdd;
         case 75:
-            return KeyCode::KP_Divide;
+            return KeyCode::KeypadDivide;
         case 76:
             return KeyCode::Enter;  // Keypad Enter 并入 Enter（框架口径）
         case 78:
-            return KeyCode::KP_Subtract;
+            return KeyCode::KeypadSubtract;
         case 81:
             // 小键盘等号（kVK_ANSI_KeypadEquals）：框架未单列 KP_Equal，按既有
             // 「KP_Enter 并入 Enter」的并档口径并入主键盘 Equal，不猜近义键。

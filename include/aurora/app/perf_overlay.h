@@ -120,7 +120,7 @@ class FrameStats {
     /// @brief FPS 陈旧判定阈值（毫秒）：累计空闲达到此值后 `is_stale()` 为 true。
     /// 取值的两个约束：**下界**须明显大于一帧预算，否则动画中偶发跳过的单帧就会被判成停帧、
     /// HUD 数字无谓地闪烁；**上界**须接近 HUD 刷新周期，否则明显停帧后还会继续报告「新鲜」的
-    /// 旧值。本值与 `Window::AURORA_HUD_REFRESH_MS`（HUD 叠加层刷新周期）同量级——两者是
+    /// 旧值。本值与 `Window::HUD_REFRESH_MS`（HUD 叠加层刷新周期）同量级——两者是
     /// **独立的策略**：前者是「多久算停帧」，后者是「多久重绘一次叠加层」，取值接近只是
     /// 因为同一个开发者可感知的时间尺度约在 0.5 秒量级。
     static constexpr double AURORA_FPS_STALE_MS = 500.0;
@@ -568,8 +568,11 @@ class PerfOverlay : public SingleChild {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 320.0F, .height = 240.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 320.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 240.0F;
         }
         if (child_) {
             const Constraints inner{.min = Size{.width = 0.0F, .height = 0.0F}, .max = self};

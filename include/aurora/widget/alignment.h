@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/types.h"
 
 namespace aurora {
@@ -26,6 +27,9 @@ enum class Alignment : std::uint8_t {
     BottomCenter,  ///< 底部水平居中：X 取中部余量，Y 取容器底缘减子项高。
     BottomRight  ///< 右下角对齐：X/Y 均取容器缘减子项尺寸。
 };
+AURORA_ENUM_STRINGIFY(Alignment, Alignment::TopLeft, Alignment::TopCenter, Alignment::TopRight, Alignment::CenterLeft,
+                      Alignment::Center, Alignment::CenterRight, Alignment::BottomLeft, Alignment::BottomCenter,
+                      Alignment::BottomRight);
 
 /// @brief 返回子项相对容器的对齐原点（左上角），使子项按 `a` 定位。
 /// @param a 九宫格对齐方式。

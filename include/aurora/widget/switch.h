@@ -141,6 +141,10 @@ class Switch : public LeafWidget {
     /// @return 字面量 "Switch"
     [[nodiscard]] auto type_name() const -> const char * override { return "Switch"; }
 
+    /// @brief 无障碍语义角色：开关。
+    /// @return 恒为 `AccessibilityRole::Switch`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Switch; }
+
     /// @brief 无障碍值：开关态的字面布尔串（`true` / `false`）。
     /// @return 当前开关态对应的字面串 "true" 或 "false"
     /// @note Side-effects: reads state

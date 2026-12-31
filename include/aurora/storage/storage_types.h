@@ -19,6 +19,7 @@
 #include <variant>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/json.h"
 
 namespace aurora::storage {
@@ -101,3 +102,13 @@ struct SqliteOptions {
 };
 
 }  // namespace aurora::storage
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(storage::StorageEncoding, storage::StorageEncoding::Json, storage::StorageEncoding::Binary,
+                      storage::StorageEncoding::Sealed);
+AURORA_ENUM_STRINGIFY(storage::StorageChange::Operation, storage::StorageChange::Operation::Put,
+                      storage::StorageChange::Operation::Remove, storage::StorageChange::Operation::Clear,
+                      storage::StorageChange::Operation::Batch);
+AURORA_ENUM_STRINGIFY(storage::StorageKeySource, storage::StorageKeySource::Keystore,
+                      storage::StorageKeySource::HostProvided);
+}  // namespace aurora

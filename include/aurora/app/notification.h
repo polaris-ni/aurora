@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora {
@@ -20,6 +21,8 @@ enum class NotificationUrgency : std::uint8_t {
     Normal,  ///< 常规（默认）：普通提醒，XDG 下 `urgency=1`
     Critical,  ///< 紧急：不受专注时段抑制，XDG 下 `urgency=2`（服务器可能延长驻留时间）
 };
+AURORA_ENUM_STRINGIFY(NotificationUrgency, NotificationUrgency::Low, NotificationUrgency::Normal,
+                      NotificationUrgency::Critical);
 
 /// @brief 一条系统通知的描述（纯值类型，可自由拷贝）。
 ///

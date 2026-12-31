@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora {
 
 /// @brief 像素混合模式（对标 CSS `mix-blend-mode` 的常用子集）。
@@ -16,6 +18,8 @@ enum class BlendMode : std::uint8_t {
     Difference,  ///< 差值：|src - tint|
     Exclusion,  ///< 排除：src + tint - 2*src*tint/255
 };
+AURORA_ENUM_STRINGIFY(BlendMode, BlendMode::Normal, BlendMode::Multiply, BlendMode::Screen, BlendMode::Overlay,
+                      BlendMode::Darken, BlendMode::Lighten, BlendMode::Difference, BlendMode::Exclusion);
 
 /// @brief 着色器遮罩类型：把内容盒像素 RGB 乘以渐变因子，形成淡出 / 聚焦视觉。
 enum class ShaderMaskKind : std::uint8_t {
@@ -23,5 +27,7 @@ enum class ShaderMaskKind : std::uint8_t {
     LinearRise,  ///< 顶部透明 → 底部不透明（沿主轴）
     RadialFade,  ///< 中心不透明 → 边缘淡出
 };
+AURORA_ENUM_STRINGIFY(ShaderMaskKind, ShaderMaskKind::LinearFade, ShaderMaskKind::LinearRise,
+                      ShaderMaskKind::RadialFade);
 
 }  // namespace aurora

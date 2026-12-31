@@ -9,6 +9,7 @@
 #include "aurora/aurora.h"
 #include "aurora/core/diagnostics.h"
 #include "aurora/widget/descriptor.h"
+#include "aurora/widget/props.h"
 #include "aurora/widget/serialization.h"
 #include "framework/aurora_test.h"
 #include "framework/json_literals.h"
@@ -83,12 +84,12 @@ AURORA_TEST_CASE(validate_prop_length_edge_insets_and_enum) {
                 .ok());
         AURORA_TEST_CHECK(!au::validate_prop<EdgeInsets>(testing::json_obj({{"left", -1}}), d).ok());
     }
-    // 枚举值集合。
+    // 枚举值集合：统一走 PropCodec 成员名严格校验（单值枚举只收精确成员名）。
     {
-        const PropDescriptor d{.name = "align", .json_type = "string", .enum_values = {"start", "center", "end"}};
-        Error err;
-        AURORA_TEST_CHECK(au::validate_enum_string(Json("center"), d, err));
-        AURORA_TEST_CHECK(!au::validate_enum_string(Json("middle"), d, err));
+        const PropDescriptor d{.name = "align", .json_type = "string"};
+        AURORA_TEST_CHECK(au::PropCodec<TextAlign>::validate(Json("Center"), d).ok());
+        AURORA_TEST_CHECK(!au::PropCodec<TextAlign>::validate(Json("center"), d).ok());
+        AURORA_TEST_CHECK(!au::PropCodec<TextAlign>::validate(Json("middle"), d).ok());
     }
 }
 

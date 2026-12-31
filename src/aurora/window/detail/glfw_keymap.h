@@ -141,7 +141,7 @@ namespace aurora::detail {
         // `GLFW_KEY_INSERT`（260）是主键盘 Insert 的独立常量——GLFW 的键码表里**只有**它、
         // 没有 `GLFW_KEY_KP_INSERT`，故本后端恒给主键码 `Insert`、无从也无须区分来处。
         // 与 Win32 侧 `VK_INSERT` 同口径（都能收到主键盘 Insert，都不做来处二次判定），
-        // X11 / Wayland 才分得出 `KP_Insert`。详见 `keycode.h` 的小键盘口径注释。
+        // X11 / Wayland 才分得出 `KeypadInsert`。详见 `keycode.h` 的小键盘口径注释。
         case GLFW_KEY_INSERT:
             return KeyCode::Insert;
         case GLFW_KEY_MINUS:
@@ -195,21 +195,21 @@ namespace aurora::detail {
     }
     // ---- 数字小键盘 ----
     //
-    // GLFW 把 `KP_0-9` 定为连号区间（320..329），与主键盘数字行同形，按区间判。
+    // GLFW 把 `Keypad0-9` 定为连号区间（320..329），与主键盘数字行同形，按区间判。
     if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) {
-        return static_cast<KeyCode>(static_cast<int>(KeyCode::KP_0) + (key - GLFW_KEY_KP_0));
+        return static_cast<KeyCode>(static_cast<int>(KeyCode::Keypad0) + (key - GLFW_KEY_KP_0));
     }
     switch (key) {
         case GLFW_KEY_KP_DECIMAL:
-            return KeyCode::KP_Decimal;
+            return KeyCode::KeypadDecimal;
         case GLFW_KEY_KP_DIVIDE:
-            return KeyCode::KP_Divide;
+            return KeyCode::KeypadDivide;
         case GLFW_KEY_KP_MULTIPLY:
-            return KeyCode::KP_Multiply;
+            return KeyCode::KeypadMultiply;
         case GLFW_KEY_KP_SUBTRACT:
-            return KeyCode::KP_Subtract;
+            return KeyCode::KeypadSubtract;
         case GLFW_KEY_KP_ADD:
-            return KeyCode::KP_Add;
+            return KeyCode::KeypadAdd;
         // `GLFW_KEY_KP_ENTER` 按既有决定并入 `KeyCode::Enter`，与另两后端同口径。
         case GLFW_KEY_KP_ENTER:
             return KeyCode::Enter;
@@ -217,9 +217,9 @@ namespace aurora::detail {
         //
         // **导航六键在 GLFW 上完全无法区分**：GLFW 的键码表**没有** `GLFW_KEY_KP_INSERT` /
         // `_HOME` 之类的常量——它把小键盘导航区与主键盘导航区合并成同一组 `GLFW_KEY_HOME` /
-        // `_END` / `_PAGE_UP` / `_PAGE_DOWN` / `_DELETE`，故本后端恒给主键码。`KP_Insert` /
-        // `KP_Delete` / `KP_Begin` / `KP_End` / `KP_Home` / `KP_Prior` / `KP_Next` /
-        // `KP_Separator` 这几项**在 GLFW 后端恒不产生**（X11 / Wayland 侧 keysym 分得开；
+        // `_END` / `_PAGE_UP` / `_PAGE_DOWN` / `_DELETE`，故本后端恒给主键码。`KeypadInsert` /
+        // `KeypadDelete` / `KeypadBegin` / `KeypadEnd` / `KeypadHome` / `KeypadPrior` / `KeypadNext` /
+        // `KeypadSeparator` 这几项**在 GLFW 后端恒不产生**（X11 / Wayland 侧 keysym 分得开；
         // Win32 侧六个键里也只有 `Home` 可分）。这是 GLFW 库自身的键码表限制，属平台事实
         // 而非疏漏，详见 `keycode.h` 的小键盘口径注释。
         default:

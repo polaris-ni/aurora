@@ -126,13 +126,13 @@ AURORA_TEST_CASE(toast_serialize_position_and_base_props) {
     ToastHost host{Text{"base"}};
     Json props = Json::object();
     host.serialize_props(props);
-    AURORA_TEST_CHECK_EQ(require_field<std::string>(props, "position"), std::string{"bottom"});  // 默认 Bottom
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(props, "position"), std::string{"Bottom"});  // 默认 Bottom
     AURORA_TEST_CHECK_EQ(require_field<bool>(props, "show"), true);  // 基类通用属性保留
 
     host.set_position(ToastPosition::Top);
     Json top_props = Json::object();
     host.serialize_props(top_props);
-    AURORA_TEST_CHECK_EQ(require_field<std::string>(top_props, "position"), std::string{"top"});
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(top_props, "position"), std::string{"Top"});
 }
 
 AURORA_TEST_CASE(toast_layout_and_offscreen_paint_smoke) {

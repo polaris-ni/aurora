@@ -74,6 +74,19 @@ class CoverProbe final : public Widget {
     }
 };
 
+/// 固定 100×40 的命中探针（叶控件），用于验证奇异变换下命中与命中链同时失效。
+class HitProbe final : public aurora::LeafWidget {
+  public:
+    [[nodiscard]] auto type_name() const -> const char * override { return "HitProbe"; }
+
+  protected:
+    auto on_layout(const Constraints & /*c*/, const BuildContext & /*ctx*/) -> Size override {
+        return Size{.width = 100.0F, .height = 40.0F};
+    }
+
+    auto on_paint(Painter & /*p*/, const Rect & /*bounds*/, const BuildContext & /*ctx*/) -> void override {}
+};
+
 /// 造一个注入了指定主题的构建上下文（根级环境，无父指针）。
 /// 返回 holder + ctx：`ctx.env` 指向 holder 内的 Environment，二者须在同作用域内使用。
 auto themed_ctx(const Theme &t) -> std::pair<std::shared_ptr<Environment>, BuildContext> {
@@ -321,13 +334,13 @@ auto has_column_baseline_notice(const std::vector<Diagnostic> &diags) -> bool {
 AURORA_TEST_CASE(row_baseline_aligns_text_widgets_on_common_line) {
     // Row + Baseline：不同字号的两个 Text 首行基线共线。Text 的钩子即有效字体 ascent，
     // 容器按 cross_pos = max_above - ascent 定位 ⇒ 各子项「bounds.y + ascent」相等。
-    auto small = std::make_shared<Text>("small");
-    small->font_size(12.0F);
+    auto small_text = std::make_shared<Text>("small");
+    small_text->font_size(12.0F);
     auto large = std::make_shared<Text>("large");
     large->font_size(24.0F);
 
     Row row;
-    row.add(Node{std::shared_ptr<Widget>(small)});
+    row.add(Node{std::shared_ptr<Widget>(small_text)});
     row.add(Node{std::shared_ptr<Widget>(large)});
     row.set_cross_axis_alignment(CrossAxisAlignment::Baseline);
 
@@ -567,6 +580,25 @@ AURORA_TEST_CASE(default_extra_hit_box_equals_own_layout_box) {
     }
 }
 
+AURORA_TEST_CASE(singular_transform_excludes_widget_from_hit_test) {
+    // 缩放坍缩为零面积：内容不可见也不应响应指针，hit_test 与 hit_test_chain 同时不命中。
+    auto probe = std::make_shared<HitProbe>();
+    LayoutEngine::layout(*probe, bounded(100.0F, 40.0F));
+    const Rect host{.origin = Point{.x = 0.0F, .y = 0.0F}, .size = probe->size()};
+    const Point center{.x = 50.0F, .y = 20.0F};
+    constexpr BuildContext ctx;
+
+    AURORA_TEST_CHECK_EQ(probe->hit_test(center, host, ctx), probe.get());
+    AURORA_TEST_CHECK_FALSE(probe->hit_test_chain(center, host, ctx).empty());
+
+    probe->set_modifier(Modifier{}.scale(0.0F));
+    AURORA_TEST_CHECK_NULL(probe->hit_test(center, host, ctx));
+    AURORA_TEST_CHECK_TRUE(probe->hit_test_chain(center, host, ctx).empty());
+
+    probe->set_modifier(Modifier{}.scale(0.5F));
+    AURORA_TEST_CHECK_EQ(probe->hit_test(center, host, ctx), probe.get());
+}
+
 // ===========================================================================
 // 子树申报位：为假的层整段跳过聚合下降，为真的层仍必须让覆盖区可点
 // ===========================================================================
@@ -775,7 +807,7 @@ AURORA_TEST_CASE(column_row_full_key_json_restores_every_effective_value) {
     }
 }
 
-AURORA_TEST_CASE(column_row_invalid_json_degrades_and_enum_names_stay_lenient) {
+AURORA_TEST_CASE(column_row_invalid_json_degrades_and_enum_names_strict) {
     // 非法值一律不写入：可空行撤表态退回该行回落点，且降级经 `Diagnostics` 上报。
     Diagnostics::take();  // 清掉前序用例残留，本条只看自己产生的降级
 
@@ -797,16 +829,22 @@ AURORA_TEST_CASE(column_row_invalid_json_degrades_and_enum_names_stay_lenient) {
     AURORA_TEST_CHECK_FALSE(c.present(ColumnProps::gap_row()));
     AURORA_TEST_CHECK_NEAR(c.gap(), 0.0F, 1e-6F);
 
-    // ③ 枚举名走的是另一条通路：`PropCodec<枚举>` 未登记 `validate`，未知名字按既定解析退
-    //    默认档**且照常写入表态位**，不产生降级上报。
+    // ③ 枚举属性走 PropCodec 严格校验：未知成员名 / 旧小写线名一律拒写（撤表态退回落点）并上报降级。
     const std::size_t reported = Diagnostics::count();
     c.clear(ColumnProps::main_axis_alignment_row());
     Json unknown_enum = Json::object();
     unknown_enum.set("main_axis_alignment", Json{"diagonal"});
     c.deserialize_props(unknown_enum);
-    AURORA_TEST_CHECK_TRUE(c.present(ColumnProps::main_axis_alignment_row()));  // 宽容通路照样表态
-    AURORA_TEST_CHECK(c.main_axis_alignment() == MainAxisAlignment::Start);  // 未知名 ⇒ 该枚举默认档
-    AURORA_TEST_CHECK(Diagnostics::count() == reported);  // 不报降级
+    AURORA_TEST_CHECK_FALSE(c.present(ColumnProps::main_axis_alignment_row()));  // 非法名不写入
+    AURORA_TEST_CHECK(c.main_axis_alignment() == MainAxisAlignment::Start);  // 回落点
+    AURORA_TEST_CHECK(Diagnostics::count() == reported + 1U);  // 拒写同时上报降级
+
+    const std::size_t after_unknown = Diagnostics::count();
+    Json legacy_case = Json::object();
+    legacy_case.set("main_axis_alignment", Json{"center"});
+    c.deserialize_props(legacy_case);
+    AURORA_TEST_CHECK_FALSE(c.present(ColumnProps::main_axis_alignment_row()));
+    AURORA_TEST_CHECK(Diagnostics::count() == after_unknown + 1U);
 
     // ④ 反面对照（防空转）：同一路径灌合法值仍照常写入并表态。
     Json good = Json::object();

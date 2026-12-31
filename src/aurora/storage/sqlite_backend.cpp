@@ -41,11 +41,11 @@ namespace aurora::storage {
 
 namespace {
 
-[[nodiscard]] auto mtime_to_ms(const std::chrono::system_clock::time_point &tp) -> std::int64_t {
+[[nodiscard]] auto sqlite_mtime_to_ms(const std::chrono::system_clock::time_point &tp) -> std::int64_t {
     return std::chrono::duration_cast<std::chrono::milliseconds>(tp.time_since_epoch()).count();
 }
 
-[[nodiscard]] auto ms_to_mtime(std::int64_t ms) -> std::chrono::system_clock::time_point {
+[[nodiscard]] auto sqlite_ms_to_mtime(std::int64_t ms) -> std::chrono::system_clock::time_point {
     if (ms <= 0) {
         return {};  // 缺失/未知 → epoch
     }
@@ -198,7 +198,7 @@ auto SqliteBackend::put_record(const std::string &id, const StorageRecord &rec) 
     sqlite3_bind_text(stmt, 2, rec.type.data(), static_cast<int>(rec.type.size()), AURORA_SQLITE_TRANSIENT);
     sqlite3_bind_int64(stmt, 3, static_cast<sqlite3_int64>(rec.version));
     sqlite3_bind_int64(stmt, 4, static_cast<sqlite3_int64>(rec.encoding));
-    sqlite3_bind_int64(stmt, 5, mtime_to_ms(rec.mtime));
+    sqlite3_bind_int64(stmt, 5, sqlite_mtime_to_ms(rec.mtime));
     sqlite3_bind_text(stmt, 6, json_text.data(), static_cast<int>(json_text.size()), AURORA_SQLITE_TRANSIENT);
     sqlite3_bind_blob(stmt, 7, bytes.empty() ? nullptr : static_cast<const void *>(bytes.data()),
                       static_cast<int>(bytes.size()), AURORA_SQLITE_TRANSIENT);
@@ -256,7 +256,7 @@ auto SqliteBackend::get_record(const std::string &id) -> Result<StorageRecord> {
     rec.encoding = enc_code == 1   ? StorageEncoding::Binary
                    : enc_code == 2 ? StorageEncoding::Sealed
                                    : StorageEncoding::Json;
-    rec.mtime = ms_to_mtime(sqlite3_column_int64(stmt, 4));
+    rec.mtime = sqlite_ms_to_mtime(sqlite3_column_int64(stmt, 4));
     rec.blob_ref = text_at(7);
 
     Result<StorageRecord> out = Result<StorageRecord>{std::move(rec)};

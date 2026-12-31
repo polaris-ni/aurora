@@ -115,7 +115,10 @@ class ImageCache {
 
     /// @brief 当前内存上限（字节）。
     /// @return 上次 `set_max_bytes` 或构造默认值（64MB）设置的上限。
-    [[nodiscard]] auto max_bytes() const -> std::size_t { return max_bytes_; }
+    [[nodiscard]] auto max_bytes() const -> std::size_t {
+        std::scoped_lock const lock(mutex_);
+        return max_bytes_;
+    }
 
     /// @brief 当前缓存占用字节数。
     /// @return 所有已缓存 `Image.pixels` 字节总和（不含容器开销）。
@@ -132,8 +135,11 @@ class ImageCache {
     }
 
     /// @brief 命中次数（诊断/性能覆盖层用）。
-    /// @return 累计 `get` 命中次数（自进程启动或 `clear` 起算，单调递增）。
-    [[nodiscard]] auto hit_count() const -> std::size_t { return hits_; }
+    /// @return 累计 `get` 命中次数（自进程启动起算，`clear` 不重置，单调递增）。
+    [[nodiscard]] auto hit_count() const -> std::size_t {
+        std::scoped_lock const lock(mutex_);
+        return hits_;
+    }
 
   private:
     struct Entry {
@@ -155,7 +161,7 @@ class ImageCache {
 
     static constexpr std::size_t AURORA_DEFAULT_MAX = 64ULL * 1024 * 1024;  ///< 默认 64MB
 
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::list<Entry> lru_;  ///< 头 = 最近使用
     std::unordered_map<std::string, std::list<Entry>::iterator> index_;
     std::size_t bytes_ = 0;

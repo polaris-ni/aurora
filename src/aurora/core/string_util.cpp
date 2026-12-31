@@ -4,12 +4,15 @@
 #include <cstdio>
 #include <vector>
 
+#include "aurora/core/log.h"
+
 namespace aurora::internal {
 
 // 故意保留 printf 风格 C 可变参实现（见 string_util.h 声明处的豁免说明）。
 // NOLINTNEXTLINE(*-avoid-variadic-functions)
 auto string_format(const char *fmt, ...) -> std::string {
     if (fmt == nullptr) {
+        AURORA_LOG_WARN("string_util", "string_format received null format string; returning empty");
         return {};
     }
 
@@ -22,7 +25,12 @@ auto string_format(const char *fmt, ...) -> std::string {
     const int needed = std::vsnprintf(nullptr, 0, fmt, args_copy);
     va_end(args_copy);
 
-    if (needed <= 0) {
+    if (needed < 0) {
+        va_end(args);
+        AURORA_LOG_WARN("string_util", "string_format: vsnprintf encoding failure; returning empty");
+        return {};
+    }
+    if (needed == 0) {
         va_end(args);
         return {};
     }

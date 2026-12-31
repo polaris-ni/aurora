@@ -115,8 +115,8 @@ AURORA_TEST_CASE(props_serialize_deserialize_roundtrip) {
 
     Json props = Json::object();
     src.serialize_props(props);
-    AURORA_TEST_CHECK_EQ(require_field<int>(props, "alignment"), static_cast<int>(Alignment::BottomRight));
-    AURORA_TEST_CHECK_EQ(require_field<int>(props, "fit"), static_cast<int>(StackFit::Expand));
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(props, "alignment"), std::string{"BottomRight"});
+    AURORA_TEST_CHECK_EQ(require_field<std::string>(props, "fit"), std::string{"Expand"});
 
     Stack dst;
     dst.deserialize_props(props);

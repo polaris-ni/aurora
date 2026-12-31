@@ -46,6 +46,8 @@
 #include <string>
 #include <string_view>
 
+#include "aurora/core/enum_traits.h"
+
 namespace aurora::net {
 
 /// @brief 导出面：策略按「数据将落到哪里」区分，而不是按调用点区分。
@@ -128,3 +130,9 @@ auto install_export_policy(std::shared_ptr<const ExportPolicy> policy) -> void;
 [[nodiscard]] auto present_url(ExportSurface surface, std::string_view url) -> std::string;
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::ExportSurface, net::ExportSurface::Log, net::ExportSurface::Timeline,
+                      net::ExportSurface::InspectorJson, net::ExportSurface::ErrorDetail);
+AURORA_ENUM_STRINGIFY(net::FieldClass, net::FieldClass::Public, net::FieldClass::Sensitive, net::FieldClass::Secret);
+}  // namespace aurora

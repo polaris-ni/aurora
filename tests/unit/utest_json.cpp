@@ -227,28 +227,28 @@ AURORA_TEST_CASE(parses_unescaped_strings_without_rebuilding_them) {
 
 AURORA_TEST_CASE(dispatches_numbers_across_int_uint_double_and_raw) {
     // 整数域边界：int64 上下界与溢出到 uint64 的一个单位。
-    AURORA_TEST_CHECK_EQ(aj::parse("9223372036854775807").value().type(), aj::Type::Int);
-    AURORA_TEST_CHECK_EQ(aj::parse("-9223372036854775808").value().type(), aj::Type::Int);
-    AURORA_TEST_CHECK_EQ(aj::parse("9223372036854775808").value().type(), aj::Type::UInt);
-    AURORA_TEST_CHECK_EQ(aj::parse("18446744073709551615").value().type(), aj::Type::UInt);
+    AURORA_TEST_CHECK_EQ(aj::parse("9223372036854775807").value().type(), aurora::JsonType::Int);
+    AURORA_TEST_CHECK_EQ(aj::parse("-9223372036854775808").value().type(), aurora::JsonType::Int);
+    AURORA_TEST_CHECK_EQ(aj::parse("9223372036854775808").value().type(), aurora::JsonType::UInt);
+    AURORA_TEST_CHECK_EQ(aj::parse("18446744073709551615").value().type(), aurora::JsonType::UInt);
 
     // 超 uint64 上界 → 保真数字。
-    AURORA_TEST_CHECK_EQ(aj::parse("18446744073709551616").value().type(), aj::Type::RawNumber);
+    AURORA_TEST_CHECK_EQ(aj::parse("18446744073709551616").value().type(), aurora::JsonType::RawNumber);
 
     // JSON 无负零整数语义：-0 归零。
-    AURORA_TEST_CHECK_EQ(aj::parse("-0").value().type(), aj::Type::Int);
+    AURORA_TEST_CHECK_EQ(aj::parse("-0").value().type(), aurora::JsonType::Int);
     AURORA_TEST_CHECK_EQ(aj::parse("-0").value().as_or<std::int64_t>(-9), 0);
 
     // 小数与指数域：可精确往返者落 Double。
-    AURORA_TEST_CHECK_EQ(aj::parse("1.5").value().type(), aj::Type::Double);
-    AURORA_TEST_CHECK_EQ(aj::parse("1e2").value().type(), aj::Type::Double);
+    AURORA_TEST_CHECK_EQ(aj::parse("1.5").value().type(), aurora::JsonType::Double);
+    AURORA_TEST_CHECK_EQ(aj::parse("1e2").value().type(), aurora::JsonType::Double);
     AURORA_TEST_CHECK_EQ(aj::parse("1e2").value().as_or<double>(-1.0), 100.0);
-    AURORA_TEST_CHECK_EQ(aj::parse("-1.5E-3").value().type(), aj::Type::Double);
+    AURORA_TEST_CHECK_EQ(aj::parse("-1.5E-3").value().type(), aurora::JsonType::Double);
 
     // 上溢 / 下溢 / 往返失真 → 保真数字（原字面量一字不改）。
-    AURORA_TEST_CHECK_EQ(aj::parse("1e999").value().type(), aj::Type::RawNumber);
-    AURORA_TEST_CHECK_EQ(aj::parse("1e-999").value().type(), aj::Type::RawNumber);
-    AURORA_TEST_CHECK_EQ(aj::parse("0.1000000000000000055511151231257827").value().type(), aj::Type::RawNumber);
+    AURORA_TEST_CHECK_EQ(aj::parse("1e999").value().type(), aurora::JsonType::RawNumber);
+    AURORA_TEST_CHECK_EQ(aj::parse("1e-999").value().type(), aurora::JsonType::RawNumber);
+    AURORA_TEST_CHECK_EQ(aj::parse("0.1000000000000000055511151231257827").value().type(), aurora::JsonType::RawNumber);
     // 字面量 1e999 恒为 RawNumber，as_raw_number 恒有值。
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     AURORA_TEST_CHECK_EQ(aj::parse("1e999").value().as_raw_number().value(), "1e999");
@@ -371,27 +371,27 @@ AURORA_TEST_CASE(reports_type_mismatch_with_all_placeholders_filled) {
 
 AURORA_TEST_CASE(exposes_type_ordinals_isomorphic_with_storage_index) {
     // 枚举量序数冻结：与内部 variant 的 alternative index 强制同构。
-    static_assert(static_cast<std::uint8_t>(aj::Type::Null) == 0);
-    static_assert(static_cast<std::uint8_t>(aj::Type::Bool) == 1);
-    static_assert(static_cast<std::uint8_t>(aj::Type::Int) == 2);
-    static_assert(static_cast<std::uint8_t>(aj::Type::UInt) == 3);
-    static_assert(static_cast<std::uint8_t>(aj::Type::Double) == 4);
-    static_assert(static_cast<std::uint8_t>(aj::Type::RawNumber) == 5);
-    static_assert(static_cast<std::uint8_t>(aj::Type::String) == 6);
-    static_assert(static_cast<std::uint8_t>(aj::Type::Array) == 7);
-    static_assert(static_cast<std::uint8_t>(aj::Type::Object) == 8);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::Null) == 0);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::Bool) == 1);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::Int) == 2);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::UInt) == 3);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::Double) == 4);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::RawNumber) == 5);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::String) == 6);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::Array) == 7);
+    static_assert(static_cast<std::uint8_t>(aurora::JsonType::Object) == 8);
 
-    // 逐类型构造 → type() 反查一致（即 index 与 Type 未错位）。
-    AURORA_TEST_CHECK_EQ(aj::Value().type(), aj::Type::Null);
-    AURORA_TEST_CHECK_EQ(aj::Value(nullptr).type(), aj::Type::Null);
-    AURORA_TEST_CHECK_EQ(aj::Value(true).type(), aj::Type::Bool);
-    AURORA_TEST_CHECK_EQ(aj::Value(1).type(), aj::Type::Int);
-    AURORA_TEST_CHECK_EQ(aj::Value(std::numeric_limits<std::uint64_t>::max()).type(), aj::Type::UInt);
-    AURORA_TEST_CHECK_EQ(aj::Value(1.5).type(), aj::Type::Double);
-    AURORA_TEST_CHECK_EQ(aj::Value::raw_number("1e999").type(), aj::Type::RawNumber);
-    AURORA_TEST_CHECK_EQ(aj::Value("s").type(), aj::Type::String);
-    AURORA_TEST_CHECK_EQ(aj::Value::array().type(), aj::Type::Array);
-    AURORA_TEST_CHECK_EQ(aj::Value::object().type(), aj::Type::Object);
+    // 逐类型构造 → type() 反查一致（即 index 与 JsonType 未错位）。
+    AURORA_TEST_CHECK_EQ(aj::Value().type(), aurora::JsonType::Null);
+    AURORA_TEST_CHECK_EQ(aj::Value(nullptr).type(), aurora::JsonType::Null);
+    AURORA_TEST_CHECK_EQ(aj::Value(true).type(), aurora::JsonType::Bool);
+    AURORA_TEST_CHECK_EQ(aj::Value(1).type(), aurora::JsonType::Int);
+    AURORA_TEST_CHECK_EQ(aj::Value(std::numeric_limits<std::uint64_t>::max()).type(), aurora::JsonType::UInt);
+    AURORA_TEST_CHECK_EQ(aj::Value(1.5).type(), aurora::JsonType::Double);
+    AURORA_TEST_CHECK_EQ(aj::Value::raw_number("1e999").type(), aurora::JsonType::RawNumber);
+    AURORA_TEST_CHECK_EQ(aj::Value("s").type(), aurora::JsonType::String);
+    AURORA_TEST_CHECK_EQ(aj::Value::array().type(), aurora::JsonType::Array);
+    AURORA_TEST_CHECK_EQ(aj::Value::object().type(), aurora::JsonType::Object);
 }
 
 AURORA_TEST_CASE(classifies_types_through_predicates) {
@@ -518,7 +518,7 @@ AURORA_TEST_CASE(compares_strictly_within_the_same_type) {
     AURORA_TEST_CHECK(aj::Value("a") == aj::Value(std::string_view{"a"}));
     AURORA_TEST_CHECK(aj::Value(std::string{"a"}) == aj::Value("a"));
 
-    // 跨数值类型不等：Int(1) 与 Double(1.0) 分属两个 Type。
+    // 跨数值类型不等：Int(1) 与 Double(1.0) 分属两个 JsonType。
     AURORA_TEST_CHECK(aj::Value(1) != aj::Value(1.0));
     AURORA_TEST_CHECK(aj::Value(0) != aj::Value(false));
     AURORA_TEST_CHECK(aj::Value(1) != aj::Value(true));

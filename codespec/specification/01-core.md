@@ -1,7 +1,7 @@
 # 核心基础层（core）
 
 > 覆盖 `include/aurora/core/`（38 个头文件）与根级 `todo.h`、`commands.h`。
-> 本文件是错误、诊断、日志、异步底座、基础几何类型与 JSON 值容器的**唯一权威**；错误码全量清单见 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)（生成物），编码层面的错误写法规则见 [`CODING_STANDARDS.md`](../CODING_STANDARDS.md) §1。
+> 本文件是错误、诊断、日志、异步底座、基础几何类型与 JSON 值容器的**唯一权威**；错误码全量清单见 [`ERROR_CATALOG.md`](../ERROR_CATALOG.md)（生成物），编码层面的错误写法规则见 [`CODING_STANDARDS.md`](../CODING_STANDARDS.md#1-错误处理) §1。
 
 ---
 
@@ -37,7 +37,7 @@
 | 结构 | 字段 / 方法 |
 |:---|:---|
 | `Point` | `x`、`y`（`types.h`） |
-| `Size` | `width`、`height`；`Size::infinity()` 表示不限制（`types.h`） |
+| `Size` | `width`、`height`；`Size::infinity()` 表示不限制；`has_finite_width()` / `has_finite_height()` 逐轴判定有限性（非 NaN、非 ±inf），`is_finite()` 委托二者（两轴均有限才为真）；单轴布局判定一律用对应轴谓词，不得拿 `is_finite()` 代替（`types.h`） |
 | `Rect` | `origin: Point`、`size: Size`；`right() = x + w`，`bottom() = y + h`（`types.h`） |
 | `EdgeInsets` | `left` / `top` / `right` / `bottom`；`horizontal()` = 左右之和，`vertical()` = 上下之和（`types.h`） |
 
@@ -89,9 +89,9 @@ struct Constraints {
 };
 ```
 
-`operator==` 逐字段比较（含 `loose_*`），用作布局缓存键。`min ≤ max` 逐轴成立是布局求解的前提不变量。
+`operator==` 逐字段比较（含 `loose_*`），用作布局缓存键。`min ≤ max` 逐轴成立是布局求解的前提不变量；畸形区间（`min > max`，可由反序列化 / 派生构造产生）在 `constrain()` 中按该轴有效上界抬到 `min` 降级处理（结果稳定为 `min`），不走 `std::clamp` 的前置条件违例路径。
 
-`loose_width` / `loose_height` 是上限的**供给性质**标注，由 `FlexLayouter` 在给孩子施加约束时写入（语义与 Flutter 对照见 [`03-layout-render.md`](03-layout-render.md) §2.3）：`true` 轴的 `max` 只表示「还能给你这么多」，因此「展开自身占满父级」的修饰（`Modifier::align`）必须跳过该轴，否则会吞掉同轴兄弟的空间；纯几何 clamp（`constrain`）与 `fill_max_*` 不看该标记。
+`loose_width` / `loose_height` 是上限的**供给性质**标注，由 `FlexLayouter` 在给孩子施加约束时写入（语义与 Flutter 对照见 [`03-layout-render.md`](03-layout-render.md#23-两阶段布局协议) §2.3）：`true` 轴的 `max` 只表示「还能给你这么多」，因此「展开自身占满父级」的修饰（`Modifier::align`）必须跳过该轴，否则会吞掉同轴兄弟的空间；纯几何 clamp（`constrain`）与 `fill_max_*` 不看该标记。
 
 ---
 
@@ -99,26 +99,35 @@ struct Constraints {
 
 ### 3.1 Error
 
-`Error`（`core/result.h`）是结构化错误值，采用紧凑布局（`sizeof(Error) <= 64`），只暴露三个可读字段，其余信息按需派生：
+`Error`（`core/result.h`）是结构化错误值，采用紧凑布局（`sizeof(Error) <= 72`，64 位平台当前实测 72 字节），只暴露三个可读字段，其余信息按需派生：
 
 - 公开字段：`message`（人类可读描述）、`code_enum`（编译期枚举码，默认 `GeneralUnknown`）、`severity`（严重级，表驱动填充，默认 `Error`）。
-- 派生访问器：`code()` 返回表内冻结 slug 的 `std::string_view`（无码为空；未知 slug 保留调用方原文）；`domain()` / `kind()` / `retryable()` 按 `code_enum` 查生成表；`hint()` 返回调用点覆写或表内默认修复提示；`where()` 返回调用点 `文件名:行号` 或显式覆写（按需格式化）。
-- 内部存储：调用点只保存静态文件名指针与行号，可选覆写（`hint` / `where` / 未知 slug）收进按需分配的私有 `Detail`；常见错误不产生额外堆分配。拷贝会克隆 `Detail`，移动后被移走对象回到中性状态。
+- 派生访问器：`code()` 返回表内冻结 slug 的 `std::string_view`（无码为空；未知 slug 保留调用方原文）；`domain()` / `kind()` / `retryable()` 按 `code_enum` 查生成表；`hint()` 按 `Detail::hint` → `static_hint_` → 表内默认 `hint` 的优先级返回修复提示；`where()` 返回调用点 `文件名:行号` 或显式覆写（按需格式化）。
+- 内部存储：调用点只保存静态文件名指针与行号，可选覆写（`hint` / `where` / 未知 slug）收进按需分配的私有 `Detail`；新增 `std::string_view static_hint_` 保存指向静态存储期的候选提示（如 `enum_hint_view<E>()`），不触发 `Detail` 分配。拷贝保留 `Detail` 与 `static_hint_`；移动后被移走对象回到中性状态且 `static_hint_` 清空、`hint()` 为空。`sizeof(Error)` 64 位基线为 72 字节。
 
 构造入口分工：
 
 - `make_error(code, params = {}, hint = {}, loc = std::source_location::current())`：模板路径。按 `errors.toml` 的 `message_tpl` 渲染 `message`，缺占位符参数在 debug 构建触发 `AURORA_ASSERT`（Release 保留占位符原文）；`hint` 非空时覆盖表内默认修复提示；`loc` 记录调用点位置。
 - `make_error_raw(code, message, overrides = {}, loc = std::source_location::current())`：自定义消息路径。调用方给出最终 `message`，其余表元数据照常填充；可选字段经 `ErrorOverrides{.hint, .where}` 具名传入，空 `hint` 回退表默认值，空 `where` 回退调用点 `文件名:行号`。两者分离，避免自定义消息与模板参数混传到同一重载产生歧义或静默丢参。
+- `make_error_static_hint(code, static_hint, loc = std::source_location::current())`：无占位符消息模板（如 `"Bad enum"`）专用；`static_hint` 必须指向字符串字面量或 `inline constexpr` 静态存储（生命周期不短于该 `Error` 的全部拷贝），直接写 `static_hint_` 而不分配 `Detail`、不构造堆字符串。`format_message` 对参数表做线性 `string_view` 匹配，避免按 key 临时构造 `std::string`。
 
 `find_error_by_slug(slug)` 通过生成期按 slug 排序的索引表做 O(log N) 查找并返回对应的 `const ErrorMeta*`（未知返回 `nullptr`）；`Diagnostics` 的 code 元数据注入与 `explain_diagnostic()` 均走该入口，不再线性扫描 `AURORA_ERROR_TABLE`。
 
-`domain()`（`ErrorDomain`）答「去哪个子系统排查」、`kind()`（`ErrorKind`）答「坏了什么、因此下一步做什么」，两轴正交且互不派生；维度定义与取值清单见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §12.3。
+`domain()`（`ErrorDomain`）答「去哪个子系统排查」、`kind()`（`ErrorKind`）答「坏了什么、因此下一步做什么」，两轴正交且互不派生；维度定义与取值清单见 [`ARCHITECTURE.md`](../ARCHITECTURE.md#123-分类维度) §12.3。
 
-其中 `retryable()` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`06-app-platform.md`](06-app-platform.md) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
+其中 `retryable()` 是**声明性**标记，只回答「同一输入重跑一次是否可能换到不同结果」，**不**回答「这次该不该重试」。后者由调用方结合幂等性、退避预算与 `error_class_of()` 的归因档共同决定（网络侧的判据与算式见 [`088-net-core.md`](06-app-platform/088-net-core.md#88-socket-操作层auroranet) §8.8.x）；库内唯一按此合成的判定是 `net::detail::should_retry_error()`。
 
-`Error::to_json()` 输出单行 JSON，字符串字段做完整 RFC 8259 转义（引号、反斜杠与全部控制字符，与 `json::dump` 共用实现）；`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 恒输出，`where` / `hint` 非空才输出；不再输出 `suggestion` / `docs`。
+`Error::to_json()` 输出单行 JSON，字符串字段做完整 RFC 8259 转义（引号、反斜杠与全部控制字符，与 `json::dump` 共用实现）；`code` / `message` / `code_enum` / `severity` / `domain` / `kind` / `retryable` 恒输出，`where` / `hint` 非空才输出；不再输出 `suggestion` / `docs`。其中 `code_enum` 为枚举成员名，`severity` / `domain` / `kind` 来自 `severity_slug` / `domain_slug` / `kind_slug` 的小写线名，两者来源分离；`ErrorCode` / `ErrorDomain` / `ErrorKind` / `ErrorSeverity` 不提供非模板 `to_string` 重载。
 
-错误码的**单一声明源**是 [`errors.toml`](../errors.toml)，由 `tools/gen/gen_error_codes.cpp` 生成 `error_codes.gen.h`、[`ERROR_CATALOG.md`](../ERROR_CATALOG.md) 与 `aurora_api.json`。新增或修改错误码只改 `errors.toml` 后重跑生成器，不手改产物。
+错误码的**单一声明源**是 [`errors.toml`](../errors.toml)，由 `cmake/aurora_gen_error_codes.cmake` 在 CMake configure 阶段生成 `error_codes.gen.h`、`enum_traits.gen.h`（4 个错误枚举的 `EnumTraits` 特化）、[`ERROR_CATALOG.md`](../ERROR_CATALOG.md) 与 `aurora_api.json` 的 `error_codes` 段。新增或修改错误码只改 `errors.toml` 后重跑 CMake configure，不手改产物；`GeneralInvalidEnumValue` 提供 `"Bad enum"` 消息模板与 `"Use one of the declared enum member names"` 表内兜底提示。
+
+### 3.1.1 枚举字符串契约（`SPEC.API.STRONG-TYPES.001`）
+
+- 公开 `enum class` 的**唯一线格式**是 C++ 成员名（如 `"Bold"` / `"BottomCenter"` / `"Underline | LineThrough"`）：`aurora::to_string(E)` 对普通枚举返回 `std::string_view`（`constexpr`、`noexcept`，越界值返回空视图），对 flags 枚举返回 `std::string`（`" | "` 连接、零值 `"None"`、脏位返回空串）。
+- `aurora::from_string<E>(std::string_view) -> Result<E>` 只接受精确成员名；普通枚举区分大小写并拒绝数字串 / 旧小写 / kebab 线名；flags 按 `" | "` 拆分、拒绝空段与 `None | X` 混合。失败返回 `make_error_static_hint(ErrorCode::GeneralInvalidEnumValue, detail::enum_hint_view<E>())`，`hint()` 为 `"Expected one of: ..."`，构造路径零 `Detail` 分配、零堆字符串分配；调用方可用 `ok()` 判错或 `value_or(fallback)` 取回落值。
+- 登记宏：`AURORA_ENUM_STRINGIFY(TYPE, TYPE::Member, ...)` 用于普通枚举，`AURORA_ENUM_STRINGIFY_FLAGS` 用于 flags 枚举（全库 4 个：`TextDecoration` / `ClipboardEventKind` / `AccessibilityAction` / `ModifierKey`）；flags 必须含零值成员 `None`，非零成员为互不重叠的单比特值。宏登记须位于 `namespace aurora` 内、与枚举定义处于相同条件编译块，类型参数写在 `aurora` 下的相对限定路径（子命名空间 `net::http::Method`、嵌套类 `SvgShape::Kind`）。13 个私有 / `detail` 枚举不登记 `EnumTraits`。
+- `aurora::json::Type` 已改名 `aurora::JsonType`（同时登记 `EnumTraits<JsonType>`）；`KeyCode` 成员名使用 `Keypad*`（102 项），而 `key_name()` 的快捷键线名与 `key_code_from_name()` 保持原字符串契约。`aurora::asset::asset_kind_text`、`cli::cli_value_kind_text` 分别承载资产清单与 CLI schema 的 kebab 线名，不覆盖泛型 `to_string`。
+- `PropCodec<E>` 的枚举特化统一继承 `detail::EnumPropCodec<E>` 基座（`AURORA_PROP_ENUM_CODEC(E)`，22 个特化：`props.h` 15 + `button.h` 2 + `divider.h`/`web_view.h`/`drawer.h`/`splitter.h`/`toast.h` 各 1），提供 `type_text`/`cpp_qualifier`/`is_flags`/`json_text`/`enum_names`/`to_json`/`validate`，不提供宽容 `from_json`。枚举属性写路径校验失败时 `Diagnostics::degraded(checked.error(), {.where = entry.name})` 拒写并保留静态候选 hint。
 
 ### 3.2 Result\<T\>
 
@@ -174,12 +183,14 @@ auto widget = restored.value();
 
 `Diagnostics`（`core/diagnostics.h`）是全局诊断收集器，单线程 UI 无需加锁。
 
+`DiagnosticContext`（`core/diagnostics.h`）是字符串上报的具名上下文聚合：`where`（位置或控件类型名，空为未指定）与 `code`（冻结错误码 slug），经指定初始化 `{.where = "layout", .code = "render-degraded"}` 传入。视图不拥有：上报调用同步把内容复制进 `Error` / `Diagnostic` 字段，不跨调用持有视图。字符串重载不再接受按位排列的多个 `string_view` 与 `is_degraded` 布尔。
+
 | 方法 | 说明 |
 |:---|:---|
-| `report(message, where, code, is_degraded)` | 字符串路径：上报一条诊断。元数据由 `code` 经 `find_error_by_slug()` 表驱动注入，未知 slug 保留原文；`code` 为空或未知且无表项时退化为 `Warning` / `General` / `Internal`，并由 `is_degraded` 决定日志级别（`degraded` → `Error`，否则 `Warn`） |
-| `report(error, is_degraded)` | 结构化路径：保留 `Error` 的 `message` / `code` / `where` / `hint` / `severity` 与派生元数据；仅当 `code_enum == GeneralUnknown` 时按 `is_degraded` 退化 severity。与字符串路径共用内部收尾入口 `record()` |
-| `warn(message, where, code)` / `warn(error)` | 便捷：普通警告（字符串或结构化 `Error` 重载） |
-| `degraded(message, where, code)` / `degraded(error)` | 便捷：降级渲染（字符串或结构化 `Error` 重载）。严格模式下升级为硬失败 |
+| `report(message, context = {})` | 字符串普通上报路径（等价 `warn(message, context)`）：元数据由 `context.code` 经 `find_error_by_slug()` 表驱动注入，未知 slug 保留原文；`code` 为空或未知且无表项时退化为 `Warning` / `General` / `Internal`，日志走 Warn。降级路径须显式调用 `degraded` |
+| `report(error, is_degraded = false)` | 结构化路径：保留 `Error` 的 `message` / `code` / `where` / `hint` / `severity` 与派生元数据；仅当 `code_enum == GeneralUnknown` 时按 `is_degraded` 退化 severity。与字符串路径共用内部收尾入口 `record()` |
+| `warn(message, context = {})` / `warn(error)` | 便捷：普通警告（字符串或结构化 `Error` 重载） |
+| `degraded(message, context = {})` / `degraded(error)` | 便捷：降级渲染（字符串或结构化 `Error` 重载）。严格模式下升级为硬失败；字符串入口无数值布尔参数 |
 | `take()` | 取出并清空累计诊断（测试 / 工具用） |
 | `count()` | 当前累计诊断数 |
 | `get_last_diagnostics()` | 最近诊断环形缓冲（上限 `AURORA_RECENT_CAP` = 64） |
@@ -214,7 +225,7 @@ auto widget = restored.value();
 
 ### 5.2 Logger
 
-`Logger`（`core/log.h`）是单例，默认级别 `Info`，默认输出到 stderr，内部状态无锁（单线程 UI 假设）。
+`Logger`（`core/log.h`）是单例，默认级别 `Info`，默认输出到 stderr。日志输出（`log` / `raw`）可从多线程并发调用：时间戳经平台线程安全变体（`localtime_s` / `localtime_r`）换算，行内以 threadId 区分来源；配置面（`set_level` / `set_sink` / `set_enabled` / `set_raw_sink`）仅限启动期（首次并发日志前）调用，与并发日志同时调用为数据竞争，外部 sink 回调的线程安全由调用方保证。
 
 | 方法 | 说明 |
 |:---|:---|
@@ -270,11 +281,11 @@ auto widget = restored.value();
 
 拷贝与移动均被删除。
 
-**延迟排空（deferred）模式**：`AURORA_COMPILE_TIME_DEFERRED` 仅在 Emscripten 且未启用 pthreads（`__EMSCRIPTEN_PTHREADS__` 未定义）时为 true——浏览器单线程下 `std::thread` 不可用，池不启动 worker，任务只入队，由宿主在安全点 `pump()` 于当前线程排空。宿主接线点是 `Application::step_frame()` 的**帧尾**（`pump_deferred_work()`，见 [`06-app-platform.md`](06-app-platform.md) §2.4），刻意**不放在 `present()` 上屏路径**：空闲帧被脏区决策整段跳过就没有 present，挂那里会让续体饿死。故 `au::async` / 协程续体在浏览器下随帧回写、不开线程也不丢任务；真并行经构建开关 `AURORA_ENABLE_WASM_PTHREADS`（`-pthread`，见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md)）回到普通 worker 池语义，但宿主页面须跨源隔离（该开关的取舍与前提同条）。注意：deferred 下 `submit()` 的 `future.get()` 不可与 `pump()` 同线程互等（会自锁），消费续体应经 `Task::then` / 协程或帧尾泵。deferred 池析构同样排空剩余队列，与 worker 池「drain-until-empty」语义对齐。`is_deferred()` 是运行期口径的唯一查询面（消费者勿散写 `#ifdef`）。
+**延迟排空（deferred）模式**：`AURORA_COMPILE_TIME_DEFERRED` 仅在 Emscripten 且未启用 pthreads（`__EMSCRIPTEN_PTHREADS__` 未定义）时为 true——浏览器单线程下 `std::thread` 不可用，池不启动 worker，任务只入队，由宿主在安全点 `pump()` 于当前线程排空。宿主接线点是 `Application::step_frame()` 的**帧尾**（`pump_deferred_work()`，见 [`02-application-scene-2.md`](06-app-platform/02-application-scene-2.md#24-多窗口) §2.4），刻意**不放在 `present()` 上屏路径**：空闲帧被脏区决策整段跳过就没有 present，挂那里会让续体饿死。故 `au::async` / 协程续体在浏览器下随帧回写、不开线程也不丢任务；真并行经构建开关 `AURORA_ENABLE_WASM_PTHREADS`（`-pthread`，见 [`BUILD_OPTIONS.md`](../BUILD_OPTIONS.md)）回到普通 worker 池语义，但宿主页面须跨源隔离（该开关的取舍与前提同条）。注意：deferred 下 `submit()` 的 `future.get()` 不可与 `pump()` 同线程互等（会自锁），消费续体应经 `Task::then` / 协程或帧尾泵。deferred 池析构同样排空剩余队列，与 worker 池「drain-until-empty」语义对齐。`is_deferred()` 是运行期口径的唯一查询面（消费者勿散写 `#ifdef`）。
 
 ### 6.2 使用约定
 
-禁止裸 `std::thread` 执行后台工作，也禁止在 `on_click` 等 UI 回调中直接阻塞。所有耗时操作经 `au::async` / `au::co_async` 提交到默认池（契约见 [`02-state.md`](02-state.md) §5）。
+禁止裸 `std::thread` 执行后台工作，也禁止在 `on_click` 等 UI 回调中直接阻塞。所有耗时操作经 `au::async` / `au::co_async` 提交到默认池（契约见 [`02-state.md`](02-state.md#5-异步与协程) §5）。
 
 `core/thread.h` 提供单线程 UI 契约的配套守卫：`MainThreadOnly<T>`（`thread.h`）包装一个值，debug 下断言读写均发生在构造它的线程，模板参数 `Check = false` 时为零开销特化（不存 owner 线程、不断言）；宏 `AURORA_MAIN_THREAD` 为函数标注「必须在主线程调用」（clang `annotate` 属性，供静态分析 / 文档工具识别；GCC 下为 no-op，运行期契约仍由 `MainThreadOnly` 兜底）。
 
@@ -284,7 +295,7 @@ auto widget = restored.value();
 
 | 头文件 | 能力 |
 |:---|:---|
-| `color.h` | `Color` 结构（`color.h`）与具名颜色（`aurora::colors` 子命名空间），加全库唯一的感知亮度对：`relative_luminance` / `contrast_ratio`（WCAG 2.x 定义，sRGB 线性化后加权求和 / 亮度商；**alpha 不参与**，半透明层的对比度只在合成之后有定义）。阈值不在函数里——3:1 / 4.5:1 是「哪一类配对」的属性，判档见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1；无障碍配对断言、色角色对比度门禁与派生实现共读这一份，不得另写第二套公式 |
+| `color.h` | `Color` 结构（`color.h`）与具名颜色（`aurora::colors` 子命名空间），加全库唯一的感知亮度对：`relative_luminance` / `contrast_ratio`（WCAG 2.x 定义，sRGB 线性化后加权求和 / 亮度商；**alpha 不参与**，半透明层的对比度只在合成之后有定义）。阈值不在函数里——3:1 / 4.5:1 是「哪一类配对」的属性，判档见 [`07-environment-modifier.md`](07-environment-modifier.md#51-主题值对象与角色集) §5.1；无障碍配对断言、色角色对比度门禁与派生实现共读这一份，不得另写第二套公式 |
 | `time.h` / `duration.h` | 时间表示与时长 |
 | `event_stream.h` | 事件流 |
 | `file_watcher.h` | 文件监听 |
@@ -297,9 +308,13 @@ auto widget = restored.value();
 | `unicode_width.h` | Unicode 码点占位格数判定（详见 §7.3） |
 | `todo.h`（根级） | `au::TODO` 占位回调 |
 
+`EventStream<T>`（`event_stream.h`）的 `emit()` 在派发前快照订阅 id，逐项取当前回调副本调用：回调内退订自身或他人不会使迭代器失效，尚未轮到的订阅被退订则本轮跳过，回调内新增的订阅留到下一次 `emit` 生效。
+
+`UtfOffsetMap`（`a11y_text.h`）的 `advance_utf8()` 起点一律向下夹紧到所属码点起点（含 `count == 0`），越过串尾返回文本字节长度；映射只保存文本视图，调用方须保证文本在其生命周期内存活不变。`expand_to_unit(Word)` 采用零分配双指针扫描，不构造临时 `UtfOffsetMap`。
+
 ### 7.1 au::TODO
 
-`au::TODO`（根级 `todo.h`）是占位回调，用于标记尚未实现的事件处理——编译通过，运行时触发时经 `Diagnostics::warn("TODO", what)` 输出警告。它是占位回调而非错误码。
+`au::TODO`（根级 `todo.h`）是占位回调，用于标记尚未实现的事件处理——编译通过，运行时触发时经 `Diagnostics::warn("TODO", {.where = what})` 输出警告。它是占位回调而非错误码。
 
 ```cpp
 auto btn = au::Button(au::ButtonProps().set_label("OK"));
@@ -308,11 +323,11 @@ btn.set_on_click(au::TODO("handle_click"));   // 编译通过，运行时留可�
 
 ### 7.2 无障碍基础（a11y）
 
-无障碍能力按**依赖方向**分居两层：`core/` 提供平台中立的**类型与指针级钩子**，需要遍历控件树的构建与快照逻辑落在 `widget/`（见 [`04-widget.md`](04-widget.md) §1）。以下四头全部**平台中立**（不含任何平台头，不依赖 GUI 后端）：
+无障碍能力按**依赖方向**分居两层：`core/` 提供平台中立的**类型与指针级钩子**，需要遍历控件树的构建与快照逻辑落在 `widget/`（见 [`04-widget.md`](04-widget.md#1-模块范围) §1）。以下四头全部**平台中立**（不含任何平台头，不依赖 GUI 后端）：
 
 | 头文件 | 内容 |
 |:---|:---|
-| `accessibility.h` | 角色（`AccessibilityRole`）、动作（`AccessibilityAction` / `AccessibilityActionRequest`）、节点（`AccessibilityNode`）、事件（`AccessibilityEvent` / `AccessibilityEventKind`）、设置（`AccessibilitySettings`）、语义裁剪（`apply_semantic_pruning`）、角色推断与默认动作（`infer_accessibility_role` / `default_actions`）。**只以指针持有 `Widget`**（前置声明），树遍历入口见 `widget/a11y_tree.h` |
+| `accessibility.h` | 角色（`AccessibilityRole`）、动作（`AccessibilityAction` / `AccessibilityActionRequest`）、节点（`AccessibilityNode`）、事件（`AccessibilityEvent` / `AccessibilityEventKind`）、设置（`AccessibilitySettings`）、语义裁剪（`apply_semantic_pruning`）、默认动作（`default_actions`）。角色类型与默认动作在 core，角色值由 `Widget::accessibility_role()` 自声明（基类默认 `Generic`），core 不按 `type_name()` 推断。**只以指针持有 `Widget`**（前置声明），树遍历入口见 `widget/a11y_tree.h` |
 | `a11y_types.h` | 纯值类型：`AccessibilityState`（13 位状态集）、`AccessibilityRange`（min/max/step/value）、`AccessibilityTextSelection`（UTF-8 字节半开区间）、`AccessibilityScrollRange`（min/max/position + `viewport`/`content` 两量，供 UIA `get_VerticalViewSize` 算「可见内容占全部内容的百分比」）。另含平台中立纯函数 `compute_vertical_view_size(range) -> double`（`viewport/content×100` 夹到 `[0,100]`；无跨度/不支持滚动报 100）——UIA provider 与三桥共用的唯一真源，便于脱离 COM 做三桥单测 |
 | `a11y_provider.h` | 桥抽象 `a11y::Provider` + 进程级 `a11y::detail::ProviderRegistry`（注册 / 广播 / 注销） |
 | `a11y_text.h` | `UtfOffsetMap`（UTF-8 ↔ UTF-16 偏移换算，代理对按码点起点夹取）、`utf8_to_utf16` / `utf16_to_utf8`、`TextUnit` / `expand_to_unit` |
@@ -353,7 +368,7 @@ btn.set_on_click(au::TODO("handle_click"));   // 编译通过，运行时留可�
 
 `AccessibilityEventKind` 含 `Announcement`（动态播报 / Live Region）：`announce_accessibility(text, target)` 走独立事件通道，**不经**语义树 diff——toast / 状态提示 / 异步结果这类临时文本没有焦点或取值变化，只有此通道能被读屏感知。
 
-**三枚开关的消费点是唯一物化点，不在本层**。`reduce_motion` / `high_contrast` / `font_scale` 作为输入折进主题快照的那一处（`Theme::with_accessibility`，口径与逐开关折法见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）之后即退场：控件与图表读的是折好的令牌，不再回读这些位，因此本类型与 `Theme` 之间不存在并行的第二条通道。三处口径：
+**三枚开关的消费点是唯一物化点，不在本层**。`reduce_motion` / `high_contrast` / `font_scale` 作为输入折进主题快照的那一处（`Theme::with_accessibility`，口径与逐开关折法见 [`07-environment-modifier.md`](07-environment-modifier.md#51-主题值对象与角色集) §5.1）之后即退场：控件与图表读的是折好的令牌，不再回读这些位，因此本类型与 `Theme` 之间不存在并行的第二条通道。三处口径：
 
 - 读取入口统一为 `resolved_accessibility_settings(ctx)`——上下文注入优先，缺失回落进程级单例 `current_accessibility_settings()`。链上没有 `BuildContext` 的子系统（动画驱动器由控件墙钟 tick 推进）传 `BuildContext{}` 走兜底档，那是同一入口的缺省腿而非旁路。
 - `resolved_font_scale()` 是倍率的唯一取用形态：非正 / 非有限值归一化为 1.0，故宿主反复写入同一非法值不会被窗口误判成换档。裸字段 `font_scale` 不参与比较与解算。
@@ -415,7 +430,7 @@ auto node = au::find_node_by_path(root, path);  // widget/inspect.h，位于 aur
 
 **验收标准：** 全部后台工作都可在无 GUI 环境（headless）下完成并回到主线程；`ThreadPool` 存活期间不出现新建的游离 `std::thread`；超时与取消路径只改变结果的投递去向，绝不中断用户函数。
 
-> 异步 API 契约（`au::async`、`Task<T>::then`、`co_async`、`CoroTask<T>`、`launch`）见 [`02-state.md`](02-state.md) §5；定时与周期任务由 `Scheduler` / `Timer` 承担，见 [`06-app-platform.md`](06-app-platform.md)。
+> 异步 API 契约（`au::async`、`Task<T>::then`、`co_async`、`CoroTask<T>`、`launch`）见 [`02-state.md`](02-state.md#5-异步与协程) §5；定时与周期任务由 `Scheduler` / `Timer` 承担，见 [`06-app-platform.md`](06-app-platform.md)。
 
 **主线程队列与值班租约**（`core/main_queue.h` 的 `MainQueue`，不变量）
 
@@ -479,7 +494,7 @@ lease->release();
 > 覆盖 `include/aurora/core/json.h`（公共轻头）与 `src/aurora/core/json/`（`value.cpp` / `parse.cpp` /
 > `sax.cpp` / `pointer.cpp` / `dump.cpp`）。
 > 本模块是 Aurora 自有 JSON **值容器与编解码器**的唯一权威；UI 树线格式、差分补丁与工具链侧的
-> 序列化契约见 [`08-tooling.md`](08-tooling.md) §2，复制即用配方见 [`GUIDELINE.md`](../GUIDELINE.md)。
+> 序列化契约见 [`08-tooling.md`](08-tooling.md#2-序列化) §2，复制即用配方见 [`GUIDELINE.md`](../GUIDELINE.md)。
 
 ### 9.1 定位与边界
 
@@ -651,7 +666,7 @@ auto dump_into(const Value &v, std::string &out, DumpOptions opts = {}) -> Resul
 
 `widget/` 层的序列化接口（`to_json` / `from_json` / `diff` / `apply_patch` 等）以 `Json` 别名作为
 值类型，该别名即 `aurora::json::Value`（定义于 `widget/props_io.h` 与 `widget/yaml.h`，见
-[`08-tooling.md`](08-tooling.md) §2.1）。历史上由第三方单头 JSON 库承载，已全量收敛至本
+[`08-tooling.md`](08-tooling.md#21-线格式) §2.1）。历史上由第三方单头 JSON 库承载，已全量收敛至本
 模块：库内、工具、测试改写完毕，第三方单头与迁移期对拍脚手架均已删除。
 
 本模块的覆盖用例分三处（套件名恒等于文件 stem）：`tests/unit/utest_json.cpp`——语法合规矩阵、
@@ -959,7 +974,7 @@ initial bias 72 / initial n 0x80，前缀 `xn--`、定界符 `-`。
 
 ### 12.1 定位与边界
 
-`aurora::compression` 回答两个问题：**「把一份按某种格式压缩的字节流还原成原始字节」**与**「应用如何换掉或新增某个格式的实现」**。它是 core 层共用基础件（与 `Headers` / `Url` 同格局），首个消费者是网络栈 HTTP 发起侧的 `Content-Encoding` 透明解压（见 `06-app-platform.md` §8.8.20）；任何需要「按格式压缩 / 解压」的模块复用本能力，不各自 vendored 一份 inflate。
+`aurora::compression` 回答两个问题：**「把一份按某种格式压缩的字节流还原成原始字节」**与**「应用如何换掉或新增某个格式的实现」**。它是 core 层共用基础件（与 `Headers` / `Url` 同格局），首个消费者是网络栈 HTTP 发起侧的 `Content-Encoding` 透明解压（见 [`088-net-tls-http-4.md` §8.8.20](06-app-platform/088-net-tls-http-4.md#8820-http-发起侧客户端clientsend6--12-发起侧核心闭环)）；任何需要「按格式压缩 / 解压」的模块复用本能力，不各自 vendored 一份 inflate。
 
 四条形态约束：
 

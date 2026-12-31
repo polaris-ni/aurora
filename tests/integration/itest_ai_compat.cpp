@@ -211,7 +211,7 @@ using ScriptError = std::string;
     } else {
         return au::Node{};
     }
-    // 注：解析出的非负整数一律落 Type::Int（0 也如此），故这里以整数族判别取代原 is_number_unsigned。
+    // 注：解析出的非负整数一律落 JsonType::Int（0 也如此），故这里以整数族判别取代原 is_number_unsigned。
     std::size_t index = 0U;
     if (const auto *idx = sel.find("index"); idx != nullptr) {
         if (const auto v = idx->as_int(); v.has_value() && v.value() >= 0) {

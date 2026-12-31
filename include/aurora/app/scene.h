@@ -10,8 +10,8 @@ namespace aurora {
 
 /// @brief 场景：持有一棵 widget 树，提供无头渲染与结构快照。
 ///
-/// 对应 specification/06-app-platform.md §2.3 / ARCHITECTURE.md §4.6：`Scene` 只持 widget 树与根环境；`Window` 归
-/// `Application`。
+/// 对应 specification/06-app-platform/02-application-scene.md §2.3 / ARCHITECTURE.md §4.6：`Scene` 只持 widget
+/// 树与根环境；`Window` 归 `Application`。
 ///
 /// @note Thread: main-thread only
 /// @note Side-effects: none
@@ -41,7 +41,8 @@ class Scene {
         return aurora::render_to_png(root_, width, height, path, background);
     }
 
-    /// @brief 结构快照（JSON）：用于 golden 比对（specification/06-app-platform.md §12.2，跨平台稳定）。
+    /// @brief 结构快照（JSON）：用于 golden 比对（specification/06-app-platform/12-requirements.md
+    /// §12.2，跨平台稳定）。
     /// @return 嵌套 JSON 字符串：每节点含 type 与 size，含子节点时附 children 数组。
     [[nodiscard]] auto serialize() const -> std::string;
 

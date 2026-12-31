@@ -2,6 +2,7 @@
 
 #include <functional>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/environment/media_query.h"
 #include "aurora/state/read_only_state.h"
 #include "aurora/state/subscription.h"
@@ -15,6 +16,7 @@ namespace aurora {
 /// `medium_max_width <= width < expanded_min_width` → `Medium`；`width >= expanded_min_width` → `Expanded`。
 ///
 enum class Breakpoint : std::uint8_t { Compact, Medium, Expanded };
+AURORA_ENUM_STRINGIFY(Breakpoint, Breakpoint::Compact, Breakpoint::Medium, Breakpoint::Expanded);
 
 /// @brief 按宽度与阈值解析断点档位（纯函数，供控件与测试复用）。
 /// @param width 当前可用宽度（dp）。

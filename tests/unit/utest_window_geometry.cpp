@@ -1,7 +1,7 @@
 /// 测试类型: unit
 /// 目标单元: include/aurora/app/window_geometry.h
-/// 测试说明: 窗口几何持久化（specification/06-app-platform.md §2.4）——JSON 往返、缺字段/类型不符与
-/// 枚举越界的拒绝、尺寸非正与完全屏幕外几何的可用性判定、经 Preferences 的保存/读取往返、
+/// 测试说明: 窗口几何持久化（specification/06-app-platform/02-application-scene-2.md §2.4）——JSON
+/// 往返、缺字段/类型不符与 枚举越界的拒绝、尺寸非正与完全屏幕外几何的可用性判定、经 Preferences 的保存/读取往返、
 /// 以及多窗口「窗口组」用不同键区分。
 
 #include <optional>

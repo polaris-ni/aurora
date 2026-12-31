@@ -1,0 +1,7032 @@
+{
+  "schema": 1,
+  "generated_by": "tools/gen/gen_codespec_index.py",
+  "note": "GENERATED FILE - do not edit by hand; run: python tools/gen/gen_codespec_index.py --write",
+  "token_estimate": "ceil(utf8_bytes / 3); rough ordering signal only",
+  "total_bytes": 2540657,
+  "total_tokens_estimate": 846912,
+  "docs": [
+    {
+      "path": "codespec/SPECIFICATIONS.md",
+      "title": "Aurora 规格总纲",
+      "bytes": 55342,
+      "tokens_estimate": 18448,
+      "lines": 361,
+      "requirements": [
+        "SPEC.API.DECLARATIVE-DUAL-API.001",
+        "SPEC.API.EXPLICIT-FIRST.001",
+        "SPEC.API.MINIMAL-COMPOSITION.001",
+        "SPEC.API.NAMING-CONSISTENCY.001",
+        "SPEC.API.SENSIBLE-DEFAULTS.001",
+        "SPEC.API.STRONG-TYPES.001",
+        "SPEC.FEAT.APP.CLIPBOARD-RICH-FORMATS.001",
+        "SPEC.FEAT.APP.FILE-ASSOCIATION.001",
+        "SPEC.FEAT.APP.FILE-DIALOG.001",
+        "SPEC.FEAT.APP.MULTI-WINDOW.001",
+        "SPEC.FEAT.APP.NATIVE-MENU-BAR.001",
+        "SPEC.FEAT.APP.PRINT-SESSION.001",
+        "SPEC.FEAT.APP.RECENT-DOCUMENTS.001",
+        "SPEC.FEAT.APP.RUN-AT-LOGIN.001",
+        "SPEC.FEAT.APP.SYSTEM-DRAG-DROP.001",
+        "SPEC.FEAT.APP.URL-SCHEME.001",
+        "SPEC.FEAT.ASSET.PIPELINE.001",
+        "SPEC.FEAT.CORE.ASYNC-CONCURRENCY.001",
+        "SPEC.FEAT.CORE.JSON.001",
+        "SPEC.FEAT.NET.CONNECTIVITY.001",
+        "SPEC.FEAT.NET.DECLARATIVE-BINDING.001",
+        "SPEC.FEAT.NET.ENGINE-PLUGGABILITY.001",
+        "SPEC.FEAT.NET.HTTP-CLIENT.001",
+        "SPEC.FEAT.NET.OBSERVABILITY.001",
+        "SPEC.FEAT.NET.TRANSPORT-SUITE.001",
+        "SPEC.FEAT.NET.WEBSOCKET.001",
+        "SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001",
+        "SPEC.FEAT.STATE.SIGNAL-STATE.001",
+        "SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001",
+        "SPEC.FEAT.TOOLING.API-SCHEMA.001",
+        "SPEC.FEAT.TOOLING.RECIPE-DOCS.001",
+        "SPEC.FEAT.TOOLING.UI-INSPECTOR.001",
+        "SPEC.FEAT.TOOLING.UI-SERIALIZATION.001",
+        "SPEC.FEAT.TOOLING.UI-TO-CODE.001",
+        "SPEC.FEAT.WIDGET.DATA.LIST-REORDER.001",
+        "SPEC.FEAT.WIDGET.FLAT-COMPONENTS.001",
+        "SPEC.FEAT.WIDGET.LAYOUT.BASELINE-ALIGN.001",
+        "SPEC.FEAT.WIDGET.LAYOUT.SCROLL-RESTORE.001",
+        "SPEC.FEAT.WIDGET.SCROLL-INTERACTION.001",
+        "SPEC.PERF.API.TOKEN-EFFICIENCY.001",
+        "SPEC.PERF.RUNTIME.FRAME-BUDGET.001",
+        "SPEC.PLATFORM.CONSISTENT-BEHAVIOR.001",
+        "SPEC.PLATFORM.NET.EVENT-SOURCE.001",
+        "SPEC.PLATFORM.NET.TLS-BACKEND.001",
+        "SPEC.PLATFORM.ZERO-IFDEF.001",
+        "SPEC.QUALITY.CORE.GRACEFUL-DEGRADATION.001",
+        "SPEC.QUALITY.CORE.MEMORY-SAFETY.001",
+        "SPEC.QUALITY.CORE.PARTIAL-TOLERANCE.001",
+        "SPEC.QUALITY.CORE.STRUCTURED-ERROR.001",
+        "SPEC.QUALITY.LAYOUT.ALGEBRA.001",
+        "SPEC.TEST.NET.OFFLINE-FIXTURE.001",
+        "SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 项目定位",
+          "anchor": "1-项目定位",
+          "line": 11
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 设计原则",
+          "anchor": "2-设计原则",
+          "line": 22
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 为什么需要 AI First",
+          "anchor": "3-为什么需要-ai-first",
+          "line": 34
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 范围、非目标与技术约束",
+          "anchor": "4-范围非目标与技术约束",
+          "line": 51
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 范围",
+          "anchor": "41-范围",
+          "line": 53
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 非目标",
+          "anchor": "42-非目标",
+          "line": 59
+        },
+        {
+          "level": 3,
+          "number": "4.3",
+          "text": "4.3 技术约束（SPEC.PERF.API.TOKEN-EFFICIENCY.001 Token 效率 + 编译速度约束）",
+          "anchor": "43-技术约束specperfapitoken-efficiency001-token-效率--编译速度约束",
+          "line": 66
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 特性清单（需求 ID 体系，52 条）",
+          "anchor": "5-特性清单需求-id-体系52-条",
+          "line": 78
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 特性间的张力与取舍",
+          "anchor": "6-特性间的张力与取舍",
+          "line": 145
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 分层蓝图",
+          "anchor": "7-分层蓝图",
+          "line": 160
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 文档导航",
+          "anchor": "8-文档导航",
+          "line": 204
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 子系统规格（`specification/`）",
+          "anchor": "81-子系统规格specification",
+          "line": 206
+        },
+        {
+          "level": 3,
+          "number": "8.2",
+          "text": "8.2 顶层文档（`codespec/`）",
+          "anchor": "82-顶层文档codespec",
+          "line": 221
+        },
+        {
+          "level": 3,
+          "number": "8.3",
+          "text": "8.3 数据文件（`codespec/`，位置固定）",
+          "anchor": "83-数据文件codespec位置固定",
+          "line": 232
+        },
+        {
+          "level": 3,
+          "number": "8.4",
+          "text": "8.4 机器可读索引与编译层",
+          "anchor": "84-机器可读索引与编译层",
+          "line": 242
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 命名速查",
+          "anchor": "9-命名速查",
+          "line": 254
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 API 兼容策略",
+          "anchor": "10-api-兼容策略",
+          "line": 269
+        },
+        {
+          "level": 2,
+          "number": "11",
+          "text": "11 终极检验标准",
+          "anchor": "11-终极检验标准",
+          "line": 283
+        },
+        {
+          "level": 2,
+          "number": "12",
+          "text": "12 版本与稳定性门禁",
+          "anchor": "12-版本与稳定性门禁",
+          "line": 301
+        },
+        {
+          "level": 3,
+          "number": "12.1",
+          "text": "12.1 阶段判据",
+          "anchor": "121-阶段判据",
+          "line": 305
+        },
+        {
+          "level": 3,
+          "number": "12.2",
+          "text": "12.2 API 冻结单一真相源（SSOT）",
+          "anchor": "122-api-冻结单一真相源ssot",
+          "line": 315
+        },
+        {
+          "level": 3,
+          "number": "12.3",
+          "text": "12.3 breaking 变更流程（占位）",
+          "anchor": "123-breaking-变更流程占位",
+          "line": 321
+        },
+        {
+          "level": 3,
+          "number": "12.4",
+          "text": "12.4 门禁清单（CI 必须全绿）",
+          "anchor": "124-门禁清单ci-必须全绿",
+          "line": 328
+        },
+        {
+          "level": 3,
+          "number": "12.5",
+          "text": "12.5 alpha.13 枚举字符串契约破坏性摘要",
+          "anchor": "125-alpha13-枚举字符串契约破坏性摘要",
+          "line": 352
+        }
+      ],
+      "category": "core"
+    },
+    {
+      "path": "codespec/ARCHITECTURE.md",
+      "title": "Aurora 架构",
+      "bytes": 215206,
+      "tokens_estimate": 71736,
+      "lines": 773,
+      "requirements": [
+        "SPEC.API.STRONG-TYPES.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 概览",
+          "anchor": "1-概览",
+          "line": 8
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 分层架构",
+          "anchor": "2-分层架构",
+          "line": 16
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 运行时",
+          "anchor": "3-运行时",
+          "line": 43
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 线程与事件模型",
+          "anchor": "31-线程与事件模型",
+          "line": 45
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 几何权威",
+          "anchor": "32-几何权威",
+          "line": 53
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 跨帧缓存引用的生命周期",
+          "anchor": "33-跨帧缓存引用的生命周期",
+          "line": 59
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 确定性与降级",
+          "anchor": "34-确定性与降级",
+          "line": 74
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 模块映射",
+          "anchor": "4-模块映射",
+          "line": 81
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 基础层与响应式核心",
+          "anchor": "41-基础层与响应式核心",
+          "line": 85
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 布局与渲染",
+          "anchor": "42-布局与渲染",
+          "line": 94
+        },
+        {
+          "level": 3,
+          "number": "4.3",
+          "text": "4.3 平台抽象",
+          "anchor": "43-平台抽象",
+          "line": 103
+        },
+        {
+          "level": 3,
+          "number": "4.4",
+          "text": "4.4 组件层、修饰与控制流",
+          "anchor": "44-组件层修饰与控制流",
+          "line": 113
+        },
+        {
+          "level": 3,
+          "number": "4.5",
+          "text": "4.5 导航、动画、环境、国际化",
+          "anchor": "45-导航动画环境国际化",
+          "line": 123
+        },
+        {
+          "level": 3,
+          "number": "4.6",
+          "text": "4.6 应用驱动与持久化",
+          "anchor": "46-应用驱动与持久化",
+          "line": 134
+        },
+        {
+          "level": 3,
+          "number": "4.7",
+          "text": "4.7 性能、媒体、调试、入口",
+          "anchor": "47-性能媒体调试入口",
+          "line": 142
+        },
+        {
+          "level": 3,
+          "number": "4.8",
+          "text": "4.8 数据存储抽象层（Storage）",
+          "anchor": "48-数据存储抽象层storage",
+          "line": 158
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 核心数据流",
+          "anchor": "5-核心数据流",
+          "line": 175
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 要点",
+          "anchor": "51-要点",
+          "line": 193
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 事件驱动帧循环",
+          "anchor": "52-事件驱动帧循环",
+          "line": 202
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 组件树与组合模型",
+          "anchor": "6-组件树与组合模型",
+          "line": 230
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 事件与命中测试",
+          "anchor": "7-事件与命中测试",
+          "line": 239
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 渲染与布局",
+          "anchor": "8-渲染与布局",
+          "line": 253
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 渲染核心",
+          "anchor": "81-渲染核心",
+          "line": 255
+        },
+        {
+          "level": 3,
+          "number": "8.2",
+          "text": "8.2 高 DPI",
+          "anchor": "82-高-dpi",
+          "line": 268
+        },
+        {
+          "level": 3,
+          "number": "8.3",
+          "text": "8.3 Scroll 离屏内容缓冲（滑窗）",
+          "anchor": "83-scroll-离屏内容缓冲滑窗",
+          "line": 276
+        },
+        {
+          "level": 3,
+          "number": "8.4",
+          "text": "8.4 后端家族",
+          "anchor": "84-后端家族",
+          "line": 287
+        },
+        {
+          "level": 3,
+          "number": "8.5",
+          "text": "8.5 无障碍桥接（platform accessibility bridge）",
+          "anchor": "85-无障碍桥接platform-accessibility-bridge",
+          "line": 315
+        },
+        {
+          "level": 3,
+          "number": "8.6",
+          "text": "8.6 输入法桥接（platform IME bridge）",
+          "anchor": "86-输入法桥接platform-ime-bridge",
+          "line": 345
+        },
+        {
+          "level": 3,
+          "number": "8.7",
+          "text": "8.7 系统拖放桥接（platform system-drag bridge）",
+          "anchor": "87-系统拖放桥接platform-system-drag-bridge",
+          "line": 362
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 序列化与元信息",
+          "anchor": "9-序列化与元信息",
+          "line": 378
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 性能检测体系",
+          "anchor": "10-性能检测体系",
+          "line": 390
+        },
+        {
+          "level": 3,
+          "number": "10.1",
+          "text": "10.1 FrameStats",
+          "anchor": "101-framestats",
+          "line": 394
+        },
+        {
+          "level": 3,
+          "number": "10.2",
+          "text": "10.2 PerfOverlay",
+          "anchor": "102-perfoverlay",
+          "line": 408
+        },
+        {
+          "level": 3,
+          "number": "10.3",
+          "text": "10.3 PerfLog",
+          "anchor": "103-perflog",
+          "line": 421
+        },
+        {
+          "level": 3,
+          "number": "10.4",
+          "text": "10.4 Idle 帧区分",
+          "anchor": "104-idle-帧区分",
+          "line": 425
+        },
+        {
+          "level": 3,
+          "number": "10.5",
+          "text": "10.5 硬约束",
+          "anchor": "105-硬约束",
+          "line": 439
+        },
+        {
+          "level": 3,
+          "number": "10.6",
+          "text": "10.6 调试能力的设计依据",
+          "anchor": "106-调试能力的设计依据",
+          "line": 487
+        },
+        {
+          "level": 3,
+          "number": "10.7",
+          "text": "10.7 基准读数契约与持续看护",
+          "anchor": "107-基准读数契约与持续看护",
+          "line": 499
+        },
+        {
+          "level": 2,
+          "number": "11",
+          "text": "11 设计不变量",
+          "anchor": "11-设计不变量",
+          "line": 511
+        },
+        {
+          "level": 2,
+          "number": "12",
+          "text": "12 错误处理架构",
+          "anchor": "12-错误处理架构",
+          "line": 542
+        },
+        {
+          "level": 3,
+          "number": "12.1",
+          "text": "12.1 设计目标",
+          "anchor": "121-设计目标",
+          "line": 546
+        },
+        {
+          "level": 3,
+          "number": "12.2",
+          "text": "12.2 类型模型",
+          "anchor": "122-类型模型",
+          "line": 555
+        },
+        {
+          "level": 3,
+          "number": "12.3",
+          "text": "12.3 分类维度",
+          "anchor": "123-分类维度",
+          "line": 565
+        },
+        {
+          "level": 3,
+          "number": "12.4",
+          "text": "12.4 生成管线",
+          "anchor": "124-生成管线",
+          "line": 578
+        },
+        {
+          "level": 3,
+          "number": "12.5",
+          "text": "12.5 传播策略",
+          "anchor": "125-传播策略",
+          "line": 594
+        },
+        {
+          "level": 2,
+          "number": "13",
+          "text": "13 AI-first 设计原则",
+          "anchor": "13-ai-first-设计原则",
+          "line": 601
+        },
+        {
+          "level": 2,
+          "number": "14",
+          "text": "14 测试与 CI 架构",
+          "anchor": "14-测试与-ci-架构",
+          "line": 620
+        },
+        {
+          "level": 3,
+          "number": "14.1",
+          "text": "14.1 目标",
+          "anchor": "141-目标",
+          "line": 622
+        },
+        {
+          "level": 3,
+          "number": "14.2",
+          "text": "14.2 分层",
+          "anchor": "142-分层",
+          "line": 628
+        },
+        {
+          "level": 3,
+          "number": "14.3",
+          "text": "14.3 组织约定",
+          "anchor": "143-组织约定",
+          "line": 642
+        },
+        {
+          "level": 3,
+          "number": "14.4",
+          "text": "14.4 CI 执行层",
+          "anchor": "144-ci-执行层",
+          "line": 649
+        },
+        {
+          "level": 3,
+          "number": "14.5",
+          "text": "14.5 本地验证的目标平台与真机探针",
+          "anchor": "145-本地验证的目标平台与真机探针",
+          "line": 683
+        },
+        {
+          "level": 3,
+          "number": "14.6",
+          "text": "14.6 按改动类型的门禁矩阵",
+          "anchor": "146-按改动类型的门禁矩阵",
+          "line": 700
+        },
+        {
+          "level": 2,
+          "number": "15",
+          "text": "15 <试行>变更落地的端到端流程",
+          "anchor": "15-试行变更落地的端到端流程",
+          "line": 741
+        },
+        {
+          "level": 3,
+          "number": "15.1",
+          "text": "15.1 什么可以跳过",
+          "anchor": "151-什么可以跳过",
+          "line": 763
+        }
+      ],
+      "category": "core"
+    },
+    {
+      "path": "codespec/CODING_STANDARDS.md",
+      "title": "Aurora 编码规范",
+      "bytes": 139587,
+      "tokens_estimate": 46529,
+      "lines": 972,
+      "requirements": [
+        "SPEC.API.EXPLICIT-FIRST.001",
+        "SPEC.API.STRONG-TYPES.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 错误处理",
+          "anchor": "1-错误处理",
+          "line": 8
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 命名",
+          "anchor": "2-命名",
+          "line": 20
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 文档与示例",
+          "anchor": "3-文档与示例",
+          "line": 36
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 注册式测试 runner",
+          "anchor": "31-注册式测试-runner",
+          "line": 47
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 单元测试目标单元约定",
+          "anchor": "32-单元测试目标单元约定",
+          "line": 131
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 覆盖率工作流",
+          "anchor": "33-覆盖率工作流",
+          "line": 158
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 测试临时文件规范",
+          "anchor": "34-测试临时文件规范",
+          "line": 168
+        },
+        {
+          "level": 3,
+          "number": "3.5",
+          "text": "3.5 golden 基线测试规范",
+          "anchor": "35-golden-基线测试规范",
+          "line": 177
+        },
+        {
+          "level": 3,
+          "number": "3.6",
+          "text": "3.6 设备后端在单测里必须显式桩化",
+          "anchor": "36-设备后端在单测里必须显式桩化",
+          "line": 185
+        },
+        {
+          "level": 3,
+          "number": "3.7",
+          "text": "3.7 异步等待与测试替身口径",
+          "anchor": "37-异步等待与测试替身口径",
+          "line": 193
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 元数据与可观测",
+          "anchor": "4-元数据与可观测",
+          "line": 204
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 统一日志与输出纪律",
+          "anchor": "41-统一日志与输出纪律",
+          "line": 213
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 契约与表达",
+          "anchor": "5-契约与表达",
+          "line": 236
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 特殊成员函数豁免",
+          "anchor": "51-特殊成员函数豁免",
+          "line": 251
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 NOLINT 抑制规则",
+          "anchor": "52-nolint-抑制规则",
+          "line": 257
+        },
+        {
+          "level": 3,
+          "number": "5.3",
+          "text": "5.3 状态句柄与响应式属性",
+          "anchor": "53-状态句柄与响应式属性",
+          "line": 284
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 AI 友好性",
+          "anchor": "6-ai-友好性",
+          "line": 297
+        },
+        {
+          "level": 3,
+          "number": "6.1",
+          "text": "6.1 部分生成容错",
+          "anchor": "61-部分生成容错",
+          "line": 301
+        },
+        {
+          "level": 3,
+          "number": "6.2",
+          "text": "6.2 默认参数",
+          "anchor": "62-默认参数",
+          "line": 305
+        },
+        {
+          "level": 3,
+          "number": "6.3",
+          "text": "6.3 元编程边界",
+          "anchor": "63-元编程边界",
+          "line": 316
+        },
+        {
+          "level": 3,
+          "number": "6.4",
+          "text": "6.4 二层属性划分（固有属性 + 正交 Modifier）",
+          "anchor": "64-二层属性划分固有属性--正交-modifier",
+          "line": 328
+        },
+        {
+          "level": 3,
+          "number": "6.5",
+          "text": "6.5 外观变更只标绘制（不重排）",
+          "anchor": "65-外观变更只标绘制不重排",
+          "line": 336
+        },
+        {
+          "level": 3,
+          "number": "6.6",
+          "text": "6.6 控件可定制性契约",
+          "anchor": "66-控件可定制性契约",
+          "line": 345
+        },
+        {
+          "level": 3,
+          "number": "6.7",
+          "text": "6.7 平台后端头必须 pimpl 隔离（硬规则）",
+          "anchor": "67-平台后端头必须-pimpl-隔离硬规则",
+          "line": 354
+        },
+        {
+          "level": 3,
+          "number": "6.8",
+          "text": "6.8 SIMD 双实现同步修改（硬规则）",
+          "anchor": "68-simd-双实现同步修改硬规则",
+          "line": 364
+        },
+        {
+          "level": 3,
+          "number": "6.9",
+          "text": "6.9 错误可机读与局部修复建议",
+          "anchor": "69-错误可机读与局部修复建议",
+          "line": 374
+        },
+        {
+          "level": 3,
+          "number": "6.10",
+          "text": "6.10 无障碍 lint",
+          "anchor": "610-无障碍-lint",
+          "line": 378
+        },
+        {
+          "level": 3,
+          "number": "6.11",
+          "text": "6.11 Schema 强制与工具链",
+          "anchor": "611-schema-强制与工具链",
+          "line": 382
+        },
+        {
+          "level": 3,
+          "number": "6.12",
+          "text": "6.12 组件发现",
+          "anchor": "612-组件发现",
+          "line": 395
+        },
+        {
+          "level": 3,
+          "number": "6.13",
+          "text": "6.13 评分方法",
+          "anchor": "613-评分方法",
+          "line": 401
+        },
+        {
+          "level": 3,
+          "number": "6.14",
+          "text": "6.14 热路径分配纪律",
+          "anchor": "614-热路径分配纪律",
+          "line": 405
+        },
+        {
+          "level": 3,
+          "number": "6.15",
+          "text": "6.15 文档层的 AI 可读契约",
+          "anchor": "615-文档层的-ai-可读契约",
+          "line": 416
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 版本与变更管理",
+          "anchor": "7-版本与变更管理",
+          "line": 428
+        },
+        {
+          "level": 3,
+          "number": "7.1",
+          "text": "7.1 规则",
+          "anchor": "71-规则",
+          "line": 432
+        },
+        {
+          "level": 3,
+          "number": "7.2",
+          "text": "7.2 流程",
+          "anchor": "72-流程",
+          "line": 440
+        },
+        {
+          "level": 3,
+          "number": "7.3",
+          "text": "7.3 第三方组件与许可证",
+          "anchor": "73-第三方组件与许可证",
+          "line": 446
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 函数签名",
+          "anchor": "8-函数签名",
+          "line": 456
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 优先使用引用",
+          "anchor": "81-优先使用引用",
+          "line": 458
+        },
+        {
+          "level": 3,
+          "number": "8.2",
+          "text": "8.2 未使用形参保留名称注释",
+          "anchor": "82-未使用形参保留名称注释",
+          "line": 462
+        },
+        {
+          "level": 3,
+          "number": "8.3",
+          "text": "8.3 尾置返回类型",
+          "anchor": "83-尾置返回类型",
+          "line": 466
+        },
+        {
+          "level": 3,
+          "number": "8.4",
+          "text": "8.4 控制语句大括号不可省略",
+          "anchor": "84-控制语句大括号不可省略",
+          "line": 470
+        },
+        {
+          "level": 3,
+          "number": "8.5",
+          "text": "8.5 指针 / 引用对齐：右对齐",
+          "anchor": "85-指针--引用对齐右对齐",
+          "line": 476
+        },
+        {
+          "level": 3,
+          "number": "8.6",
+          "text": "8.6 JS 互操作宏体整块排除排版",
+          "anchor": "86-js-互操作宏体整块排除排版",
+          "line": 486
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 内部工具层约定",
+          "anchor": "9-内部工具层约定",
+          "line": 492
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 提交信息规范",
+          "anchor": "10-提交信息规范",
+          "line": 506
+        },
+        {
+          "level": 3,
+          "number": "10.1",
+          "text": "10.1 格式",
+          "anchor": "101-格式",
+          "line": 510
+        },
+        {
+          "level": 3,
+          "number": "10.2",
+          "text": "10.2 示例",
+          "anchor": "102-示例",
+          "line": 528
+        },
+        {
+          "level": 3,
+          "number": "10.3",
+          "text": "10.3 Type 列表",
+          "anchor": "103-type-列表",
+          "line": 552
+        },
+        {
+          "level": 3,
+          "number": "10.4",
+          "text": "10.4 Scope 取值",
+          "anchor": "104-scope-取值",
+          "line": 570
+        },
+        {
+          "level": 3,
+          "number": "10.5",
+          "text": "10.5 编写要求",
+          "anchor": "105-编写要求",
+          "line": 583
+        },
+        {
+          "level": 3,
+          "number": "10.6",
+          "text": "10.6 禁止事项",
+          "anchor": "106-禁止事项",
+          "line": 597
+        },
+        {
+          "level": 2,
+          "number": "11",
+          "text": "11 需求规格",
+          "anchor": "11-需求规格",
+          "line": 607
+        },
+        {
+          "level": 3,
+          "number": "11.1",
+          "text": "11.1 SPEC.API.DECLARATIVE-DUAL-API.001 声明式双模 API（链式 / 分步 / 配置块等价）",
+          "anchor": "111-specapideclarative-dual-api001-声明式双模-api链式--分步--配置块等价",
+          "line": 609
+        },
+        {
+          "level": 3,
+          "number": "11.2",
+          "text": "11.2 SPEC.API.NAMING-CONSISTENCY.001 极致命名一致性 + 扁平命名空间",
+          "anchor": "112-specapinaming-consistency001-极致命名一致性--扁平命名空间",
+          "line": 643
+        },
+        {
+          "level": 3,
+          "number": "11.3",
+          "text": "11.3 SPEC.API.MINIMAL-COMPOSITION.001 正交可组合的最小核心 API",
+          "anchor": "113-specapiminimal-composition001-正交可组合的最小核心-api",
+          "line": 658
+        },
+        {
+          "level": 3,
+          "number": "11.4",
+          "text": "11.4 SPEC.API.STRONG-TYPES.001 强类型 + 单位标注 + 编译期校验",
+          "anchor": "114-specapistrong-types001-强类型--单位标注--编译期校验",
+          "line": 680
+        },
+        {
+          "level": 3,
+          "number": "11.5",
+          "text": "11.5 SPEC.API.SENSIBLE-DEFAULTS.001 合理默认值（声明处可见）",
+          "anchor": "115-specapisensible-defaults001-合理默认值声明处可见",
+          "line": 711
+        },
+        {
+          "level": 2,
+          "number": "12",
+          "text": "12 约束总结",
+          "anchor": "12-约束总结",
+          "line": 736
+        },
+        {
+          "level": 2,
+          "number": "13",
+          "text": "13 注释规范（Doxygen）",
+          "anchor": "13-注释规范doxygen",
+          "line": 748
+        },
+        {
+          "level": 3,
+          "number": "13.1",
+          "text": "13.1 标记形态唯一（DOC-R1）",
+          "anchor": "131-标记形态唯一doc-r1",
+          "line": 756
+        },
+        {
+          "level": 3,
+          "number": "13.2",
+          "text": "13.2 命令前缀与命令集（DOC-R2）",
+          "anchor": "132-命令前缀与命令集doc-r2",
+          "line": 769
+        },
+        {
+          "level": 3,
+          "number": "13.3",
+          "text": "13.3 文档注释的结构模板",
+          "anchor": "133-文档注释的结构模板",
+          "line": 777
+        },
+        {
+          "level": 3,
+          "number": "13.4",
+          "text": "13.4 `//`、`///`、`///<` 的界限（DOC-R3 / DOC-R4 / DOC-R8）",
+          "anchor": "134--的界限doc-r3--doc-r4--doc-r8",
+          "line": 801
+        },
+        {
+          "level": 3,
+          "number": "13.5",
+          "text": "13.5 命令必选矩阵与覆盖范围（DOC-R5 / DOC-R7）",
+          "anchor": "135-命令必选矩阵与覆盖范围doc-r5--doc-r7",
+          "line": 819
+        },
+        {
+          "level": 4,
+          "number": "13.5.1",
+          "text": "13.5.1 覆盖范围（哪些符号必须有文档）",
+          "anchor": "1351-覆盖范围哪些符号必须有文档",
+          "line": 823
+        },
+        {
+          "level": 4,
+          "number": "13.5.2",
+          "text": "13.5.2 命令必选矩阵（每类符号必须有哪几条命令）",
+          "anchor": "1352-命令必选矩阵每类符号必须有哪几条命令",
+          "line": 837
+        },
+        {
+          "level": 4,
+          "number": "13.5.3",
+          "text": "13.5.3 命令下限的反面：禁写项（DOC-R7）",
+          "anchor": "1353-命令下限的反面禁写项doc-r7",
+          "line": 858
+        },
+        {
+          "level": 3,
+          "number": "13.6",
+          "text": "13.6 排版（DOC-R6）",
+          "anchor": "136-排版doc-r6",
+          "line": 877
+        },
+        {
+          "level": 3,
+          "number": "13.7",
+          "text": "13.7 工具链与门禁",
+          "anchor": "137-工具链与门禁",
+          "line": 893
+        },
+        {
+          "level": 3,
+          "number": "13.8",
+          "text": "13.8 整改与复验纪律",
+          "anchor": "138-整改与复验纪律",
+          "line": 907
+        },
+        {
+          "level": 2,
+          "number": "14",
+          "text": "14 字面量语言规范（控制台可读性）",
+          "anchor": "14-字面量语言规范控制台可读性",
+          "line": 917
+        },
+        {
+          "level": 3,
+          "number": "14.1",
+          "text": "14.1 规则",
+          "anchor": "141-规则",
+          "line": 919
+        },
+        {
+          "level": 3,
+          "number": "14.2",
+          "text": "14.2 例外：功能必需的中文数据",
+          "anchor": "142-例外功能必需的中文数据",
+          "line": 926
+        },
+        {
+          "level": 3,
+          "number": "14.3",
+          "text": "14.3 门禁与自查",
+          "anchor": "143-门禁与自查",
+          "line": 940
+        },
+        {
+          "level": 2,
+          "number": "15",
+          "text": "15 常见反例速查（AI 协作）",
+          "anchor": "15-常见反例速查ai-协作",
+          "line": 947
+        }
+      ],
+      "category": "core"
+    },
+    {
+      "path": "codespec/CONCEPTS.md",
+      "title": "Aurora 概念地图",
+      "bytes": 34863,
+      "tokens_estimate": 11621,
+      "lines": 287,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 核心概念审计",
+          "anchor": "1-核心概念审计",
+          "line": 8
+        },
+        {
+          "level": 3,
+          "number": "1.1",
+          "text": "1.1 序列化工厂注册状态",
+          "anchor": "11-序列化工厂注册状态",
+          "line": 36
+        },
+        {
+          "level": 3,
+          "number": "1.2",
+          "text": "1.2 重叠能力优先级判定",
+          "anchor": "12-重叠能力优先级判定",
+          "line": 46
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 状态作用域决策树",
+          "anchor": "2-状态作用域决策树",
+          "line": 62
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 生命周期规则",
+          "anchor": "21-生命周期规则",
+          "line": 81
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 反例：保存 `get()` 的借用跨子树存活",
+          "anchor": "22-反例保存-get-的借用跨子树存活",
+          "line": 92
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 与 React / Flutter / Qt 的概念映射",
+          "anchor": "3-与-react--flutter--qt-的概念映射",
+          "line": 108
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 主要 UI 原语映射",
+          "anchor": "31-主要-ui-原语映射",
+          "line": 112
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 基础设施与平台映射",
+          "anchor": "32-基础设施与平台映射",
+          "line": 148
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 生命周期：两级正交",
+          "anchor": "33-生命周期两级正交",
+          "line": 165
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 声明式工厂语法糖层（`aurora::ui`）",
+          "anchor": "34-声明式工厂语法糖层auroraui",
+          "line": 178
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 迁移要点",
+          "anchor": "4-迁移要点",
+          "line": 186
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 状态选择示例",
+          "anchor": "5-状态选择示例",
+          "line": 197
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 组件内 State：Checkbox 的 checked 状态",
+          "anchor": "51-组件内-statecheckbox-的-checked-状态",
+          "line": 199
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 状态提升：父组件持有 State，两个子组件共享",
+          "anchor": "52-状态提升父组件持有-state两个子组件共享",
+          "line": 211
+        },
+        {
+          "level": 3,
+          "number": "5.3",
+          "text": "5.3 应用模型与领域命令：购物车状态",
+          "anchor": "53-应用模型与领域命令购物车状态",
+          "line": 222
+        },
+        {
+          "level": 3,
+          "number": "5.4",
+          "text": "5.4 Environment 注入：主题色",
+          "anchor": "54-environment-注入主题色",
+          "line": 242
+        },
+        {
+          "level": 3,
+          "number": "5.5",
+          "text": "5.5 computed 派生：过滤后的列表",
+          "anchor": "55-computed-派生过滤后的列表",
+          "line": 256
+        },
+        {
+          "level": 3,
+          "number": "5.6",
+          "text": "5.6 异步三态：Resource 直通展示",
+          "anchor": "56-异步三态resource-直通展示",
+          "line": 273
+        }
+      ],
+      "category": "core"
+    },
+    {
+      "path": "codespec/GUIDELINE.md",
+      "title": "Aurora 使用指南",
+      "bytes": 136664,
+      "tokens_estimate": 45555,
+      "lines": 2387,
+      "requirements": [
+        "SPEC.PLATFORM.ZERO-IFDEF.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 最小可用界面",
+          "anchor": "1-最小可用界面",
+          "line": 12
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 弹出真实窗口（GLFW 后端）",
+          "anchor": "2-弹出真实窗口glfw-后端",
+          "line": 26
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 布局：纵向 / 横向排列",
+          "anchor": "3-布局纵向--横向排列",
+          "line": 62
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 层叠（浮层 / 徽章）",
+          "anchor": "4-层叠浮层--徽章",
+          "line": 84
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 图像",
+          "anchor": "5-图像",
+          "line": 95
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 自定义绘制（Canvas）",
+          "anchor": "6-自定义绘制canvas",
+          "line": 108
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 条件显示（Show）",
+          "anchor": "7-条件显示show",
+          "line": 119
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 动态列表（Repeater）",
+          "anchor": "8-动态列表repeater",
+          "line": 129
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 响应式状态（细粒度信号）",
+          "anchor": "9-响应式状态细粒度信号",
+          "line": 141
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 显式尺寸与主题",
+          "anchor": "10-显式尺寸与主题",
+          "line": 166
+        },
+        {
+          "level": 3,
+          "number": "10.1",
+          "text": "10.1 色角色与类型安全扩展",
+          "anchor": "101-色角色与类型安全扩展",
+          "line": 178
+        },
+        {
+          "level": 3,
+          "number": "10.2",
+          "text": "10.2 Checkbox 样式定制",
+          "anchor": "102-checkbox-样式定制",
+          "line": 196
+        },
+        {
+          "level": 2,
+          "number": "11",
+          "text": "11 异步任务",
+          "anchor": "11-异步任务",
+          "line": 215
+        },
+        {
+          "level": 2,
+          "number": "12",
+          "text": "12 定时任务（Scheduler / Timer）",
+          "anchor": "12-定时任务scheduler--timer",
+          "line": 253
+        },
+        {
+          "level": 2,
+          "number": "13",
+          "text": "13 CPU 节能与硬件加速上屏",
+          "anchor": "13-cpu-节能与硬件加速上屏",
+          "line": 302
+        },
+        {
+          "level": 3,
+          "number": "13.1",
+          "text": "13.1 GPU 栅格（GLFW 窗口，整条管线 GPU 化）",
+          "anchor": "131-gpu-栅格glfw-窗口整条管线-gpu-化",
+          "line": 327
+        },
+        {
+          "level": 3,
+          "number": "13.2",
+          "text": "13.2 GPU 栅格（wgpu 窗口，跨平台 GPU 主力路径）",
+          "anchor": "132-gpu-栅格wgpu-窗口跨平台-gpu-主力路径",
+          "line": 348
+        },
+        {
+          "level": 2,
+          "number": "14",
+          "text": "14 渲染性能测量（确定性基准）",
+          "anchor": "14-渲染性能测量确定性基准",
+          "line": 371
+        },
+        {
+          "level": 2,
+          "number": "15",
+          "text": "15 序列化：树 ⇄ JSON",
+          "anchor": "15-序列化树--json",
+          "line": 471
+        },
+        {
+          "level": 2,
+          "number": "16",
+          "text": "16 树 ⇄ 源码",
+          "anchor": "16-树--源码",
+          "line": 484
+        },
+        {
+          "level": 2,
+          "number": "17",
+          "text": "17 树 → YAML",
+          "anchor": "17-树--yaml",
+          "line": 496
+        },
+        {
+          "level": 2,
+          "number": "18",
+          "text": "18 生成 API 描述",
+          "anchor": "18-生成-api-描述",
+          "line": 526
+        },
+        {
+          "level": 2,
+          "number": "19",
+          "text": "19 持久化配置（Preferences）",
+          "anchor": "19-持久化配置preferences",
+          "line": 537
+        },
+        {
+          "level": 3,
+          "number": "19.1",
+          "text": "19.1 分组（group）",
+          "anchor": "191-分组group",
+          "line": 573
+        },
+        {
+          "level": 2,
+          "number": "20",
+          "text": "20 视频播放器（VideoPlayer）",
+          "anchor": "20-视频播放器videoplayer",
+          "line": 599
+        },
+        {
+          "level": 2,
+          "number": "21",
+          "text": "21 字体与文本渲染",
+          "anchor": "21-字体与文本渲染",
+          "line": 665
+        },
+        {
+          "level": 2,
+          "number": "22",
+          "text": "22 Inspector 面板与远程接口",
+          "anchor": "22-inspector-面板与远程接口",
+          "line": 697
+        },
+        {
+          "level": 3,
+          "number": "22.1",
+          "text": "22.1 InspectorPanel",
+          "anchor": "221-inspectorpanel",
+          "line": 699
+        },
+        {
+          "level": 3,
+          "number": "22.2",
+          "text": "22.2 InspectorServer",
+          "anchor": "222-inspectorserver",
+          "line": 740
+        },
+        {
+          "level": 2,
+          "number": "23",
+          "text": "23 声明式工厂层与滚动容器",
+          "anchor": "23-声明式工厂层与滚动容器",
+          "line": 769
+        },
+        {
+          "level": 3,
+          "number": "23.1",
+          "text": "23.1 `aurora::ui` 工厂",
+          "anchor": "231-auroraui-工厂",
+          "line": 771
+        },
+        {
+          "level": 3,
+          "number": "23.2",
+          "text": "23.2 Scroll",
+          "anchor": "232-scroll",
+          "line": 790
+        },
+        {
+          "level": 2,
+          "number": "24",
+          "text": "24 测试原语（`aurora::test`）",
+          "anchor": "24-测试原语auroratest",
+          "line": 813
+        },
+        {
+          "level": 2,
+          "number": "25",
+          "text": "25 控件样式定制与继承",
+          "anchor": "25-控件样式定制与继承",
+          "line": 846
+        },
+        {
+          "level": 2,
+          "number": "26",
+          "text": "26 常见坑",
+          "anchor": "26-常见坑",
+          "line": 901
+        },
+        {
+          "level": 2,
+          "number": "27",
+          "text": "27 调试能力（真实后端 DEBUG）",
+          "anchor": "27-调试能力真实后端-debug",
+          "line": 913
+        },
+        {
+          "level": 3,
+          "number": "27.1",
+          "text": "27.1 帧缓冲 / 真实窗口截图",
+          "anchor": "271-帧缓冲--真实窗口截图",
+          "line": 919
+        },
+        {
+          "level": 3,
+          "number": "27.2",
+          "text": "27.2 可视化调试叠层",
+          "anchor": "272-可视化调试叠层",
+          "line": 932
+        },
+        {
+          "level": 3,
+          "number": "27.3",
+          "text": "27.3 控件拾取",
+          "anchor": "273-控件拾取",
+          "line": 947
+        },
+        {
+          "level": 3,
+          "number": "27.4",
+          "text": "27.4 运行时信息导出（JSON）",
+          "anchor": "274-运行时信息导出json",
+          "line": 958
+        },
+        {
+          "level": 3,
+          "number": "27.5",
+          "text": "27.5 渲染纯度守卫",
+          "anchor": "275-渲染纯度守卫",
+          "line": 971
+        },
+        {
+          "level": 3,
+          "number": "27.6",
+          "text": "27.6 调试 API 目录（自动生成）",
+          "anchor": "276-调试-api-目录自动生成",
+          "line": 990
+        },
+        {
+          "level": 3,
+          "number": "27.7",
+          "text": "27.7 运行时 feature 宏查询",
+          "anchor": "277-运行时-feature-宏查询",
+          "line": 1001
+        },
+        {
+          "level": 2,
+          "number": "28",
+          "text": "28 自绘标题栏配方（TitleBar）",
+          "anchor": "28-自绘标题栏配方titlebar",
+          "line": 1017
+        },
+        {
+          "level": 2,
+          "number": "29",
+          "text": "29 Timeline 编排（多段交错动画）",
+          "anchor": "29-timeline-编排多段交错动画",
+          "line": 1052
+        },
+        {
+          "level": 2,
+          "number": "30",
+          "text": "30 拖动消除（Dismissible）",
+          "anchor": "30-拖动消除dismissible",
+          "line": 1074
+        },
+        {
+          "level": 2,
+          "number": "31",
+          "text": "31 命令系统（命令注册 + 三源统一 + 命令面板）",
+          "anchor": "31-命令系统命令注册--三源统一--命令面板",
+          "line": 1103
+        },
+        {
+          "level": 2,
+          "number": "32",
+          "text": "32 多窗口",
+          "anchor": "32-多窗口",
+          "line": 1146
+        },
+        {
+          "level": 2,
+          "number": "33",
+          "text": "33 图表控件",
+          "anchor": "33-图表控件",
+          "line": 1214
+        },
+        {
+          "level": 2,
+          "number": "34",
+          "text": "34 基线对齐（CrossAxisAlignment::Baseline）",
+          "anchor": "34-基线对齐crossaxisalignmentbaseline",
+          "line": 1272
+        },
+        {
+          "level": 2,
+          "number": "35",
+          "text": "35 滚动位置保存/恢复",
+          "anchor": "35-滚动位置保存恢复",
+          "line": 1317
+        },
+        {
+          "level": 2,
+          "number": "36",
+          "text": "36 列表拖拽重排",
+          "anchor": "36-列表拖拽重排",
+          "line": 1360
+        },
+        {
+          "level": 2,
+          "number": "37",
+          "text": "37 无障碍：让读屏读出你的界面",
+          "anchor": "37-无障碍让读屏读出你的界面",
+          "line": 1411
+        },
+        {
+          "level": 3,
+          "number": "37.1",
+          "text": "37.1 开箱即得的默认行为",
+          "anchor": "371-开箱即得的默认行为",
+          "line": 1415
+        },
+        {
+          "level": 3,
+          "number": "37.2",
+          "text": "37.2 补一个可访问名",
+          "anchor": "372-补一个可访问名",
+          "line": 1451
+        },
+        {
+          "level": 3,
+          "number": "37.3",
+          "text": "37.3 描述状态与取值（自定义控件）",
+          "anchor": "373-描述状态与取值自定义控件",
+          "line": 1516
+        },
+        {
+          "level": 3,
+          "number": "37.4",
+          "text": "37.4 动态播报（toast / 异步结果）",
+          "anchor": "374-动态播报toast--异步结果",
+          "line": 1550
+        },
+        {
+          "level": 3,
+          "number": "37.5",
+          "text": "37.5 排除装饰性控件",
+          "anchor": "375-排除装饰性控件",
+          "line": 1566
+        },
+        {
+          "level": 3,
+          "number": "37.6",
+          "text": "37.6 想验证时用什么",
+          "anchor": "376-想验证时用什么",
+          "line": 1579
+        },
+        {
+          "level": 3,
+          "number": "37.7",
+          "text": "37.7 常见坑",
+          "anchor": "377-常见坑",
+          "line": 1588
+        },
+        {
+          "level": 2,
+          "number": "38",
+          "text": "38 滚动增强：吸附分页 / 下拉刷新 / 吸顶头部 / 滚动驱动动画",
+          "anchor": "38-滚动增强吸附分页--下拉刷新--吸顶头部--滚动驱动动画",
+          "line": 1596
+        },
+        {
+          "level": 3,
+          "number": "38.1",
+          "text": "38.1 整页翻页与条目吸附",
+          "anchor": "381-整页翻页与条目吸附",
+          "line": 1600
+        },
+        {
+          "level": 3,
+          "number": "38.2",
+          "text": "38.2 下拉刷新",
+          "anchor": "382-下拉刷新",
+          "line": 1619
+        },
+        {
+          "level": 3,
+          "number": "38.3",
+          "text": "38.3 吸顶分组头部",
+          "anchor": "383-吸顶分组头部",
+          "line": 1639
+        },
+        {
+          "level": 3,
+          "number": "38.4",
+          "text": "38.4 滚动驱动动画与嵌套滚动",
+          "anchor": "384-滚动驱动动画与嵌套滚动",
+          "line": 1652
+        },
+        {
+          "level": 2,
+          "number": "39",
+          "text": "39 输入法组合输入（CJK / IME）",
+          "anchor": "39-输入法组合输入cjk--ime",
+          "line": 1677
+        },
+        {
+          "level": 3,
+          "number": "39.1",
+          "text": "39.1 用现成文本控件：零接线",
+          "anchor": "391-用现成文本控件零接线",
+          "line": 1681
+        },
+        {
+          "level": 3,
+          "number": "39.2",
+          "text": "39.2 自定义文本控件：两个钩子",
+          "anchor": "392-自定义文本控件两个钩子",
+          "line": 1696
+        },
+        {
+          "level": 3,
+          "number": "39.3",
+          "text": "39.3 无头测试里模拟一段拼音",
+          "anchor": "393-无头测试里模拟一段拼音",
+          "line": 1720
+        },
+        {
+          "level": 3,
+          "number": "39.4",
+          "text": "39.4 真机验收（Win32 / X11 / Wayland）",
+          "anchor": "394-真机验收win32--x11--wayland",
+          "line": 1740
+        },
+        {
+          "level": 2,
+          "number": "40",
+          "text": "40 命名记录仓储（Storage）",
+          "anchor": "40-命名记录仓储storage",
+          "line": 1772
+        },
+        {
+          "level": 2,
+          "number": "41",
+          "text": "41 命令行参数解析（cli）",
+          "anchor": "41-命令行参数解析cli",
+          "line": 1813
+        },
+        {
+          "level": 2,
+          "number": "42",
+          "text": "42 JSON 值容器（`au::json`）",
+          "anchor": "42-json-值容器aujson",
+          "line": 1927
+        },
+        {
+          "level": 3,
+          "number": "42.1",
+          "text": "42.1 值容器读写（DOM）",
+          "anchor": "421-值容器读写dom",
+          "line": 1932
+        },
+        {
+          "level": 3,
+          "number": "42.2",
+          "text": "42.2 JSON Pointer（路径寻址）",
+          "anchor": "422-json-pointer路径寻址",
+          "line": 2005
+        },
+        {
+          "level": 3,
+          "number": "42.3",
+          "text": "42.3 SAX 流式解析（`parse_sax`）",
+          "anchor": "423-sax-流式解析parse_sax",
+          "line": 2047
+        },
+        {
+          "level": 3,
+          "number": "42.4",
+          "text": "42.4 合规验收（改动 `core/json` 必跑）",
+          "anchor": "424-合规验收改动-corejson-必跑",
+          "line": 2111
+        },
+        {
+          "level": 2,
+          "number": "43",
+          "text": "43 OS 级全局热键（无焦点时也触发）",
+          "anchor": "43-os-级全局热键无焦点时也触发",
+          "line": 2136
+        },
+        {
+          "level": 2,
+          "number": "44",
+          "text": "44 跨平台系统通知",
+          "anchor": "44-跨平台系统通知",
+          "line": 2189
+        },
+        {
+          "level": 2,
+          "number": "45",
+          "text": "45 网络请求与三态渲染（Resource 三态绑定）",
+          "anchor": "45-网络请求与三态渲染resource-三态绑定",
+          "line": 2230
+        },
+        {
+          "level": 2,
+          "number": "46",
+          "text": "46 动画进阶配方（循环 / 全局缩放 / 手势定位 / 弹簧 / 分段曲线）",
+          "anchor": "46-动画进阶配方循环--全局缩放--手势定位--弹簧--分段曲线",
+          "line": 2294
+        },
+        {
+          "level": 3,
+          "number": "46.1",
+          "text": "46.1 循环与往复：`repeat` 取代手写端点翻转",
+          "anchor": "461-循环与往复repeat-取代手写端点翻转",
+          "line": 2298
+        },
+        {
+          "level": 3,
+          "number": "46.2",
+          "text": "46.2 调试慢放与冻结：`set_time_scale`",
+          "anchor": "462-调试慢放与冻结set_time_scale",
+          "line": 2321
+        },
+        {
+          "level": 3,
+          "number": "46.3",
+          "text": "46.3 手势直接定位进度：`set_progress`",
+          "anchor": "463-手势直接定位进度set_progress",
+          "line": 2332
+        },
+        {
+          "level": 3,
+          "number": "46.4",
+          "text": "46.4 弹簧即插到 `State`：`SpringAnimation`",
+          "anchor": "464-弹簧即插到-statespringanimation",
+          "line": 2356
+        },
+        {
+          "level": 3,
+          "number": "46.5",
+          "text": "46.5 关键帧分段曲线：每段各取该段起点的曲线",
+          "anchor": "465-关键帧分段曲线每段各取该段起点的曲线",
+          "line": 2371
+        }
+      ],
+      "category": "core"
+    },
+    {
+      "path": "codespec/BUILD_OPTIONS.md",
+      "title": "编译选项与宏定义统一参考",
+      "bytes": 220466,
+      "tokens_estimate": 73489,
+      "lines": 1096,
+      "requirements": [
+        "SPEC.PLATFORM.ZERO-IFDEF.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 总览：三层命名分类法",
+          "anchor": "1-总览三层命名分类法",
+          "line": 8
+        },
+        {
+          "level": 3,
+          "number": "1.1",
+          "text": "1.1 CMake 脚本布局",
+          "anchor": "11-cmake-脚本布局",
+          "line": 22
+        },
+        {
+          "level": 3,
+          "number": "1.2",
+          "text": "1.2 TLS 后端引擎宏与 `AURORA_ENABLE_NET_TLS_SYSTEM` / `AURORA_NET_TLS_PROVIDERS`",
+          "anchor": "12-tls-后端引擎宏与-aurora_enable_net_tls_system--aurora_net_tls_providers",
+          "line": 53
+        },
+        {
+          "level": 2,
+          "number": "1.3",
+          "text": "1.3 默认值的三个来源、显式优先与全量开关日志",
+          "anchor": "13-默认值的三个来源显式优先与全量开关日志",
+          "line": 90
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 `AURORA_BUILD_*`：构建产物开关",
+          "anchor": "2-aurora_build_构建产物开关",
+          "line": 116
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 demo 构建方式",
+          "anchor": "21-demo-构建方式",
+          "line": 132
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 预编译头（PCH）",
+          "anchor": "22-预编译头pch",
+          "line": 138
+        },
+        {
+          "level": 3,
+          "number": "2.3",
+          "text": "2.3 `AURORA_BUILD_INSPECTOR_SERVER`",
+          "anchor": "23-aurora_build_inspector_server",
+          "line": 148
+        },
+        {
+          "level": 3,
+          "number": "2.4",
+          "text": "2.4 `AURORA_BUILD_VERIFY_TOOLS`（真机验收探针）",
+          "anchor": "24-aurora_build_verify_tools真机验收探针",
+          "line": 168
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 `AURORA_BACKEND_*`：后端开关（= feature 宏）",
+          "anchor": "3-aurora_backend_后端开关-feature-宏",
+          "line": 197
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 GLFW 源码构建",
+          "anchor": "31-glfw-源码构建",
+          "line": 213
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 Linux 桌面后端（X11 / 原生 Wayland）",
+          "anchor": "32-linux-桌面后端x11--原生-wayland",
+          "line": 225
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 架构级渲染 / 布局优化（恒开）",
+          "anchor": "33-架构级渲染--布局优化恒开",
+          "line": 264
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 Display List 集成约束（正确性不变量）",
+          "anchor": "34-display-list-集成约束正确性不变量",
+          "line": 275
+        },
+        {
+          "level": 3,
+          "number": "3.5",
+          "text": "3.5 事件驱动帧循环运行时选项（非编译开关）",
+          "anchor": "35-事件驱动帧循环运行时选项非编译开关",
+          "line": 283
+        },
+        {
+          "level": 3,
+          "number": "3.6",
+          "text": "3.6 `aurora_api.json` 的生成（三段 merge-only，互不截断）",
+          "anchor": "36-aurora_apijson-的生成三段-merge-only互不截断",
+          "line": 304
+        },
+        {
+          "level": 3,
+          "number": "3.7",
+          "text": "3.7 无障碍桥（Win32 UIA / Linux AT-SPI2）：**无独立开关**",
+          "anchor": "37-无障碍桥win32-uia--linux-at-spi2无独立开关",
+          "line": 322
+        },
+        {
+          "level": 3,
+          "number": "3.8",
+          "text": "3.8 wgpu GPU 栅格后端（cargo 源码构建 + Rust 工具链探测）",
+          "anchor": "38-wgpu-gpu-栅格后端cargo-源码构建--rust-工具链探测",
+          "line": 329
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 `AURORA_ENABLE_*`：插桩 / 分析 / 能力开关",
+          "anchor": "4-aurora_enable_插桩--分析--能力开关",
+          "line": 360
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 `AURORA_ENABLE_PROFILING`（三态）",
+          "anchor": "41-aurora_enable_profiling三态",
+          "line": 417
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 SIMD（恒开，无开关）",
+          "anchor": "42-simd恒开无开关",
+          "line": 457
+        },
+        {
+          "level": 3,
+          "number": "4.3",
+          "text": "4.3 `AURORA_ENABLE_CCACHE`",
+          "anchor": "43-aurora_enable_ccache",
+          "line": 469
+        },
+        {
+          "level": 3,
+          "number": "4.4",
+          "text": "4.4 `AURORA_ENABLE_LLD`",
+          "anchor": "44-aurora_enable_lld",
+          "line": 497
+        },
+        {
+          "level": 3,
+          "number": "4.5",
+          "text": "4.5 `AURORA_ENABLE_CLANG_TIDY`",
+          "anchor": "45-aurora_enable_clang_tidy",
+          "line": 511
+        },
+        {
+          "level": 3,
+          "number": "4.6",
+          "text": "4.6 `AURORA_ENABLE_IMAGE_*`（图像编解码能力）",
+          "anchor": "46-aurora_enable_image_图像编解码能力",
+          "line": 605
+        },
+        {
+          "level": 3,
+          "number": "4.7",
+          "text": "4.7 `AURORA_ENABLE_CLANG_FORMAT`",
+          "anchor": "47-aurora_enable_clang_format",
+          "line": 618
+        },
+        {
+          "level": 3,
+          "number": "4.8",
+          "text": "4.8 `AURORA_UNITY_BUILD`（Unity / jumbo 构建）",
+          "anchor": "48-aurora_unity_buildunity--jumbo-构建",
+          "line": 708
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 强制缓存变量（三方库源码构建内部）",
+          "anchor": "5-强制缓存变量三方库源码构建内部",
+          "line": 779
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 全局编译定义（非选项，固定注入）",
+          "anchor": "6-全局编译定义非选项固定注入",
+          "line": 823
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 运行时 / 测试环境变量",
+          "anchor": "7-运行时--测试环境变量",
+          "line": 836
+        },
+        {
+          "level": 2,
+          "number": "7.1",
+          "text": "7.1 `aurora_test_runner` CLI",
+          "anchor": "71-aurora_test_runner-cli",
+          "line": 862
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 标准 CMake 变量",
+          "anchor": "8-标准-cmake-变量",
+          "line": 894
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 安装与 find_package（消费端集成）",
+          "anchor": "9-安装与-find_package消费端集成",
+          "line": 906
+        },
+        {
+          "level": 3,
+          "number": "9.1",
+          "text": "9.1 安装",
+          "anchor": "91-安装",
+          "line": 923
+        },
+        {
+          "level": 3,
+          "number": "9.2",
+          "text": "9.2 消费端用法",
+          "anchor": "92-消费端用法",
+          "line": 931
+        },
+        {
+          "level": 3,
+          "number": "9.3",
+          "text": "9.3 feature 宏导出约定",
+          "anchor": "93-feature-宏导出约定",
+          "line": 952
+        },
+        {
+          "level": 3,
+          "number": "9.4",
+          "text": "9.4 最小验证示例",
+          "anchor": "94-最小验证示例",
+          "line": 964
+        },
+        {
+          "level": 3,
+          "number": "9.5",
+          "text": "9.5 源码树消费（add_subdirectory）",
+          "anchor": "95-源码树消费add_subdirectory",
+          "line": 977
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 快速参考（速查表）",
+          "anchor": "10-快速参考速查表",
+          "line": 1029
+        }
+      ],
+      "category": "core"
+    },
+    {
+      "path": "codespec/ERROR_CATALOG.md",
+      "title": "Aurora Error Code Catalog (auto-generated)",
+      "bytes": 54165,
+      "tokens_estimate": 18055,
+      "lines": 196,
+      "requirements": [],
+      "headings": [],
+      "category": "core"
+    },
+    {
+      "path": "codespec/specification/01-core.md",
+      "title": "核心基础层（core）",
+      "bytes": 92516,
+      "tokens_estimate": 30839,
+      "lines": 1007,
+      "requirements": [
+        "SPEC.FEAT.CORE.ASYNC-CONCURRENCY.001",
+        "SPEC.PLATFORM.CONSISTENT-BEHAVIOR.001",
+        "SPEC.QUALITY.CORE.GRACEFUL-DEGRADATION.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 8
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 几何与尺寸意图",
+          "anchor": "2-几何与尺寸意图",
+          "line": 31
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 基础结构",
+          "anchor": "21-基础结构",
+          "line": 33
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 Length：尺寸意图",
+          "anchor": "22-length尺寸意图",
+          "line": 44
+        },
+        {
+          "level": 3,
+          "number": "2.3",
+          "text": "2.3 强类型尺寸工厂",
+          "anchor": "23-强类型尺寸工厂",
+          "line": 66
+        },
+        {
+          "level": 3,
+          "number": "2.4",
+          "text": "2.4 Constraints：布局约束",
+          "anchor": "24-constraints布局约束",
+          "line": 80
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 错误与结果",
+          "anchor": "3-错误与结果",
+          "line": 98
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 Error",
+          "anchor": "31-error",
+          "line": 100
+        },
+        {
+          "level": 3,
+          "number": "3.1.1",
+          "text": "3.1.1 枚举字符串契约（`SPEC.API.STRONG-TYPES.001`）",
+          "anchor": "311-枚举字符串契约specapistrong-types001",
+          "line": 124
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 Result\\<T\\>",
+          "anchor": "32-resultt",
+          "line": 132
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 使用约定",
+          "anchor": "33-使用约定",
+          "line": 155
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 诊断与降级",
+          "anchor": "4-诊断与降级",
+          "line": 170
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 Diagnostic",
+          "anchor": "41-diagnostic",
+          "line": 172
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 Diagnostics 收集器",
+          "anchor": "42-diagnostics-收集器",
+          "line": 182
+        },
+        {
+          "level": 3,
+          "number": "4.3",
+          "text": "4.3 严格模式",
+          "anchor": "43-严格模式",
+          "line": 199
+        },
+        {
+          "level": 3,
+          "number": "4.4",
+          "text": "4.4 校验入口",
+          "anchor": "44-校验入口",
+          "line": 208
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 日志",
+          "anchor": "5-日志",
+          "line": 214
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 级别与格式",
+          "anchor": "51-级别与格式",
+          "line": 216
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 Logger",
+          "anchor": "52-logger",
+          "line": 226
+        },
+        {
+          "level": 3,
+          "number": "5.3",
+          "text": "5.3 宏家族",
+          "anchor": "53-宏家族",
+          "line": 242
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 异步执行底座",
+          "anchor": "6-异步执行底座",
+          "line": 264
+        },
+        {
+          "level": 3,
+          "number": "6.1",
+          "text": "6.1 ThreadPool",
+          "anchor": "61-threadpool",
+          "line": 266
+        },
+        {
+          "level": 3,
+          "number": "6.2",
+          "text": "6.2 使用约定",
+          "anchor": "62-使用约定",
+          "line": 286
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 其他基础能力",
+          "anchor": "7-其他基础能力",
+          "line": 294
+        },
+        {
+          "level": 3,
+          "number": "7.1",
+          "text": "7.1 au::TODO",
+          "anchor": "71-autodo",
+          "line": 315
+        },
+        {
+          "level": 3,
+          "number": "7.2",
+          "text": "7.2 无障碍基础（a11y）",
+          "anchor": "72-无障碍基础a11y",
+          "line": 324
+        },
+        {
+          "level": 3,
+          "number": "7.3",
+          "text": "7.3 Unicode 码点宽度判定（`unicode_width.h`）",
+          "anchor": "73-unicode-码点宽度判定unicode_widthh",
+          "line": 379
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 需求规格",
+          "anchor": "8-需求规格",
+          "line": 398
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 SPEC.QUALITY.CORE.MEMORY-SAFETY.001 安全的内存与所有权模型",
+          "anchor": "81-specqualitycorememory-safety001-安全的内存与所有权模型",
+          "line": 400
+        },
+        {
+          "level": 3,
+          "number": "8.2",
+          "text": "8.2 SPEC.FEAT.CORE.ASYNC-CONCURRENCY.001 结构化异步与并发模型",
+          "anchor": "82-specfeatcoreasync-concurrency001-结构化异步与并发模型",
+          "line": 425
+        },
+        {
+          "level": 3,
+          "number": "8.3",
+          "text": "8.3 SPEC.QUALITY.CORE.GRACEFUL-DEGRADATION.001 错误恢复与降级渲染",
+          "anchor": "83-specqualitycoregraceful-degradation001-错误恢复与降级渲染",
+          "line": 457
+        },
+        {
+          "level": 3,
+          "number": "8.4",
+          "text": "8.4 SPEC.QUALITY.CORE.PARTIAL-TOLERANCE.001 部分代码容错（半成品可编译可运行）",
+          "anchor": "84-specqualitycorepartial-tolerance001-部分代码容错半成品可编译可运行",
+          "line": 479
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 JSON 值容器（`core/json.h`）",
+          "anchor": "9-json-值容器corejsonh",
+          "line": 492
+        },
+        {
+          "level": 3,
+          "number": "9.1",
+          "text": "9.1 定位与边界",
+          "anchor": "91-定位与边界",
+          "line": 499
+        },
+        {
+          "level": 3,
+          "number": "9.2",
+          "text": "9.2 类型系统（9 值）",
+          "anchor": "92-类型系统9-值",
+          "line": 514
+        },
+        {
+          "level": 3,
+          "number": "9.3",
+          "text": "9.3 读出口三族",
+          "anchor": "93-读出口三族",
+          "line": 541
+        },
+        {
+          "level": 3,
+          "number": "9.4",
+          "text": "9.4 写接口与引用失效",
+          "anchor": "94-写接口与引用失效",
+          "line": 564
+        },
+        {
+          "level": 3,
+          "number": "9.5",
+          "text": "9.5 相等语义",
+          "anchor": "95-相等语义",
+          "line": 582
+        },
+        {
+          "level": 3,
+          "number": "9.6",
+          "text": "9.6 解析",
+          "anchor": "96-解析",
+          "line": 588
+        },
+        {
+          "level": 3,
+          "number": "9.7",
+          "text": "9.7 序列化",
+          "anchor": "97-序列化",
+          "line": 626
+        },
+        {
+          "level": 3,
+          "number": "9.8",
+          "text": "9.8 错误码",
+          "anchor": "98-错误码",
+          "line": 648
+        },
+        {
+          "level": 3,
+          "number": "9.9",
+          "text": "9.9 与序列化层的值类型关系",
+          "anchor": "99-与序列化层的值类型关系",
+          "line": 665
+        },
+        {
+          "level": 3,
+          "number": "9.10",
+          "text": "9.10 SAX 出口（`parse_sax`）",
+          "anchor": "910-sax-出口parse_sax",
+          "line": 678
+        },
+        {
+          "level": 3,
+          "number": "9.11",
+          "text": "9.11 JSON Pointer（RFC 6901 最小集）",
+          "anchor": "911-json-pointerrfc-6901-最小集",
+          "line": 736
+        },
+        {
+          "level": 3,
+          "number": "9.12",
+          "text": "9.12 RFC 8259 合规验收",
+          "anchor": "912-rfc-8259-合规验收",
+          "line": 778
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 HTTP 头集合（`core/headers.h`）",
+          "anchor": "10-http-头集合coreheadersh",
+          "line": 808
+        },
+        {
+          "level": 3,
+          "number": "10.1",
+          "text": "10.1 定位与边界",
+          "anchor": "101-定位与边界",
+          "line": 815
+        },
+        {
+          "level": 3,
+          "number": "10.2",
+          "text": "10.2 接口契约",
+          "anchor": "102-接口契约",
+          "line": 830
+        },
+        {
+          "level": 3,
+          "number": "10.3",
+          "text": "10.3 相等语义",
+          "anchor": "103-相等语义",
+          "line": 852
+        },
+        {
+          "level": 3,
+          "number": "10.4",
+          "text": "10.4 层边界与回归",
+          "anchor": "104-层边界与回归",
+          "line": 858
+        },
+        {
+          "level": 2,
+          "number": "11",
+          "text": "11 URL 值类型（`core/url.h`）",
+          "anchor": "11-url-值类型coreurlh",
+          "line": 868
+        },
+        {
+          "level": 3,
+          "number": "11.1",
+          "text": "11.1 定位与边界",
+          "anchor": "111-定位与边界",
+          "line": 875
+        },
+        {
+          "level": 3,
+          "number": "11.2",
+          "text": "11.2 解析即规范化",
+          "anchor": "112-解析即规范化",
+          "line": 885
+        },
+        {
+          "level": 3,
+          "number": "11.3",
+          "text": "11.3 接口契约",
+          "anchor": "113-接口契约",
+          "line": 907
+        },
+        {
+          "level": 3,
+          "number": "11.4",
+          "text": "11.4 主机与 IDNA",
+          "anchor": "114-主机与-idna",
+          "line": 940
+        },
+        {
+          "level": 3,
+          "number": "11.5",
+          "text": "11.5 层边界与回归",
+          "anchor": "115-层边界与回归",
+          "line": 957
+        },
+        {
+          "level": 2,
+          "number": "12",
+          "text": "12 压缩解压编解码器与注册表（`core/compression.h`）",
+          "anchor": "12-压缩解压编解码器与注册表corecompressionh",
+          "line": 973
+        },
+        {
+          "level": 3,
+          "number": "12.1",
+          "text": "12.1 定位与边界",
+          "anchor": "121-定位与边界",
+          "line": 975
+        },
+        {
+          "level": 3,
+          "number": "12.2",
+          "text": "12.2 接口契约",
+          "anchor": "122-接口契约",
+          "line": 986
+        },
+        {
+          "level": 3,
+          "number": "12.3",
+          "text": "12.3 wuffs 驱动口径（跨轮协程）",
+          "anchor": "123-wuffs-驱动口径跨轮协程",
+          "line": 997
+        },
+        {
+          "level": 3,
+          "number": "12.4",
+          "text": "12.4 层边界与回归",
+          "anchor": "124-层边界与回归",
+          "line": 1001
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/02-state.md",
+      "title": "响应式状态与异步（state）",
+      "bytes": 48901,
+      "tokens_estimate": 16301,
+      "lines": 462,
+      "requirements": [
+        "SPEC.API.SENSIBLE-DEFAULTS.001",
+        "SPEC.QUALITY.CORE.MEMORY-SAFETY.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 8
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 能力选型与信号原语",
+          "anchor": "2-能力选型与信号原语",
+          "line": 25
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 日常四词",
+          "anchor": "21-日常四词",
+          "line": 27
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 三档名字",
+          "anchor": "22-三档名字",
+          "line": 40
+        },
+        {
+          "level": 3,
+          "number": "2.3",
+          "text": "2.3 纪律五条",
+          "anchor": "23-纪律五条",
+          "line": 52
+        },
+        {
+          "level": 3,
+          "number": "2.4",
+          "text": "2.4 常见选择",
+          "anchor": "24-常见选择",
+          "line": 60
+        },
+        {
+          "level": 3,
+          "number": "2.5",
+          "text": "2.5 能力与来源（专项面）",
+          "anchor": "25-能力与来源专项面",
+          "line": 70
+        },
+        {
+          "level": 3,
+          "number": "2.6",
+          "text": "2.6 旧章节迁移",
+          "anchor": "26-旧章节迁移",
+          "line": 87
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 句柄、订阅与传播",
+          "anchor": "3-句柄订阅与传播",
+          "line": 102
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 句柄语义总表",
+          "anchor": "31-句柄语义总表",
+          "line": 104
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 共享、保源复制与借用",
+          "anchor": "32-共享保源复制与借用",
+          "line": 126
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 比较与提交",
+          "anchor": "33-比较与提交",
+          "line": 134
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 固定来源订阅",
+          "anchor": "34-固定来源订阅",
+          "line": 148
+        },
+        {
+          "level": 3,
+          "number": "3.5",
+          "text": "3.5 effect 与首跑",
+          "anchor": "35-effect-与首跑",
+          "line": 167
+        },
+        {
+          "level": 3,
+          "number": "3.6",
+          "text": "3.6 写队列、稳定轮次与重入",
+          "anchor": "36-写队列稳定轮次与重入",
+          "line": 179
+        },
+        {
+          "level": 3,
+          "number": "3.7",
+          "text": "3.7 Subscription",
+          "anchor": "37-subscription",
+          "line": 190
+        },
+        {
+          "level": 3,
+          "number": "3.8",
+          "text": "3.8 旧 connect / bind 迁移",
+          "anchor": "38-旧-connect--bind-迁移",
+          "line": 194
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 Store：已下线",
+          "anchor": "4-store已下线",
+          "line": 202
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 异步与协程",
+          "anchor": "5-异步与协程",
+          "line": 219
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 回调式 Task",
+          "anchor": "51-回调式-task",
+          "line": 221
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 协程路径",
+          "anchor": "52-协程路径",
+          "line": 248
+        },
+        {
+          "level": 3,
+          "number": "5.3",
+          "text": "5.3 使用约定",
+          "anchor": "53-使用约定",
+          "line": 265
+        },
+        {
+          "level": 3,
+          "number": "5.4",
+          "text": "5.4 三态资源绑定 `Resource<T>` 与 `StreamResource<T>`",
+          "anchor": "54-三态资源绑定-resourcet-与-streamresourcet",
+          "line": 272
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 依赖图与撤销栈",
+          "anchor": "6-依赖图与撤销栈",
+          "line": 335
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 需求规格",
+          "anchor": "7-需求规格",
+          "line": 350
+        },
+        {
+          "level": 3,
+          "number": "7.1",
+          "text": "7.1 SPEC.FEAT.STATE.SIGNAL-STATE.001 单向数据流与细粒度信号状态模型",
+          "anchor": "71-specfeatstatesignal-state001-单向数据流与细粒度信号状态模型",
+          "line": 352
+        },
+        {
+          "level": 3,
+          "number": "7.2",
+          "text": "7.2 SPEC.FEAT.CORE.ASYNC-CONCURRENCY.001 结构化异步与并发模型（异步侧契约）",
+          "anchor": "72-specfeatcoreasync-concurrency001-结构化异步与并发模型异步侧契约",
+          "line": 384
+        },
+        {
+          "level": 3,
+          "number": "7.3",
+          "text": "7.3 SPEC.FEAT.NET.DECLARATIVE-BINDING.001 异步结果三态响应式绑定",
+          "anchor": "73-specfeatnetdeclarative-binding001-异步结果三态响应式绑定",
+          "line": 407
+        },
+        {
+          "level": 2,
+          "number": null,
+          "text": "附录 A 内核不变量（实现与验收）",
+          "anchor": "附录-a-内核不变量实现与验收",
+          "line": 421
+        },
+        {
+          "level": 3,
+          "number": null,
+          "text": "A.1 身份与所有权",
+          "anchor": "a1-身份与所有权",
+          "line": 425
+        },
+        {
+          "level": 3,
+          "number": null,
+          "text": "A.2 轮次与交付",
+          "anchor": "a2-轮次与交付",
+          "line": 439
+        },
+        {
+          "level": 3,
+          "number": null,
+          "text": "A.3 依赖剪枝与注册表",
+          "anchor": "a3-依赖剪枝与注册表",
+          "line": 451
+        },
+        {
+          "level": 3,
+          "number": null,
+          "text": "A.4 失败与恢复",
+          "anchor": "a4-失败与恢复",
+          "line": 455
+        },
+        {
+          "level": 3,
+          "number": null,
+          "text": "A.5 图身份与导出",
+          "anchor": "a5-图身份与导出",
+          "line": 459
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/03-layout-render.md",
+      "title": "布局与渲染（layout / render / image / media）",
+      "bytes": 222711,
+      "tokens_estimate": 74237,
+      "lines": 1366,
+      "requirements": [
+        "SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 9
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 布局协议",
+          "anchor": "2-布局协议",
+          "line": 24
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 范围与不变量",
+          "anchor": "21-范围与不变量",
+          "line": 26
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 Length 四态的约束求解",
+          "anchor": "22-length-四态的约束求解",
+          "line": 34
+        },
+        {
+          "level": 3,
+          "number": "2.3",
+          "text": "2.3 两阶段布局协议",
+          "anchor": "23-两阶段布局协议",
+          "line": 45
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 Flex 分配算法（FlexLayouter）",
+          "anchor": "3-flex-分配算法flexlayouter",
+          "line": 66
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 参数",
+          "anchor": "31-参数",
+          "line": 68
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 符号定义",
+          "anchor": "32-符号定义",
+          "line": 83
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 阶段一 A：测量非 flex 子项",
+          "anchor": "33-阶段一-a测量非-flex-子项",
+          "line": 97
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 阶段一 B：flex 子项分配",
+          "anchor": "34-阶段一-bflex-子项分配",
+          "line": 111
+        },
+        {
+          "level": 3,
+          "number": "3.4.1",
+          "text": "3.4.1 容器轴向归属",
+          "anchor": "341-容器轴向归属",
+          "line": 134
+        },
+        {
+          "level": 3,
+          "number": "3.5",
+          "text": "3.5 容器尺寸",
+          "anchor": "35-容器尺寸",
+          "line": 138
+        },
+        {
+          "level": 3,
+          "number": "3.6",
+          "text": "3.6 主轴对齐",
+          "anchor": "36-主轴对齐",
+          "line": 154
+        },
+        {
+          "level": 3,
+          "number": "3.7",
+          "text": "3.7 阶段二：定位",
+          "anchor": "37-阶段二定位",
+          "line": 165
+        },
+        {
+          "level": 3,
+          "number": "3.8",
+          "text": "3.8 交叉轴对齐",
+          "anchor": "38-交叉轴对齐",
+          "line": 184
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 Grid 布局算法",
+          "anchor": "4-grid-布局算法",
+          "line": 211
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 参数",
+          "anchor": "41-参数",
+          "line": 213
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 算法",
+          "anchor": "42-算法",
+          "line": 222
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 布局缓存与溢出策略",
+          "anchor": "5-布局缓存与溢出策略",
+          "line": 268
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 缓存一致性不变量",
+          "anchor": "51-缓存一致性不变量",
+          "line": 270
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 溢出策略",
+          "anchor": "52-溢出策略",
+          "line": 293
+        },
+        {
+          "level": 3,
+          "number": "5.3",
+          "text": "5.3 浮层相对锚点与离屏放置",
+          "anchor": "53-浮层相对锚点与离屏放置",
+          "line": 304
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 心算流程与示例",
+          "anchor": "6-心算流程与示例",
+          "line": 310
+        },
+        {
+          "level": 3,
+          "number": "6.1",
+          "text": "6.1 心算流程",
+          "anchor": "61-心算流程",
+          "line": 312
+        },
+        {
+          "level": 3,
+          "number": "6.2",
+          "text": "6.2 示例",
+          "anchor": "62-示例",
+          "line": 327
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 布局引擎 API",
+          "anchor": "7-布局引擎-api",
+          "line": 342
+        },
+        {
+          "level": 3,
+          "number": "7.1",
+          "text": "7.1 入口",
+          "anchor": "71-入口",
+          "line": 344
+        },
+        {
+          "level": 3,
+          "number": "7.2",
+          "text": "7.2 Column / Row 的对齐 API",
+          "anchor": "72-column--row-的对齐-api",
+          "line": 364
+        },
+        {
+          "level": 3,
+          "number": "7.3",
+          "text": "7.3 共享枚举",
+          "anchor": "73-共享枚举",
+          "line": 378
+        },
+        {
+          "level": 3,
+          "number": "7.4",
+          "text": "7.4 二层属性划分",
+          "anchor": "74-二层属性划分",
+          "line": 396
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 渲染核心",
+          "anchor": "8-渲染核心",
+          "line": 407
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 Painter",
+          "anchor": "81-painter",
+          "line": 409
+        },
+        {
+          "level": 3,
+          "number": "8.2",
+          "text": "8.2 FontEngine",
+          "anchor": "82-fontengine",
+          "line": 721
+        },
+        {
+          "level": 3,
+          "number": "8.3",
+          "text": "8.3 Surface",
+          "anchor": "83-surface",
+          "line": 822
+        },
+        {
+          "level": 3,
+          "number": "8.4",
+          "text": "8.4 离屏渲染与快照",
+          "anchor": "84-离屏渲染与快照",
+          "line": 886
+        },
+        {
+          "level": 4,
+          "number": "8.4.1",
+          "text": "8.4.1 快照差异的语义化",
+          "anchor": "841-快照差异的语义化",
+          "line": 907
+        },
+        {
+          "level": 4,
+          "number": "8.4.2",
+          "text": "8.4.2 golden 测试的共享设施",
+          "anchor": "842-golden-测试的共享设施",
+          "line": 929
+        },
+        {
+          "level": 3,
+          "number": "8.5",
+          "text": "8.5 后端与工厂",
+          "anchor": "85-后端与工厂",
+          "line": 946
+        },
+        {
+          "level": 3,
+          "number": "8.6",
+          "text": "8.6 显示列表与 RHI 后端",
+          "anchor": "86-显示列表与-rhi-后端",
+          "line": 978
+        },
+        {
+          "level": 3,
+          "number": "8.7",
+          "text": "8.7 GPU GL 栅格后端（GpuGlRhi）",
+          "anchor": "87-gpu-gl-栅格后端gpuglrhi",
+          "line": 1048
+        },
+        {
+          "level": 3,
+          "number": "8.8",
+          "text": "8.8 GPU wgpu 栅格后端（WgpuRhi）与 WgpuWin32Surface",
+          "anchor": "88-gpu-wgpu-栅格后端wgpurhi与-wgpuwin32surface",
+          "line": 1086
+        },
+        {
+          "level": 3,
+          "number": "8.9",
+          "text": "8.9 无障碍桥扩展点（Surface）",
+          "anchor": "89-无障碍桥扩展点surface",
+          "line": 1104
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 图像与媒体",
+          "anchor": "9-图像与媒体",
+          "line": 1119
+        },
+        {
+          "level": 3,
+          "number": "9.1",
+          "text": "9.1 图像",
+          "anchor": "91-图像",
+          "line": 1121
+        },
+        {
+          "level": 3,
+          "number": "9.2",
+          "text": "9.2 VideoPlayer",
+          "anchor": "92-videoplayer",
+          "line": 1143
+        },
+        {
+          "level": 3,
+          "number": "9.3",
+          "text": "9.3 VideoControls",
+          "anchor": "93-videocontrols",
+          "line": 1182
+        },
+        {
+          "level": 3,
+          "number": "9.4",
+          "text": "9.4 音频图（media/audio.h）",
+          "anchor": "94-音频图mediaaudioh",
+          "line": 1190
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 需求规格",
+          "anchor": "10-需求规格",
+          "line": 1233
+        },
+        {
+          "level": 3,
+          "number": "10.1",
+          "text": "10.1 SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001 确定性渲染 + 逻辑快照测试",
+          "anchor": "101-spectestrenderdeterministic-snapshot001-确定性渲染--逻辑快照测试",
+          "line": 1235
+        },
+        {
+          "level": 3,
+          "number": "10.2",
+          "text": "10.2 SPEC.QUALITY.LAYOUT.ALGEBRA.001 布局系统的代数一致性",
+          "anchor": "102-specqualitylayoutalgebra001-布局系统的代数一致性",
+          "line": 1271
+        },
+        {
+          "level": 2,
+          "number": "11",
+          "text": "11 效果命令与参数契约（SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001）",
+          "anchor": "11-效果命令与参数契约specfeatrendermaterial-effects001",
+          "line": 1310
+        },
+        {
+          "level": 3,
+          "number": "11.1",
+          "text": "11.1 参数契约与命令编码",
+          "anchor": "111-参数契约与命令编码",
+          "line": 1314
+        },
+        {
+          "level": 3,
+          "number": "11.2",
+          "text": "11.2 双端回放与能力位降级",
+          "anchor": "112-双端回放与能力位降级",
+          "line": 1324
+        },
+        {
+          "level": 3,
+          "number": "11.3",
+          "text": "11.3 颜色矩阵的确定性口径（参考效果全量实现）",
+          "anchor": "113-颜色矩阵的确定性口径参考效果全量实现",
+          "line": 1330
+        },
+        {
+          "level": 3,
+          "number": "11.4",
+          "text": "11.4 效果原语像素语义与退化等价",
+          "anchor": "114-效果原语像素语义与退化等价",
+          "line": 1345
+        },
+        {
+          "level": 3,
+          "number": "11.5",
+          "text": "11.5 明确不做",
+          "anchor": "115-明确不做",
+          "line": 1361
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/04-widget.md",
+      "title": "控件（widget）",
+      "bytes": 130885,
+      "tokens_estimate": 43629,
+      "lines": 673,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 9
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 控件基类契约",
+          "anchor": "2-控件基类契约",
+          "line": 30
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 类型标识与自描述",
+          "anchor": "21-类型标识与自描述",
+          "line": 34
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 属性值验证",
+          "anchor": "22-属性值验证",
+          "line": 94
+        },
+        {
+          "level": 3,
+          "number": "2.3",
+          "text": "2.3 生命周期与虚拟回调",
+          "anchor": "23-生命周期与虚拟回调",
+          "line": 104
+        },
+        {
+          "level": 3,
+          "number": "2.3.1",
+          "text": "2.3.1 挂载与卸载的对称契约",
+          "anchor": "231-挂载与卸载的对称契约",
+          "line": 146
+        },
+        {
+          "level": 3,
+          "number": "2.4",
+          "text": "2.4 脏标记与缓存",
+          "anchor": "24-脏标记与缓存",
+          "line": 167
+        },
+        {
+          "level": 3,
+          "number": "2.5",
+          "text": "2.5 双模 API 与 Props 约定",
+          "anchor": "25-双模-api-与-props-约定",
+          "line": 179
+        },
+        {
+          "level": 3,
+          "number": "2.5.1",
+          "text": "2.5.1 响应式属性与句柄权限",
+          "anchor": "251-响应式属性与句柄权限",
+          "line": 208
+        },
+        {
+          "level": 3,
+          "number": "2.6",
+          "text": "2.6 无障碍虚钩子",
+          "anchor": "26-无障碍虚钩子",
+          "line": 225
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 控件清单",
+          "anchor": "3-控件清单",
+          "line": 273
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 文本",
+          "anchor": "31-文本",
+          "line": 277
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 按钮与选择",
+          "anchor": "32-按钮与选择",
+          "line": 292
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 布局容器",
+          "anchor": "33-布局容器",
+          "line": 342
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 列表与虚拟化",
+          "anchor": "34-列表与虚拟化",
+          "line": 391
+        },
+        {
+          "level": 3,
+          "number": "3.5",
+          "text": "3.5 结构与生命周期",
+          "anchor": "35-结构与生命周期",
+          "line": 413
+        },
+        {
+          "level": 3,
+          "number": "3.6",
+          "text": "3.6 图像、绘制与占位",
+          "anchor": "36-图像绘制与占位",
+          "line": 426
+        },
+        {
+          "level": 3,
+          "number": "3.7",
+          "text": "3.7 平台与调试",
+          "anchor": "37-平台与调试",
+          "line": 451
+        },
+        {
+          "level": 3,
+          "number": "3.8",
+          "text": "3.8 图表控件",
+          "anchor": "38-图表控件",
+          "line": 461
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 控件可定制性契约",
+          "anchor": "4-控件可定制性契约",
+          "line": 486
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 主题回退",
+          "anchor": "41-主题回退",
+          "line": 490
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 状态反馈与禁用态",
+          "anchor": "42-状态反馈与禁用态",
+          "line": 517
+        },
+        {
+          "level": 3,
+          "number": "4.3",
+          "text": "4.3 继承友好：protected 绘制分阶段钩子",
+          "anchor": "43-继承友好protected-绘制分阶段钩子",
+          "line": 521
+        },
+        {
+          "level": 3,
+          "number": "4.4",
+          "text": "4.4 尺寸、字号、圆角可配",
+          "anchor": "44-尺寸字号圆角可配",
+          "line": 545
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 `au::ui` 工厂语法糖",
+          "anchor": "5-auui-工厂语法糖",
+          "line": 553
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 需求规格",
+          "anchor": "6-需求规格",
+          "line": 580
+        },
+        {
+          "level": 3,
+          "number": "6.1",
+          "text": "6.1 SPEC.FEAT.WIDGET.FLAT-COMPONENTS.001 扁平组合模型 + 共享所有权组件",
+          "anchor": "61-specfeatwidgetflat-components001-扁平组合模型--共享所有权组件",
+          "line": 582
+        },
+        {
+          "level": 3,
+          "number": "6.2",
+          "text": "6.2 SPEC.FEAT.TOOLING.UI-TO-CODE.001 可逆性：UI → 代码的参考还原（控件侧）",
+          "anchor": "62-specfeattoolingui-to-code001-可逆性ui--代码的参考还原控件侧",
+          "line": 616
+        },
+        {
+          "level": 3,
+          "number": "6.3",
+          "text": "6.3 三条几何读数：绘制盒 / 窗口盒 / 命中链 origin",
+          "anchor": "63-三条几何读数绘制盒--窗口盒--命中链-origin",
+          "line": 627
+        },
+        {
+          "level": 3,
+          "number": "6.4",
+          "text": "6.4 SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001 材质效果节点：绘制管线归属与命中不变",
+          "anchor": "64-specfeatrendermaterial-effects001-材质效果节点绘制管线归属与命中不变",
+          "line": 662
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/05-event-navigation.md",
+      "title": "事件、手势、动画与导航（event / animation / navigation）",
+      "bytes": 144529,
+      "tokens_estimate": 48177,
+      "lines": 888,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 9
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 事件模型",
+          "anchor": "2-事件模型",
+          "line": 23
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 基类",
+          "anchor": "21-基类",
+          "line": 25
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 具体事件",
+          "anchor": "22-具体事件",
+          "line": 35
+        },
+        {
+          "level": 3,
+          "number": "2.2.1",
+          "text": "2.2.1 连击序号（`MouseEvent::click_count`）",
+          "anchor": "221-连击序号mouseeventclick_count",
+          "line": 71
+        },
+        {
+          "level": 3,
+          "number": "2.2.2",
+          "text": "2.2.2 指针与滚轮事件的修饰键位",
+          "anchor": "222-指针与滚轮事件的修饰键位",
+          "line": 105
+        },
+        {
+          "level": 3,
+          "number": "2.3",
+          "text": "2.3 坐标契约",
+          "anchor": "23-坐标契约",
+          "line": 145
+        },
+        {
+          "level": 3,
+          "number": "2.4",
+          "text": "2.4 输入法组合（IME）契约",
+          "anchor": "24-输入法组合ime契约",
+          "line": 158
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 派发与命中测试",
+          "anchor": "3-派发与命中测试",
+          "line": 192
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 EventDispatcher",
+          "anchor": "31-eventdispatcher",
+          "line": 194
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 命中测试",
+          "anchor": "32-命中测试",
+          "line": 214
+        },
+        {
+          "level": 3,
+          "number": "3.2.1",
+          "text": "3.2.1 覆盖绘制与命中链（追加命中盒）",
+          "anchor": "321-覆盖绘制与命中链追加命中盒",
+          "line": 230
+        },
+        {
+          "level": 4,
+          "number": "3.2.2",
+          "text": "3.2.2 追加命中盒的聚合深度（子树上报）",
+          "anchor": "322-追加命中盒的聚合深度子树上报",
+          "line": 270
+        },
+        {
+          "level": 4,
+          "number": "3.2.3",
+          "text": "3.2.3 命中链的坐标模型：origin 与绘制仿射同源",
+          "anchor": "323-命中链的坐标模型origin-与绘制仿射同源",
+          "line": 308
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 嵌套滚动协调（滚轮余量上冒）",
+          "anchor": "33-嵌套滚动协调滚轮余量上冒",
+          "line": 366
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 悬停链与触控捕获链的持有形态",
+          "anchor": "34-悬停链与触控捕获链的持有形态",
+          "line": 377
+        },
+        {
+          "level": 3,
+          "number": "3.5",
+          "text": "3.5 指针移动的帧内合并",
+          "anchor": "35-指针移动的帧内合并",
+          "line": 386
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 焦点管理",
+          "anchor": "4-焦点管理",
+          "line": 399
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 FocusManager",
+          "anchor": "41-focusmanager",
+          "line": 401
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 组件焦点接口",
+          "anchor": "42-组件焦点接口",
+          "line": 411
+        },
+        {
+          "level": 3,
+          "number": "4.3",
+          "text": "4.3 Press 焦点归属与点击失焦契约",
+          "anchor": "43-press-焦点归属与点击失焦契约",
+          "line": 448
+        },
+        {
+          "level": 3,
+          "number": "4.4",
+          "text": "4.4 焦点可视化：基类统一焦点环",
+          "anchor": "44-焦点可视化基类统一焦点环",
+          "line": 458
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 手势与拖拽",
+          "anchor": "5-手势与拖拽",
+          "line": 484
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 手势识别器",
+          "anchor": "51-手势识别器",
+          "line": 486
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 拖拽",
+          "anchor": "52-拖拽",
+          "line": 500
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 动画",
+          "anchor": "6-动画",
+          "line": 567
+        },
+        {
+          "level": 3,
+          "number": "6.1",
+          "text": "6.1 核心类型",
+          "anchor": "61-核心类型",
+          "line": 569
+        },
+        {
+          "level": 3,
+          "number": "6.2",
+          "text": "6.2 Animator 与生命周期",
+          "anchor": "62-animator-与生命周期",
+          "line": 590
+        },
+        {
+          "level": 3,
+          "number": "6.3",
+          "text": "6.3 AnimatedValue",
+          "anchor": "63-animatedvalue",
+          "line": 616
+        },
+        {
+          "level": 3,
+          "number": "6.4",
+          "text": "6.4 统一入口 animate",
+          "anchor": "64-统一入口-animate",
+          "line": 624
+        },
+        {
+          "level": 3,
+          "number": "6.5",
+          "text": "6.5 设计约束",
+          "anchor": "65-设计约束",
+          "line": 649
+        },
+        {
+          "level": 3,
+          "number": "6.6",
+          "text": "6.6 Timeline 编排（TimelineSpec / TimelinePlayer）",
+          "anchor": "66-timeline-编排timelinespec--timelineplayer",
+          "line": 659
+        },
+        {
+          "level": 3,
+          "number": "6.7",
+          "text": "6.7 手势驱动动画（DragToDismiss / Dismissible）",
+          "anchor": "67-手势驱动动画dragtodismiss--dismissible",
+          "line": 697
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 导航",
+          "anchor": "7-导航",
+          "line": 719
+        },
+        {
+          "level": 3,
+          "number": "7.1",
+          "text": "7.1 Route",
+          "anchor": "71-route",
+          "line": 721
+        },
+        {
+          "level": 3,
+          "number": "7.2",
+          "text": "7.2 Navigator",
+          "anchor": "72-navigator",
+          "line": 748
+        },
+        {
+          "level": 3,
+          "number": "7.3",
+          "text": "7.3 Router",
+          "anchor": "73-router",
+          "line": 776
+        },
+        {
+          "level": 3,
+          "number": "7.4",
+          "text": "7.4 Hero 共享元素转场",
+          "anchor": "74-hero-共享元素转场",
+          "line": 791
+        },
+        {
+          "level": 3,
+          "number": "7.5",
+          "text": "7.5 交互式返回与边缘手势",
+          "anchor": "75-交互式返回与边缘手势",
+          "line": 817
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 需求规格",
+          "anchor": "8-需求规格",
+          "line": 850
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 SPEC.API.EXPLICIT-FIRST.001 显式优于隐式（含样式继承）",
+          "anchor": "81-specapiexplicit-first001-显式优于隐式含样式继承",
+          "line": 852
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform.md",
+      "title": "应用、窗口与平台（app / window / platform / preferences / storage / perf）",
+      "bytes": 7450,
+      "tokens_estimate": 2484,
+      "lines": 55,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": null,
+          "text": "章节目录",
+          "anchor": "章节目录",
+          "line": 6
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/01-scope.md",
+      "title": "06-app-platform / 模块范围",
+      "bytes": 820,
+      "tokens_estimate": 274,
+      "lines": 21,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/02-application-scene.md",
+      "title": "06-app-platform / Application 与 Scene",
+      "bytes": 3865,
+      "tokens_estimate": 1289,
+      "lines": 47,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 Application 与 Scene",
+          "anchor": "2-application-与-scene",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 构造形态",
+          "anchor": "21-构造形态",
+          "line": 7
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 主要接口",
+          "anchor": "22-主要接口",
+          "line": 19
+        },
+        {
+          "level": 3,
+          "number": "2.3",
+          "text": "2.3 Scene",
+          "anchor": "23-scene",
+          "line": 36
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/02-application-scene-2.md",
+      "title": "06-app-platform / Application 与 Scene（续1）",
+      "bytes": 24329,
+      "tokens_estimate": 8110,
+      "lines": 193,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "2.4",
+          "text": "2.4 多窗口",
+          "anchor": "24-多窗口",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/02-application-scene-3.md",
+      "title": "06-app-platform / Application 与 Scene（续2）",
+      "bytes": 15558,
+      "tokens_estimate": 5186,
+      "lines": 86,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "2.4",
+          "text": "2.4 多窗口（续）",
+          "anchor": "24-多窗口续",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/03-window-frameloop.md",
+      "title": "06-app-platform / Window 与帧循环",
+      "bytes": 23424,
+      "tokens_estimate": 7808,
+      "lines": 163,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 Window 与帧循环",
+          "anchor": "3-window-与帧循环",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 帧循环",
+          "anchor": "31-帧循环",
+          "line": 7
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 脏区追踪（默认开启）",
+          "anchor": "32-脏区追踪默认开启",
+          "line": 19
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 事件驱动帧节流",
+          "anchor": "33-事件驱动帧节流",
+          "line": 48
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 Win32 上屏与系统重绘",
+          "anchor": "34-win32-上屏与系统重绘",
+          "line": 92
+        },
+        {
+          "level": 3,
+          "number": "3.5",
+          "text": "3.5 硬件加速上屏偏好",
+          "anchor": "35-硬件加速上屏偏好",
+          "line": 104
+        },
+        {
+          "level": 3,
+          "number": "3.6",
+          "text": "3.6 窗口可见性策略",
+          "anchor": "36-窗口可见性策略",
+          "line": 118
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/04-app-builder.md",
+      "title": "06-app-platform / App 流式构建器",
+      "bytes": 1592,
+      "tokens_estimate": 531,
+      "lines": 40,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 App 流式构建器",
+          "anchor": "4-app-流式构建器",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/05-platform-query.md",
+      "title": "06-app-platform / 运行时平台查询",
+      "bytes": 15082,
+      "tokens_estimate": 5028,
+      "lines": 62,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 运行时平台查询",
+          "anchor": "5-运行时平台查询",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/06-lifecycle.md",
+      "title": "06-app-platform / 生命周期",
+      "bytes": 22982,
+      "tokens_estimate": 7661,
+      "lines": 109,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 生命周期",
+          "anchor": "6-生命周期",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "6.1",
+          "text": "6.1 控件子树级 Lifecycle",
+          "anchor": "61-控件子树级-lifecycle",
+          "line": 9
+        },
+        {
+          "level": 3,
+          "number": "6.2",
+          "text": "6.2 窗口级 WindowState 与 WindowMode",
+          "anchor": "62-窗口级-windowstate-与-windowmode",
+          "line": 28
+        },
+        {
+          "level": 3,
+          "number": "6.3",
+          "text": "6.3 无障碍桥的激活与销毁",
+          "anchor": "63-无障碍桥的激活与销毁",
+          "line": 68
+        },
+        {
+          "level": 3,
+          "number": "6.4",
+          "text": "6.4 Linux 无障碍桥（AT-SPI2）",
+          "anchor": "64-linux-无障碍桥at-spi2",
+          "line": 94
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/06-lifecycle-2.md",
+      "title": "06-app-platform / 生命周期（续1）",
+      "bytes": 4313,
+      "tokens_estimate": 1438,
+      "lines": 20,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "6.5",
+          "text": "6.5 Wasm 无障碍桥（ARIA 镜像）",
+          "anchor": "65-wasm-无障碍桥aria-镜像",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/07-scheduled-tasks.md",
+      "title": "06-app-platform / 定时任务",
+      "bytes": 2759,
+      "tokens_estimate": 920,
+      "lines": 57,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 定时任务",
+          "anchor": "7-定时任务",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "7.1",
+          "text": "7.1 Scheduler",
+          "anchor": "71-scheduler",
+          "line": 7
+        },
+        {
+          "level": 3,
+          "number": "7.2",
+          "text": "7.2 TimerHandle",
+          "anchor": "72-timerhandle",
+          "line": 21
+        },
+        {
+          "level": 3,
+          "number": "7.3",
+          "text": "7.3 组件级 Timer",
+          "anchor": "73-组件级-timer",
+          "line": 30
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/08-platform-shell.md",
+      "title": "06-app-platform / 平台 Shell",
+      "bytes": 10638,
+      "tokens_estimate": 3546,
+      "lines": 69,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 平台 Shell",
+          "anchor": "8-平台-shell",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 文件对话框",
+          "anchor": "81-文件对话框",
+          "line": 7
+        },
+        {
+          "level": 4,
+          "number": "8.1.1",
+          "text": "8.1.1 两个真实实现腿",
+          "anchor": "811-两个真实实现腿",
+          "line": 11
+        },
+        {
+          "level": 4,
+          "number": "8.1.2",
+          "text": "8.1.2 钩子与 `interactive` 的优先级次序（各支共用）",
+          "anchor": "812-钩子与-interactive-的优先级次序各支共用",
+          "line": 23
+        },
+        {
+          "level": 4,
+          "number": "8.1.3",
+          "text": "8.1.3 `Options` 消费口径",
+          "anchor": "813-options-消费口径",
+          "line": 31
+        },
+        {
+          "level": 4,
+          "number": "8.1.4",
+          "text": "8.1.4 取消与降级的错误语义",
+          "anchor": "814-取消与降级的错误语义",
+          "line": 47
+        },
+        {
+          "level": 4,
+          "number": "8.1.5",
+          "text": "8.1.5 `run_modal` 执行模型与「无上下文即等价非交互」路由",
+          "anchor": "815-run_modal-执行模型与无上下文即等价非交互路由",
+          "line": 53
+        },
+        {
+          "level": 4,
+          "number": "8.1.6",
+          "text": "8.1.6 性能口径",
+          "anchor": "816-性能口径",
+          "line": 64
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/08-platform-shell-2.md",
+      "title": "06-app-platform / 平台 Shell（续1）",
+      "bytes": 22258,
+      "tokens_estimate": 7420,
+      "lines": 81,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "8.2",
+          "text": "8.2 剪贴板",
+          "anchor": "82-剪贴板",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/08-platform-shell-3.md",
+      "title": "06-app-platform / 平台 Shell（续2）",
+      "bytes": 19289,
+      "tokens_estimate": 6430,
+      "lines": 82,
+      "requirements": [
+        "SPEC.FEAT.APP.NATIVE-MENU-BAR.001"
+      ],
+      "headings": [
+        {
+          "level": 3,
+          "number": "8.3",
+          "text": "8.3 系统托盘",
+          "anchor": "83-系统托盘",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "8.4",
+          "text": "8.4 菜单、快捷键、命令与显示",
+          "anchor": "84-菜单快捷键命令与显示",
+          "line": 24
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/08-platform-shell-4.md",
+      "title": "06-app-platform / 平台 Shell（续3）",
+      "bytes": 20375,
+      "tokens_estimate": 6792,
+      "lines": 142,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "8.6",
+          "text": "8.6 OS 级全局热键（无焦点时也触发）",
+          "anchor": "86-os-级全局热键无焦点时也触发",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "8.7",
+          "text": "8.7 跨平台系统通知",
+          "anchor": "87-跨平台系统通知",
+          "line": 42
+        },
+        {
+          "level": 3,
+          "number": "8.5",
+          "text": "8.5 输入法桥（Win32 IMM32 / X11 XIM / Wayland text-input-v3）",
+          "anchor": "85-输入法桥win32-imm32--x11-xim--wayland-text-input-v3",
+          "line": 85
+        },
+        {
+          "level": 4,
+          "number": "8.5.1",
+          "text": "8.5.1 X11 桥（XIM，`src/aurora/window/x11_surface.cpp` 内联）",
+          "anchor": "851-x11-桥ximsrcaurorawindowx11_surfacecpp-内联",
+          "line": 107
+        },
+        {
+          "level": 4,
+          "number": "8.5.2",
+          "text": "8.5.2 Wayland 桥（text-input-unstable-v3，`src/aurora/window/wayland_surface.cpp` 内联）",
+          "anchor": "852-wayland-桥text-input-unstable-v3srcaurorawindowwayland_surfacecpp-内联",
+          "line": 123
+        },
+        {
+          "level": 3,
+          "number": "8.8",
+          "text": "8.8 Socket 操作层（`aurora::net`）",
+          "anchor": "88-socket-操作层auroranet",
+          "line": 137
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/08-platform-shell-5.md",
+      "title": "06-app-platform / 平台 Shell（续4）",
+      "bytes": 21327,
+      "tokens_estimate": 7109,
+      "lines": 33,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "8.9",
+          "text": "8.9 系统拖放（跨进程）",
+          "anchor": "89-系统拖放跨进程",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/08-platform-shell-6.md",
+      "title": "06-app-platform / 平台 Shell（续5）",
+      "bytes": 21680,
+      "tokens_estimate": 7227,
+      "lines": 75,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "8.10",
+          "text": "8.10 最近文档（`app/recent_documents.h`）",
+          "anchor": "810-最近文档apprecent_documentsh",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "8.11",
+          "text": "8.11 文档输出（`app/document_output.h`）",
+          "anchor": "811-文档输出appdocument_outputh",
+          "line": 28
+        },
+        {
+          "level": 3,
+          "number": "8.12",
+          "text": "8.12 打印会话（`app/document_output.h`）",
+          "anchor": "812-打印会话appdocument_outputh",
+          "line": 48
+        },
+        {
+          "level": 3,
+          "number": "8.13",
+          "text": "8.13 URL 方案注册与单实例转交（`app/url_scheme.h`、`app/single_instance.h`）",
+          "anchor": "813-url-方案注册与单实例转交appurl_schemehappsingle_instanceh",
+          "line": 60
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/08-platform-shell-7.md",
+      "title": "06-app-platform / 平台 Shell（续6）",
+      "bytes": 7489,
+      "tokens_estimate": 2497,
+      "lines": 34,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "8.14",
+          "text": "8.14 文件关联（`app/file_association.h`）",
+          "anchor": "814-文件关联appfile_associationh",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "8.15",
+          "text": "8.15 登录项（`app/run_at_login.h`）",
+          "anchor": "815-登录项apprun_at_loginh",
+          "line": 22
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-core.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（1/5 底座与传输）",
+      "bytes": 17974,
+      "tokens_estimate": 5992,
+      "lines": 56,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 3,
+          "number": "8.8",
+          "text": "8.8 Socket 操作层（`aurora::net`）",
+          "anchor": "88-socket-操作层auroranet",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.1",
+          "text": "8.8.1 底座值类型：端点与取消令牌（已落地部分）",
+          "anchor": "881-底座值类型端点与取消令牌已落地部分",
+          "line": 19
+        },
+        {
+          "level": 4,
+          "number": "8.8.2",
+          "text": "8.8.2 事件源注册口（`aurora::app::EventSourceRegistry`，底座）",
+          "anchor": "882-事件源注册口auroraappeventsourceregistry底座",
+          "line": 28
+        },
+        {
+          "level": 4,
+          "number": "8.8.3",
+          "text": "8.8.3 事件驱动就绪基元（`aurora::net::wait_ready`，底座）",
+          "anchor": "883-事件驱动就绪基元auroranetwait_ready底座",
+          "line": 41
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-core-2.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（1/5 底座与传输）（续1）",
+      "bytes": 18809,
+      "tokens_estimate": 6270,
+      "lines": 63,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.4",
+          "text": "8.8.4 引擎与常驻 poll 线程（`aurora::net::Engine` / `Capabilities`，底座）",
+          "anchor": "884-引擎与常驻-poll-线程auroranetengine--capabilities底座",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.5",
+          "text": "8.8.5 逐平台驱动形态（底座收口裁决）",
+          "anchor": "885-逐平台驱动形态底座收口裁决",
+          "line": 21
+        },
+        {
+          "level": 4,
+          "number": "8.8.6",
+          "text": "8.8.6 地址族无关化（双栈与竞速切片首件）",
+          "anchor": "886-地址族无关化双栈与竞速切片首件",
+          "line": 33
+        },
+        {
+          "level": 4,
+          "number": "8.8.7",
+          "text": "8.8.7 代理配置侧：`ProxyConfig` / `NoProxy` / `ProxyEnvironment`",
+          "anchor": "887-代理配置侧proxyconfig--noproxy--proxyenvironment",
+          "line": 46
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-core-3.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（1/5 底座与传输）（续2）",
+      "bytes": 16527,
+      "tokens_estimate": 5509,
+      "lines": 51,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.8",
+          "text": "8.8.8 代理握手字节层：CONNECT 与 SOCKS5 的编码、解析与落码",
+          "anchor": "888-代理握手字节层connect-与-socks5-的编码解析与落码",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.9",
+          "text": "8.8.9 主机名解析：`aurora::net::Resolver`（双栈与竞速切片第二件）",
+          "anchor": "889-主机名解析auroranetresolver双栈与竞速切片第二件",
+          "line": 21
+        },
+        {
+          "level": 4,
+          "number": "8.8.10",
+          "text": "8.8.10 系统代理读取：`ProxyEnvironment::from_system()`（代理族第三件）",
+          "anchor": "8810-系统代理读取proxyenvironmentfrom_system代理族第三件",
+          "line": 35
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-core-4.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（1/5 底座与传输）（续3）",
+      "bytes": 22434,
+      "tokens_estimate": 7478,
+      "lines": 55,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.11",
+          "text": "8.8.11 异步流传输：`StreamTransport` / `StreamListener`（传输族首件）",
+          "anchor": "8811-异步流传输streamtransport--streamlistener传输族首件",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.12",
+          "text": "8.8.12 名字连接与代理隧道：连接编排（双栈与竞速 + 代理族的传输侧收口）",
+          "anchor": "8812-名字连接与代理隧道连接编排双栈与竞速--代理族的传输侧收口",
+          "line": 25
+        },
+        {
+          "level": 4,
+          "number": "8.8.13",
+          "text": "8.8.13 分帧器：`net::Framer` 的三型形态与拉模型背压（传输族）",
+          "anchor": "8813-分帧器netframer-的三型形态与拉模型背压传输族",
+          "line": 41
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-core-5.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（1/5 底座与传输）（续4）",
+      "bytes": 20389,
+      "tokens_estimate": 6797,
+      "lines": 52,
+      "requirements": [
+        "SPEC.PLATFORM.CONSISTENT-BEHAVIOR.001"
+      ],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.14",
+          "text": "8.8.14 数据报传输：`DatagramTransport` 的消息边界、connect 过滤与组播 / 广播（传输族）",
+          "anchor": "8814-数据报传输datagramtransport-的消息边界connect-过滤与组播--广播传输族",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.15",
+          "text": "8.8.15 本机 IPC 流与原生选项：`Endpoint::local` 上的同型传输（传输族）",
+          "anchor": "8815-本机-ipc-流与原生选项endpointlocal-上的同型传输传输族",
+          "line": 27
+        },
+        {
+          "level": 4,
+          "number": "8.8.16",
+          "text": "8.8.16 同步阻塞面归位 `aurora::net::blocking` 与迁移期别名（传输族收口）",
+          "anchor": "8816-同步阻塞面归位-auroranetblocking-与迁移期别名传输族收口",
+          "line": 40
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-core-6.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（1/5 底座与传输）（续5）",
+      "bytes": 5152,
+      "tokens_estimate": 1718,
+      "lines": 17,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.17",
+          "text": "8.8.17 测试替身与等待辅助：脚本化时钟、脚本化对端与共用泵（测试替身切片）",
+          "anchor": "8817-测试替身与等待辅助脚本化时钟脚本化对端与共用泵测试替身切片",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-http-a.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（3/5 HTTP 策略与上传）",
+      "bytes": 22782,
+      "tokens_estimate": 7594,
+      "lines": 36,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.26",
+          "text": "8.8.26 声明式安全策略：`NetPolicy` 的三维判定、进程级默认与发起侧闸门（§13 的策略件）",
+          "anchor": "8826-声明式安全策略netpolicy-的三维判定进程级默认与发起侧闸门13-的策略件",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.27",
+          "text": "8.8.27 链路标识：`X-Request-Id` 的三级取定、一次交换一枚与共用的系统熵源",
+          "anchor": "8827-链路标识x-request-id-的三级取定一次交换一枚与共用的系统熵源",
+          "line": 21
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-http-a-2.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（3/5 HTTP 策略与上传）（续1）",
+      "bytes": 17482,
+      "tokens_estimate": 5828,
+      "lines": 22,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.28",
+          "text": "8.8.28 上传 / 下载便捷面：`BodySource` 流式请求体、`MultipartWriter`、字节范围与 `Expect: 100-continue`（§12 的上传便捷面）",
+          "anchor": "8828-上传--下载便捷面bodysource-流式请求体multipartwriter字节范围与-expect-100-continue12-的上传便捷面",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-http-a-3.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（3/5 HTTP 策略与上传）（续2）",
+      "bytes": 17116,
+      "tokens_estimate": 5706,
+      "lines": 27,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.29",
+          "text": "8.8.29 HTTP 认证：`Authenticator` 协程抽象类与 401 / 407 挑战驱动的补凭据重发（§12 的认证切片）",
+          "anchor": "8829-http-认证authenticator-协程抽象类与-401--407-挑战驱动的补凭据重发12-的认证切片",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-http-a-4.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（3/5 HTTP 策略与上传）（续3）",
+      "bytes": 11025,
+      "tokens_estimate": 3675,
+      "lines": 22,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.30",
+          "text": "8.8.30 声明式交付面：一次 HTTP 交换接成 `Task` / `Resource` / `StreamResource`，取消落到套接口上（§12 的接线件）",
+          "anchor": "8830-声明式交付面一次-http-交换接成-task--resource--streamresource取消落到套接口上12-的接线件",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-http-b.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（4/5 会话、流与 WebSocket）",
+      "bytes": 13535,
+      "tokens_estimate": 4512,
+      "lines": 33,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.31",
+          "text": "8.8.31 会话治理：连接池挂 `Client`、`Session` 身份层与 Cookie Jar（§12「分段超时与连接池治理」「Cookie」条）",
+          "anchor": "8831-会话治理连接池挂-clientsession-身份层与-cookie-jar12分段超时与连接池治理cookie条",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.32",
+          "text": "8.8.32 wasm `fetch` 引擎：HTTP 腿经浏览器交付（§16 第 37 项、§18-6 CORS 边界）",
+          "anchor": "8832-wasm-fetch-引擎http-腿经浏览器交付16-第-37-项18-6-cors-边界",
+          "line": 19
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-http-b-2.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（4/5 会话、流与 WebSocket）（续1）",
+      "bytes": 18730,
+      "tokens_estimate": 6244,
+      "lines": 32,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.33",
+          "text": "8.8.33 事件流订阅：`Client::open_sse`、自带三型行终止的解析器与 `deliver_sse`（§12「SSE 续传」条、§16 第 38 项）",
+          "anchor": "8833-事件流订阅clientopen_sse自带三型行终止的解析器与-deliver_sse12sse-续传条16-第-38-项",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-http-b-3.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（4/5 会话、流与 WebSocket）（续2）",
+      "bytes": 18169,
+      "tokens_estimate": 6057,
+      "lines": 27,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.34",
+          "text": "8.8.34 WebSocket 客户端：`Client::connect_websocket`、库内分帧与握手、会话句柄（§12「WebSocket 细则」条、§16 第 39 项）",
+          "anchor": "8834-websocket-客户端clientconnect_websocket库内分帧与握手会话句柄12websocket-细则条16-第-39-项",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-http-b-4.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（4/5 会话、流与 WebSocket）（续3）",
+      "bytes": 7108,
+      "tokens_estimate": 2370,
+      "lines": 7,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.34",
+          "text": "8.8.34 WebSocket 客户端：`Client::connect_websocket`、库内分帧与握手、会话句柄（§12「WebSocket 细则」条、§16 第 39 项）（续）",
+          "anchor": "8834-websocket-客户端clientconnect_websocket库内分帧与握手会话句柄12websocket-细则条16-第-39-项续",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-observe.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（5/5 可观测与 Inspector）",
+      "bytes": 18510,
+      "tokens_estimate": 6170,
+      "lines": 44,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.35",
+          "text": "8.8.35 `deliver_ws`：一条成形消息一条记录的声明式收摊（§16 第 39 项末段、§8.8.30 的按帧解码纠回）",
+          "anchor": "8835-deliver_ws一条成形消息一条记录的声明式收摊16-第-39-项末段8830-的按帧解码纠回",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.36",
+          "text": "8.8.36 网络事件总线与进程级活动存储（`NetEventSink` / `ActivityOptions` / 七枚配置与查询口）",
+          "anchor": "8836-网络事件总线与进程级活动存储neteventsink--activityoptions--七枚配置与查询口",
+          "line": 24
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-observe-2.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（5/5 可观测与 Inspector）（续1）",
+      "bytes": 23167,
+      "tokens_estimate": 7723,
+      "lines": 71,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.37",
+          "text": "8.8.37 请求时间线与活动条目（`HttpStage` / `StageMark` / `HttpRequestTimeline`）",
+          "anchor": "8837-请求时间线与活动条目httpstage--stagemark--httprequesttimeline",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.38",
+          "text": "8.8.38 凭据分级脱敏与进程级 `ExportPolicy`（`ExportSurface` / `FieldClass` / 两段式呈现）",
+          "anchor": "8838-凭据分级脱敏与进程级-exportpolicyexportsurface--fieldclass--两段式呈现",
+          "line": 33
+        },
+        {
+          "level": 4,
+          "number": "8.8.39",
+          "text": "8.8.39 Inspector 路由注册表与 network 端点",
+          "anchor": "8839-inspector-路由注册表与-network-端点",
+          "line": 51
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-observe-3.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（5/5 可观测与 Inspector）（续2）",
+      "bytes": 20005,
+      "tokens_estimate": 6669,
+      "lines": 42,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.40",
+          "text": "8.8.40 交换钩子：客户端级登记链与 `send` 上的短路交付（`ExchangeHook` / `ExchangeRequestView` / `ExchangeLeg` / `ExchangeHookRegistration`）",
+          "anchor": "8840-交换钩子客户端级登记链与-send-上的短路交付exchangehook--exchangerequestview--exchangeleg--exchangehookregistration",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-observe-4.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（5/5 可观测与 Inspector）（续3）",
+      "bytes": 14247,
+      "tokens_estimate": 4749,
+      "lines": 29,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.41",
+          "text": "8.8.41 链路态监听：同步采集腿、不对称状态机与变更订阅（`NetworkState` / `ConnectivitySource` / `ConnectivityChangeCause` / `ConnectivityFact` / `ConnectivityChange` / `ConnectivityOptions` / `ConnectivityMonitor` / `ConnectivityRegistration`）",
+          "anchor": "8841-链路态监听同步采集腿不对称状态机与变更订阅networkstate--connectivitysource--connectivitychangecause--connectivityfact--connectivitychange--connectivityoptions--connectivitymonitor--connectivityregistration",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-tls-http.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（2/5 TLS 与 HTTP 发起）",
+      "bytes": 5614,
+      "tokens_estimate": 1872,
+      "lines": 15,
+      "requirements": [
+        "SPEC.PLATFORM.ZERO-IFDEF.001"
+      ],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.18",
+          "text": "8.8.18 TLS 通道：`TlsTransport` 会话状态机与可插拔后端注册表（TLS 切片）",
+          "anchor": "8818-tls-通道tlstransport-会话状态机与可插拔后端注册表tls-切片",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-tls-http-2.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（2/5 TLS 与 HTTP 发起）（续1）",
+      "bytes": 20400,
+      "tokens_estimate": 6800,
+      "lines": 29,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.18",
+          "text": "8.8.18 TLS 通道：`TlsTransport` 会话状态机与可插拔后端注册表（TLS 切片）（续）",
+          "anchor": "8818-tls-通道tlstransport-会话状态机与可插拔后端注册表tls-切片续",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-tls-http-3.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（2/5 TLS 与 HTTP 发起）（续2）",
+      "bytes": 12646,
+      "tokens_estimate": 4216,
+      "lines": 26,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.18",
+          "text": "8.8.18 TLS 通道：`TlsTransport` 会话状态机与可插拔后端注册表（TLS 切片）（续2）",
+          "anchor": "8818-tls-通道tlstransport-会话状态机与可插拔后端注册表tls-切片续2",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.19",
+          "text": "8.8.19 HTTP 发起侧值类型：`Method` / `Request` / `Response`（HTTP 切片·值层）",
+          "anchor": "8819-http-发起侧值类型method--request--responsehttp-切片值层",
+          "line": 10
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-tls-http-4.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（2/5 TLS 与 HTTP 发起）（续3）",
+      "bytes": 21199,
+      "tokens_estimate": 7067,
+      "lines": 39,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.20",
+          "text": "8.8.20 HTTP 发起侧客户端：`Client::send`（§6 / §12 发起侧·核心闭环）",
+          "anchor": "8820-http-发起侧客户端clientsend6--12-发起侧核心闭环",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.21",
+          "text": "8.8.21 HTTP 发起侧流式接收：`Client::open_stream` 与 `DataSink`（§6 / §12 发起侧·流式形态）",
+          "anchor": "8821-http-发起侧流式接收clientopen_stream-与-datasink6--12-发起侧流式形态",
+          "line": 22
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-tls-http-5.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（2/5 TLS 与 HTTP 发起）（续4）",
+      "bytes": 17548,
+      "tokens_estimate": 5850,
+      "lines": 32,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.22",
+          "text": "8.8.22 HTTP 失败分型：`HttpErrorClass` 与两枚归因函数（§12 错误分型切片）",
+          "anchor": "8822-http-失败分型httperrorclass-与两枚归因函数12-错误分型切片",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.23",
+          "text": "8.8.23 HTTP 重试策略：`RetryPolicy` 与 `Retry-After` 尊重（§12 重试策略切片）",
+          "anchor": "8823-http-重试策略retrypolicy-与-retry-after-尊重12-重试策略切片",
+          "line": 19
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/088-net-tls-http-6.md",
+      "title": "06-app-platform / 8.8 Socket 操作层（2/5 TLS 与 HTTP 发起）（续5）",
+      "bytes": 20478,
+      "tokens_estimate": 6826,
+      "lines": 35,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 4,
+          "number": "8.8.24",
+          "text": "8.8.24 HTTP 条件请求与内存缓存：`CacheOptions` / `no_cache` / `from_cache`（§12 缓存校验切片）",
+          "anchor": "8824-http-条件请求与内存缓存cacheoptions--no_cache--from_cache12-缓存校验切片",
+          "line": 5
+        },
+        {
+          "level": 4,
+          "number": "8.8.25",
+          "text": "8.8.25 HTTP 发起侧的代理接入：`Client::proxy` 与两种交付形态（§11 代理族的发起侧收口）",
+          "anchor": "8825-http-发起侧的代理接入clientproxy-与两种交付形态11-代理族的发起侧收口",
+          "line": 22
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/09-preferences-storage.md",
+      "title": "06-app-platform / 偏好与存储",
+      "bytes": 16629,
+      "tokens_estimate": 5543,
+      "lines": 122,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 偏好与存储",
+          "anchor": "9-偏好与存储",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "9.1",
+          "text": "9.1 Preferences",
+          "anchor": "91-preferences",
+          "line": 7
+        },
+        {
+          "level": 3,
+          "number": "9.2",
+          "text": "9.2 Storage",
+          "anchor": "92-storage",
+          "line": 33
+        },
+        {
+          "level": 3,
+          "number": "9.3",
+          "text": "9.3 ScrollStorage",
+          "anchor": "93-scrollstorage",
+          "line": 99
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/10-perf-observation.md",
+      "title": "06-app-platform / 性能观测",
+      "bytes": 1898,
+      "tokens_estimate": 633,
+      "lines": 25,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 性能观测",
+          "anchor": "10-性能观测",
+          "line": 5
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/11-debug-facade.md",
+      "title": "06-app-platform / 调试门面",
+      "bytes": 7733,
+      "tokens_estimate": 2578,
+      "lines": 53,
+      "requirements": [
+        "SPEC.PLATFORM.ZERO-IFDEF.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "11",
+          "text": "11 调试门面（`aurora::debug`）",
+          "anchor": "11-调试门面auroradebug",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "11.1",
+          "text": "11.1 可视化调试叠层",
+          "anchor": "111-可视化调试叠层",
+          "line": 21
+        },
+        {
+          "level": 3,
+          "number": "11.2",
+          "text": "11.2 运行时信息导出",
+          "anchor": "112-运行时信息导出",
+          "line": 36
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/06-app-platform/12-requirements.md",
+      "title": "06-app-platform / 需求规格",
+      "bytes": 11056,
+      "tokens_estimate": 3686,
+      "lines": 65,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "12",
+          "text": "12 需求规格",
+          "anchor": "12-需求规格",
+          "line": 5
+        },
+        {
+          "level": 3,
+          "number": "12.1",
+          "text": "12.1 SPEC.PLATFORM.ZERO-IFDEF.001 零 \\#ifdef 跨平台 + 插件式平台扩展",
+          "anchor": "121-specplatformzero-ifdef001-零-ifdef-跨平台--插件式平台扩展",
+          "line": 7
+        },
+        {
+          "level": 3,
+          "number": "12.2",
+          "text": "12.2 SPEC.PLATFORM.CONSISTENT-BEHAVIOR.001 跨平台一致行为 + 黄金文件验证",
+          "anchor": "122-specplatformconsistent-behavior001-跨平台一致行为--黄金文件验证",
+          "line": 53
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/07-environment-modifier.md",
+      "title": "环境注入、主题与修饰符（environment / theming / i18n / modifier）",
+      "bytes": 109414,
+      "tokens_estimate": 36472,
+      "lines": 703,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 9
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 环境依赖注入",
+          "anchor": "2-环境依赖注入",
+          "line": 21
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 核心概念",
+          "anchor": "21-核心概念",
+          "line": 23
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 媒体查询与响应式构建",
+          "anchor": "3-媒体查询与响应式构建",
+          "line": 48
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 MediaQuery",
+          "anchor": "31-mediaquery",
+          "line": 50
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 自动注入",
+          "anchor": "32-自动注入",
+          "line": 83
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 LayoutBuilder",
+          "anchor": "33-layoutbuilder",
+          "line": 89
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 窗口装饰与自绘标题栏",
+          "anchor": "4-窗口装饰与自绘标题栏",
+          "line": 110
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 DecorationPolicy",
+          "anchor": "41-decorationpolicy",
+          "line": 112
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 TitleBar",
+          "anchor": "42-titlebar",
+          "line": 153
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 主题",
+          "anchor": "5-主题",
+          "line": 198
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 主题值对象与角色集",
+          "anchor": "51-主题值对象与角色集",
+          "line": 200
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 默认根注入与 OS 跟随",
+          "anchor": "52-默认根注入与-os-跟随",
+          "line": 258
+        },
+        {
+          "level": 3,
+          "number": "5.3",
+          "text": "5.3 CSD 派生通道（typed）",
+          "anchor": "53-csd-派生通道typed",
+          "line": 299
+        },
+        {
+          "level": 3,
+          "number": "5.4",
+          "text": "5.4 作用域、查询与废除面",
+          "anchor": "54-作用域查询与废除面",
+          "line": 307
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 国际化",
+          "anchor": "6-国际化",
+          "line": 321
+        },
+        {
+          "level": 3,
+          "number": "6.1",
+          "text": "6.1 CLDR 复数与本地化格式",
+          "anchor": "61-cldr-复数与本地化格式",
+          "line": 366
+        },
+        {
+          "level": 3,
+          "number": "6.2",
+          "text": "6.2 控件内置文案：规范名 ↔ Id 契约",
+          "anchor": "62-控件内置文案规范名--id-契约",
+          "line": 403
+        },
+        {
+          "level": 3,
+          "number": "6.3",
+          "text": "6.3 构建期词表管线与 AUM1 布局",
+          "anchor": "63-构建期词表管线与-aum1-布局",
+          "line": 447
+        },
+        {
+          "level": 3,
+          "number": "6.4",
+          "text": "6.4 目录模型与回退链",
+          "anchor": "64-目录模型与回退链",
+          "line": 474
+        },
+        {
+          "level": 3,
+          "number": "6.5",
+          "text": "6.5 locale 的帧级注入",
+          "anchor": "65-locale-的帧级注入",
+          "line": 496
+        },
+        {
+          "level": 3,
+          "number": "6.6",
+          "text": "6.6 locale 解析与协商",
+          "anchor": "66-locale-解析与协商",
+          "line": 537
+        },
+        {
+          "level": 3,
+          "number": "6.7",
+          "text": "6.7 词表作用域",
+          "anchor": "67-词表作用域",
+          "line": 566
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 Modifier 修饰系统",
+          "anchor": "7-modifier-修饰系统",
+          "line": 585
+        },
+        {
+          "level": 3,
+          "number": "7.1",
+          "text": "7.1 概述",
+          "anchor": "71-概述",
+          "line": 587
+        },
+        {
+          "level": 3,
+          "number": "7.2",
+          "text": "7.2 工厂清单",
+          "anchor": "72-工厂清单",
+          "line": 606
+        },
+        {
+          "level": 3,
+          "number": "7.3",
+          "text": "7.3 四类切片与绘制顺序",
+          "anchor": "73-四类切片与绘制顺序",
+          "line": 639
+        },
+        {
+          "level": 3,
+          "number": "7.4",
+          "text": "7.4 三段式修饰绘制",
+          "anchor": "74-三段式修饰绘制",
+          "line": 654
+        },
+        {
+          "level": 3,
+          "number": "7.5",
+          "text": "7.5 与固有属性的关系",
+          "anchor": "75-与固有属性的关系",
+          "line": 669
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 需求规格",
+          "anchor": "8-需求规格",
+          "line": 675
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 SPEC.FEAT.TOOLING.API-SCHEMA.001 机器可读 API Schema",
+          "anchor": "81-specfeattoolingapi-schema001-机器可读-api-schema",
+          "line": 677
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/08-tooling.md",
+      "title": "序列化、检查器与工具链（serialization / inspector / tooling / log）",
+      "bytes": 174647,
+      "tokens_estimate": 58216,
+      "lines": 1389,
+      "requirements": [
+        "SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001",
+        "SPEC.FEAT.TOOLING.UI-INSPECTOR.001",
+        "SPEC.PERF.RUNTIME.FRAME-BUDGET.001",
+        "SPEC.QUALITY.CORE.GRACEFUL-DEGRADATION.001",
+        "SPEC.QUALITY.CORE.STRUCTURED-ERROR.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 9
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 序列化",
+          "anchor": "2-序列化",
+          "line": 25
+        },
+        {
+          "level": 3,
+          "number": "2.1",
+          "text": "2.1 线格式",
+          "anchor": "21-线格式",
+          "line": 27
+        },
+        {
+          "level": 3,
+          "number": "2.2",
+          "text": "2.2 API",
+          "anchor": "22-api",
+          "line": 65
+        },
+        {
+          "level": 3,
+          "number": "2.3",
+          "text": "2.3 组件工厂注册表",
+          "anchor": "23-组件工厂注册表",
+          "line": 110
+        },
+        {
+          "level": 3,
+          "number": "2.4",
+          "text": "2.4 差分补丁协议",
+          "anchor": "24-差分补丁协议",
+          "line": 123
+        },
+        {
+          "level": 3,
+          "number": "2.5",
+          "text": "2.5 代码生成",
+          "anchor": "25-代码生成",
+          "line": 149
+        },
+        {
+          "level": 3,
+          "number": "2.5.1",
+          "text": "2.5.1 发射管线：一切落点须可核对",
+          "anchor": "251-发射管线一切落点须可核对",
+          "line": 179
+        },
+        {
+          "level": 3,
+          "number": "2.5.2",
+          "text": "2.5.2 能力边界：宁缺不伪",
+          "anchor": "252-能力边界宁缺不伪",
+          "line": 188
+        },
+        {
+          "level": 3,
+          "number": "2.6",
+          "text": "2.6 自然语言 → UI",
+          "anchor": "26-自然语言--ui",
+          "line": 223
+        },
+        {
+          "level": 3,
+          "number": "2.7",
+          "text": "2.7 JSON 热重载",
+          "anchor": "27-json-热重载",
+          "line": 241
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 控件树检查",
+          "anchor": "3-控件树检查",
+          "line": 253
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 InspectorPanel",
+          "anchor": "4-inspectorpanel",
+          "line": 299
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 InspectorServer（远程 HTTP）",
+          "anchor": "5-inspectorserver远程-http",
+          "line": 318
+        },
+        {
+          "level": 3,
+          "number": "5.1",
+          "text": "5.1 REST 端点",
+          "anchor": "51-rest-端点",
+          "line": 340
+        },
+        {
+          "level": 3,
+          "number": "5.2",
+          "text": "5.2 调试端点",
+          "anchor": "52-调试端点",
+          "line": 360
+        },
+        {
+          "level": 3,
+          "number": "5.3",
+          "text": "5.3 线程安全",
+          "anchor": "53-线程安全",
+          "line": 376
+        },
+        {
+          "level": 3,
+          "number": "5.4",
+          "text": "5.4 MCP 如何连到运行中的应用",
+          "anchor": "54-mcp-如何连到运行中的应用",
+          "line": 382
+        },
+        {
+          "level": 3,
+          "number": "5.5",
+          "text": "5.5 进程外 E2E 客户端（aurora_e2e_client）",
+          "anchor": "55-进程外-e2e-客户端aurora_e2e_client",
+          "line": 403
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 自描述发现 API",
+          "anchor": "6-自描述发现-api",
+          "line": 443
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 工具链",
+          "anchor": "7-工具链",
+          "line": 472
+        },
+        {
+          "level": 3,
+          "number": "7.1",
+          "text": "7.1 MCP Server（`aurora_mcp`）",
+          "anchor": "71-mcp-serveraurora_mcp",
+          "line": 474
+        },
+        {
+          "level": 3,
+          "number": "7.2",
+          "text": "7.2 CLI（`aurora_cli`）",
+          "anchor": "72-cliaurora_cli",
+          "line": 509
+        },
+        {
+          "level": 3,
+          "number": "7.3",
+          "text": "7.3 LSP（`aurora_lsp`）",
+          "anchor": "73-lspaurora_lsp",
+          "line": 535
+        },
+        {
+          "level": 3,
+          "number": "7.4",
+          "text": "7.4 工具可执行与自定义目标",
+          "anchor": "74-工具可执行与自定义目标",
+          "line": 553
+        },
+        {
+          "level": 4,
+          "number": "7.4.1",
+          "text": "7.4.1 空闲 / 叠加层刷新实测基线与复现",
+          "anchor": "741-空闲--叠加层刷新实测基线与复现",
+          "line": 594
+        },
+        {
+          "level": 3,
+          "number": "7.4.2",
+          "text": "7.4.2 构建期词表生成（`gen_i18n`）与 golden 门禁",
+          "anchor": "742-构建期词表生成gen_i18n与-golden-门禁",
+          "line": 651
+        },
+        {
+          "level": 3,
+          "number": "7.4.3",
+          "text": "7.4.3 现役门禁声明的注册核对（`check_declared_gates`）",
+          "anchor": "743-现役门禁声明的注册核对check_declared_gates",
+          "line": 698
+        },
+        {
+          "level": 3,
+          "number": "7.5",
+          "text": "7.5 真机验收探针（`tools/verify/`）",
+          "anchor": "75-真机验收探针toolsverify",
+          "line": 708
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 测试原语（`aurora::test`）",
+          "anchor": "8-测试原语auroratest",
+          "line": 744
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 框架设施（`tests/framework/`）",
+          "anchor": "81-框架设施testsframework",
+          "line": 778
+        },
+        {
+          "level": 3,
+          "number": "8.2",
+          "text": "8.2 真实后端 E2E 驱动内核（`tools/include/e2e/harness.h`）",
+          "anchor": "82-真实后端-e2e-驱动内核toolsincludee2eharnessh",
+          "line": 795
+        },
+        {
+          "level": 3,
+          "number": "8.3",
+          "text": "8.3 供应链台账的两枚静态门禁",
+          "anchor": "83-供应链台账的两枚静态门禁",
+          "line": 1193
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 日志通道",
+          "anchor": "9-日志通道",
+          "line": 1204
+        },
+        {
+          "level": 3,
+          "number": "9.1",
+          "text": "9.1 双通道",
+          "anchor": "91-双通道",
+          "line": 1206
+        },
+        {
+          "level": 3,
+          "number": "9.2",
+          "text": "9.2 重定向与桥接",
+          "anchor": "92-重定向与桥接",
+          "line": 1217
+        },
+        {
+          "level": 3,
+          "number": "9.3",
+          "text": "9.3 不变量",
+          "anchor": "93-不变量",
+          "line": 1222
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 需求规格",
+          "anchor": "10-需求规格",
+          "line": 1228
+        },
+        {
+          "level": 3,
+          "number": "10.1",
+          "text": "10.1 SPEC.QUALITY.CORE.STRUCTURED-ERROR.001 结构化错误信息（JSON 可解析）",
+          "anchor": "101-specqualitycorestructured-error001-结构化错误信息json-可解析",
+          "line": 1230
+        },
+        {
+          "level": 3,
+          "number": "10.2",
+          "text": "10.2 SPEC.FEAT.TOOLING.UI-INSPECTOR.001 内置 UI Inspector",
+          "anchor": "102-specfeattoolingui-inspector001-内置-ui-inspector",
+          "line": 1249
+        },
+        {
+          "level": 3,
+          "number": "10.3",
+          "text": "10.3 SPEC.FEAT.TOOLING.API-SCHEMA.001 机器可读 API Schema",
+          "anchor": "103-specfeattoolingapi-schema001-机器可读-api-schema",
+          "line": 1275
+        },
+        {
+          "level": 3,
+          "number": "10.4",
+          "text": "10.4 SPEC.FEAT.TOOLING.UI-SERIALIZATION.001 UI 树序列化 + 差分 Patch 协议",
+          "anchor": "104-specfeattoolingui-serialization001-ui-树序列化--差分-patch-协议",
+          "line": 1311
+        },
+        {
+          "level": 3,
+          "number": "10.5",
+          "text": "10.5 SPEC.FEAT.TOOLING.RECIPE-DOCS.001 示例驱动文档（Recipe 形式）",
+          "anchor": "105-specfeattoolingrecipe-docs001-示例驱动文档recipe-形式",
+          "line": 1330
+        },
+        {
+          "level": 3,
+          "number": "10.6",
+          "text": "10.6 SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001 LSP / MCP Server / CLI 工具链",
+          "anchor": "106-specfeattoolingai-toolchain001-lsp--mcp-server--cli-工具链",
+          "line": 1359
+        },
+        {
+          "level": 3,
+          "number": "10.7",
+          "text": "10.7 SPEC.FEAT.TOOLING.UI-TO-CODE.001 可逆性：UI → 代码的参考还原",
+          "anchor": "107-specfeattoolingui-to-code001-可逆性ui--代码的参考还原",
+          "line": 1371
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/09-cli.md",
+      "title": "命令行参数解析（cli）",
+      "bytes": 33050,
+      "tokens_estimate": 11017,
+      "lines": 457,
+      "requirements": [
+        "SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001",
+        "SPEC.FEAT.TOOLING.API-SCHEMA.001"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 模块范围",
+          "anchor": "1-模块范围",
+          "line": 12
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 设计定位与业界对照",
+          "anchor": "2-设计定位与业界对照",
+          "line": 29
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 声明表",
+          "anchor": "3-声明表",
+          "line": 58
+        },
+        {
+          "level": 3,
+          "number": "3.1",
+          "text": "3.1 `CommandSpec`（一条命令 = 树上一个节点）",
+          "anchor": "31-commandspec一条命令--树上一个节点",
+          "line": 60
+        },
+        {
+          "level": 3,
+          "number": "3.2",
+          "text": "3.2 `OptionSchema`",
+          "anchor": "32-optionschema",
+          "line": 79
+        },
+        {
+          "level": 3,
+          "number": "3.3",
+          "text": "3.3 `PositionalSchema`",
+          "anchor": "33-positionalschema",
+          "line": 100
+        },
+        {
+          "level": 3,
+          "number": "3.4",
+          "text": "3.4 `Arity` 与 `ValueKind`",
+          "anchor": "34-arity-与-valuekind",
+          "line": 105
+        },
+        {
+          "level": 3,
+          "number": "3.5",
+          "text": "3.5 `validate(root) -> Result<int>`",
+          "anchor": "35-validateroot---resultint",
+          "line": 118
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 语法（token 归类）",
+          "anchor": "4-语法token-归类",
+          "line": 137
+        },
+        {
+          "level": 3,
+          "number": "4.1",
+          "text": "4.1 token 分类",
+          "anchor": "41-token-分类",
+          "line": 139
+        },
+        {
+          "level": 3,
+          "number": "4.2",
+          "text": "4.2 长名",
+          "anchor": "42-长名",
+          "line": 149
+        },
+        {
+          "level": 3,
+          "number": "4.3",
+          "text": "4.3 短名",
+          "anchor": "43-短名",
+          "line": 154
+        },
+        {
+          "level": 3,
+          "number": "4.4",
+          "text": "4.4 多值与 arity",
+          "anchor": "44-多值与-arity",
+          "line": 159
+        },
+        {
+          "level": 3,
+          "number": "4.5",
+          "text": "4.5 命令树",
+          "anchor": "45-命令树",
+          "line": 165
+        },
+        {
+          "level": 3,
+          "number": "4.6",
+          "text": "4.6 提前展示通道（`EarlyView`）与内建 `--help` / `--version`",
+          "anchor": "46-提前展示通道earlyview与内建---help----version",
+          "line": 176
+        },
+        {
+          "level": 3,
+          "number": "4.7",
+          "text": "4.7 明确不支持",
+          "anchor": "47-明确不支持",
+          "line": 213
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 字面量（token → 强类型）",
+          "anchor": "5-字面量token--强类型",
+          "line": 220
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 错误码",
+          "anchor": "6-错误码",
+          "line": 245
+        },
+        {
+          "level": 3,
+          "number": "6.1",
+          "text": "6.1 目录",
+          "anchor": "61-目录",
+          "line": 247
+        },
+        {
+          "level": 3,
+          "number": "6.2",
+          "text": "6.2 建议文本",
+          "anchor": "62-建议文本",
+          "line": 269
+        },
+        {
+          "level": 3,
+          "number": "6.3",
+          "text": "6.3 退出码约定（调用方职责）",
+          "anchor": "63-退出码约定调用方职责",
+          "line": 274
+        },
+        {
+          "level": 2,
+          "number": "7",
+          "text": "7 派生视图",
+          "anchor": "7-派生视图",
+          "line": 290
+        },
+        {
+          "level": 2,
+          "number": "8",
+          "text": "8 取值出口",
+          "anchor": "8-取值出口",
+          "line": 307
+        },
+        {
+          "level": 3,
+          "number": "8.1",
+          "text": "8.1 `parse` 两个重载",
+          "anchor": "81-parse-两个重载",
+          "line": 309
+        },
+        {
+          "level": 3,
+          "number": "8.2",
+          "text": "8.2 `Arguments`",
+          "anchor": "82-arguments",
+          "line": 321
+        },
+        {
+          "level": 3,
+          "number": "8.3",
+          "text": "8.3 `Value`",
+          "anchor": "83-value",
+          "line": 338
+        },
+        {
+          "level": 3,
+          "number": "8.4",
+          "text": "8.4 生命周期契约",
+          "anchor": "84-生命周期契约",
+          "line": 353
+        },
+        {
+          "level": 3,
+          "number": "8.5",
+          "text": "8.5 常见误用",
+          "anchor": "85-常见误用",
+          "line": 377
+        },
+        {
+          "level": 2,
+          "number": "9",
+          "text": "9 测试与验收",
+          "anchor": "9-测试与验收",
+          "line": 390
+        },
+        {
+          "level": 2,
+          "number": "10",
+          "text": "10 需求规格",
+          "anchor": "10-需求规格",
+          "line": 406
+        },
+        {
+          "level": 3,
+          "number": "10.1",
+          "text": "10.1 SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001 LSP / MCP Server / CLI 工具链",
+          "anchor": "101-specfeattoolingai-toolchain001-lsp--mcp-server--cli-工具链",
+          "line": 408
+        },
+        {
+          "level": 3,
+          "number": "10.2",
+          "text": "10.2 SPEC.FEAT.TOOLING.API-SCHEMA.001 机器可读 API Schema",
+          "anchor": "102-specfeattoolingapi-schema001-机器可读-api-schema",
+          "line": 447
+        },
+        {
+          "level": 3,
+          "number": "10.3",
+          "text": "10.3 SPEC.API.STRONG-TYPES.001 强类型 + 单位标注",
+          "anchor": "103-specapistrong-types001-强类型--单位标注",
+          "line": 453
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/specification/10-asset.md",
+      "title": "10 资产管理（`asset/`）",
+      "bytes": 12310,
+      "tokens_estimate": 4104,
+      "lines": 135,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "10.1",
+          "text": "10.1 模块边界与公共头",
+          "anchor": "101-模块边界与公共头",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "10.2",
+          "text": "10.2 逻辑路径与命名",
+          "anchor": "102-逻辑路径与命名",
+          "line": 22
+        },
+        {
+          "level": 2,
+          "number": "10.3",
+          "text": "10.3 清单 schema（JSON schema 1）",
+          "anchor": "103-清单-schemajson-schema-1",
+          "line": 30
+        },
+        {
+          "level": 2,
+          "number": "10.4",
+          "text": "10.4 变体解析与打分",
+          "anchor": "104-变体解析与打分",
+          "line": 39
+        },
+        {
+          "level": 2,
+          "number": "10.5",
+          "text": "10.5 AUPK v1 包格式",
+          "anchor": "105-aupk-v1-包格式",
+          "line": 47
+        },
+        {
+          "level": 2,
+          "number": "10.6",
+          "text": "10.6 来源与挂载",
+          "anchor": "106-来源与挂载",
+          "line": 66
+        },
+        {
+          "level": 2,
+          "number": "10.7",
+          "text": "10.7 四类生命周期与缓存",
+          "anchor": "107-四类生命周期与缓存",
+          "line": 74
+        },
+        {
+          "level": 2,
+          "number": "10.8",
+          "text": "10.8 热重载",
+          "anchor": "108-热重载",
+          "line": 89
+        },
+        {
+          "level": 2,
+          "number": "10.9",
+          "text": "10.9 适配器与注入",
+          "anchor": "109-适配器与注入",
+          "line": 95
+        },
+        {
+          "level": 2,
+          "number": "10.10",
+          "text": "10.10 工具 `aurora_assets`",
+          "anchor": "1010-工具-aurora_assets",
+          "line": 103
+        },
+        {
+          "level": 2,
+          "number": "10.11",
+          "text": "10.11 CMake 助手",
+          "anchor": "1011-cmake-助手",
+          "line": 119
+        },
+        {
+          "level": 2,
+          "number": "10.12",
+          "text": "10.12 错误码",
+          "anchor": "1012-错误码",
+          "line": 133
+        }
+      ],
+      "category": "specification"
+    },
+    {
+      "path": "codespec/derived/wiki/00-index.md",
+      "title": "Aurora 编译层导览",
+      "bytes": 3153,
+      "tokens_estimate": 1051,
+      "lines": 35,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 这是一个什么样的库",
+          "anchor": "1-这是一个什么样的库",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 按任务选阅读路径",
+          "anchor": "2-按任务选阅读路径",
+          "line": 11
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 机器可读入口",
+          "anchor": "3-机器可读入口",
+          "line": 24
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 权威来源",
+          "anchor": "4-权威来源",
+          "line": 30
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/01-architecture-overview.md",
+      "title": "架构总览：分层、渲染管线与解耦",
+      "bytes": 3274,
+      "tokens_estimate": 1092,
+      "lines": 41,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 自上而下的分层",
+          "anchor": "1-自上而下的分层",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 四条关键解耦",
+          "anchor": "2-四条关键解耦",
+          "line": 19
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 渲染与软件的确定性",
+          "anchor": "3-渲染与软件的确定性",
+          "line": 26
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 平台层速写",
+          "anchor": "4-平台层速写",
+          "line": 32
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 权威来源",
+          "anchor": "5-权威来源",
+          "line": 36
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/02-concepts-and-state.md",
+      "title": "核心理念：设计原则、状态与错误处理",
+      "bytes": 3592,
+      "tokens_estimate": 1198,
+      "lines": 51,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 七条设计原则",
+          "anchor": "1-七条设计原则",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 状态作用域决策树",
+          "anchor": "2-状态作用域决策树",
+          "line": 15
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 错误与诊断",
+          "anchor": "3-错误与诊断",
+          "line": 38
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 权威来源",
+          "anchor": "4-权威来源",
+          "line": 45
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/03-rendering-and-layout.md",
+      "title": "布局、渲染、几何与资产管线",
+      "bytes": 2901,
+      "tokens_estimate": 967,
+      "lines": 35,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 布局",
+          "anchor": "1-布局",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 渲染管线",
+          "anchor": "2-渲染管线",
+          "line": 12
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 音频与媒体",
+          "anchor": "3-音频与媒体",
+          "line": 19
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 资产管线（`asset/`）",
+          "anchor": "4-资产管线asset",
+          "line": 23
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 权威来源",
+          "anchor": "5-权威来源",
+          "line": 29
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/04-widgets-and-modifiers.md",
+      "title": "控件、修饰符与主题令牌",
+      "bytes": 2664,
+      "tokens_estimate": 888,
+      "lines": 35,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 扁平控件 + 修饰符模型",
+          "anchor": "1-扁平控件--修饰符模型",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 属性对象与构造纪律",
+          "anchor": "2-属性对象与构造纪律",
+          "line": 12
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 主题与令牌",
+          "anchor": "3-主题与令牌",
+          "line": 19
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 自描述与 UI-to-code",
+          "anchor": "4-自描述与-ui-to-code",
+          "line": 24
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 权威来源",
+          "anchor": "5-权威来源",
+          "line": 29
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/05-events-animation-navigation.md",
+      "title": "事件、焦点、动画与导航",
+      "bytes": 2546,
+      "tokens_estimate": 849,
+      "lines": 35,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 事件模型",
+          "anchor": "1-事件模型",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 焦点与手势",
+          "anchor": "2-焦点与手势",
+          "line": 12
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 动画",
+          "anchor": "3-动画",
+          "line": 17
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 导航",
+          "anchor": "4-导航",
+          "line": 25
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 权威来源",
+          "anchor": "5-权威来源",
+          "line": 30
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/06-app-window-platform.md",
+      "title": "应用、窗口、平台抽象与网络栈",
+      "bytes": 3618,
+      "tokens_estimate": 1206,
+      "lines": 40,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 Application、Scene 与窗口",
+          "anchor": "1-applicationscene-与窗口",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 平台抽象（零 `#ifdef`）",
+          "anchor": "2-平台抽象零-ifdef",
+          "line": 12
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 平台 Shell 与系统集成",
+          "anchor": "3-平台-shell-与系统集成",
+          "line": 18
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 持久化、性能与调试门面",
+          "anchor": "4-持久化性能与调试门面",
+          "line": 22
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 网络栈（`aurora::net`，规格 §8.8）",
+          "anchor": "5-网络栈auroranet规格-88",
+          "line": 28
+        },
+        {
+          "level": 2,
+          "number": "6",
+          "text": "6 权威来源",
+          "anchor": "6-权威来源",
+          "line": 36
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/07-tooling-build-testing.md",
+      "title": "构建、工具链、测试与门禁",
+      "bytes": 4143,
+      "tokens_estimate": 1381,
+      "lines": 53,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 构建系统",
+          "anchor": "1-构建系统",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 工具链与代码生成",
+          "anchor": "2-工具链与代码生成",
+          "line": 20
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 测试写法纪律",
+          "anchor": "3-测试写法纪律",
+          "line": 27
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 静态门禁（ctest 的 `check_*` 家族）",
+          "anchor": "4-静态门禁ctest-的-check_-家族",
+          "line": 35
+        },
+        {
+          "level": 2,
+          "number": "5",
+          "text": "5 权威来源",
+          "anchor": "5-权威来源",
+          "line": 47
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/08-glossary.md",
+      "title": "术语表",
+      "bytes": 3549,
+      "tokens_estimate": 1183,
+      "lines": 49,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 项目与文档体系",
+          "anchor": "1-项目与文档体系",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 架构与 API",
+          "anchor": "2-架构与-api",
+          "line": 16
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 构建与工具",
+          "anchor": "3-构建与工具",
+          "line": 34
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 权威来源",
+          "anchor": "4-权威来源",
+          "line": 44
+        }
+      ],
+      "category": "derived"
+    },
+    {
+      "path": "codespec/derived/wiki/README.md",
+      "title": "编译层（derived wiki）说明",
+      "bytes": 2369,
+      "tokens_estimate": 790,
+      "lines": 37,
+      "requirements": [],
+      "headings": [
+        {
+          "level": 2,
+          "number": "1",
+          "text": "1 定位",
+          "anchor": "1-定位",
+          "line": 5
+        },
+        {
+          "level": 2,
+          "number": "2",
+          "text": "2 权威边界",
+          "anchor": "2-权威边界",
+          "line": 12
+        },
+        {
+          "level": 2,
+          "number": "3",
+          "text": "3 生成与更新",
+          "anchor": "3-生成与更新",
+          "line": 18
+        },
+        {
+          "level": 2,
+          "number": "4",
+          "text": "4 页面清单",
+          "anchor": "4-页面清单",
+          "line": 24
+        }
+      ],
+      "category": "derived"
+    }
+  ],
+  "requirements": {
+    "SPEC.API.DECLARATIVE-DUAL-API.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "82-顶层文档codespec"
+      }
+    ],
+    "SPEC.API.EXPLICIT-FIRST.001": [
+      {
+        "path": "codespec/CODING_STANDARDS.md",
+        "anchor": "12-约束总结"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.API.MINIMAL-COMPOSITION.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      }
+    ],
+    "SPEC.API.NAMING-CONSISTENCY.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "124-门禁清单ci-必须全绿"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      }
+    ],
+    "SPEC.API.SENSIBLE-DEFAULTS.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "82-顶层文档codespec"
+      },
+      {
+        "path": "codespec/specification/02-state.md",
+        "anchor": "54-三态资源绑定-resourcet-与-streamresourcet"
+      }
+    ],
+    "SPEC.API.STRONG-TYPES.001": [
+      {
+        "path": "codespec/ARCHITECTURE.md",
+        "anchor": "122-类型模型"
+      },
+      {
+        "path": "codespec/CODING_STANDARDS.md",
+        "anchor": "114-specapistrong-types001-强类型--单位标注--编译期校验"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      }
+    ],
+    "SPEC.FEAT.APP.CLIPBOARD-RICH-FORMATS.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.APP.FILE-ASSOCIATION.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.APP.FILE-DIALOG.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.APP.MULTI-WINDOW.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.APP.NATIVE-MENU-BAR.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/specification/06-app-platform/08-platform-shell-3.md",
+        "anchor": "84-菜单快捷键命令与显示"
+      }
+    ],
+    "SPEC.FEAT.APP.PRINT-SESSION.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.APP.RECENT-DOCUMENTS.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.APP.RUN-AT-LOGIN.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.APP.SYSTEM-DRAG-DROP.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.APP.URL-SCHEME.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.ASSET.PIPELINE.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.CORE.ASYNC-CONCURRENCY.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/01-core.md",
+        "anchor": "81-specqualitycorememory-safety001-安全的内存与所有权模型"
+      }
+    ],
+    "SPEC.FEAT.CORE.JSON.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.NET.CONNECTIVITY.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.NET.DECLARATIVE-BINDING.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.NET.ENGINE-PLUGGABILITY.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.NET.HTTP-CLIENT.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.NET.OBSERVABILITY.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.NET.TRANSPORT-SUITE.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.NET.WEBSOCKET.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.RENDER.MATERIAL-EFFECTS.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.STATE.SIGNAL-STATE.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.TOOLING.AI-TOOLCHAIN.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "42-非目标"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/08-tooling.md",
+        "anchor": "107-specfeattoolingui-to-code001-可逆性ui--代码的参考还原"
+      },
+      {
+        "path": "codespec/specification/09-cli.md",
+        "anchor": "101-specfeattoolingai-toolchain001-lsp--mcp-server--cli-工具链"
+      },
+      {
+        "path": "codespec/specification/09-cli.md",
+        "anchor": "2-设计定位与业界对照"
+      }
+    ],
+    "SPEC.FEAT.TOOLING.API-SCHEMA.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "122-api-冻结单一真相源ssot"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/09-cli.md",
+        "anchor": "2-设计定位与业界对照"
+      }
+    ],
+    "SPEC.FEAT.TOOLING.RECIPE-DOCS.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.TOOLING.UI-INSPECTOR.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/08-tooling.md",
+        "anchor": "107-specfeattoolingui-to-code001-可逆性ui--代码的参考还原"
+      }
+    ],
+    "SPEC.FEAT.TOOLING.UI-SERIALIZATION.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.TOOLING.UI-TO-CODE.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.WIDGET.DATA.LIST-REORDER.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.WIDGET.FLAT-COMPONENTS.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.FEAT.WIDGET.LAYOUT.BASELINE-ALIGN.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.WIDGET.LAYOUT.SCROLL-RESTORE.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.FEAT.WIDGET.SCROLL-INTERACTION.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.PERF.API.TOKEN-EFFICIENCY.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "124-门禁清单ci-必须全绿"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.PERF.RUNTIME.FRAME-BUDGET.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/08-tooling.md",
+        "anchor": "74-工具可执行与自定义目标"
+      }
+    ],
+    "SPEC.PLATFORM.CONSISTENT-BEHAVIOR.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/01-core.md",
+        "anchor": "111-定位与边界"
+      },
+      {
+        "path": "codespec/specification/06-app-platform/088-net-core-5.md",
+        "anchor": "8814-数据报传输datagramtransport-的消息边界connect-过滤与组播--广播传输族"
+      }
+    ],
+    "SPEC.PLATFORM.NET.EVENT-SOURCE.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.PLATFORM.NET.TLS-BACKEND.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.PLATFORM.ZERO-IFDEF.001": [
+      {
+        "path": "codespec/BUILD_OPTIONS.md",
+        "anchor": "12-tls-后端引擎宏与-aurora_enable_net_tls_system--aurora_net_tls_providers"
+      },
+      {
+        "path": "codespec/GUIDELINE.md",
+        "anchor": "277-运行时-feature-宏查询"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "124-门禁清单ci-必须全绿"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/06-app-platform/088-net-tls-http.md",
+        "anchor": "8818-tls-通道tlstransport-会话状态机与可插拔后端注册表tls-切片"
+      },
+      {
+        "path": "codespec/specification/06-app-platform/11-debug-facade.md",
+        "anchor": "11-调试门面auroradebug"
+      }
+    ],
+    "SPEC.QUALITY.CORE.GRACEFUL-DEGRADATION.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/01-core.md",
+        "anchor": "84-specqualitycorepartial-tolerance001-部分代码容错半成品可编译可运行"
+      },
+      {
+        "path": "codespec/specification/08-tooling.md",
+        "anchor": "101-specqualitycorestructured-error001-结构化错误信息json-可解析"
+      },
+      {
+        "path": "codespec/specification/08-tooling.md",
+        "anchor": "104-specfeattoolingui-serialization001-ui-树序列化--差分-patch-协议"
+      }
+    ],
+    "SPEC.QUALITY.CORE.MEMORY-SAFETY.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "3-为什么需要-ai-first"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "6-特性间的张力与取舍"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/02-state.md",
+        "anchor": "72-specfeatcoreasync-concurrency001-结构化异步与并发模型异步侧契约"
+      }
+    ],
+    "SPEC.QUALITY.CORE.PARTIAL-TOLERANCE.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.QUALITY.CORE.STRUCTURED-ERROR.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/08-tooling.md",
+        "anchor": "104-specfeattoolingui-serialization001-ui-树序列化--差分-patch-协议"
+      }
+    ],
+    "SPEC.QUALITY.LAYOUT.ALGEBRA.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      }
+    ],
+    "SPEC.TEST.NET.OFFLINE-FIXTURE.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      }
+    ],
+    "SPEC.TEST.RENDER.DETERMINISTIC-SNAPSHOT.001": [
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "5-特性清单需求-id-体系52-条"
+      },
+      {
+        "path": "codespec/SPECIFICATIONS.md",
+        "anchor": "81-子系统规格specification"
+      },
+      {
+        "path": "codespec/specification/03-layout-render.md",
+        "anchor": "82-fontengine"
+      }
+    ]
+  }
+}

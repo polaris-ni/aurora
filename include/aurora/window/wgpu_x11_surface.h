@@ -106,6 +106,8 @@ class WgpuX11Surface final : public Surface {
     [[nodiscard]] auto should_close() const -> bool override { return host_->should_close(); }
     /// @brief 撤销关闭请求：转发到共享宿主（与 `should_close()` 同源，不在此另设判定）。
     auto cancel_close() -> void override { host_->cancel_close(); }
+    /// @brief 程序化关闭窗口：转发内嵌 `X11Surface::close()`（发送 `WM_DELETE_WINDOW`）。
+    auto close() -> void override { host_->close(); }
     /// @brief 非阻塞抽取并派发 X 事件（转发内嵌宿主）。
     auto poll_platform_events() -> void override { host_->poll_platform_events(); }
     /// @brief 阻塞等待 X 事件/唤醒/超时（转发内嵌宿主的 poll(2) 路径）。
@@ -121,7 +123,7 @@ class WgpuX11Surface final : public Surface {
     [[nodiscard]] auto waits_thread_queue() const -> bool override { return host_->waits_thread_queue(); }
     /// @brief 事件处理器（转发内嵌宿主；Xlib 事件翻译在其事件泵内完成）。
     /// @param h 事件回调，接收翻译后的归一化事件。
-    auto set_event_handler(const EventHandler &h) -> void override { host_->set_event_handler(h); }
+    auto set_event_handler(EventHandler h) -> void override { host_->set_event_handler(std::move(h)); }
     /// @brief 注册窗口可见性状态上报句柄（转发内嵌宿主）。
     /// @param h 可见性状态回调，参数为计算后的窗口可见态。
     auto set_window_state_handler(WindowStateHandler h) -> void override {

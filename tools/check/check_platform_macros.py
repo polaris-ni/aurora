@@ -2,7 +2,7 @@
 # ============================================================================
 # check_platform_macros.py - zero-raw-platform-macro gate (requirement SPEC.PLATFORM.ZERO-IFDEF.001)
 # ----------------------------------------------------------------------------
-# Spec: codespec/specification/06-app-platform.md §12.1
+# Spec: codespec/specification/06-app-platform/12-requirements.md §12.1
 #   "平台 / 架构 / 位宽 / 编译器 / 能力分支一律使用 core/platform.h 的规范化目标宏
 #    (AURORA_PLATFORM_* / AURORA_ARCH_* / AURORA_BIT_* / AURORA_COMPILER_* /
 #    AURORA_CAP_*)，禁止直接书写 _WIN32 / __linux__ 等原生宏。例外：该头自身、
@@ -122,7 +122,7 @@ def main():
 
     if violations:
         print("[FAIL] raw platform/arch/bit-width macros found in preprocessor conditions")
-        print("       (spec: 06-app-platform.md §12.1 — use AURORA_PLATFORM_*/AURORA_ARCH_*/AURORA_BIT_*")
+        print("       (spec: 06-app-platform/12-requirements.md §12.1 — use AURORA_PLATFORM_*/AURORA_ARCH_*/AURORA_BIT_*")
         print("        from core/platform.h; core/platform.h itself and SDK knobs are exempt):")
         for v in violations:
             print(f"  {v}")

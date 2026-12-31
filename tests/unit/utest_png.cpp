@@ -32,9 +32,18 @@ namespace {
 
 AURORA_TEST_CASE(encode_rejects_invalid_dimensions) {
     const auto pixels = solid_rgba(2, 2, 1, 2, 3);
-    AURORA_TEST_CHECK_FALSE(detail::write_png_to_memory(pixels.data(), 0, 2).ok());
-    AURORA_TEST_CHECK_FALSE(detail::write_png_to_memory(pixels.data(), 2, -1).ok());
-    AURORA_TEST_CHECK_FALSE(detail::write_png_to_memory(nullptr, 2, 2).ok());
+    const auto invalid_width = detail::write_png_to_memory(pixels.data(), 0, 2);
+    AURORA_TEST_REQUIRE_FALSE(invalid_width.ok());
+    AURORA_TEST_CHECK(invalid_width.error().code_enum == ErrorCode::IOImageInvalidDimensions);
+    const auto invalid_height = detail::write_png_to_memory(pixels.data(), 2, -1);
+    AURORA_TEST_REQUIRE_FALSE(invalid_height.ok());
+    AURORA_TEST_CHECK(invalid_height.error().code_enum == ErrorCode::IOImageInvalidDimensions);
+    const auto null_pixels = detail::write_png_to_memory(nullptr, 2, 2);
+    AURORA_TEST_REQUIRE_FALSE(null_pixels.ok());
+    AURORA_TEST_CHECK(null_pixels.error().code_enum == ErrorCode::IOImageInvalidDimensions);
+    const auto written = write_png("unused-invalid-dims.png", 0, 2, pixels.data());
+    AURORA_TEST_REQUIRE_FALSE(written.ok());
+    AURORA_TEST_CHECK(written.error().code_enum == ErrorCode::IOImageInvalidDimensions);
 }
 
 AURORA_TEST_CASE(encoded_stream_starts_with_png_signature) {
@@ -116,7 +125,8 @@ AURORA_TEST_CASE(write_png_fails_on_unwritable_path) {
     const auto pixels = solid_rgba(2, 2, 1, 1, 1);
     const std::filesystem::path out = std::filesystem::path(testing::isolation::temp_dir()) / "no-such-dir" / "x.png";
     const auto written = write_png(out.string().c_str(), 2, 2, pixels.data());
-    AURORA_TEST_CHECK_FALSE(written.ok());
+    AURORA_TEST_REQUIRE_FALSE(written.ok());
+    AURORA_TEST_CHECK(written.error().code_enum == ErrorCode::IOFileNotFound);
 }
 
 AURORA_TEST_CASE(encode_decode_roundtrip_preserves_pixels) {

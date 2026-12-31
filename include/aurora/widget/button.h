@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/font.h"
 #include "aurora/core/types.h"
 #include "aurora/environment/build_context.h"  // 带上下文的读件需完整类型以解主题作用域
@@ -39,6 +40,8 @@ enum class ButtonVariant : std::uint8_t {
     Outlined,  ///< 描边：无底色、文字 `roles.primary`、描边 `roles.outline_variant`（1dp）。
     Text,  ///< 纯文字（ghost）：无底色、无描边、文字 `roles.on_surface_variant`。
 };
+AURORA_ENUM_STRINGIFY(ButtonVariant, ButtonVariant::Filled, ButtonVariant::Tonal, ButtonVariant::Outlined,
+                      ButtonVariant::Text);
 
 /// @brief 按钮尺寸档：决定内边距与字号两枚派生回落点读哪一档主题令牌。
 ///
@@ -49,87 +52,10 @@ enum class ButtonSizeTier : std::uint8_t {
     Small,  ///< 紧凑档：水平 `spacing.medium` / 垂直 `spacing.small`，字号 `type_scale.body_small`。
     Medium,  ///< 标准档：水平 `spacing.large` / 垂直 `spacing.small`，字号 `type_scale.body_medium`。
 };
+AURORA_ENUM_STRINGIFY(ButtonSizeTier, ButtonSizeTier::Small, ButtonSizeTier::Medium);
 
-/// @brief 按钮视觉档位 → JSON 字符串（拼写与枚举成员名一致）。
-/// @param v 档位枚举值。
-/// @return 与成员同名的字符串。
-[[nodiscard]] inline auto button_variant_to_json(ButtonVariant v) -> Json {
-    switch (v) {
-        case ButtonVariant::Filled:
-            return "Filled";
-        case ButtonVariant::Tonal:
-            return "Tonal";
-        case ButtonVariant::Outlined:
-            return "Outlined";
-        case ButtonVariant::Text:
-            return "Text";
-    }
-    return "Filled";
-}
-
-/// @brief JSON → 按钮视觉档位（未知值回落 `Filled`）。
-/// @param j 档位名字符串；非字符串输入直接回落。
-/// @return 匹配的档位；未知名返回 `Filled`。
-[[nodiscard]] inline auto json_to_button_variant(const Json &j) -> ButtonVariant {
-    if (j.is_string()) {
-        const auto s = j.as_or<std::string>("");
-        if (s == "Tonal") {
-            return ButtonVariant::Tonal;
-        }
-        if (s == "Outlined") {
-            return ButtonVariant::Outlined;
-        }
-        if (s == "Text") {
-            return ButtonVariant::Text;
-        }
-    }
-    return ButtonVariant::Filled;
-}
-
-/// @brief 按钮尺寸档 → JSON 字符串（拼写与枚举成员名一致）。
-/// @param v 尺寸档枚举值。
-/// @return 与成员同名的字符串。
-[[nodiscard]] inline auto button_size_tier_to_json(ButtonSizeTier v) -> Json {
-    return v == ButtonSizeTier::Small ? "Small" : "Medium";
-}
-
-/// @brief JSON → 按钮尺寸档（未知值回落 `Medium`）。
-/// @param j 档位名字符串；非字符串输入直接回落。
-/// @return 匹配的尺寸档；未知名返回 `Medium`。
-[[nodiscard]] inline auto json_to_button_size_tier(const Json &j) -> ButtonSizeTier {
-    if (j.is_string() && j.as_or<std::string>("") == "Small") {
-        return ButtonSizeTier::Small;
-    }
-    return ButtonSizeTier::Medium;
-}
-
-/// @brief 按钮视觉档位属性：JSON 字符串，缺省 `Filled`。
-template <>
-struct PropCodec<ButtonVariant>
-    : detail::EnumPropCodec<ButtonVariant, &button_variant_to_json, &json_to_button_variant> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `ButtonVariant`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "ButtonVariant"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段）。
-    /// @return `{"Filled", "Tonal", "Outlined", "Text"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> {
-        return {"Filled", "Tonal", "Outlined", "Text"};
-    }
-};
-
-/// @brief 按钮尺寸档属性：JSON 字符串，缺省 `Medium`。
-template <>
-struct PropCodec<ButtonSizeTier>
-    : detail::EnumPropCodec<ButtonSizeTier, &button_size_tier_to_json, &json_to_button_size_tier> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `ButtonSizeTier`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "ButtonSizeTier"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段）。
-    /// @return `{"Small", "Medium"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"Small", "Medium"}; }
-};
+AURORA_PROP_ENUM_CODEC(ButtonVariant);
+AURORA_PROP_ENUM_CODEC(ButtonSizeTier);
 
 /// @brief 按钮的图标槽：语义名或 `IconData` 字面 + 边长 + 与文字的间距。
 ///
@@ -179,7 +105,7 @@ struct PropCodec<IconSlot> {
     /// @param j 对象或字符串。
     /// @return 解析出的图标槽（`data` 恒空）。
     [[nodiscard]] static auto from_json(const Json &j) -> IconSlot {
-        IconSlot slot;
+        IconSlot slot{};
         if (j.is_string()) {
             slot.name = j.as_or<std::string>("");
             return slot;
@@ -623,11 +549,6 @@ class ButtonProps : public AbstractProps<ButtonProps> {
     /// @return 引用本属性对象，便于链式续写。
     auto set_font_weight(FontWeight value) -> ButtonProps & { return assign(font_weight_row(), value); }
 
-    /// @brief 装入字重档（整型便捷通道，与 `Text::set_font_weight(int)` 同口径）。
-    /// @param value 字重数值（100..900）；非枚举档按强转取档。
-    /// @return 引用本属性对象，便于链式续写。
-    auto set_font_weight(int value) -> ButtonProps & { return set_font_weight(static_cast<FontWeight>(value)); }
-
     /// @brief 装入圆角半径（dp）；表态即脱离主题形状档。
     /// @param value 新半径；0 是「显式要直角」，与「未表态」不是同一件事。
     /// @return 引用本属性对象，便于链式续写。
@@ -931,6 +852,10 @@ class Button : public LeafWidget, public ButtonProps {
     /// @return 静态字符串 `"Button"`
     [[nodiscard]] auto type_name() const -> const char * override { return "Button"; }
 
+    /// @brief 无障碍语义角色：按钮。
+    /// @return 恒为 `AccessibilityRole::Button`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Button; }
+
     /// @brief 首行基线（内容盒顶 → 基线）：与 `paint_label` 同源——标签在内容盒内垂直居中
     ///        （`ty = top + (h - th) / 2`），故基线 = 居中偏移 + 有效字体 ascent。
     /// @param ctx 构建上下文：有效字体经它解作用域主题的正文档（与 `paint_label` 同一份回落口径）
@@ -1151,11 +1076,12 @@ class Button : public LeafWidget, public ButtonProps {
     /// `Theme::with_accessibility`），未表态字号经 `font_size` 行的派生回落点取那一份折好的快照；
     /// 控件侧再乘一次就是绕过 `TypeScale` 的第二条通道。
     /// @param ctx 构建上下文：字号未表态时据此解主题正文档。
-    /// @return 供度量与绘制共用的 `Font`（族名留给 `Text` 一族承载）
+    /// @return 供度量与绘制共用的 `Font`（族名取主题正文族）
     [[nodiscard]] auto effective_font(const BuildContext &ctx) const -> Font {
         const float fs = font_size(ctx);
-        return Font{.size_pt = fs > 0.0F ? fs : TypeScale{}.body_medium.size_pt,
-                    .weight = static_cast<int>(font_weight())};
+        return Font{.family = inherit_font_family(ctx),
+                    .size_pt = fs > 0.0F ? fs : TypeScale{}.body_medium.size_pt,
+                    .weight = font_weight()};
     }
 
     /// @brief 显示串度量缓存的唯一刷新点：串变（或尚未测过）即按 `layout_font_` 重测。

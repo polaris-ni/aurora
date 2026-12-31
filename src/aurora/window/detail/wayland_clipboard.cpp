@@ -48,19 +48,19 @@ namespace aurora::detail {
 namespace {
 
 /// @brief 管道单块大小（字节）。
-constexpr std::size_t AURORA_WL_PIPE_CHUNK = 4096U;
+constexpr std::size_t AURORA_WL_CLIPBOARD_PIPE_CHUNK = 4096U;
 
 /// @brief 读入同步等待的对端写超时（毫秒）：剪贴板读取是用户发起、就地同步，给一个上界防钉死。
 constexpr std::chrono::milliseconds AURORA_WL_READ_TIMEOUT = std::chrono::milliseconds{5000};
 
 /// @brief 进程级存活桥清单（`void *` 形态：命名空间作用域不提私有嵌套类型名）。
-auto live_backends() -> std::vector<void *> & {
+auto wl_clipboard_live_backends() -> std::vector<void *> & {
     static std::vector<void *> live;
     return live;
 }
 
 /// @brief 把 fd 设为非阻塞（写侧用）。
-auto set_nonblocking(int fd) -> void {
+auto wl_clipboard_set_nonblocking(int fd) -> void {
     const int flags = ::fcntl(fd, F_GETFL, 0);
     if (flags >= 0) {
         (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
@@ -131,7 +131,7 @@ struct WaylandClipboardBridge::Impl {
 namespace {
 
 // ---- wl_data_source 监听器（写侧的取数 / 所有权丢失）----
-void source_send(void *user_data, wl_data_source *source, const char *mime_type, std::int32_t fd) {
+void wl_clipboard_source_send(void *user_data, wl_data_source *source, const char *mime_type, std::int32_t fd) {
     auto *self = static_cast<WaylandClipboardBridge::Impl *>(user_data);
     if (self->source != source) {
         if (fd >= 0) {
@@ -142,7 +142,7 @@ void source_send(void *user_data, wl_data_source *source, const char *mime_type,
     self->on_source_send(mime_type, fd);
 }
 
-void source_cancelled(void *user_data, wl_data_source *source) {
+void wl_clipboard_source_cancelled(void *user_data, wl_data_source *source) {
     auto *self = static_cast<WaylandClipboardBridge::Impl *>(user_data);
     if (self->source != source) {
         return;  // 被本端替换/销毁的旧 source 的迟到 cancelled：不得拆掉当前 source
@@ -152,8 +152,8 @@ void source_cancelled(void *user_data, wl_data_source *source) {
 
 constexpr wl_data_source_listener AURORA_CB_SOURCE_LISTENER = {
     .target = nullptr,  // 剪贴板源不需 target 协商
-    .send = source_send,
-    .cancelled = source_cancelled,
+    .send = wl_clipboard_source_send,
+    .cancelled = wl_clipboard_source_cancelled,
     .dnd_drop_performed = nullptr,  // 剪贴板源不收 drop 终态事件
     .dnd_finished = nullptr,
     .action = nullptr,
@@ -293,7 +293,7 @@ auto WaylandClipboardBridge::Impl::on_source_send(const char *mime_type, int fd)
         }
         return;
     }
-    set_nonblocking(fd);
+    wl_clipboard_set_nonblocking(fd);
     if (mime_type == nullptr) {
         ::close(fd);  // 目标放弃这次传输
         return;
@@ -380,12 +380,12 @@ auto WaylandClipboardBridge::Impl::read_sync(wl_data_offer *incoming_offer, cons
     }
     wl_data_offer_receive(incoming_offer, mime.c_str(), fds[1]);
     ::close(fds[1]);
-    set_nonblocking(fds[0]);
+    wl_clipboard_set_nonblocking(fds[0]);
     wl_display_flush(dpy);
     std::vector<std::uint8_t> out;
     const auto deadline = std::chrono::steady_clock::now() + AURORA_WL_READ_TIMEOUT;
     for (;;) {
-        std::array<std::uint8_t, AURORA_WL_PIPE_CHUNK> chunk{};
+        std::array<std::uint8_t, AURORA_WL_CLIPBOARD_PIPE_CHUNK> chunk{};
         const ssize_t got = ::read(fds[0], chunk.data(), chunk.size());
         if (got > 0) {
             out.insert(out.end(), chunk.begin(), std::next(chunk.begin(), static_cast<std::ptrdiff_t>(got)));
@@ -595,7 +595,7 @@ auto WaylandClipboardBridge::install_backend_for(Impl *self) -> void {
 }
 
 auto WaylandClipboardBridge::register_backend(Impl *self) -> void {
-    auto &live = live_backends();
+    auto &live = wl_clipboard_live_backends();
     auto *slot = static_cast<void *>(self);
     if (std::find(live.begin(), live.end(), slot) == live.end()) {
         live.push_back(slot);
@@ -604,7 +604,7 @@ auto WaylandClipboardBridge::register_backend(Impl *self) -> void {
 }
 
 auto WaylandClipboardBridge::unregister_backend(Impl *self) -> void {
-    auto &live = live_backends();
+    auto &live = wl_clipboard_live_backends();
     auto *slot = static_cast<void *>(self);
     live.erase(std::remove(live.begin(), live.end(), slot), live.end());
     if (live.empty()) {

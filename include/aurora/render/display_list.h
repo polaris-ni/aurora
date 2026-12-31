@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/font.h"
 #include "aurora/core/image.h"
 #include "aurora/core/transform.h"
@@ -17,12 +18,20 @@ namespace aurora::rhi {
 class RhiBackend;  // 前置声明（完整定义见 render/rhi/rhi_backend.h）：回放目标抽象
 }  // namespace aurora::rhi
 
+// Windows SDK 的 <winuser.h> 把 DrawText 定义成对象式宏（映射到 DrawTextW / DrawTextA）。
+// unity 批次内先包含 <windows.h> 的 TU 会把该宏带进本头，令 `CmdKind::DrawText` 被宏替换成
+// 非法限定名；本仓从不调用 Win32 的 DrawText API，故在枚举声明前撤掉该宏（与主题刻度头
+// 的 `#undef small` 同款定点守卫）。
+#ifdef DrawText
+#undef DrawText
+#endif
+
 namespace aurora {
 
 class Painter;  // 前置声明：replay 实现（display_list.cpp）依赖 Painter 完整类型
 
-/// @brief 录制-回放绘制命令类型。覆盖 Painter 全部「上屏」原语（离屏合成 composite 不录制，
-///        由 Widget 的 cache_layer / 非恒等 Transform 离屏路径独立处理）。
+/// @brief 录制-回放绘制命令类型。覆盖 Painter 全部「上屏」原语（含离屏合成 composite：录制时捕获
+///        离屏像素缓冲为 `Composite` 命令；`shift_pixels` 等直绘离屏缓冲维护原语不进命令集，录制态为 no-op）。
 enum class CmdKind : std::uint8_t {
     FillRect,  ///< 用当前颜色填充 bounds 实心矩形
     ClearRect,  ///< 清空 bounds 区域（写回透明）
@@ -55,7 +64,16 @@ enum class CmdKind : std::uint8_t {
     BorderGradient,  ///< 渐变描边：bounds 外框矩形，color = 纯色档（col_idx = 渐变档色标），flt_idx 参数数组
     Ellipse,  ///< 填充椭圆：bounds = 外接矩形
     EllipseStroke,  ///< 描边椭圆：bounds = 外接矩形，f0 = 环带宽度
+    PolygonFill,  ///< 抗锯齿多边形填充：点集经 `pt_idx` 引用 point_pool_（逻辑 dp，首尾自动闭合）
 };
+AURORA_ENUM_STRINGIFY(CmdKind, CmdKind::FillRect, CmdKind::ClearRect, CmdKind::DrawRect, CmdKind::DrawLine,
+                      CmdKind::RoundedBorder, CmdKind::DrawText, CmdKind::DrawImage, CmdKind::LinearGradient,
+                      CmdKind::RadialGradient, CmdKind::Shadow, CmdKind::BlurRegion, CmdKind::BlendRegion,
+                      CmdKind::MaskRegion, CmdKind::PushClip, CmdKind::PushClipRounded, CmdKind::PopClip,
+                      CmdKind::Composite, CmdKind::SetAlpha, CmdKind::Polyline, CmdKind::Sector, CmdKind::BeginLayer,
+                      CmdKind::EndLayer, CmdKind::DrawLayer, CmdKind::BackdropFilter, CmdKind::Refraction,
+                      CmdKind::ColorMatrix, CmdKind::Noise, CmdKind::ShadowSDF, CmdKind::BorderGradient,
+                      CmdKind::Ellipse, CmdKind::EllipseStroke, CmdKind::PolygonFill);
 
 /// @brief 单条绘制命令。变长数据（文本 / 渐变色标 / 渐变停靠）经索引引用 DisplayList 的数据池，
 ///        避免每条命令内嵌大对象（图像拷贝共享像素缓冲句柄，开销可忽略）。

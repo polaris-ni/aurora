@@ -2,7 +2,7 @@
 
 > 覆盖 `include/aurora/event/`（6 个头）、`animation/`（4 个头）、`navigation/`（6 个头）。
 > 本文件是事件模型、命中测试、焦点、手势、动画与页面栈的**唯一权威**。
-> 命中链节点的生命周期契约见 [`04-widget.md`](04-widget.md) §6.1；帧循环与指针捕获见 [`06-app-platform.md`](06-app-platform.md)。
+> 命中链节点的生命周期契约见 [`04-widget.md`](04-widget.md#61-specfeatwidgetflat-components001-扁平组合模型--共享所有权组件) §6.1；帧循环与指针捕获见 [`06-app-platform.md`](06-app-platform.md)。
 
 ---
 
@@ -46,15 +46,15 @@ struct Event {
 
 枚举：`MouseButton{Left, Right, Middle}`、`MouseAction`（`event.h`）、`KeyAction{Down, Up}`、`ModifierKey`（`event.h）、`KeyCode`（`keycode.h`）。
 
-**键名反查 `key_code_from_name(name) -> std::optional<KeyCode>`** 是 `key_name` 的逆（组合键文本反解等路径消费它，见 [`06-app-platform.md`](06-app-platform.md) §8.4）。它**不另列键名表**：遍历 `KeyCode` 的取值空间、逐项取 `key_name()` 的输出与入参比对，故键名字面量的唯一来源仍是 `key_name` 那一处——新增键位只改那一处，不存在第二张表可与之漂移（「另抄一份反查表」正是本函数刻意规避的形态：同源却分叉，且框架侧无任何门禁能发现）。区分大小写，非 ASCII 恒不命中；占位名 `"Unknown"` **不予接受**——它是「后端映射表未收录」的占位值而非可绑定的键位，认下它等于把「解析不出来」假报成「绑定到了某个键」。
+**键名反查 `key_code_from_name(name) -> std::optional<KeyCode>`** 是 `key_name` 的逆（组合键文本反解等路径消费它，见 [`08-platform-shell-3.md`](06-app-platform/08-platform-shell-3.md#84-菜单快捷键命令与显示) §8.4）。它**不另列键名表**：遍历 `KeyCode` 的取值空间、逐项取 `key_name()` 的输出与入参比对，故键名字面量的唯一来源仍是 `key_name` 那一处——新增键位只改那一处，不存在第二张表可与之漂移（「另抄一份反查表」正是本函数刻意规避的形态：同源却分叉，且框架侧无任何门禁能发现）。区分大小写，非 ASCII 恒不命中；占位名 `"Unknown"` **不予接受**——它是「后端映射表未收录」的占位值而非可绑定的键位，认下它等于把「解析不出来」假报成「绑定到了某个键」。
 
-**数字小键盘（Keypad）口径**：`KeyCode` 的 `KP_*` 段（`KP_Insert` / `KP_Delete` / `KP_Begin` / `KP_End` / `KP_Home` / `KP_Prior` / `KP_Next` / `KP_Add` / `KP_Subtract` / `KP_Multiply` / `KP_Divide` / `KP_Decimal` / `KP_Separator` / `KP_0`–`KP_9`）建模全部小键盘键位，追加在枚举末尾并**写死显式数值**（`KP_Insert = 100` 起）——消费方普遍持有「键码 → 平台原生值」的逐值对齐映射表，中间插入新项会让那些表**静默错位**。`KP_Enter` 按既有决定并入 `KeyCode::Enter`，不单列。`NumLock` 建模为**修饰位**（`ModifierKey::NumLock = 1 << 4`）而非键码：它是切换键、对终端无发送意义，而消费方需要的是「本条按键发生时 NumLock 是开还是关」这一位。
+**数字小键盘（Keypad）口径**：`KeyCode` 的 `KP_*` 段（`KeypadInsert` / `KeypadDelete` / `KeypadBegin` / `KeypadEnd` / `KeypadHome` / `KeypadPrior` / `KeypadNext` / `KeypadAdd` / `KeypadSubtract` / `KeypadMultiply` / `KeypadDivide` / `KeypadDecimal` / `KeypadSeparator` / `Keypad0`–`Keypad9`）建模全部小键盘键位，追加在枚举末尾并**写死显式数值**（`KeypadInsert = 100` 起）——消费方普遍持有「键码 → 平台原生值」的逐值对齐映射表，中间插入新项会让那些表**静默错位**。`KeypadEnter` 按既有决定并入 `KeyCode::Enter`，不单列。`NumLock` 建模为**修饰位**（`ModifierKey::NumLock = 1 << 4`）而非键码：它是切换键、对终端无发送意义，而消费方需要的是「本条按键发生时 NumLock 是开还是关」这一位。
 
-**框架不做二次翻译**：`KP_Prior` 恒为 `KP_Prior`，**不会**因 NumLock 关闭就降级成 `PageUp`。宿主的职责只到这里——「平台原始键 → 语义键码 + 修饰态」的一一映射；「NumLock 关闭时 `KP_Prior` 语义 = PageUp」这类降级由消费方按 `modifiers & ModifierKey::NumLock` 自行决定。后端取不到 NumLock 状态时按「关」处理，不静默假报「开」。
+**框架不做二次翻译**：`KeypadPrior` 恒为 `KeypadPrior`，**不会**因 NumLock 关闭就降级成 `PageUp`。宿主的职责只到这里——「平台原始键 → 语义键码 + 修饰态」的一一映射；「NumLock 关闭时 `KeypadPrior` 语义 = PageUp」这类降级由消费方按 `modifiers & ModifierKey::NumLock` 自行决定。后端取不到 NumLock 状态时按「关」处理，不静默假报「开」。
 
-**主键盘 `Insert`（`KeyCode::Insert = 123`）**：导航区此前只有小键盘档 `KP_Insert`，主键盘 Insert 在四个后端上全部落 `Unknown`（Win32 侧的 `case VK_INSERT` 是刻意留白、注释自陈「本轮不顺手补」）。现补上主档，取值为 `KP_9`（122）之后的下一个显式初值位——它语义上属「编辑 / 导航」段却**不**插回该段，因为既有段（0..94）靠隐式连号，插一项会让其后全部取值整体位移，而消费方的逐值对齐表会**静默错位**。**两档并存是刻意的**：X11 / Wayland 能区分来处（主键 keysym `0xFF63` 与 `KP_Insert` 的 `0xFF9E` 各占独立码点）就区分；Win32 / GLFW 区分不了就**恒给主档**——Win32 两区共用 `VK_INSERT`（NumLock 关闭时小键盘 0 也发该 VK），区分依据只在 lParam 的扫描码与 extended 位，而那套判据在导航区其余键上已被实测证伪；GLFW 键码表没有 `GLFW_KEY_KP_INSERT` 常量。**「恒给主档」不是 bug**：两区的终端语义本就等价（同为 CSI 2~），而按扫描码二次判定会把 Win32 拖进一条与其他后端不可对齐的私有口径。不要把它「修」成按来处分派。
+**主键盘 `Insert`（`KeyCode::Insert = 123`）**：导航区此前只有小键盘档 `KeypadInsert`，主键盘 Insert 在四个后端上全部落 `Unknown`（Win32 侧的 `case VK_INSERT` 是刻意留白、注释自陈「本轮不顺手补」）。现补上主档，取值为 `Keypad9`（122）之后的下一个显式初值位——它语义上属「编辑 / 导航」段却**不**插回该段，因为既有段（0..94）靠隐式连号，插一项会让其后全部取值整体位移，而消费方的逐值对齐表会**静默错位**。**两档并存是刻意的**：X11 / Wayland 能区分来处（主键 keysym `0xFF63` 与 `KeypadInsert` 的 `0xFF9E` 各占独立码点）就区分；Win32 / GLFW 区分不了就**恒给主档**——Win32 两区共用 `VK_INSERT`（NumLock 关闭时小键盘 0 也发该 VK），区分依据只在 lParam 的扫描码与 extended 位，而那套判据在导航区其余键上已被实测证伪；GLFW 键码表没有 `GLFW_KEY_KP_INSERT` 常量。**「恒给主档」不是 bug**：两区的终端语义本就等价（同为 CSI 2~），而按扫描码二次判定会把 Win32 拖进一条与其他后端不可对齐的私有口径。不要把它「修」成按来处分派。
 
-**跨后端产出不一致（平台事实，非疏漏）**：`KP_0`–`KP_9` 与运算键（`KP_Add` / `KP_Subtract` / `KP_Multiply` / `KP_Divide` / `KP_Decimal` / `KP_Separator`）三后端齐备；`KP_Insert` / `KP_Delete` / `KP_Begin` / `KP_End` / `KP_Home` / `KP_Prior` / `KP_Next` **只有 X11 / Wayland 后端产出**（X11 的 KP_* keysym 与主键各占独立码点，天然可分）。Win32 在导航区把两边**共用同一组虚拟键码**，实测六个键里只有 `Home` 真的可分（主键盘扫描码 `0x47` / 小键盘 `E0 4E`）——`End` / `PgUp` / `PgDn` 两边的 (VK, scan, extended) 完全相同或仅 extended 位不同（主键盘 PgUp / PgDn 本身就带 E0 前缀），把「带 E0」当成「来自小键盘」会**误判主键盘那两个键**，误判比不判更糟，故判据保守到只认 Home。GLFW 的键码表本身没有 `GLFW_KEY_KP_INSERT` / `_HOME` 之类的常量，同样无法区分。**故消费方在 Win32 与 GLFW 上不能假定这几项一定命中**，需要时应按平台兜底。判据本体在 `src/aurora/window/detail/win32_keymap.h` 的 `is_numpad_nav_scan`（含完整实测对照表）与 `src/aurora/window/keysym_map.h`，均有单测逐值锁定。GLFW 侧的键码表自 `glfw_surface.cpp` 的 `static` 函数抽到可单测内部头 `src/aurora/window/detail/glfw_keymap.h`（与 `win32_keymap.h` 对称）：此前「四后端键码一致」这条契约在 Win32 与 X11 / Wayland 两配置都有 CTest 断言，唯独 GLFW 配置没有，错位只能等真机才显形。
+**跨后端产出不一致（平台事实，非疏漏）**：`Keypad0`–`Keypad9` 与运算键（`KeypadAdd` / `KeypadSubtract` / `KeypadMultiply` / `KeypadDivide` / `KeypadDecimal` / `KeypadSeparator`）三后端齐备；`KeypadInsert` / `KeypadDelete` / `KeypadBegin` / `KeypadEnd` / `KeypadHome` / `KeypadPrior` / `KeypadNext` **只有 X11 / Wayland 后端产出**（X11 的 KP_* keysym 与主键各占独立码点，天然可分）。Win32 在导航区把两边**共用同一组虚拟键码**，实测六个键里只有 `Home` 真的可分（主键盘扫描码 `0x47` / 小键盘 `E0 4E`）——`End` / `PgUp` / `PgDn` 两边的 (VK, scan, extended) 完全相同或仅 extended 位不同（主键盘 PgUp / PgDn 本身就带 E0 前缀），把「带 E0」当成「来自小键盘」会**误判主键盘那两个键**，误判比不判更糟，故判据保守到只认 Home。GLFW 的键码表本身没有 `GLFW_KEY_KP_INSERT` / `_HOME` 之类的常量，同样无法区分。**故消费方在 Win32 与 GLFW 上不能假定这几项一定命中**，需要时应按平台兜底。判据本体在 `src/aurora/window/detail/win32_keymap.h` 的 `is_numpad_nav_scan`（含完整实测对照表）与 `src/aurora/window/keysym_map.h`，均有单测逐值锁定。GLFW 侧的键码表自 `glfw_surface.cpp` 的 `static` 函数抽到可单测内部头 `src/aurora/window/detail/glfw_keymap.h`（与 `win32_keymap.h` 对称）：此前「四后端键码一致」这条契约在 Win32 与 X11 / Wayland 两配置都有 CTest 断言，唯独 GLFW 配置没有，错位只能等真机才显形。
 
 **长按自动重复（`KeyEvent` 的 `Down` 序列）**：Win32 由 `WM_KEYDOWN` 的自动重复位天然合成、X11 经 `XkbSetDetectableAutoRepeat` 由服务端合成；Wayland 协议**没有**服务端重复（`wl_keyboard.repeat_info` 只广播 rate / delay），由客户端合成——后端按该广播值驱动 `detail::KeyRepeatState`（纯时序状态机，`utest_key_repeat` 无头全证）：按住 `delay` 毫秒后按 `1000/rate` 毫秒的节奏合成重复 `Down`（走与真实按下同一条 `on_key` 路径，`KeyEvent` 与 `TextInputEvent` 都按当前修饰位产出），抬起 / 键盘焦点离开即停表；合成挂在帧循环上（`poll_platform_events` 每帧驱动、`wait_events` 按最近截止收敛 poll 超时），帧循环停摆后单轮至多补 16 条、其余由后续帧继续，`rate <= 0`（合成器未报或非法）如实不合成、不猜默认值。与 Win32 的自动重复位同语义（纯 `Down` 序列、无交替 `Up`），消费方按「连续 Down」消费，三平台口径一致。
 
@@ -64,7 +64,7 @@ struct Event {
 - **失焦清空、激活播种**：`WM_ACTIVATE` 转非激活与 `WM_KILLFOCUS` 整体清零（未送达的抬起消息不可追），重新取得激活时用一次异步读数播种基线（覆盖「Alt+Tab 切进来时 Alt 已按下」）。因此修饰键**只在持有键盘焦点的那个窗口内计数**——非前台窗口上的物理 Ctrl 不再被别的窗口借读，这恰是 Windows 自身的键盘语义。
 - **`WM_SYSKEY*` 与常规键同路进派发链**：按住 Alt 期间的按键（`WM_SYSKEYDOWN` / `WM_SYSKEYUP`）与 `WM_KEY*` 走**同一个** `on_key` 通道产出 `KeyEvent`，消费（`is_handled`）即 `return 0`；未消费则原样回落 `DefWindowProcA`——系统菜单、菜单助记键、`Alt+F4` 关闭等原生行为**只在 Aurora 侧不认领时**发生，不会被无条件掐死。修饰态推进**早于**派发（与 `WM_KEY*` 同口径），故「按下 Alt 的那条 `KeyEvent` 自身就带 Alt 位」。**例外（只推进态、不派发）**：`VK_MENU`（Alt 自身，左右都算）与 `VK_F10`（系统菜单键）——它们是修饰/系统语义，发出无意义键码会污染快捷键匹配；判据是纯函数 `detail::syskey_dispatches(int vk)`（`win32_modifiers.h`），可单测直接吃表。**本轮仅 Win32 收敛**：X11 / Wayland / GLFW 侧 Alt 组合是否已作为常规 key press 派发需各自复核，未在本轮统一。文本通道不受影响：Alt 系本就不产 `TextInputEvent`（Windows 不为 Alt 组合发 `WM_CHAR`），故消费方的口径是「无 Alt/Meta 的可打印键走文本通道，带 Alt 的走键码通道」，两边不会重复发送同一字符。
 
-**平台主修饰键 vs 物理位（应用内组合键的唯一折算点）**：`ModifierKey` 建的是**物理按住位**（macOS 的 Command 由采集层折成 `Meta`，见 `src/aurora/window/detail/macos_keymap.h`），而应用内快捷键与文本编辑申报的是**平台主修饰键**——Windows / Linux 上是 Ctrl，macOS 上是 ⌘。这层语义只由 `event.h` 的两枚纯函数承载：`fold_primary_modifier(mods)` 把主修饰位折到 `Control` 位（macOS 上把 `Meta` 并入并清除、其余位逐位透传；非 macOS 构建恒等返回），`has_primary_modifier(mods)` 即「折算后 `Control` 位是否置位」的唯一判定入口——控件与宿主侧不再手写 `& ModifierKey::Control`。折叠**只发生在比较之前与判定之内，不改写 `KeyEvent::modifiers` 的物理位**；代价是 macOS 上物理 Ctrl 与 ⌘ 在应用内组合键中不可区分（`{Control, X}` 与 `{Meta, X}` 同解，注册序先命中者胜，与 Qt / GTK 同款取舍）。OS 级全局热键交付给系统的是物理键表条目，按物理位申报、**不经**本折算（见 [`06-app-platform.md`](06-app-platform.md) §8.6）。
+**平台主修饰键 vs 物理位（应用内组合键的唯一折算点）**：`ModifierKey` 建的是**物理按住位**（macOS 的 Command 由采集层折成 `Meta`，见 `src/aurora/window/detail/macos_keymap.h`），而应用内快捷键与文本编辑申报的是**平台主修饰键**——Windows / Linux 上是 Ctrl，macOS 上是 ⌘。这层语义只由 `event.h` 的两枚纯函数承载：`fold_primary_modifier(mods)` 把主修饰位折到 `Control` 位（macOS 上把 `Meta` 并入并清除、其余位逐位透传；非 macOS 构建恒等返回），`has_primary_modifier(mods)` 即「折算后 `Control` 位是否置位」的唯一判定入口——控件与宿主侧不再手写 `& ModifierKey::Control`。折叠**只发生在比较之前与判定之内，不改写 `KeyEvent::modifiers` 的物理位**；代价是 macOS 上物理 Ctrl 与 ⌘ 在应用内组合键中不可区分（`{Control, X}` 与 `{Meta, X}` 同解，注册序先命中者胜，与 Qt / GTK 同款取舍）。OS 级全局热键交付给系统的是物理键表条目，按物理位申报、**不经**本折算（见 [`08-platform-shell-4.md`](06-app-platform/08-platform-shell-4.md#86-os-级全局热键无焦点时也触发) §8.6）。
 
 指针类事件（`MouseEvent` / `ScrollEvent`）的修饰键位见 §2.2.2。
 
@@ -94,7 +94,7 @@ struct Event {
 | `click_window_ms` | `os_double_click_ms()` | `AURORA_DEFAULT_CLICK_WINDOW_MS`（系统不可读时回退） | 连击时间窗（毫秒）；**默认跟随系统双击速度**（Windows `GetDoubleClickTime()`、macOS `+[NSEvent doubleClickInterval]`、Linux 经 GLib GSettings 读取、其余（Wasm / Headless / Android 与 macOS 后端关闭）回退库级常量）；**置 0 即关闭连击判定**（任何间隔都不累加），置极大值使窗口恒开——供测试注入极端阈值，无需全局时钟钩子 |
 | `click_radius_dp` | 4 | `AURORA_DEFAULT_CLICK_RADIUS_DP` | 连击位移半径（逻辑 dp） |
 
-阈值默认**跟随系统双击速度设置**（`os_double_click_ms()`）：三桌面平台都读真实系统值——Windows `GetDoubleClickTime()`（已是毫秒）、macOS `+[NSEvent doubleClickInterval]`（**秒**，按四舍五入折算成毫秒；亚毫秒夹为 1、非正 / 非有限回退常量，折算落在可单测的纯函数 `src/aurora/event/detail/macos_click_config.h`，AppKit 调用在同名 `.cpp` 的 ObjC++ TU）、Linux 经 GLib GSettings（`org.gnome.desktop.peripherals.mouse` → `double-click`）；Wasm / Headless / Android 与「macOS 后端关闭」的形态回退库级常量 `AURORA_DEFAULT_CLICK_WINDOW_MS`。应用可显式写 `click_window_ms` 覆盖，再读 `os_double_click_ms()` 回填即恢复跟随系统。真机取证见 `aurora_verify_macos_double_click` / `aurora_verify_linux_double_click` / `aurora_verify_windows_double_click`（`08-tooling.md` §7.5）：macOS 一支以独立 AppKit 读回作交叉见证，并如实申报本机出厂值 0.5s 与回退常量同为 500ms、该等值判据在此刻不具区分力（`--interactive` 段现场挪滑杆才算跟）。
+阈值默认**跟随系统双击速度设置**（`os_double_click_ms()`）：三桌面平台都读真实系统值——Windows `GetDoubleClickTime()`（已是毫秒）、macOS `+[NSEvent doubleClickInterval]`（**秒**，按四舍五入折算成毫秒；亚毫秒夹为 1、非正 / 非有限回退常量，折算落在可单测的纯函数 `src/aurora/event/detail/macos_click_config.h`，AppKit 调用在同名 `.cpp` 的 ObjC++ TU）、Linux 经 GLib GSettings（`org.gnome.desktop.peripherals.mouse` → `double-click`）；Wasm / Headless / Android 与「macOS 后端关闭」的形态回退库级常量 `AURORA_DEFAULT_CLICK_WINDOW_MS`。应用可显式写 `click_window_ms` 覆盖，再读 `os_double_click_ms()` 回填即恢复跟随系统。真机取证见 `aurora_verify_macos_double_click` / `aurora_verify_linux_double_click` / `aurora_verify_windows_double_click`（[`08-tooling.md` §7.5](08-tooling.md#75-真机验收探针toolsverify)）：macOS 一支以独立 AppKit 读回作交叉见证，并如实申报本机出厂值 0.5s 与回退常量同为 500ms、该等值判据在此刻不具区分力（`--interactive` 段现场挪滑杆才算跟）。
 
 **窗口装饰层（Wayland CSD 标题栏双击最大化）直接引用同一对常量**（`AURORA_DEFAULT_CLICK_WINDOW_MS` / `AURORA_DEFAULT_CLICK_RADIUS_DP`），不另写一套，避免「库内两套阈值」漂移。两者语义正交：CSD 标题栏属窗口装饰层、不进 widget 树、不经 `EventDispatcher`，因此它读不到（也无需读）派发器实例上的可调成员，只能引常量。历史值为 300ms / 5px，统一后与其它平台一致为 500ms / 4dp。
 
@@ -138,7 +138,7 @@ struct Event {
 
 **`NumLock` 位在指针事件上的宽度差异（已知、不对齐）**：`MouseEvent` / `ScrollEvent` 与 `KeyEvent` 复用同一枚举，故 Win32 / X11 / Wayland 侧的真值源会把 `NumLock` 锁定位**一并带上**（它们的折算入口是键盘与指针共用的同一份函数）；GLFW 指针路径只取四个可按住的位（锁定位与指针手势无语义关系，无小键盘参与）。消费方**只看四个可按住位时无需掩码**（判定 `& ModifierKey::Shift` 等不受高位影响），也不应从指针事件取 `NumLock`。这条差异是刻意保留的：指针路径另开一份裁剪逻辑会在同一后端内制造第二个真值源。
 
-**该字节混合两类语义，比较时须按掩码取子集**：`modifiers` 里 `Shift` / `Control` / `Alt` / `Meta` 是「此刻被按住」，`NumLock` 是「键盘锁定灯态」——切换键按下的瞬间翻转、抬起不恢复，与按住态不可混用。四个后端都会在事件上盖章锁定位，故**做两处位集的整体比较时必须先摘掉锁定位**，否则键盘锁定态会污染结果（快捷键层即因此踩过一次：`KeyCombo::matches` 曾按整字节相等比较，`NumLock` 开着时全部应用级快捷键恒不匹配）。掩码常量 `AURORA_MODIFIER_PRESSABLE_MASK` / `AURORA_MODIFIER_LOCK_MASK` 的分工与「新增锁定位归后者」的纪律见 [`06-app-platform.md`](06-app-platform.md) §8.4。
+**该字节混合两类语义，比较时须按掩码取子集**：`modifiers` 里 `Shift` / `Control` / `Alt` / `Meta` 是「此刻被按住」，`NumLock` 是「键盘锁定灯态」——切换键按下的瞬间翻转、抬起不恢复，与按住态不可混用。四个后端都会在事件上盖章锁定位，故**做两处位集的整体比较时必须先摘掉锁定位**，否则键盘锁定态会污染结果（快捷键层即因此踩过一次：`KeyCombo::matches` 曾按整字节相等比较，`NumLock` 开着时全部应用级快捷键恒不匹配）。掩码常量 `AURORA_MODIFIER_PRESSABLE_MASK` / `AURORA_MODIFIER_LOCK_MASK` 的分工与「新增锁定位归后者」的纪律见 [`08-platform-shell-3.md`](06-app-platform/08-platform-shell-3.md#84-菜单快捷键命令与显示) §8.4。
 
 **Win32 侧该位现随消息流推进**：Win32 的 `ModifierKeyTracker` 把两类位分成两份内部状态——`bit_for` 只管按住态（置位 / 清位），锁定态由独立的 `lock_bit_for` 承载并按 **toggle** 处理（`WM_KEYDOWN` / `WM_SYSKEYUP` 的 `VK_NUMLOCK` 翻转该位，抬起消息不翻：一次 Down + 一次 Up 是一次物理动作）。此前该位只在 `handle_activate` 时经 `async_modifiers()` 播种一次、此后在派发期是陈旧值，且失激活 / `WM_KILLFOCUS` 的 `clear()` 会把它抹成「关」——现 `clear()` 只清按住态，锁定态保留（锁定态没有抬起消息可言，抹成「关」是假报）。`get()` 回两者的并集，故 `KeyEvent` / `MouseEvent` / `ScrollEvent` 三个落笔点的对外形状逐位不变，指针事件也因此带上新鲜的锁定位（与 X11 / Wayland 现行行为一致）。GLFW 的不对称照旧：其指针路径刻意不读该位，仍属上段登记的「已知、不对齐」。
 
@@ -185,7 +185,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 | `MacOSSurface` | ✅ **`NSTextInputClient` 桥已接**（`src/aurora/window/macos_surface.cpp` 内联）：内容视图实现该协议，`insertText:replacementRange:` / `setMarkedText:selectedRange:replacementRange:` / `unmarkText` / `doCommandBySelector:` 折算成契约事件，`firstRectForCharacterRange:` 以 provider 的 caret 盒回推候选窗位置（屏幕坐标由 `convertRectToScreen:` 换算）；marked text 以 UTF-16 长度记 `markedRange`，上屏即清 `marked` 标志。真机输入法联调待有桌面会话的 macOS 环境 |
 | GLFW / Wasm | ⬜ **契约级**：事件与控件侧行为已完备，缺平台桥（Wasm DOM `composition*`）。须有真实浏览器输入法环境后补，无头 CI 无法完成 |
 
-各平台的取舍与实现细节（IMM32 而非 TSF、`WM_IME_CHAR` 吞字纪律、XIM 风格协商与溢出取字、v3 enable 判据与去重）见 [`06-app-platform.md`](06-app-platform.md) §8.5；真机验收见 `tools/verify/win32_ime_live_probe.cpp` / `x11_ime_live_probe.cpp` / `wayland_ime_live_probe.cpp`。
+各平台的取舍与实现细节（IMM32 而非 TSF、`WM_IME_CHAR` 吞字纪律、XIM 风格协商与溢出取字、v3 enable 判据与去重）见 [`08-platform-shell-4.md`](06-app-platform/08-platform-shell-4.md#85-输入法桥win32-imm32--x11-xim--wayland-text-input-v3) §8.5；真机验收见 `tools/verify/win32_ime_live_probe.cpp` / `x11_ime_live_probe.cpp` / `wayland_ime_live_probe.cpp`。
 
 ---
 
@@ -209,7 +209,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 
 `TouchDispatcher`（`dispatcher.h`）处理触控路径：实体方法 `dispatch(Widget& root, TouchEvent&, FocusManager* = nullptr) -> bool`，按 `TouchPoint::id` 做指针捕获，原始多点流全链广播 + 合成 `MouseEvent` 手势流冒泡，焦点行为与鼠标路径一致。合成事件同样过 `ClickTracker`，因此**触摸支持双 tap**（`click_count` 达 2），与鼠标双击同口径；`click_window_ms` / `click_radius_dp` 在 `TouchDispatcher` 上有同名的公开可调成员。
 
-**滚动条拖拽是 `dispatch_mouse` 指针捕获的又一消费者**（CHG-075）：四容器（`Scroll` / `LazyList` / `GridView` / `LazyRow`）在条带内的 Press 走同一条捕获机制——Press 命中条带即缓存命中链、后续 Move / Release 持续派发给按下时目标直到 Release 解除，与 `Splitter` 拖拽、`ReorderableList` 抓取同径，**不新增第二套拖拽通道**；条带外的 Press 仍按常规命中链下降给内容子树。拖拽映射的几何换算（`Δoffset = Δpointer × max_offset/(track − thumb)`）在控件内完成，派发层无新增代码。
+**滚动条拖拽是 `dispatch_mouse` 指针捕获的又一消费者**：四容器（`Scroll` / `LazyList` / `GridView` / `LazyRow`）在条带内的 Press 走同一条捕获机制——Press 命中条带即缓存命中链、后续 Move / Release 持续派发给按下时目标直到 Release 解除，与 `Splitter` 拖拽、`ReorderableList` 抓取同径，**不新增第二套拖拽通道**；条带外的 Press 仍按常规命中链下降给内容子树。拖拽映射的几何换算（`Δoffset = Δpointer × max_offset/(track − thumb)`）在控件内完成，派发层无新增代码。
 
 ### 3.2 命中测试
 
@@ -225,7 +225,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 
 **按位置变化的光标档**：`Widget::cursor_shape()` 没有位置参数，故需要「同一控件内按指针位置给不同形状」的控件（`WindowResizeGrip` 的八档边档 → 四种缩放光标）必须在**命中测试阶段**把档位写进成员，再由 `cursor_shape()` 读出。命中测试先于悬停光标解析发生（`EventDispatcher` 先 `hit_test_chain` 再 `update_hover`/`resolve_cursor`），因此指针沿边框移动时形状即刻跟随；若改在 `Move` 事件里手工推光标，派发器只在链上形状变化时下发，离开边缘后会上一个缩放光标粘住不走。
 
-**滚动条带自交自身、不下降**（CHG-075）：带滚动条的容器在条带（轨道 / 滑块）内必须把自身纳入命中链（否则 Press 落空、拖拽失效），且 `on_pointer_event` 在条带内**不下降**给内容子树——拖拽与轨道翻页只在条带内消费，条带外才照常命中内容。这与「自带拖拽区的容器必须把自身显式入链」同构（拖动带 = 滚动条带），由 `utest_scrollbar_containers` 的 `drag_within_band_does_not_descend_to_content` 守护。
+**滚动条带自交自身、不下降**：带滚动条的容器在条带（轨道 / 滑块）内必须把自身纳入命中链（否则 Press 落空、拖拽失效），且 `on_pointer_event` 在条带内**不下降**给内容子树——拖拽与轨道翻页只在条带内消费，条带外才照常命中内容。这与「自带拖拽区的容器必须把自身显式入链」同构（拖动带 = 滚动条带），由 `utest_scrollbar_containers` 的 `drag_within_band_does_not_descend_to_content` 守护。
 
 ### 3.2.1 覆盖绘制与命中链（追加命中盒）
 
@@ -280,7 +280,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 | `Widget::covers_descendant_extra_hit_box(local, ctx)`（**protected virtual**） | 聚合的递归下降段，只管后代。缺省遍历 `child_nodes()` 折算下探 |
 | `Widget::may_declare_extra_hit_box()`（public 非虚）→ protected virtual `may_declare_extra_hit_box_at`（缺省 `true`） | 子树申报位：为假时聚合入口整段返回 `false`。`LeafWidget` 恒 `false`，`Container` / `SingleChild` 按任一直接子节点聚合，**不缓存** |
 
-**申报位是保守下界，且必须可证**：缺省 `true` 保证任何不覆写者的聚合结果逐位不变；`false` 是「本子树永远不会有追加盒」的断言，判错会让覆盖区**静默**不可点。故凡覆写 `extra_hit_box` 的类（含 `LeafWidget` 派生）**必须**把 `may_declare_extra_hit_box_at` 覆写为 `true`。聚合值每次查询现算而不缓存：`children_` 是 protected 成员，派生容器有若干直接增删点（构造、整体换子、虚拟化回收），缓存失效点收不全——漏失效只会在**新增**申报型子节点后留下陈旧的 `false`，正是最坏的一类静默失败。收益口径：普通卡片表（`Column → Row → Leaf`）每次命中对每个不含该点的兄弟行省下一次全子树递归（`hit_test_x1000` 1920×1080@1.0 0.562 → 0.332 ms），详见 `03-layout-render.md` §8.1。
+**申报位是保守下界，且必须可证**：缺省 `true` 保证任何不覆写者的聚合结果逐位不变；`false` 是「本子树永远不会有追加盒」的断言，判错会让覆盖区**静默**不可点。故凡覆写 `extra_hit_box` 的类（含 `LeafWidget` 派生）**必须**把 `may_declare_extra_hit_box_at` 覆写为 `true`。聚合值每次查询现算而不缓存：`children_` 是 protected 成员，派生容器有若干直接增删点（构造、整体换子、虚拟化回收），缓存失效点收不全——漏失效只会在**新增**申报型子节点后留下陈旧的 `false`，正是最坏的一类静默失败。收益口径：普通卡片表（`Column → Row → Leaf`）每次命中对每个不含该点的兄弟行省下一次全子树递归（`hit_test_x1000` 1920×1080@1.0 0.562 → 0.332 ms），详见 [`03-layout-render.md` §8.1](03-layout-render.md#81-painter)。
 
 
 **覆写场景仅两类**（新增控件时按此二选一，不必逐处重写闸）：
@@ -323,7 +323,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 
 **预期值必须独立复算**：三条判据的期望原点都由测试自己按 `render_into` 的算式重算（`row_origin + (pad, pad) + dd_origin_in_row`），**不得取实现自己的输出当基准**——否则判据会跟着实现一起漂，变异打不红。变异自证：只在祖先闸那里把内边距减掉、而 origin 不同源 ⇒ 形态①②转红；把 `content_origin()` 退回 `widget_origin`（丢弃 translation）⇒ ①②③ 全部转红。
 
-**与窗口盒查询的关系（`window_bounds()`，非本节不变量）**：上面的同源不变量是**帧内**的对齐（绘制与命中在同一帧用同一份 `tf.translation`），它**不覆盖事后查询**。公共面为此另有一条入口 `Widget::window_bounds()`，语义是「控件自身盒的**窗口逻辑 dp 绝对盒**」，算法见 [`04-widget.md`](04-widget.md) §6.3。
+**与窗口盒查询的关系（`window_bounds()`，非本节不变量）**：上面的同源不变量是**帧内**的对齐（绘制与命中在同一帧用同一份 `tf.translation`），它**不覆盖事后查询**。公共面为此另有一条入口 `Widget::window_bounds()`，语义是「控件自身盒的**窗口逻辑 dp 绝对盒**」，算法见 [`04-widget.md`](04-widget.md#63-三条几何读数绘制盒--窗口盒--命中链-origin) §6.3。
 
 它与 `HitNode.origin` 的关系必须讲清，否则会把两条读数当同一条用。下表为**修复前**的实测（视口原点 60、`offset_y_` = 200、内容 y = 200）：
 
@@ -343,7 +343,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 | `HitNode.origin` | 同上 | 窗口逻辑 dp |
 | `paint_bounds().origin` | 同上（`Popup` 不录离屏缓冲） | 窗口逻辑 dp |
 
-**`Popup` 是三条读数唯一全部同源的形态**，因为它的绘制与命中都直接用 `anchor_` 这个全局基准、不录离屏缓冲。修复前 `window_bounds()` 沿 `layout_parent_` 递推看不到 `anchor_`（`Popup::on_layout` 把内容子盒 origin 钉在 `{0,0}`），读数少一个锚点 ⇒ 消费侧按该读数取点落不到控件，`type()` 的字符被基类 `Widget::on_text_input` 缺省 `is_handled = true` 静默吞掉。修法是**替换基准并终止上溯**而非叠加（叠加会读成「`Popup` 的树上位置 + `anchor_`」），详见 [`04-widget.md`](04-widget.md) §6.3 的「坐标系重映射」。
+**`Popup` 是三条读数唯一全部同源的形态**，因为它的绘制与命中都直接用 `anchor_` 这个全局基准、不录离屏缓冲。修复前 `window_bounds()` 沿 `layout_parent_` 递推看不到 `anchor_`（`Popup::on_layout` 把内容子盒 origin 钉在 `{0,0}`），读数少一个锚点 ⇒ 消费侧按该读数取点落不到控件，`type()` 的字符被基类 `Widget::on_text_input` 缺省 `is_handled = true` 静默吞掉。修法是**替换基准并终止上溯**而非叠加（叠加会读成「`Popup` 的树上位置 + `anchor_`」），详见 [`04-widget.md`](04-widget.md#63-三条几何读数绘制盒--窗口盒--命中链-origin) §6.3 的「坐标系重映射」。
 
 ⚠️ 因此**判据不得拿 `HitNode.origin` 当窗口坐标基准**去校验其它形态：它在滚动容器内不是窗口坐标（上表「修复前」列）。要独立校验某控件的可达框，只能用**真实命中链密集探针**实测「命中该控件」的点集外接框——那条通路与坐标系解耦。
 
@@ -400,11 +400,11 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 
 ### 4.1 FocusManager
 
-`FocusManager`（`event/focus.h`）持 `root_` 与 `focused_`，接口：`set_root(Widget*)`、`set_focus(Widget*, FocusDirection, FocusArrival)`、`request_focus(Widget*)`、`has_focus(const Widget*)`、`clear()`、`move_focus(FocusDirection)`、`focused()`、`set_on_change(cb)`、`push_scope(Widget*)`、`pop_scope()`、`scope_depth()`。`set_focus` 的到达方式参数默认 `FocusArrival::Programmatic`（环可见），故显式聚焦的全部既有调用点行为不变；`move_focus` 恒以 `Keyboard` 送达（见 §4.4）。
+`FocusManager`（`event/focus.h`）持 `root_` 与 `focused_`，接口：`set_root(Widget*)`、`set_focus(Widget*, FocusDirection, FocusArrival)`、`request_focus(Widget*)`、`has_focus(const Widget*)`、`clear()`、`move_focus(FocusDirection)`、`focused()`、`set_on_change(cb)`、`push_scope(Widget*)`、`pop_scope()`、`scope_depth()`。`set_focus` 的到达方式参数默认 `FocusArrival::Programmatic`（环可见），故显式聚焦的全部既有调用点行为不变；`move_focus` 恒以 `Keyboard` 送达，`push_scope` 的入口落点以 `ScopeEntry` 送达（见 §4.4）。
 
 `FocusDirection`（`focus.h`）取值 `Forward` `Backward` `Up` `Down` `Left` `Right`。
 
-**焦点作用域栈（模态焦点陷阱）**：`push_scope(subtree)` 把 `move_focus` 的候选集限定在 `subtree` 子树内（Tab 循环不逃出，scope 内自然回卷），并自动把焦点移入子树内首个可聚焦控件（无候选则保持原焦点），同时快照压栈前的焦点供 `pop_scope` 恢复；`pop_scope()` 弹出栈顶作用域并恢复压入前焦点（已回收则清除焦点），空栈为 no-op。供模态弹层（Dialog / Popup / Drawer）打开时配对调用；可嵌套（多层弹层各自 push / pop，恢复顺序与压栈相反）。`scope_depth()` 返回当前作用域深度（0 = 无作用域，Tab 遍历整棵根树）。
+**焦点作用域栈（模态焦点陷阱）**：`push_scope(subtree)` 把 `move_focus` 的候选集限定在 `subtree` 子树内（Tab 循环不逃出，scope 内自然回卷），并自动把焦点移入子树内首个可聚焦控件（无候选则保持原焦点），同时快照压栈前的焦点及其到达方式供 `pop_scope` 恢复；入口落点以 `FocusArrival::ScopeEntry` 送达（默认不画环，见 §4.4）。`pop_scope()` 弹出栈顶作用域并恢复压入前焦点（已回收则清除焦点），到达方式沿用快照值（指针链路恢复 `Pointer`、键盘链路恢复 `Keyboard`），空栈为 no-op。供模态弹层（Dialog / Popup / Drawer）打开时配对调用；可嵌套（多层弹层各自 push / pop，恢复顺序与压栈相反）。`scope_depth()` 返回当前作用域深度（0 = 无作用域，Tab 遍历整棵根树）。
 
 **焦点控件的生命周期契约**：`FocusManager` 以裸指针记录焦点控件，**不拥有**它；焦点控件常在自身被重建 / 回收后仍留在记录里（如输入框所在页面被 `push_replacement` 换掉）。故内部与 `HitNode` 同构地附带弱引用守卫（构造时探测是否由 `shared_ptr` 持有，栈 / 成员控件回退为裸指针）。`focused()` / `has_focus()` / `set_focus()` / `move_focus()` 一律经存活视图取用：焦点控件已被回收时 `focused()` 返回 `nullptr`，键盘与文本派发据此安全返回 `false`，**绝不对已释放内存做虚调用**。
 
@@ -457,7 +457,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 
 ### 4.4 焦点可视化：基类统一焦点环
 
-焦点态必须在像素上可判定，否则人工侧只能靠猜（`Button` 这类控件自身不画任何聚焦外观）。为此 `Widget::paint_content` 末尾由**基类统一绘制焦点环**：判据集中在 `Widget::focus_ring_shown()`——控件持有焦点（`is_focused()`）、`wants_focus_ring()` 为 `true`、且**焦点不是指针按下送达**（`focus_arrival() != FocusArrival::Pointer`）时，在其视觉盒外画一圈圆角边框，环色取主题命名令牌 `focus.ring`（未登记时回退 `primary`，见 [`07-environment-modifier.md`](07-environment-modifier.md) §5.1）。绘制分支与 `dirty_bounds()` 的外扩判据**共用这同一个谓词**，不得各写一份条件：画了却不标脏 = 环被裁剪吃掉，标脏却不画 = 白擦一圈。
+焦点态必须在像素上可判定，否则人工侧只能靠猜（`Button` 这类控件自身不画任何聚焦外观）。为此 `Widget::paint_content` 末尾由**基类统一绘制焦点环**：判据集中在 `Widget::focus_ring_shown()`——控件持有焦点（`is_focused()`）、`wants_focus_ring()` 为 `true`、且**焦点既非指针按下送达也非作用域入口落点**（`focus_arrival() != FocusArrival::Pointer && focus_arrival() != FocusArrival::ScopeEntry`）时，在其视觉盒外画一圈圆角边框，环色取主题命名令牌 `focus.ring`（未登记时回退 `primary`，见 [`07-environment-modifier.md`](07-environment-modifier.md#51-主题值对象与角色集) §5.1）。绘制分支与 `dirty_bounds()` 的外扩判据**共用这同一个谓词**，不得各写一份条件：画了却不标脏 = 环被裁剪吃掉，标脏却不画 = 白擦一圈。
 
 - 几何：环带严格落在盒外 **2–4 dp** 的带宽内（间距 2 dp + 环宽 2 dp，圆角 4 dp 小于常见控件圆角故不与边框弧线相交）。**不得压在控件自身边缘像素上**——否则会把 `RichTextEdit` 之类贴着边缘绘制的-caret / 边框像素覆盖掉。这三项常量是 `Widget` 的 `AURORA_FOCUS_RING_GAP` / `AURORA_FOCUS_RING_THICKNESS` / `AURORA_FOCUS_RING_RADIUS`，绘制与标脏共用同一份（不得各写一份，否则脏区与像素会漂移）。
 - **环色（裁决）**：默认主题的环色是**极性色**（浅色主题纯黑、深色主题纯白），由 `Theme::light()` / `Theme::dark()` 登记 `focus.ring` 令牌提供，**不再直接取 `primary`**。理由：环与它所标注的控件同色时，会被知觉归组成「控件自带的一圈边框」，用户读作「控件变小了」——`primary` 恰是 `Button` 的默认底色，故原口径下这条误读必然发生。判据不是「环与页面底色的 WCAG 对比度」（纯蓝环对白页面有 8.59:1，指标合格却仍然误读），而是**环须与控件自身底色拉开**；实测该拉开幅度：极性色 2.44:1（浅）/ 3.90:1（深），蓝相强调色 1.90:1，中性灰浅底 1.02:1。
@@ -467,9 +467,10 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 - **到达方式（裁决）**：焦点环按焦点**如何到达**分级显隐，来源由 `FocusArrival` 表达、`FocusManager::set_focus` 随焦点一并写入控件（`Widget::focus_arrival()` / `set_focus_arrival()`）：
   - `Pointer`——指针 / 触摸按下送达（`EventDispatcher::dispatch_mouse`、`TouchDispatcher::dispatch` 的 Press 分支）。**不画环**：控件此刻已有 pressed / hover 反馈，再补一圈会被知觉归组成「控件自带的一圈边框」，读作「控件变小了、外侧多一圈边」。
   - `Keyboard`——`move_focus`（Tab / Shift+Tab / 方向键）送达。该入口只由键盘驱动，故恒记 `Keyboard`，**必画环**。
-  - `Programmatic`——显式聚焦、`request_focus`、焦点作用域进出恢复、无障碍 `SetFocus` 动作、Inspector 直改焦点。无从判断用户所处模态，**保守按可见处理**，因此改动前那些调用点的观感逐位不变。
+  - `Programmatic`——显式聚焦（`set_focus` / `request_focus`）、无障碍 `SetFocus` 动作、Inspector 直改焦点。无从判断用户所处模态，**保守按可见处理**，因此改动前那些调用点的观感逐位不变。
+  - `ScopeEntry`——焦点作用域入口（`FocusManager::push_scope` 把焦点自动移入弹层子树首个可聚焦控件）。该落点是打开弹层的默认落点、不是用户导航到达，**不画环**：鼠标打开模态弹层时首个控件（常为关闭钮）不会立刻套环，首次 Tab / 方向键导航转 `Keyboard` 后才画环。作用域退出恢复（`pop_scope`）不重新写成 `Programmatic`，而按压入前快照的到达方式恢复：指针打开 / 关闭弹层的链路恢复 `Pointer`（不在触发控件上凭空留环），键盘链路恢复 `Keyboard`（环保持）。
   - 控件在自有 `on_pointer_event` 里自主 `request_focus()`（`TextInput` / Spin 值区 / `Text` 选区等）时**保留该控件已有的到达方式**，不改写成 `Programmatic`：派发器已先记下 `Pointer`，若覆盖就成了「点按钮无环、点 Spin 值区有环」这种取决于谁先改焦点的观感。
-  - 对齐：浏览器 `:focus-visible`、WinUI 的 `FocusVisual`、Qt 的 `TabFocusReason` vs `MouseFocusReason` 都以「指针送达不画环、键盘送达必画环」为共识，本条采其**保守子集**——只关指针这一条路径，程序化一律显环。
+  - 对齐：浏览器 `:focus-visible`、WinUI 的 `FocusVisual`、Qt 的 `TabFocusReason` vs `MouseFocusReason` 都以「指针送达不画环、键盘送达必画环」为共识，本条采其**保守子集**——只关指针与作用域入口这两条非导航路径，显式程序化聚焦一律显环，键盘首导航后必显环。
   - **未采用**浏览器 / Chrome 的「全局交互模态」规则（脚本 `element.focus()` 沿用最后一次用户手势的模态、按任意键即恢复可见环）。那条规则把可见性挂在派发器的全局状态上，会让「焦点在第几个停点」这类像素验收随历史操作漂移；本库改为把到达方式记在每个控件上，判定局部、可重放。代价：指针点击后再用脚本/无障碍聚焦同一控件时仍无环，须按 Tab 或点击其它键盘停点才恢复可见——与浏览器观感一致，故不视为缺陷。
 - 可观测性：环是键盘与程序化停点的像素证据，配合树快照里持有焦点节点的 `focused: true`（见 [`08-tooling.md`](08-tooling.md)），Inspector 与人工验收都能在不依赖控件自觉的前提下确认焦点落点。**指针送达的焦点没有环**，因此「有无环」不再等价于「有无焦点」：验收指针路径须以 `focused` 标记为准，环只用于确认键盘/程序化停点。
 - **脏区（关键契约）**：环画在控件自身盒**外**，而 `paint_bounds()` 只含自身盒，因此标脏**不得**直接用 `paint_bounds()`——必须用 `Widget::dirty_bounds()`（= 自身绘制盒 ∪ 盒外装饰）。该契约有两个方向，缺一即错：
@@ -509,9 +510,9 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 - **四态共用一个结构**：`SystemDropEvent` 以 `phase` 字段区分 `Enter` / `Over` / `Leave` / `Drop`（与 `MouseEvent` + `MouseAction` 同款惯例，不造四个事件类型）。四态**一律不冒泡**、只交给命中目标——沿用文件拖放的既有派发规则；`Enter` / `Over` 是「询问」态，读取载荷按空口径返回，**只有 `Drop` 态保证带载荷**。
 - **坐标口径**：`position` 与其余位置类事件一致，取「整幅表面逻辑坐标」（§2.3）；后端只做「屏幕 → 客户区 → 逻辑」一次换算，命中侧以整窗下沉壳为派发根，与绘制共用同一条平移。
 - **accept 查询是单一真值源**：`Widget::query_system_drag_accept(formats) -> DragAction` 返回「本控件会执行什么动作」，基类默认 `DragAction::None`（不接受）。派发器在 `Enter` / `Over` 两态命中后调用它，与源建议动作 `proposed` 求交写入 `allowed`（两侧表态冲突即 `None`），宿主据此决定 OS 光标反馈。该查询在 `Over` 态按指针采样频率发生，**实现须常量级、禁止触发重布局**。
-- **载荷读取**：`DragPayload` 是 pimpl 的只读句柄（`std::shared_ptr<const DragPayload>`），按 MIME 取原始字节；`files()` / `text()` / `image()` / `bytes(mime)` 为便利读取，一律返回 `Result`，**格式不存在 = `Ok` 空值**（空内容不是失败，与 `Clipboard` 同口径）。`files()` 解码 `text/uri-list`，只返回结构性合法的本地路径条目：非 `file` scheme 的行静默跳过，解码出口另已过滤内嵌 NUL / 控制字节、独立 `..` 段、空条目与非空 authority（口径同 `06-app-platform.md` §8.2）。**过滤不等于授权**，路径是否落在允许目录内、符号链接与权限由调用方负责。
+- **载荷读取**：`DragPayload` 是 pimpl 的只读句柄（`std::shared_ptr<const DragPayload>`），按 MIME 取原始字节；`files()` / `text()` / `image()` / `bytes(mime)` 为便利读取，一律返回 `Result`，**格式不存在 = `Ok` 空值**（空内容不是失败，与 `Clipboard` 同口径）。`files()` 解码 `text/uri-list`，只返回结构性合法的本地路径条目：非 `file` scheme 的行静默跳过，解码出口另已过滤内嵌 NUL / 控制字节、独立 `..` 段、空条目与非空 authority（口径同 [`08-platform-shell-2.md` §8.2](06-app-platform/08-platform-shell-2.md#82-剪贴板)）。**过滤不等于授权**，路径是否落在允许目录内、符号链接与权限由调用方负责。
 - **动作口径**：`DragAction{None, Copy, Move, Link}`，`None` 表示不接受 / 无动作（也是取消与失败的返回值，**不是成功**）。
-- **拖出（事件驱动执行模型）**：控件经 `on_provide_drag()` 声明 `DragOffer`（格式清单 + 按 MIME 提供字节的回调，另含虚拟文件清单、可选影像与热点偏移、源侧缺省动作、Move 确认回调五组可选字段），`begin_system_drag()` 经 `system_drag::begin` 发起会话——**发起即返回**，不阻塞到会话结束（单线程 UI + 帧循环下，阻塞即要么饿死回调、要么引入嵌套消息泵的重入面；平台壳侧契约见 [`06-app-platform.md`](06-app-platform.md) §8.9）。`system_drag::cancel()` 调用时机不受限（会话外 no-op、会话内取消并就地收口在途读取）。终态经帧循环 `system_drag::pump_reads()` 投递。结束回调族与应用内拖拽的 `on_drag_end` **刻意分名**（同一控件上两套拖拽语义不共名）。
+- **拖出（事件驱动执行模型）**：控件经 `on_provide_drag()` 声明 `DragOffer`（格式清单 + 按 MIME 提供字节的回调，另含虚拟文件清单、可选影像与热点偏移、源侧缺省动作、Move 确认回调五组可选字段），`begin_system_drag()` 经 `system_drag::begin` 发起会话——**发起即返回**，不阻塞到会话结束（单线程 UI + 帧循环下，阻塞即要么饿死回调、要么引入嵌套消息泵的重入面；平台壳侧契约见 [`08-platform-shell-5.md`](06-app-platform/08-platform-shell-5.md#89-系统拖放跨进程) §8.9）。`system_drag::cancel()` 调用时机不受限（会话外 no-op、会话内取消并就地收口在途读取）。终态经帧循环 `system_drag::pump_reads()` 投递。结束回调族与应用内拖拽的 `on_drag_end` **刻意分名**（同一控件上两套拖拽语义不共名）。
 - **源侧回调族四条序列**（`on_system_drag_begin` / `on_system_drag_cancel` / `on_system_drag_end(outcome, action)`，五种路径缺一即契约不全）：
 
   | 路径 | 回调序列 |
@@ -526,7 +527,7 @@ void MyWidget::on_pointer_event(MouseEvent &e) {
 - **Move 确认与回滚**：目标接收成功后源删除回调（`DragOffer::on_move_confirmed`）被调用一次，且**严格早于** `on_system_drag_end(Succeeded, Move)` 投递（事件驱动下该顺序从外部可断言；源不得在收到确认前删除数据）。删除回调返回 `Error` ⇒ 会话终态改写为 `Failed` + `Move` 并上报 `system-drag-move-rollback`，目标侧数据保持不动。
 - **修饰键翻译归属（唯一翻译点）**：`proposed` 由宿主 / 后端在派发前经 `system_drag::proposed_action_for(modifiers, default_action)` 一次写定；控件只读 `proposed` 与 `allowed`、不做翻译（控件侧不存在第二处翻译）。Ctrl → Copy、Shift → Move、Ctrl+Shift → Link（Windows 惯例）；无有效修饰键 ⇒ 取源侧缺省动作（`DragOffer::default_action`，缺省 `Copy`）——`ModifierKey::None` 两义（没按 / 程序化合成），不可靠修饰键缺席推定。比对前按 `AURORA_MODIFIER_PRESSABLE_MASK` 摘除锁定态位（NumLock 常开的实现上 Win32 `GetKeyState` 一类返回含锁定态位，不摘会让 Ctrl 组合静默失配且本地难复现）。
 - **非阻塞读取契约**：`DragPayload::read_async` 与 `SystemDropEvent` 的 `*_async` 便利读取登记在途项，结果经帧循环排空兑现（宿主不排空 ⇒ 回调不到，不谎报）；同一 const 句柄可并发读取、各自独立兑现一次、不互相取消；墙钟超时兑现 `system-drag-read-failed`；会话收口就地兑现，不悬挂。同步 `bytes()` 一族保留供小载荷与同步后端；事件层便利读取与 `DragPayload` 直连两条路结果一致。
-- **自动滚边协议**：拖放悬停近边缘的滚动由 `DragAutoScroll` 内核驱动（`scroll_viewport.h`）——时间戳全部由调用方帧计时供给（内核不自读时钟，宿主可冻结 / 快进）；按侵入深度比例给速，带宽 clamp 到视口半高；共享常量 `AURORA_AUTO_SCROLL_THRESHOLD_DP = 48.0`（与 `ReorderableList` 同名缺省值相等——进程内拖拽与跨进程拖放两条路径手感一致的锚点）与 `AURORA_AUTO_SCROLL_MAX_SPEED = 600.0`；带外 / 视口未定尺 / 新鲜度超时（`AURORA_DRAG_AUTO_SCROLL_STALE_S = 1.0`，意图沉默即收车）就地收车。派发落点 `Widget::on_system_drag_auto_scroll(position)`：基类沿祖先链上溯至**最近可滚动祖先**（覆写并返回 true 者即可滚动），`Over` 态给落点、`Leave` / `Drop` 给 `nullopt`；本契约不新增滚动实现，只补「拖入时谁驱动滚动」。滚边态与收位滑动态是**两个互不抢占的独立状态**：宿主帧计时里先推进滚边、再推进滑动，且**没有滑动在途时不得进入滑动块**（`Scroll` 与 `LazyList` 两宿主同形）——未激活的 `ScrollGlide::tick` 返回的是上一目标，若滚边在途时仍走那条块，刚由滚边推进的偏移会被拽回那个旧值（从未滑过即为 0，表现为「拖文件到列表边缘，列表反而跳回开头」）。帧计时的去留按「两者都空闲」判，写段只归激活的那条驱动。**Overlay 滚动条保持窗口是第三条驱动**（CHG-075）：滚轮 / 程序化滚动后容器进入 1 秒保持窗口、`needs_gesture_tick_` 持续置位直到到期摘除；三者（收位滑动 / 拖入滚边 / Overlay 保持窗口）都空闲才摘帧计时——`LazyRow` 此前无帧计时入口、本次补齐以承载这条驱动。
+- **自动滚边协议**：拖放悬停近边缘的滚动由 `DragAutoScroll` 内核驱动（`scroll_viewport.h`）——时间戳全部由调用方帧计时供给（内核不自读时钟，宿主可冻结 / 快进）；按侵入深度比例给速，带宽 clamp 到视口半高；共享常量 `AURORA_AUTO_SCROLL_THRESHOLD_DP = 48.0`（与 `ReorderableList` 同名缺省值相等——进程内拖拽与跨进程拖放两条路径手感一致的锚点）与 `AURORA_AUTO_SCROLL_MAX_SPEED = 600.0`；带外 / 视口未定尺 / 新鲜度超时（`AURORA_DRAG_AUTO_SCROLL_STALE_S = 1.0`，意图沉默即收车）就地收车。派发落点 `Widget::on_system_drag_auto_scroll(position)`：基类沿祖先链上溯至**最近可滚动祖先**（覆写并返回 true 者即可滚动），`Over` 态给落点、`Leave` / `Drop` 给 `nullopt`；本契约不新增滚动实现，只补「拖入时谁驱动滚动」。滚边态与收位滑动态是**两个互不抢占的独立状态**：宿主帧计时里先推进滚边、再推进滑动，且**没有滑动在途时不得进入滑动块**（`Scroll` 与 `LazyList` 两宿主同形）——未激活的 `ScrollGlide::tick` 返回的是上一目标，若滚边在途时仍走那条块，刚由滚边推进的偏移会被拽回那个旧值（从未滑过即为 0，表现为「拖文件到列表边缘，列表反而跳回开头」）。帧计时的去留按「两者都空闲」判，写段只归激活的那条驱动。**Overlay 滚动条保持窗口是第三条驱动**：滚轮 / 程序化滚动后容器进入 1 秒保持窗口、`needs_gesture_tick_` 持续置位直到到期摘除；三者（收位滑动 / 拖入滚边 / Overlay 保持窗口）都空闲才摘帧计时——`LazyRow` 此前无帧计时入口、本次补齐以承载这条驱动。
 - **无障碍替代路径**：可接收拖放的控件（`accepts_system_drag()` 为 true）须同时提供 `system_drag_alternative_path()`（人类可读描述，如「上下文菜单的『移动到』项」）；缺省为空 = 该控件只有拖拽一条路，无障碍树构建时把节点标记为「仅拖拽可达」（`AccessibilityNode::is_drag_only_reachable()` = `drag_reachable && 替代路径为空`），桥与工具链据此告警。粘贴、文件对话框等非拖拽入口在 UI 上须可达；放置反馈不得只靠光标形态表达（颜色 / 高亮 / 文案同时给）。
 - **平台后端映射（四后端事件翻译）**：后端只做五件事——坐标、formats、proposed、allowed、载荷，其余全在本节已冻结的契约里。平台无关的那一层是**零平台头折算层** `src/aurora/window/detail/system_drag_translate.h`（可无头单测），平台桥只把 OS 原生值搬进 `DragInFrame`、再把写定的 `allowed` 搬回 OS 光标反馈：
 
@@ -647,9 +648,9 @@ auto h2 = au::animate(opacity, au::Tween<float>(1.0F, 0.0F, au::Curves::linear()
 
 ### 6.5 设计约束
 
-动画只改变 `State<T>`（视觉属性如 opacity / transform），**不改变布局盒模型**；布局快照在动画前后一致（与 [`03-layout-render.md`](03-layout-render.md) §10.2 规则 7 同源）。
+动画只改变 `State<T>`（视觉属性如 opacity / transform），**不改变布局盒模型**；布局快照在动画前后一致（与 [`03-layout-render.md`](03-layout-render.md#102-specqualitylayoutalgebra001-布局系统的代数一致性) §10.2 规则 7 同源）。
 
-**自驱动动画**：在 `on_paint` 末尾 `mark_needs_paint()` 自调度下一帧、并用 `std::chrono::steady_clock` 算 `dt` 手动缓动的控件，必须覆写 `can_cache_display_list()` 返回 `false`（[`04-widget.md`](04-widget.md) §2.4）。
+**自驱动动画**：在 `on_paint` 末尾 `mark_needs_paint()` 自调度下一帧、并用 `std::chrono::steady_clock` 算 `dt` 手动缓动的控件，必须覆写 `can_cache_display_list()` 返回 `false`（[`04-widget.md`](04-widget.md#24-脏标记与缓存) §2.4）。
 
 **缩放边界**：`Animator::set_time_scale` 只作用于**动画时间轴**——不缩放事件、布局、输入与 `Scheduler` 定时任务，也不改 `duration`、曲线与目标 `State` 终值。它是调试 / 演示 / 降速入口，**不进入业务动画契约**（业务侧要快慢就调 `duration` 或换曲线）。取值域与例外清单见 §6.2。
 

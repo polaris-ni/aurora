@@ -1,5 +1,6 @@
 // ============================================================
-// wasm_multiwin_live_probe — 浏览器多窗口事件路由真机验收探针（specification/06-app-platform.md §2.4）
+// wasm_multiwin_live_probe — 浏览器多窗口事件路由真机验收探针（specification/06-app-platform/02-application-scene-2.md
+// §2.4）
 // ------------------------------------------------------------
 // 证明对象（`WasmSurface` 多窗口路由三通道 + 一条字符输入折算 + 层叠/标题两通道）：
 //   ① 键盘路由：document 级单一分发器按「当前焦点 Surface」转发——点击 win-b 后敲字符/

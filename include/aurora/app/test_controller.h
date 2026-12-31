@@ -4,7 +4,7 @@
 // test_controller.h — 无头 widget 测试驱动（对标 Flutter `WidgetTester`）。
 // ----------------------------------------------------------------------------
 // 给 App / 测试提供「渲染 → 交互 → 断言」闭环：内部以 `HeadlessSurface` + `Window`
-// 驱动脏区间帧循环（`Window::present_root`，specification/06-app-platform.md §3.2），
+// 驱动脏区间帧循环（`Window::present_root`，specification/06-app-platform/03-window-frameloop.md §3.2），
 // 交互复用 Inspector 的 simulate_* 合成事件（目标式语义），查找与断言走公共自描述
 // 通道（`Widget::serialize_props` + 树前序遍历）。
 //

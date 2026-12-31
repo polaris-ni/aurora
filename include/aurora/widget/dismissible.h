@@ -63,7 +63,9 @@ class Dismissible : public SingleChild {
                      .type = "DragAxis",
                      .default_value = "Horizontal",
                      .required = false,
-                     .note = "Drag main axis (Horizontal/Vertical)"},
+                     .note = "Drag main axis (Horizontal/Vertical)",
+                     .enum_values = aurora::detail::enum_name_strings<DragAxis>(),
+                     .enum_cpp = std::string{EnumTraits<DragAxis>::cpp_qualifier()}},
                 },
             .events = {"on_dismissed"},
             .children_policy = "single",
@@ -119,8 +121,11 @@ class Dismissible : public SingleChild {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 200.0F, .height = 64.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 200.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 64.0F;
         }
         if (child_) {
             const Constraints inner{.min = Size{.width = 0.0F, .height = 0.0F}, .max = self};

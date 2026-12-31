@@ -1,5 +1,5 @@
 // ============================================================
-// wasm_raf_live_probe — 浏览器 rAF 帧循环真机验收探针（specification/06-app-platform.md §10）
+// wasm_raf_live_probe — 浏览器 rAF 帧循环真机验收探针（specification/06-app-platform/10-perf-observation.md §10）
 // ------------------------------------------------------------
 // 证明对象：`Application::run()` 在真实浏览器中经 `emscripten_request_animation_frame`
 // 驱动统一帧循环（无阻塞主线程、每 vsync 推进一帧），并连带验收两条同帧接线的旁路：

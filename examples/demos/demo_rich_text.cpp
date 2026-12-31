@@ -13,7 +13,7 @@ auto main() -> int {
     using au::TextSpan;
     auto spans = std::vector{
         TextSpan{.text = au::LocalizedString{"Rich text title "},
-                 .font = au::Font{.size_pt = 20.0F, .weight = 700},
+                 .font = au::Font{.size_pt = 20.0F, .weight = au::FontWeight::Bold},
                  .color = pal::AURORA_PRIMARY},
         TextSpan{
             .text = au::LocalizedString{"Normal body text, supports "}, .font = au::Font{}, .color = pal::AURORA_TEXT},

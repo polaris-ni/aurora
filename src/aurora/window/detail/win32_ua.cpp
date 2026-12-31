@@ -1798,7 +1798,7 @@ auto Win32UiaBridge::wait_on_main(std::function<void()> work, const std::shared_
             // 同一队列项被排了两次水（无合法路径）。不回抛：抛出会打断主人线程的帧循环，
             // 而调用方拿到的永远是第一次那一份答案，问题得留在诊断里而非炸在帧里。
             Diagnostics::warn("Win32UiaBridge: accessibility main-thread task signalled twice",
-                              "Win32UiaBridge::wait_on_main", "ally-task-drained-twice");
+                              {.where = "Win32UiaBridge::wait_on_main", .code = "ally-task-drained-twice"});
             return;
         }
         slot->cv.notify_all();
@@ -1976,14 +1976,14 @@ auto Win32UiaBridge::activate() -> void {
     }
     if (!ensure_sta_apartment()) {
         Diagnostics::warn("Win32UiaBridge: COM apartment unavailable, accessibility bridge disabled",
-                          "Win32UiaBridge::activate", "a11y-no-com-apartment");
+                          {.where = "Win32UiaBridge::activate", .code = "a11y-no-com-apartment"});
         return;
     }
     if (!UiaApi::instance().loaded) {
         if (!warned_) {
             warned_ = true;
             Diagnostics::warn("Win32UiaBridge: UIAutomationCore.dll unavailable, accessibility bridge disabled",
-                              "Win32UiaBridge::activate", "a11y-uia-unavailable");
+                              {.where = "Win32UiaBridge::activate", .code = "a11y-uia-unavailable"});
         }
         return;
     }

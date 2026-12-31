@@ -107,8 +107,8 @@ AURORA_TEST_CASE(narrow_width_wraps_deterministically) {
 
 AURORA_TEST_CASE(layout_carries_per_span_style) {
     // 每个 word 携带其所属 span 的字体/颜色与实测宽度。
-    const Font font_plain{.size_pt = 16.0F, .weight = 400};
-    const Font font_bold{.size_pt = 16.0F, .weight = 700};
+    const Font font_plain{.size_pt = 16.0F, .weight = FontWeight::Normal};
+    const Font font_bold{.size_pt = 16.0F, .weight = FontWeight::Bold};
     const std::vector<TextSpan> spans{
         TextSpan{.text = LocalizedString{"Red"}, .font = font_plain, .color = Color::red()},
         TextSpan{.text = LocalizedString{"Blue"}, .font = font_bold, .color = Color::blue()},

@@ -16,6 +16,8 @@
 #include "aurora/core/a11y_types.h"
 #include "aurora/core/accessibility.h"
 #include "aurora/core/aurora_assert.h"
+#include "aurora/core/diagnostics.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/platform.h"  // NOLINT
 #include "aurora/core/strict_mode.h"
 #include "aurora/core/types.h"
@@ -112,6 +114,31 @@ class PropsHost {
 
     PropsLink *props_link_ = nullptr;  ///< 指向本控件属性对象的链接位（未接线为空）
 };
+
+/// @brief 读手写序列化面的一枚枚举属性：缺键静默，非法类型或非法成员名拒写并上报诊断。
+/// @tparam E 已登记 `EnumTraits` 的单值或 flags 枚举类型。
+/// @tparam Setter 接收解析出枚举值的可调用体（仅在解析成功时调用）。
+/// @param props 源 JSON 对象。
+/// @param key 属性键名（写入诊断的 `where`）。
+/// @param setter 写回目标字段的可调用体。
+template <StringifiableOrFlagsEnum E, typename Setter>
+inline void read_enum_prop(const Json &props, std::string_view key, Setter &&setter) {
+    const Json *raw = props.at(key);
+    if (raw == nullptr) {
+        return;
+    }
+    if (raw->is_string()) {
+        auto r = aurora::from_string<E>(raw->as_or<std::string>(""));
+        if (r.ok()) {
+            std::forward<Setter>(setter)(r.value());
+            return;
+        }
+        Diagnostics::degraded(r.error(), {.where = key});
+        return;
+    }
+    Diagnostics::degraded(make_error_static_hint(ErrorCode::GeneralInvalidEnumValue, detail::enum_hint_view<E>()),
+                          {.where = key});
+}
 
 }  // namespace detail
 
@@ -1034,18 +1061,22 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     ///       焦点不是指针到达）。
     [[nodiscard]] virtual auto wants_focus_ring() const -> bool { return true; }
 
-    /// @brief 本帧基类是否会为本控件画出统一焦点环 = 持焦 ∧ 未关闭环 ∧ 焦点非指针到达。
+    /// @brief 本帧基类是否会为本控件画出统一焦点环 = 持焦 ∧ 未关闭环 ∧ 焦点既非指针到达也非作用域入口落点。
     ///
     /// 指针按下把焦点交给控件时不画环：此刻控件已有 pressed / hover 反馈，再补一圈会被知觉归组成
     /// 「控件自带的一圈边框」（用户报的「按钮点后变小、外侧多一圈边」的成因），与浏览器
     /// `:focus-visible`、WinUI `FocusVisual`、Qt `TabFocusReason` vs `MouseFocusReason` 同口径
-    /// （specification/05-event-navigation.md §4.4）。
+    /// （specification/05-event-navigation.md §4.4）。焦点作用域入口（弹层打开时 `push_scope` 自动移入
+    /// 子树首个可聚焦控件）同样不画环：那是弹层默认落点而非用户导航到达，鼠标打开弹层时首个控件
+    /// （常为关闭钮）不应立刻套环，首次 Tab / 方向键导航转 `Keyboard` 后才画。
     ///
     /// `Widget::paint_content` 的画环分支与 `dirty_bounds()` 的外扩判据**共用本谓词**，避免两处各写
     /// 一份条件而漂移：画了却不标脏 = 环被脏区裁剪吃掉；标脏却不画 = 白擦一圈。
-    /// @return 是否画环；等价 `is_focused() && wants_focus_ring() && focus_arrival() != Pointer`。
+    /// @return 是否画环；等价 `is_focused() && wants_focus_ring() && focus_arrival() != Pointer &&
+    ///         focus_arrival() != ScopeEntry`。
     [[nodiscard]] auto focus_ring_shown() const -> bool {
-        return is_focused_ && wants_focus_ring() && focus_arrival_ != FocusArrival::Pointer;
+        return is_focused_ && wants_focus_ring() && focus_arrival_ != FocusArrival::Pointer &&
+               focus_arrival_ != FocusArrival::ScopeEntry;
     }
 
     /// @brief 读取最近一次获焦的到达方式。
@@ -1079,7 +1110,8 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     auto request_focus() -> void;
 
     /// @brief widget 类型名（结构快照 JSON 用）。
-    /// @return 类型名字符串字面量（静态存储期，如 "Button"）：结构快照 `type` 字段与角色推断表的键。
+    /// @return 类型名字符串字面量（静态存储期，如 "Button"）：结构快照 `type` 字段与代码生成类型表的键；角色不由
+    /// `type_name()` 推断。
     /// @note Side-effects: pure
     [[nodiscard]] virtual auto type_name() const -> const char * = 0;
 
@@ -1094,7 +1126,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
     ///
     /// 默认返回 `explicit_label_`（未显式设置即空串）；需要自带语义的控件覆写返回可读文本
     /// （Button 取 label、Text 取显示文本…）。
-    /// 覆写返回值**优先于**任何按角色推断的默认取值，但**低于**宿主经
+    /// 覆写返回值**优先于**任何按默认规则推断的取值，但**低于**宿主经
     /// `set_accessibility_label()` 显式声明的名字（回退链的「显式声明」一级，引用式关联优先级更高；
     /// 见 `a11y_tree.h`）。
     /// @return 播报名（UTF-8）：未显式设置且控件无自带语义时为空串（由语义树按回退链继续推断）。
@@ -1203,10 +1235,11 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
 
     // ---- 无障碍语义钩子 ----
 
-    /// @brief 无障碍语义角色：默认走既有 `infer_accessibility_role(type_name())` 推断表（零改动兼容）。
+    /// @brief 无障碍语义角色：基类默认返回 `AccessibilityRole::Generic`。
     ///
-    /// 控件可覆写声明语义（图表族覆写为 `Image`），宿主自定义控件亦可覆写而不必改推断表。
-    /// @return 语义角色：默认由 `infer_accessibility_role(type_name())` 推断表给出。
+    /// 具非通用语义的控件须覆写本方法自声明角色（图表族覆写为 `Image` 等）；派生控件未覆写时
+    /// 沿虚继承链继承父控件角色，不读取 `type_name()` 做字符串推断。
+    /// @return 语义角色：默认 `Generic`，控件覆写时为自声明角色。
     /// @note 定义见 `src/aurora/widget/widget.cpp`（需完整 `AccessibilityRole`）。
     /// @note Side-effects: pure
     [[nodiscard]] virtual auto accessibility_role() const -> AccessibilityRole;
@@ -1352,7 +1385,7 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
         props.set("width", length_to_json(width_));
         props.set("height", length_to_json(height_));
         props.set("show", Json{show()});
-        props.set("overflow", overflow_strategy_to_json(overflow_));
+        props.set("overflow", Json{std::string{aurora::to_string(overflow_)}});
         // 未声明不输出：空串即「回落 Name 回退链」，写出空值会让结构快照误读为「名字已清空」。
         if (!explicit_label_.empty()) {
             props.set("accessibility_label", explicit_label_);
@@ -1380,9 +1413,8 @@ class Widget : public std::enable_shared_from_this<Widget>, public detail::Props
         if (const auto *v = props.at("show"); v != nullptr) {
             set_show(v->as_or<bool>(false));
         }
-        if (const auto *v = props.at("overflow"); v != nullptr) {
-            overflow_strategy(json_to_overflow_strategy(*v));
-        }
+        detail::read_enum_prop<OverflowStrategy>(props, "overflow",
+                                                 [this](OverflowStrategy v) { overflow_strategy(v); });
         if (const auto *v = props.at("accessibility_label"); v != nullptr) {
             set_accessibility_label(v->as_or<std::string>(""));
         }

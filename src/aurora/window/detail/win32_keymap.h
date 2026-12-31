@@ -74,10 +74,10 @@ namespace aurora::detail {
         // 实测六个键里**只有 `Home` 真的可分**（主键盘 0x47 / 小键盘 E0 4E），其余五个键两边
         // 的 (VK, scan, extended) 完全相同或仅 extended 位不同，无法可靠判别（详见
         // `detail::is_numpad_nav_scan` 的对照表）。故只有 `Home` 走双分支，其余恒给主键码、
-        // 维持现网行为——`KP_End` / `KP_Prior` / `KP_Next` / `KP_Delete` / `KP_Insert` 在本
+        // 维持现网行为——`KeypadEnd` / `KeypadPrior` / `KeypadNext` / `KeypadDelete` / `KeypadInsert` 在本
         // 后端**恒不产生**，这是平台事实而非疏漏。
         case VK_HOME:
-            return from_numpad ? KeyCode::KP_Home : KeyCode::Home;
+            return from_numpad ? KeyCode::KeypadHome : KeyCode::Home;
         case VK_END:
             return KeyCode::End;
         case VK_PRIOR:
@@ -87,7 +87,7 @@ namespace aurora::detail {
         case VK_DELETE:
             return KeyCode::Delete;
         // `VK_INSERT` **恒给主档** `KeyCode::Insert`、不做扫描码二次判定：主键盘 Insert 与小键盘
-        // Insert（NumLock 关闭时的 `KP_0`）在 Win32 上发同一个 VK，区分依据只在 lParam 的扫描码
+        // Insert（NumLock 关闭时的 `Keypad0`）在 Win32 上发同一个 VK，区分依据只在 lParam 的扫描码
         // 与 extended 位，而该判据在其余导航键上已被实测证伪（见 `is_numpad_nav_scan` 的对照表）。
         // 两区的终端语义本就等价，恒给主档可让四后端对齐；要按来处分流的消费方请读
         // `modifiers & ModifierKey::NumLock` 自行决定——框架不做二次翻译。
@@ -122,39 +122,39 @@ namespace aurora::detail {
         //   * 导航区与小键盘**共用 VK**，来处只在 lParam 的扫描码里，而六个键里只有 `Home`
         //     真的可分（见上）。故只有 `VK_HOME` 走双分支，其余恒给主键码、维持现网行为。
         case VK_NUMPAD0:
-            return KeyCode::KP_0;
+            return KeyCode::Keypad0;
         case VK_NUMPAD1:
-            return KeyCode::KP_1;
+            return KeyCode::Keypad1;
         case VK_NUMPAD2:
-            return KeyCode::KP_2;
+            return KeyCode::Keypad2;
         case VK_NUMPAD3:
-            return KeyCode::KP_3;
+            return KeyCode::Keypad3;
         case VK_NUMPAD4:
-            return KeyCode::KP_4;
+            return KeyCode::Keypad4;
         case VK_NUMPAD5:
             // NumLock 关闭时小键盘 5 是 Begin 位。框架不做二次翻译（见 keycode.h 口径），
-            // 恒给 KP_5，由消费方按 NumLock 位自行决定要不要当 Begin 用。
-            return KeyCode::KP_5;
+            // 恒给 Keypad5，由消费方按 NumLock 位自行决定要不要当 Begin 用。
+            return KeyCode::Keypad5;
         case VK_NUMPAD6:
-            return KeyCode::KP_6;
+            return KeyCode::Keypad6;
         case VK_NUMPAD7:
-            return KeyCode::KP_7;
+            return KeyCode::Keypad7;
         case VK_NUMPAD8:
-            return KeyCode::KP_8;
+            return KeyCode::Keypad8;
         case VK_NUMPAD9:
-            return KeyCode::KP_9;
+            return KeyCode::Keypad9;
         case VK_ADD:
-            return KeyCode::KP_Add;
+            return KeyCode::KeypadAdd;
         case VK_SUBTRACT:
-            return KeyCode::KP_Subtract;
+            return KeyCode::KeypadSubtract;
         case VK_MULTIPLY:
-            return KeyCode::KP_Multiply;
+            return KeyCode::KeypadMultiply;
         case VK_DIVIDE:
-            return KeyCode::KP_Divide;
+            return KeyCode::KeypadDivide;
         case VK_DECIMAL:
-            return KeyCode::KP_Decimal;
+            return KeyCode::KeypadDecimal;
         case VK_SEPARATOR:
-            return KeyCode::KP_Separator;
+            return KeyCode::KeypadSeparator;
         default:
             if (vk >= VK_F1 && vk <= VK_F12) {
                 return static_cast<KeyCode>(static_cast<int>(KeyCode::F1) + (vk - VK_F1));

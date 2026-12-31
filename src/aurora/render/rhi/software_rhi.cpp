@@ -249,6 +249,11 @@ auto SoftwareRhi::submit(const DrawCmd &cmd, const CmdData &data) -> void {
         case CmdKind::EllipseStroke:
             p.stroke_ellipse(cmd.bounds, cmd.f0, cmd.color);
             break;
+        case CmdKind::PolygonFill: {
+            const std::vector<Point> &pts = data.points != nullptr ? *data.points : AURORA_EMPTY_POINTS;
+            p.fill_polygon(pts, cmd.color);
+            break;
+        }
         case CmdKind::PushClip:
             p.push_clip(cmd.bounds);
             break;

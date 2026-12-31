@@ -174,7 +174,7 @@
 | `include/aurora/render/bidi.h` | UBA 层级与视觉重排是规格化算法；成品观感见 TC-RENDER-007 | `tests/unit/utest_bidi.cpp` |
 | `include/aurora/render/line_break.h` | 断点判定、禁则与切行是规格化算法（纯函数，桩度量即可穷举）；成品断行观感见 TC-RENDER-007 | `tests/unit/utest_line_break.cpp` |
 | `include/aurora/render/text_aa_mode.h` | 枚举与进程级切换无独立观感载体；ClearType 彩边观感并入 TC-RENDER-004 | `tests/unit/utest_text_aa_mode.cpp` |
-| `include/aurora/render/bitmap_font.h` `noto_font_data.h` `freetype_library.h` | 内置资源与第三方库封装，无独立人工观感 | `tests/unit/utest_bitmap_font.cpp`、`tests/unit/utest_noto_font_data.cpp` |
+| `include/aurora/render/bitmap_font.h` `freetype_library.h` | 零依赖位图兜底与第三方库封装，无独立人工观感 | `tests/unit/utest_bitmap_font.cpp` |
 | `include/aurora/render/glyph_atlas.h` `image_cache.h` | 缓存命中正确性程序可断言；失效异常会表现为可见残影，归 §2.6 用例 | `tests/unit/utest_glyph_atlas.cpp`、`tests/unit/utest_image_cache.cpp` |
 | `include/aurora/render/font_engine.h` | 度量/命中接口返回值程序判定；绘制观感归 TC-RENDER-005、TC-RENDER-006 | `tests/unit/utest_font_engine.cpp`、`tests/integration/itest_font_pixel_snap.cpp` |
 | `include/aurora/render/font_discovery.h` | 候选链解析程序可断言；回退观感归 TC-RENDER-007 | `tests/unit/utest_font_discovery.cpp` |

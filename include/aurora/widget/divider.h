@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/json.h"
 #include "aurora/environment/build_context.h"  // 带上下文的读件需完整类型以解主题作用域
 #include "aurora/render/painter.h"
@@ -23,41 +24,9 @@ enum class Orientation : std::uint8_t {
     Horizontal,  ///< 横向：线沿父宽度水平铺满，厚度为竖直方向线宽。
     Vertical,  ///< 纵向：线沿父高度竖直铺满，厚度为水平方向线宽。
 };
+AURORA_ENUM_STRINGIFY(Orientation, Orientation::Horizontal, Orientation::Vertical);
 
-/// @brief Orientation → JSON 字符串（线上格式为小写，与迁移前一致）。
-/// @param v 方向枚举值。
-/// @return `"vertical"` 或 `"horizontal"`。
-[[nodiscard]] inline auto orientation_to_json(Orientation v) -> Json {
-    return v == Orientation::Vertical ? "vertical" : "horizontal";
-}
-
-/// @brief JSON → Orientation（非字符串或未知值回退横向，与迁移前的宽容解析一致）。
-/// @param j 方向字符串。
-/// @return 匹配的方向；未知名返回 `Orientation::Horizontal`。
-[[nodiscard]] inline auto json_to_orientation(const Json &j) -> Orientation {
-    if (j.is_string()) {
-        const auto s = j.as_or<std::string>("");
-        if (s == "vertical") {
-            return Orientation::Vertical;
-        }
-        if (s == "horizontal") {
-            return Orientation::Horizontal;
-        }
-    }
-    return Orientation::Horizontal;
-}
-
-/// @brief 分隔线方向属性。
-template <>
-struct PropCodec<Orientation> : detail::EnumPropCodec<Orientation, &orientation_to_json, &json_to_orientation> {
-    /// @brief schema 的 C++ 类型名。
-    /// @return `Orientation`。
-    [[nodiscard]] static constexpr auto type_text() -> std::string_view { return "Orientation"; }
-
-    /// @brief 合法值表（发射 schema 的 `enum` 字段；拼写沿用枚举成员名）。
-    /// @return `{"Horizontal", "Vertical"}`。
-    [[nodiscard]] static auto enum_names() -> std::vector<std::string_view> { return {"Horizontal", "Vertical"}; }
-};
+AURORA_PROP_ENUM_CODEC(Orientation);
 
 /// @brief Divider 的属性权威表：一行一字段，键名、私有字段、脏档位、约束与回落点只在行里声明一次。
 ///

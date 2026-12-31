@@ -7,6 +7,7 @@
 #include <windows.h>
 #endif
 
+#include <cstdlib>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -111,5 +112,16 @@ auto Logger::default_raw_sink() -> LogSink {
         std::fflush(stdout);  // 保证 LSP/MCP 等 stdio 线协议逐条消息即时送达对端
     };
 }
+
+namespace detail {
+
+auto assert_fatal(const char *file, int line_no, std::string_view message) -> void {
+    std::ostringstream oss;
+    oss << "AURORA_CHECK failed: " << message;
+    Logger::instance().log(file, line_no, LogLevel::Fatal, "assert", oss.str());
+    std::abort();
+}
+
+}  // namespace detail
 
 }  // namespace aurora

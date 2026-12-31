@@ -30,6 +30,7 @@
 #include <string>
 #include <string_view>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora::net {
@@ -169,3 +170,8 @@ class Endpoint {
 inline constexpr std::size_t AURORA_NET_MAX_LOCAL_PATH = 108;
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::AddressFamily, net::AddressFamily::IPv4, net::AddressFamily::IPv6,
+                      net::AddressFamily::LocalPath);
+}  // namespace aurora

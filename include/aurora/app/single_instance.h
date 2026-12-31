@@ -40,6 +40,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora {
@@ -81,6 +82,8 @@ enum class SingleInstanceOutcome : std::uint8_t {
     Forwarded = 1,  ///< 已有实例在跑，本进程的命令行 URI 已送达并确认。
     FallbackNewInstance = 2,  ///< 转交失败（对端退出 / 拒绝 / 超时），按新实例正常启动。
 };
+AURORA_ENUM_STRINGIFY(SingleInstanceOutcome, SingleInstanceOutcome::Primary, SingleInstanceOutcome::Forwarded,
+                      SingleInstanceOutcome::FallbackNewInstance);
 
 /// @brief 进程级单实例守卫（懒构造单例，与 `RecentDocuments::instance` 同格）。
 ///

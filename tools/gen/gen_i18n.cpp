@@ -21,7 +21,7 @@
 // UTF-8、key 形态、`#` 作用域与嵌套深度。任何 error 都不落盘（退出码 1），warn 照常产出并逐条打印。
 //
 // Note: 构建期工具，**不链接 aurora 库**（JSON 容器走 aurora_json 静态库；i18n 引擎与复数判定表按
-//       源文件编入本 target），与 gen_error_codes 同口径，可在 Emscripten 交叉下走宿主原生子配置。
+//       源文件编入本 target），可在 Emscripten 交叉下走宿主原生子配置。
 // ============================================================================
 #include <aurora/core/json.h>
 
@@ -60,7 +60,7 @@ using aurora::detail::NodeKind;
 /// `--id-base` 只能上调（多词表各自的区间由应用自己排开）。
 constexpr std::uint32_t AURORA_BUILTIN_RESERVED_SIZE = 1024;
 
-/// @brief 诊断输出统一出口（工具不链接 aurora，够不到 AURORA_LOG_*；口径同 gen_error_codes）。
+/// @brief 诊断输出统一出口（工具不链接 aurora，够不到 AURORA_LOG_*）。
 auto err(const std::string &msg) -> void { std::cerr << "[gen_i18n] " << msg << "\n"; }
 
 /// @brief 生成物横幅里的来源路径写法（反斜杠归一成正斜杠）。
@@ -2153,7 +2153,7 @@ auto run_import_xliff(const std::vector<std::string> &args, Diags &diags) -> int
 
 }  // namespace
 
-// 工具刻意使用异常（string 分配 / ofstream），故不强求 main noexcept（口径同 gen_error_codes）。
+// 工具刻意使用异常（string 分配 / ofstream），故不强求 main noexcept。
 auto main(int argc, char **argv) -> int {  // NOLINT(bugprone-exception-escape)
     // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     const std::vector<std::string> args(argv + 1, argv + argc);

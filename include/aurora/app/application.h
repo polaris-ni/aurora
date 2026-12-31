@@ -32,7 +32,7 @@
 #include "aurora/window/window_state.h"
 
 #ifdef AURORA_PLATFORM_WASM
-// 浏览器 rAF 帧循环接线（specification/06-app-platform.md §10 Web/WASM「事件循环」行）：
+// 浏览器 rAF 帧循环接线（specification/06-app-platform/10-perf-observation.md §10 Web/WASM「事件循环」行）：
 // 主线程不可阻塞，帧体经 emscripten_request_animation_frame_loop 回调按 vsync 驱动。
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
@@ -51,7 +51,7 @@ class AudioContext;  // 前置声明：应用级默认音频上下文（仅作 s
 /// 对应 ARCHITECTURE.md §4.6 / §3.1：单线程 UI；事件同步派发，经 `EventDispatcher` + `FocusManager`
 /// 统一处理指针/键盘/滚轮/文本输入，并维护焦点序（Tab 导航）。
 ///
-/// **多窗口模型（specification/06-app-platform.md §2.4）**：
+/// **多窗口模型（specification/06-app-platform/02-application-scene-2.md §2.4）**：
 /// - 每个窗口是一个 `WindowHost`：拥有自己的 `Scene`（UI 树）、`FocusManager`、指针/触控捕获表与
 /// 帧统计。事件只在目标宿主的作用域内派发——**焦点与捕获不跨窗口**。
 /// - `Application` 不拥有上述状态，只负责：统一 pump 事件 → 推进**共享**的 `Animator`/`Scheduler`
@@ -148,7 +148,7 @@ class Application {
     /// @return 恒不返回（已 delete）。
     auto operator=(Application &&) -> Application & = delete;
 
-    // ---- 多窗口（specification/06-app-platform.md §2.4）----
+    // ---- 多窗口（specification/06-app-platform/02-application-scene-2.md §2.4）----
 
     /// @brief 追加一个窗口宿主并接管预组装 `Window`（由 `create_window(XxxOptions)` 产出）。
     /// @param window 可为 nullptr —— 退化为无 OS 窗口的宿主（渲染静默跳过，等同无头构造）。
@@ -185,7 +185,7 @@ class Application {
     /// @param id 目标窗口 id（未知 id 为 no-op）。
     auto close_window(WindowId id) const -> void;
 
-    // ---- 退出策略与生命周期（specification/06-app-platform.md §2.4）----
+    // ---- 退出策略与生命周期（specification/06-app-platform/02-application-scene-2.md §2.4）----
 
     /// @brief 设置退出策略（默认 `ExitPolicy::LastWindowClosed`：关掉最后一个窗口即退出）。
     /// 单窗口用法下三种策略行为一致（关掉唯一的窗口即退出），多窗口下才显现差异。
@@ -257,7 +257,7 @@ class Application {
         on_close_requested_ = std::move(cb);
     }
 
-    // ---- 跨窗通信与几何持久化（specification/06-app-platform.md §2.4）----
+    // ---- 跨窗通信与几何持久化（specification/06-app-platform/02-application-scene-2.md §2.4）----
 
     /// @brief 跨窗口事件总线：类型化广播 / 点对点通知，主线程同步扇出。
     /// 共享状态可把同一 `State<S>` 句柄按值传给多个窗口；本总线只承载「一次性通知 / 命令」。
@@ -322,21 +322,21 @@ class Application {
     /// @return 与 `audio()` 同源的 shared_ptr 引用（调用时已确保非空）。
     auto audio_shared() -> const std::shared_ptr<AudioContext> &;
 
-    /// @brief 快捷键注册表：在键盘事件派发到焦点控件前优先匹配（specification/06-app-platform.md §8.4）。
-    /// 用法：`app.shortcuts().add(KeyCombo{ModifierKey::Control, KeyCode::O}, []{ open(); })`。
-    /// 申报的 `Control` 位按**平台主修饰键**读：Windows / Linux 上就是 Ctrl，macOS 上 ⌘ 与 Ctrl 同解
-    /// （折算见 `event/event.h` 的 `fold_primary_modifier`）；OS 级热键不走这层折算，见 `os_hotkeys()`。
+    /// @brief 快捷键注册表：在键盘事件派发到焦点控件前优先匹配（specification/06-app-platform/08-platform-shell-3.md
+    /// §8.4）。 用法：`app.shortcuts().add(KeyCombo{ModifierKey::Control, KeyCode::O}, []{ open(); })`。 申报的
+    /// `Control` 位按**平台主修饰键**读：Windows / Linux 上就是 Ctrl，macOS 上 ⌘ 与 Ctrl 同解 （折算见 `event/event.h`
+    /// 的 `fold_primary_modifier`）；OS 级热键不走这层折算，见 `os_hotkeys()`。
     /// @return 应用级快捷键注册表引用。
     [[nodiscard]] auto shortcuts() -> ShortcutRegistry & { return shortcuts_; }
 
-    /// @brief 命令注册表：快捷键、菜单与命令面板的统一真源（specification/06-app-platform.md §8.4）。
-    /// 用法：注册命令后经 `app.commands().bind_shortcuts(app.shortcuts())` 接入默认快捷键；
+    /// @brief 命令注册表：快捷键、菜单与命令面板的统一真源（specification/06-app-platform/08-platform-shell-3.md
+    /// §8.4）。 用法：注册命令后经 `app.commands().bind_shortcuts(app.shortcuts())` 接入默认快捷键；
     /// 菜单与命令面板分别经 `to_menu_items()` / `CommandPalette` 消费同一份命令。
     /// @return 应用级命令注册表引用。
     [[nodiscard]] auto commands() -> CommandRegistry & { return commands_; }
 
-    /// @brief OS 级全局热键注册表：**应用无焦点时也触发**（specification/06-app-platform.md §8.6）。
-    /// 用法：`app.os_hotkeys().add(KeyCombo{ModifierKey::Control | ModifierKey::Alt, KeyCode::O}, []{ ... });`
+    /// @brief OS 级全局热键注册表：**应用无焦点时也触发**（specification/06-app-platform/08-platform-shell-4.md
+    /// §8.6）。 用法：`app.os_hotkeys().add(KeyCombo{ModifierKey::Control | ModifierKey::Alt, KeyCode::O}, []{ ... });`
     /// 与 `shortcuts()` 的分工：后者是应用内快捷键（需窗口有焦点、经键盘派发命中），本注册表走
     /// OS 接口，焦点在别的进程里同样生效。平台无后端（Wayland / GLFW / macOS）时 `enabled()` 为 false。
     /// 命中不在消息泵内同步回调，而是排队到帧循环排空（`drain_pending()`，`step_frame()` 每帧调用）。
@@ -446,7 +446,7 @@ class Application {
 
     /// @brief 运行**统一帧循环**：每帧 pump 事件（→ 各宿主派发）→ 渲染全部窗口 → tick，
     /// 直到所有窗口请求关闭或达到 `max_frames`（<0 表示无限）。
-    /// 多窗口下的每帧顺序（specification/06-app-platform.md §2.4）：
+    /// 多窗口下的每帧顺序（specification/06-app-platform/02-application-scene-2.md §2.4）：
     ///   1. `drain_posted()` —— 先执行后台回投的主线程工作（可能标脏，当帧即可刷新）；
     ///   2. `pump_all_once()` —— 抽干平台事件（共享队列后端只 pump 一次，见 `Surface::pumps_thread_queue`）；
     ///   3. `on_frame_()` 回调 + 关闭闸门询问步（`poll_close_requests()`，可否决）
@@ -566,7 +566,8 @@ class Application {
     auto dispatch_touch(const TouchEvent &e) const -> void;
 
     /// @brief 同步派发系统拖放事件到命中控件（四态统一程序化入口）。
-    /// 经 `EventDispatcher` 路径触发 `on_system_drop`（specification/06-app-platform.md §8 平台 Shell）。
+    /// 经 `EventDispatcher` 路径触发 `on_system_drop`（specification/06-app-platform/08-platform-shell.md §8 平台
+    /// Shell）。
     /// @param e 待派发的系统拖放事件（阶段由调用方给定；坐标为整幅表面逻辑坐标）。
     auto dispatch_system_drop(SystemDropEvent &e) const -> void {
         if (main_host_ == nullptr) {
@@ -1092,7 +1093,7 @@ class App {
     std::shared_ptr<Widget> overlay_;  ///< HUD 叠加层（`overlay()`）：独立于 widget 树渲染。
 };
 
-/// @brief 便捷构造：返回流式构建器（specification/06-app-platform.md §4）。
+/// @brief 便捷构造：返回流式构建器（specification/06-app-platform/04-app-builder.md §4）。
 /// @return 全新的 `App` 构建器（默认配置：标题 Aurora、800x600、帧数不限、严格模式 Off）。
 /// NOLINTNEXTLINE(readability-identifier-naming): 工厂名 `App` 与类型同名，保持 CamelCase 以匹配流式 DSL
 [[nodiscard]] inline auto App() -> App { return App::make(); }

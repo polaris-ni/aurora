@@ -174,6 +174,25 @@ AURORA_TEST_CASE(render_to_png_writes_decodable_output) {
     AURORA_TEST_CHECK_EQ(decoded.value().pixels.size(), 240U * 120U * 4U);
 }
 
+AURORA_TEST_CASE(render_to_image_keeps_root_bounds_at_laid_out_size) {
+    Node root = box(40.0F, 20.0F);
+    const Image image = render_to_image(root, 100, 80);
+    AURORA_TEST_CHECK_EQ(image.width, 100);
+    AURORA_TEST_CHECK_EQ(image.height, 80);
+
+    const auto [origin, size] = root.bounds();
+    AURORA_TEST_CHECK_EQ(origin.x, 0.0F);
+    AURORA_TEST_CHECK_EQ(origin.y, 0.0F);
+    AURORA_TEST_CHECK_EQ(size.width, 40.0F);
+    AURORA_TEST_CHECK_EQ(size.height, 20.0F);
+
+    Node snapshot_root = box(40.0F, 20.0F);
+    const Json snapshot = render_to_logical_snapshot(snapshot_root, 100, 80);
+    const auto &root_box = *require_child(snapshot, "box");
+    AURORA_TEST_CHECK_EQ(require_field<float>(root_box, "w"), size.width);
+    AURORA_TEST_CHECK_EQ(require_field<float>(root_box, "h"), size.height);
+}
+
 AURORA_TEST_CASE(render_to_logical_snapshot_describes_tree) {
     Node root{Column{
         Text{LocalizedString{"a"}},

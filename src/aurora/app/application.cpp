@@ -86,7 +86,7 @@ auto apply_host_geometry(WindowHost &host, const WindowGeometry &g, const std::s
 }  // namespace
 
 // =============================================================================
-// 宿主登记与查询（specification/06-app-platform.md §2.4）
+// 宿主登记与查询（specification/06-app-platform/02-application-scene-2.md §2.4）
 // =============================================================================
 
 auto Application::register_host(Scene scene, std::unique_ptr<Window> window, const WindowOptions &opts) -> WindowId {
@@ -584,7 +584,7 @@ auto Application::dispatch_touch(const TouchEvent &e) const -> void {
 
 auto Application::set_loop_application(Application *app) -> void {
     // 帧循环所属登记（自绘选择器三入口的「有无上下文」判据；见 run_modal 与
-    // specification/06-app-platform.md §8 文件 / 目录选择器）。槽位定义在内部头，
+    // specification/06-app-platform/08-platform-shell.md §8 文件 / 目录选择器）。槽位定义在内部头，
     // 公共头不依赖 src/ 路径。
     file_dialog::detail::current_application_slot() = app;
 }

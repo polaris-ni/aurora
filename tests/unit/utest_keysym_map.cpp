@@ -1,7 +1,7 @@
 /// 测试类型: unit
 /// 目标单元: src/aurora/window/keysym_map.h
 /// 测试说明: X11 / Wayland 共用的 keysym → KeyCode 映射全表。字母 / 数字 / 功能键 / 导航 / 标点的
-///           既有条目逐个锁定，以及**数字小键盘**（KP_0-9 连号区间 + 导航六键 + 运算键 +
+///           既有条目逐个锁定，以及**数字小键盘**（Keypad0-9 连号区间 + 导航六键 + 运算键 +
 ///           小数点 / 分隔符）的新增条目、`KP_Enter` 并入 `KeyCode::Enter` 的既有决定、
 ///           `KP_Equal` 因无对应码位而落 Unknown；以及**反向表**（`keycode_to_keysym`）与正向表
 ///           的全枚举往返（反向服务的消费方是 OS 级全局热键的 `XKeysymToKeycode`）
@@ -36,14 +36,14 @@ AURORA_TEST_CASE(function_and_navigation_keys_map) {
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_Next) == KeyCode::PageDown);
 }
 
-// 主键盘 Insert（0xFF63）与小键盘 `KP_Insert`（0xFF9E）在 X11 / Wayland 上各占独立码点，故本后端
-// 是**唯一**能把两区分开的后端——主档因此单列一档、不与 `KP_Insert` 合并（Win32 / GLFW 分不开，
+// 主键盘 Insert（0xFF63）与小键盘 `KeypadInsert`（0xFF9E）在 X11 / Wayland 上各占独立码点，故本后端
+// 是**唯一**能把两区分开的后端——主档因此单列一档、不与 `KeypadInsert` 合并（Win32 / GLFW 分不开，
 // 恒给主档）。两条互串断言是这条的本体：任意一方被并掉都会转红。
 AURORA_TEST_CASE(main_keyboard_insert_maps_to_insert) {
     AURORA_TEST_CHECK(ks::AURORA_KEYSYM_Insert == 0xFF63UL);
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_Insert) == KeyCode::Insert);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_Insert) != KeyCode::KP_Insert);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Insert) == KeyCode::KP_Insert);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_Insert) != KeyCode::KeypadInsert);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Insert) == KeyCode::KeypadInsert);
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Insert) != KeyCode::Insert);
 }
 
@@ -53,35 +53,35 @@ AURORA_TEST_CASE(keypad_enter_shares_the_main_enter_code) {
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Enter) == KeyCode::Enter);
 }
 
-// KP_0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与主键盘数字行同形走区间判。
+// Keypad0-9 在 X11 是连号区间（0xFFB0..0xFFB9），与主键盘数字行同形走区间判。
 // 逐值锁死是为了守住「区间首项 + 偏移」这条映射在两端都被钉住：删掉任一端都会静默丢键。
 AURORA_TEST_CASE(keypad_digits_map_by_contiguous_range) {
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_0) == KeyCode::KP_0);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_0 + 1UL) == KeyCode::KP_1);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_0 + 5UL) == KeyCode::KP_5);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_9) == KeyCode::KP_9);
-    // 区间的上界不得越界：KP_9 的下一位（0xFFBA）在 X11 未定义，落 Unknown。
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_0) == KeyCode::Keypad0);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_0 + 1UL) == KeyCode::Keypad1);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_0 + 5UL) == KeyCode::Keypad5);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_9) == KeyCode::Keypad9);
+    // 区间的上界不得越界：Keypad9 的下一位（0xFFBA）在 X11 未定义，落 Unknown。
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_9 + 1UL) == KeyCode::Unknown);
-    // 区间的下界紧邻 `KP_Divide`（0xFFAF）——它**不是**越界值，而是另一个已映射键。
-    // 这条同时守住「KP_0-9 的区间判不得把紧邻的运算键吞进来」。
+    // 区间的下界紧邻 `KeypadDivide`（0xFFAF）——它**不是**越界值，而是另一个已映射键。
+    // 这条同时守住「Keypad0-9 的区间判不得把紧邻的运算键吞进来」。
     AURORA_TEST_CHECK(ks::AURORA_KEYSYM_KP_0 - 1UL == ks::AURORA_KEYSYM_KP_Divide);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_0 - 1UL) == KeyCode::KP_Divide);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_0 - 1UL) == KeyCode::KeypadDivide);
 }
 
 AURORA_TEST_CASE(keypad_navigation_and_operator_keys_map) {
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Insert) == KeyCode::KP_Insert);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Delete) == KeyCode::KP_Delete);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Begin) == KeyCode::KP_Begin);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Home) == KeyCode::KP_Home);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_End) == KeyCode::KP_End);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Prior) == KeyCode::KP_Prior);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Next) == KeyCode::KP_Next);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Add) == KeyCode::KP_Add);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Subtract) == KeyCode::KP_Subtract);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Multiply) == KeyCode::KP_Multiply);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Divide) == KeyCode::KP_Divide);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Decimal) == KeyCode::KP_Decimal);
-    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Separator) == KeyCode::KP_Separator);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Insert) == KeyCode::KeypadInsert);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Delete) == KeyCode::KeypadDelete);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Begin) == KeyCode::KeypadBegin);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Home) == KeyCode::KeypadHome);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_End) == KeyCode::KeypadEnd);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Prior) == KeyCode::KeypadPrior);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Next) == KeyCode::KeypadNext);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Add) == KeyCode::KeypadAdd);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Subtract) == KeyCode::KeypadSubtract);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Multiply) == KeyCode::KeypadMultiply);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Divide) == KeyCode::KeypadDivide);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Decimal) == KeyCode::KeypadDecimal);
+    AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Separator) == KeyCode::KeypadSeparator);
 }
 
 // 小键盘导航键与主键盘导航键在 X11 上是**不同 keysym**，故本后端天然可区分——
@@ -95,10 +95,10 @@ AURORA_TEST_CASE(keypad_navigation_does_not_alias_mainboard_keys) {
                       aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_Prior));
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Next) !=
                       aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_Next));
-    // Insert 同理：本后端分得开，故主键盘 Insert 与 `KP_Insert` 必须各归各档。
+    // Insert 同理：本后端分得开，故主键盘 Insert 与 `KeypadInsert` 必须各归各档。
     AURORA_TEST_CHECK(aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_KP_Insert) !=
                       aurora::detail::keysym_to_keycode(ks::AURORA_KEYSYM_Insert));
-    // `KP_Begin`（0xFF9D）与 `KP_Home`（0xFF95）是**两个不同**的 keysym：前者是小键盘 5 无
+    // `KeypadBegin`（0xFF9D）与 `KeypadHome`（0xFF95）是**两个不同**的 keysym：前者是小键盘 5 无
     // NumLock 时的 Home 位，后者是小键盘 Home 键位。两者不得混为同一码。
     AURORA_TEST_CHECK(ks::AURORA_KEYSYM_KP_Begin != ks::AURORA_KEYSYM_KP_Home);
 }
@@ -185,8 +185,8 @@ AURORA_TEST_CASE(reverse_table_leaves_unknown_and_modifiers_unmapped) {
     AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Z), ks::AURORA_KEYSYM_z);
     AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Enter), ks::AURORA_KEYSYM_Return);
     AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Insert), ks::AURORA_KEYSYM_Insert);
-    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::KP_Insert), ks::AURORA_KEYSYM_KP_Insert);
-    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::KP_0), ks::AURORA_KEYSYM_KP_0);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::KeypadInsert), ks::AURORA_KEYSYM_KP_Insert);
+    AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::Keypad0), ks::AURORA_KEYSYM_KP_0);
     AURORA_TEST_CHECK_EQ(aurora::detail::keycode_to_keysym(KeyCode::PageUp), ks::AURORA_KEYSYM_Prior);
 }
 

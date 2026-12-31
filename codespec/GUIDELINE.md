@@ -5,7 +5,7 @@
 >
 > **片段约定**：本文所有片段统一使用 `au::` 前缀。复制任意单段时，请确保该别名（或 `using namespace aurora;`）已在所处编译单元声明，否则 `au::Xxx` 编译失败。
 >
-> API 契约见 `specification/` 九份子系统文档；架构见 [`ARCHITECTURE.md`](ARCHITECTURE.md)；状态选择见 [`CONCEPTS.md`](CONCEPTS.md) §2；常见坑见本文 §26；运行时调试见本文 §27；JSON 读写见本文 §42。
+> API 契约见 `specification/` 十份子系统文档；架构见 [`ARCHITECTURE.md`](ARCHITECTURE.md)；状态选择见 [`CONCEPTS.md`](CONCEPTS.md#2-状态作用域决策树) §2；常见坑见本文 §26；运行时调试见本文 §27；JSON 读写见本文 §42。
 
 ---
 
@@ -77,7 +77,7 @@ au::Node row = au::Node{ au::Row({
 
 > 对齐语义：主轴对齐（`Center` / `SpaceBetween` 等）只有在父约束强制容器更大时才可见。若想让 `SpaceBetween` 生效，给父容器一个固定尺寸或 `Expand`（见 §9）。
 
-> 「固定尺寸 + 居中」要写 `Modifier{}.align(Alignment::Center).size(120.0F, 40.0F)`：链上**先压入者靠外**，Align 在 `size` 之外才把色块本身摆到父容器交叉轴中央；反过来写只定位色块内部的内容。Align 逐轴展开，Flex 主轴那轴（只是「剩余空间」）不展开，故居中不会挤走同列兄弟——详见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md) §7.1 与 §7.4。
+> 「固定尺寸 + 居中」要写 `Modifier{}.align(Alignment::Center).size(120.0F, 40.0F)`：链上**先压入者靠外**，Align 在 `size` 之外才把色块本身摆到父容器交叉轴中央；反过来写只定位色块内部的内容。Align 逐轴展开，Flex 主轴那轴（只是「剩余空间」）不展开，故居中不会挤走同列兄弟——详见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md#71-概述) §7.1 与 §7.4。
 
 ---
 
@@ -191,7 +191,7 @@ if (const auto *brand = theme.extensions.get<BrandAccent>()) {  // 未注册返�
 }
 ```
 
-窗口装饰配色（标题栏 / 窗框）另走组件级角色组 `CsdRoles` 与 `title_bar_style_from_theme` 派生通道，明暗档位与默认根注入口径见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md) §5。
+窗口装饰配色（标题栏 / 窗框）另走组件级角色组 `CsdRoles` 与 `title_bar_style_from_theme` 派生通道，明暗档位与默认根注入口径见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md#5-主题) §5。
 
 ### 10.2 Checkbox 样式定制
 
@@ -208,7 +208,7 @@ cb.set_active_color(au::Color{ 46, 160, 67, 255 })   // 勾选填充色（不设
   .set_enabled(false);                               // 禁用：灰化且不响应点击
 ```
 
-> 全部交互控件的可定制性契约见 [`specification/04-widget.md`](specification/04-widget.md) §4。
+> 全部交互控件的可定制性契约见 [`specification/04-widget.md`](specification/04-widget.md#4-控件可定制性契约) §4。
 
 ---
 
@@ -285,7 +285,7 @@ au::Node reveal = au::Timer(2s,
 - `set_timeout(d, cb)` 一次性；`set_interval(period, cb)` 周期；返回值 `TimerHandle` 可 `cancel()`、`active()` 查询。
 - `Timer` 挂载时向 `Scheduler::current()` 注册，析构自动取消；无运行中 App 时降级（记 `Diagnostics::warn`）不崩溃。
 
-> **`au::LocalizedString`**：`au::LocalizedString{ "revealed!" }` 由 `const char*` 构造，持有字面文本，未启用本地化时直接显示（查表失败也回退为 `text`）。需按 `Locale` 查 `MessageCatalog` 解析时用 `au::LocalizedString::tr(id)`——`id` 是构建期 `gen_i18n` 生成头里的 `constexpr au::MessageId` 常量（用法见 `codespec/specification/07-environment-modifier.md` §6.3），控件层（如 `Button` 的 `label`）统一吃 `LocalizedString`，`TextProps::set_content` 另收 `const char*` 与 `std::string` 并隐式转 `LocalizedString`。最小配方三行：
+> **`au::LocalizedString`**：`au::LocalizedString{ "revealed!" }` 由 `const char*` 构造，持有字面文本，未启用本地化时直接显示（查表失败也回退为 `text`）。需按 `Locale` 查 `MessageCatalog` 解析时用 `au::LocalizedString::tr(id)`——`id` 是构建期 `gen_i18n` 生成头里的 `constexpr au::MessageId` 常量（用法见 [`codespec/specification/07-environment-modifier.md` §6.3](specification/07-environment-modifier.md#63-构建期词表管线与-aum1-布局)），控件层（如 `Button` 的 `label`）统一吃 `LocalizedString`，`TextProps::set_content` 另收 `const char*` 与 `std::string` 并隐式转 `LocalizedString`。最小配方三行：
 >
 > ```cpp
 > // 构建期：aurora_i18n_generate(TARGET myapp NAMESPACE myapp::msg BASE messages_en.json
@@ -343,11 +343,11 @@ if (win_res) {
 ```
 
 - widget 层与绘制代码**完全无感知**——同一棵控件树无需任何改动即可在 GPU / 软件路径间切换；GPU 实现与软件路径逐公式对齐（渐变 LUT / PMA 图像 / 字形图集共用软件光栅化 / 效果 pass）。
-- 完整契约（管线模型、语义同源承诺、初始化失败链）见 `specification/03-layout-render.md` §8.7；可运行示例见 `examples/demos/demo_gpu.cpp`。
+- 完整契约（管线模型、语义同源承诺、初始化失败链）见 [`specification/03-layout-render.md` §8.7](specification/03-layout-render.md#87-gpu-gl-栅格后端gpuglrhi)；可运行示例见 `examples/demos/demo_gpu.cpp`。
 
 ### 13.2 GPU 栅格（wgpu 窗口，跨平台 GPU 主力路径）
 
-§13.1 的 GLFW 模式依赖 OpenGL 3.3 上下文；若要走**同一套 WGSL 管线覆盖 Vulkan / D3D12 / Metal / GLES** 的跨平台 GPU 栅格，用 wgpu 窗口（需 CMake `-DAURORA_BACKEND_GPU_WGPU=ON` 再叠宿主：Win32 加 `-DAURORA_BACKEND_WIN32=ON`、Linux 加 `-DAURORA_BACKEND_X11=ON` 或 `-DAURORA_BACKEND_WAYLAND=ON`，构建期需 Rust 工具链 + libclang，见 `BUILD_OPTIONS.md` §3.8）：
+§13.1 的 GLFW 模式依赖 OpenGL 3.3 上下文；若要走**同一套 WGSL 管线覆盖 Vulkan / D3D12 / Metal / GLES** 的跨平台 GPU 栅格，用 wgpu 窗口（需 CMake `-DAURORA_BACKEND_GPU_WGPU=ON` 再叠宿主：Win32 加 `-DAURORA_BACKEND_WIN32=ON`、Linux 加 `-DAURORA_BACKEND_X11=ON` 或 `-DAURORA_BACKEND_WAYLAND=ON`，构建期需 Rust 工具链 + libclang，见 [`BUILD_OPTIONS.md` §3.8](BUILD_OPTIONS.md#38-wgpu-gpu-栅格后端cargo-源码构建--rust-工具链探测)）：
 
 ```cpp
 au::WgpuOptions opts;
@@ -364,7 +364,7 @@ if (!win_res) {
 // Wayland 宿主回 wl_shm；Wgpu*Surface 的 gpu_active() 转 false）。
 ```
 
-也可经宿主工厂强制路由：`Win32Options{}.renderer = au::RendererPreference::GpuWgpu`（Linux 下 `X11Options` / `WaylandOptions` 同款；`Auto` 优先序不含 wgpu，避免改变既有默认行为）。Linux 两宿主宏并开时 `create_window(WgpuOptions)` 编译期取 X11，Wayland 宿主经 `WaylandOptions` + `GpuWgpu` 直达，或 `WindowOptions.renderer = GpuWgpu` 走 `create_native_window` 运行期按 `WAYLAND_DISPLAY` 会话择路。widget 层同样零感知——同一棵控件树在 GPU / 软件回退路径间切换，语义与 §8.7 同源。完整契约见 `specification/03-layout-render.md` §8.8；真机验收探针 `aurora_verify_win32_wgpu` / `aurora_verify_x11_wgpu` / `aurora_verify_wayland_wgpu`。
+也可经宿主工厂强制路由：`Win32Options{}.renderer = au::RendererPreference::GpuWgpu`（Linux 下 `X11Options` / `WaylandOptions` 同款；`Auto` 优先序不含 wgpu，避免改变既有默认行为）。Linux 两宿主宏并开时 `create_window(WgpuOptions)` 编译期取 X11，Wayland 宿主经 `WaylandOptions` + `GpuWgpu` 直达，或 `WindowOptions.renderer = GpuWgpu` 走 `create_native_window` 运行期按 `WAYLAND_DISPLAY` 会话择路。widget 层同样零感知——同一棵控件树在 GPU / 软件回退路径间切换，语义与 §8.7 同源。完整契约见 [`specification/03-layout-render.md` §8.8](specification/03-layout-render.md#88-gpu-wgpu-栅格后端wgpurhi与-wgpuwin32surface)；真机验收探针 `aurora_verify_win32_wgpu` / `aurora_verify_x11_wgpu` / `aurora_verify_wayland_wgpu`。
 
 ---
 
@@ -658,19 +658,19 @@ class ThemedControls : public au::VideoControls {
 };
 ```
 
-其余扩展点（可插拔源、可插拔手势）与完整 API 见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §9.2。
+其余扩展点（可插拔源、可插拔手势）与完整 API 见 [`specification/03-layout-render.md`](specification/03-layout-render.md#92-videoplayer) §9.2。
 
 ---
 
 ## 21 字体与文本渲染
 
-Aurora 以 **FreeType** 为字体内核（栅格化）、**HarfBuzz** 为文本 shaping（均经 `third_party/` 源码构建编入静态库），默认字体为内置 **Noto Sans（OFL）**，跨平台（含 Headless）确定性。无需任何配置即可使用默认字体；仅在需要自定义 / 嵌入字体时显式注册。
+Aurora 以 **FreeType** 为字体内核（栅格化）、**HarfBuzz** 为文本 shaping（均经 `third_party/` 源码构建编入静态库）。**库本体不内置任何字体**：默认字体来自统一跨平台字体发现（系统字体目录扫描 + 平台偏好族表，Windows 桌面即 Segoe UI 系），CJK 缺字沿默认链尾段回退；无任何可用字体（如 WASM）时回退内置 `BitmapFont` 保底。桌面开箱即用；WASM / 自包含场景需自行注册字体。
 
 ```cpp
 #include "aurora/render/font_engine.h"
 
-// 1) 使用内置默认字体（无需注册）
-au::Text("Hello, 世界").font_size(16);          // 默认 Noto Sans，CJK 走系统回退链
+// 1) 使用默认字体（无需注册；桌面 = 系统 UI 字体，CJK 走默认链尾段回退）
+au::Text("Hello, 世界").font_size(16);          // Windows 上拉丁落 Segoe UI、中文落微软雅黑
 
 // 2) 从文件注册（按 family 名引用）
 au::FontEngine::register_font("MyBrand", "C:/Fonts/Brand-Regular.ttf");
@@ -688,9 +688,9 @@ au::FontEngine::set_default_font("C:/Fonts/Fallback.ttf");
 au::FontEngine::set_text_aa_mode(au::TextAAMode::ClearType);
 ```
 
-- `family` 为空字符串 / `"sans-serif"` / `"Noto Sans"` / `"default"` 均指向内置默认字体。
-- 缺字（如未注册 CJK 的 Latin 字体）自动沿系统字体回退链（Windows msyh / simsun / MSGOTHIC；macOS Songti / Hiragino Sans GB / PingFang / AquaKana / Apple SD Gothic Neo / Arial Unicode）查找，避免豆腐块。
-- 度量（`measure_width` / `caret_x` / `hit_test_char`）与绘制（`draw_text`）在逻辑 dp 空间一致；`display_*` 系列按物理像素尺寸折算，用于缩放屏下的实显命中校正（见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §8.2）。
+- `family` 为空字符串 / `"sans-serif"` / `"default"` 是默认链的键；`"serif"` / `"monospace"` / `"mono"` 是通用别名，各按平台偏好族表展开。
+- 缺字自动沿默认链尾段的平台 CJK 覆盖族回退（Windows 微软雅黑 / SimSun / MS Gothic 等；Linux Noto CJK 系、文泉驿；macOS PingFang SC / Hiragino Sans GB / Songti SC 等），避免豆腐块；表条目来自系统字体目录扫描，未安装的族跳过。
+- 度量（`measure_width` / `caret_x` / `hit_test_char`）与绘制（`draw_text`）在逻辑 dp 空间一致；`display_*` 系列按物理像素尺寸折算，用于缩放屏下的实显命中校正（见 [`specification/03-layout-render.md`](specification/03-layout-render.md#82-fontengine) §8.2）。
 
 ---
 
@@ -762,7 +762,7 @@ if (server.start(6280)) {   // 默认端口 6280，后台线程运行
 server.stop();
 ```
 
-`root_getter` 回调在 HTTP 工作线程中被调用，内部以 `std::mutex` 保护控件树访问。完整端点清单（含 `/api/debug/*`）见 [`specification/08-tooling.md`](specification/08-tooling.md) §5。
+`root_getter` 回调在 HTTP 工作线程中被调用，内部以 `std::mutex` 保护控件树访问。完整端点清单（含 `/api/debug/*`）见 [`specification/08-tooling.md`](specification/08-tooling.md#5-inspectorserver远程-http) §5。
 
 ---
 
@@ -802,7 +802,7 @@ au::Scroll scroll{ au::Node{std::move(list)}, au::ScrollProps().set_step(16.0F) 
 au::Node n = au::Scroll{ au::Column{ au::Text("A"), au::Text("B") } };
 ```
 
-- `ScrollProps` 属性面六行（已迁到属性单一声明形态，见 [`specification/04-widget.md`](specification/04-widget.md) §2.5）：`step`（每单位滚轮增量的滚动像素，默认 16）、`overscan`（视口上下各留 overscan 屏缓冲，默认 1；缓冲内存不随内容量增长）、`restore_key`（空 = 不参与位置保存）、吸附三件套 `snap_extent` / `snap_paging` / `snap_alignment`。取值走无参读件（`scroll.step()`），写入走链式写件（`ScrollProps().set_step(24.0F)`），撤表态走 `clear(ScrollProps::step_row())`；六行里只有 `overscan` 是绘制档（它决定离屏缓冲的逻辑高度）。
+- `ScrollProps` 属性面六行（已迁到属性单一声明形态，见 [`specification/04-widget.md`](specification/04-widget.md#25-双模-api-与-props-约定) §2.5）：`step`（每单位滚轮增量的滚动像素，默认 16）、`overscan`（视口上下各留 overscan 屏缓冲，默认 1；缓冲内存不随内容量增长）、`restore_key`（空 = 不参与位置保存）、吸附三件套 `snap_extent` / `snap_paging` / `snap_alignment`。取值走无参读件（`scroll.step()`），写入走链式写件（`ScrollProps().set_step(24.0F)`），撤表态走 `clear(ScrollProps::step_row())`；六行里只有 `overscan` 是绘制档（它决定离屏缓冲的逻辑高度）。
 - 内容子节点不入属性表：只能随构造移入（`Scroll{ Column{...} }` 或 `Scroll(Node, ScrollProps)`），构造后换内容走容器自身的 `set_child`。
 - 工厂层等价：`au::ui::scroll(parent, child, props)`。
 
@@ -812,7 +812,7 @@ au::Node n = au::Scroll{ au::Column{ au::Text("A"), au::Text("B") } };
 
 ## 24 测试原语（`aurora::test`）
 
-`aurora::test` 薄封装（头 `tests/support/test_helpers.h`，**仓库私有设施**：不进 `include/`、不进 `aurora.h`、不构成公共 API 兼容承诺）提供 `HeadlessSurface` 驱动的无头测试环境与 `expect_*` 断言家族，用于编写**确定性、可文本验证**的测试。断言宏 `AURORA_TEST_CHECK*` 由框架唯一入口 `tests/framework/aurora_test.h` 提供（注册式 runner 用法见 [`CODING_STANDARDS.md`](CODING_STANDARDS.md) §3.1）；`tests/` 已在测试目标包含路径上，两个头均按裸名包含。
+`aurora::test` 薄封装（头 `tests/support/test_helpers.h`，**仓库私有设施**：不进 `include/`、不进 `aurora.h`、不构成公共 API 兼容承诺）提供 `HeadlessSurface` 驱动的无头测试环境与 `expect_*` 断言家族，用于编写**确定性、可文本验证**的测试。断言宏 `AURORA_TEST_CHECK*` 由框架唯一入口 `tests/framework/aurora_test.h` 提供（注册式 runner 用法见 [`CODING_STANDARDS.md`](CODING_STANDARDS.md#31-注册式测试-runner) §3.1）；`tests/` 已在测试目标包含路径上，两个头均按裸名包含。
 
 ```cpp
 #include "framework/aurora_test.h"   // 断言宏 + 用例注册（测试 TU 唯一框架入口）
@@ -845,7 +845,7 @@ AURORA_TEST_CASE(button_click_smoke) {
 
 ## 25 控件样式定制与继承
 
-全部交互控件遵循统一的可定制性契约（主题回退 + 状态反馈 + protected 绘制分阶段钩子），完整定义见 [`specification/04-widget.md`](specification/04-widget.md) §4。
+全部交互控件遵循统一的可定制性契约（主题回退 + 状态反馈 + protected 绘制分阶段钩子），完整定义见 [`specification/04-widget.md`](specification/04-widget.md#4-控件可定制性契约) §4。
 
 **链式样式定制（组合方式）**：
 
@@ -906,7 +906,7 @@ class GradientButton : public au::Button {
 - **强类型尺寸**：`width(au::px(100))` 合法；`width(100)` 编译失败（无 `Length(int)` 隐式转换）。
 - **子类新增与基类同名方法会静默 override 基类虚函数**：新增方法前须确认基类中不存在同名虚函数。
 
-> 状态选择指南（`State` / `ReadOnlyState` / `computed` / `effect`）与生命周期速查见 [`CONCEPTS.md`](CONCEPTS.md) §2。
+> 状态选择指南（`State` / `ReadOnlyState` / `computed` / `effect`）与生命周期速查见 [`CONCEPTS.md`](CONCEPTS.md#2-状态作用域决策树) §2。
 
 ---
 
@@ -989,14 +989,14 @@ auto MyWidget::on_paint(au::Painter &p, const au::Rect &r, const au::BuildContex
 
 ### 27.6 调试 API 目录（自动生成）
 
-`aurora::debug` 命名空间下的全部公共自由函数由 `tools/gen/gen_debug_api.cpp` 从声明源 [`debug_api.toml`](debug_api.toml) 自动生成到 `aurora_api.json` 的 `"debug"` 段（**单一权威目录**）。新增 / 改名调试函数时，**只改 `debug_api.toml`** 再重跑生成器：
+`aurora::debug` 命名空间下的全部公共自由函数由 `cmake/aurora_gen_debug_api.cmake` 从声明源 [`debug_api.toml`](debug_api.toml) 自动生成到 `aurora_api.json` 的 `"debug"` 段（**单一权威目录**）。新增 / 改名调试函数时，**只改 `debug_api.toml`** 再重跑 configure：
 
 ```bash
-cmake --build build --target gen_debug_api_json   # 读 debug_api.toml → 更新 aurora_api.json 的 debug 段
+cmake --preset ninja                                    # configure 阶段读 debug_api.toml → 更新 aurora_api.json 的 debug 段
 python tools/check/check_gen_api_merge.py build         # 回归：损坏现有文件不截断、merge 保留其它段
 ```
 
-生成器为 merge-only：读现有 `aurora_api.json` 的全部其它段（`widgets` / `enums` / `error_codes` / …），仅覆盖 `debug` 段写回；现有文件损坏时直接报错退出、绝不写空对象。`gen_error_codes` / `gen_api_tools` 亦已加固同样的防护并保留 `debug` 段。
+生成器为 merge-only：读现有 `aurora_api.json` 的全部其它段（`widgets` / `enums` / `error_codes` / …），仅覆盖 `debug` 段写回；现有文件损坏时直接报错退出、绝不写空对象。`cmake/aurora_gen_error_codes.cmake` / `gen_api_tools` 亦已加固同样的防护并保留 `debug` 段。
 
 ### 27.7 运行时 feature 宏查询
 
@@ -1045,7 +1045,7 @@ if (chrome && chrome->valid()) {
 }
 ```
 
-**边缘缩放由谁承担随后端不同**：Wayland / X11 / Win32 上 `Borderless` 的缩放热区由应用自绘，拖拽须经 `chrome->begin_resize(edge)` 把按下交给 OS（Win32 回报 `HT*`、Wayland 发 `xdg_toplevel.resize`）；macOS 无此必要——该档落 `FullSizeContentView` 组合掩码，边缘缩放由原生窗框视图直接承担。本配方**当前不给控件级边缘命中测试**：`TitleBar` 只消费 `begin_move`，`begin_resize` 尚无调用方，跨后端的自绘缩放整链属未落地缺口（登记见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md) §4.1「控件侧消费现状」）；需要该行为的形态请暂用 `ServerSide` 或 macOS 的 `Borderless`。
+**边缘缩放由谁承担随后端不同**：Wayland / X11 / Win32 上 `Borderless` 的缩放热区由应用自绘，拖拽须经 `chrome->begin_resize(edge)` 把按下交给 OS（Win32 回报 `HT*`、Wayland 发 `xdg_toplevel.resize`）；macOS 无此必要——该档落 `FullSizeContentView` 组合掩码，边缘缩放由原生窗框视图直接承担。本配方**当前不给控件级边缘命中测试**：`TitleBar` 只消费 `begin_move`，`begin_resize` 尚无调用方，跨后端的自绘缩放整链属未落地缺口（登记见 [`specification/07-environment-modifier.md`](specification/07-environment-modifier.md#41-decorationpolicy) §4.1「控件侧消费现状」）；需要该行为的形态请暂用 `ServerSide` 或 macOS 的 `Borderless`。
 
 ---
 
@@ -1139,7 +1139,7 @@ app.shortcuts().add(au::KeyCombo{au::ModifierKey::Control, au::KeyCode::K},  // 
 // 面板须进 widget 树（例如 `Stack{ content, palette }` + `StackFit::Expand`）才会渲染与参与命中。
 ```
 
-要点：`bind_shortcuts()` 必须**显式**调用（`run()` 不会自动绑定，否则 `run()` 之后注册的命令会静默失效），且面板的 Esc / ↑ / ↓ 键位依赖它——未接线时面板仍可鼠标操作与 Enter 执行，但键盘导航不可用并会记一条 WARN。`invoke(id)` 求值启用条件后才执行，未启用 / 无 `action` 时返回 `false` 而不静默成功；`remove(id)` / `clear()` 会**连带撤销**对应的快捷键绑定。检索用 `command_fuzzy_score`（不区分大小写的子序列匹配，词首命中与连续命中加权），与 MCP `list_commands` 工具共用同一打分与排序，故 AI 侧检索次序与面板一致。`to_json()` 产出 `{"commands":[…]}` 自描述信封供 AI 工具面枚举。这里的快捷键是**应用内**的（需窗口有焦点、经键盘派发命中）——若需要**应用无焦点时也触发**，用 OS 级全局热键（§43），不要把本节的绑定当全局热键用。`Control` 申报按**平台主修饰键**读：Windows / Linux 为 Ctrl、macOS 为 ⌘（折算口径见 `specification/05-event-navigation.md` §2.2），故 macOS 上物理 Ctrl 与 ⌘ 在应用内组合键中不可区分；OS 级热键按物理位申报，要 ⌘ 就写 `Meta`。可编译样例见 `examples/demos/demo_command_palette.cpp`。
+要点：`bind_shortcuts()` 必须**显式**调用（`run()` 不会自动绑定，否则 `run()` 之后注册的命令会静默失效），且面板的 Esc / ↑ / ↓ 键位依赖它——未接线时面板仍可鼠标操作与 Enter 执行，但键盘导航不可用并会记一条 WARN。`invoke(id)` 求值启用条件后才执行，未启用 / 无 `action` 时返回 `false` 而不静默成功；`remove(id)` / `clear()` 会**连带撤销**对应的快捷键绑定。检索用 `command_fuzzy_score`（不区分大小写的子序列匹配，词首命中与连续命中加权），与 MCP `list_commands` 工具共用同一打分与排序，故 AI 侧检索次序与面板一致。`to_json()` 产出 `{"commands":[…]}` 自描述信封供 AI 工具面枚举。这里的快捷键是**应用内**的（需窗口有焦点、经键盘派发命中）——若需要**应用无焦点时也触发**，用 OS 级全局热键（§43），不要把本节的绑定当全局热键用。`Control` 申报按**平台主修饰键**读：Windows / Linux 为 Ctrl、macOS 为 ⌘（折算口径见 [`specification/05-event-navigation.md` §2.2](specification/05-event-navigation.md#22-具体事件)），故 macOS 上物理 Ctrl 与 ⌘ 在应用内组合键中不可区分；OS 级热键按物理位申报，要 ⌘ 就写 `Meta`。可编译样例见 `examples/demos/demo_command_palette.cpp`。
 
 ---
 
@@ -1213,7 +1213,7 @@ auto main() -> int {
 
 ## 33 图表控件
 
-五图（`BarChart` / `LineChart` / `Sparkline` / `PieChart` / `ScatterChart`）均为「`XxxProps` 属性 + `class Xxx : public LeafWidget, public XxxProps` + `defaults()`」形态；数据进序列化面，AI 可经 `aurora_api.json` schema + `from_json` 生成带真实数据的图表。五图的 `XxxProps` 现在**全部**迁到属性单一声明形态（字段私有、只经 `set_<键>()` 写入、只经同名读件取值，契约见 [`specification/04-widget.md`](specification/04-widget.md) §2.5），写法见下面样例；**数组与结构体实参内部的指定初始化器不受影响**（`PieSection` / `ChartSeries` / `ChartAxisSpec` / `ChartLegendSpec` / `ScatterSeries` / `ChartPoint` 本身仍是聚合类型）。
+五图（`BarChart` / `LineChart` / `Sparkline` / `PieChart` / `ScatterChart`）均为「`XxxProps` 属性 + `class Xxx : public LeafWidget, public XxxProps` + `defaults()`」形态；数据进序列化面，AI 可经 `aurora_api.json` schema + `from_json` 生成带真实数据的图表。五图的 `XxxProps` 现在**全部**迁到属性单一声明形态（字段私有、只经 `set_<键>()` 写入、只经同名读件取值，契约见 [`specification/04-widget.md`](specification/04-widget.md#25-双模-api-与-props-约定) §2.5），写法见下面样例；**数组与结构体实参内部的指定初始化器不受影响**（`PieSection` / `ChartSeries` / `ChartAxisSpec` / `ChartLegendSpec` / `ScatterSeries` / `ChartPoint` 本身仍是聚合类型）。
 
 ```cpp
 #include "aurora/aurora.h"
@@ -1265,13 +1265,13 @@ auto main() -> int {
 - **轴域与命中同源**：渲染、刻度、hover 命中都消费同一份 `LinearScale` / `BandScale`，不要各算一遍；`axis_x`/`axis_y` 的 `min`/`max` 显式指定即锁定域，否则按数据 nice 化（含 0 基线由 `include_zero` 控制）。
 - **绘制不得越出 `bounds`**：控件自身的绘制越界不会被擦除（残影），脏区按 `Widget::dirty_bounds()`（= 自身绘制盒 ∪ 盒外装饰，基类统一焦点环即靠此外扩）标记；悬浮值框 / 十字准线 / 百分比标签都按可用区夹取或翻转。
 - **无头渲染 golden**：`render_to_png` 无 `Application` ⇒ `Animator::current() == nullptr` ⇒ grow-in 动画进度恒为 1（终态），故 golden 基线稳定可复现。
-- 可编译样例见 `examples/demos/demo_bar_chart.cpp` / `demo_line_chart.cpp` / `demo_pie_chart.cpp` / `demo_scatter_chart.cpp` / `demo_sparkline.cpp`；控件契约见 `specification/04-widget.md` §3.8，矢量原语（`Polyline` / `Sector`）见 `specification/03-layout-render.md` §8.1。
+- 可编译样例见 `examples/demos/demo_bar_chart.cpp` / `demo_line_chart.cpp` / `demo_pie_chart.cpp` / `demo_scatter_chart.cpp` / `demo_sparkline.cpp`；控件契约见 [`specification/04-widget.md` §3.8](specification/04-widget.md#38-图表控件)，矢量原语（`Polyline` / `Sector`）见 [`specification/03-layout-render.md` §8.1](specification/03-layout-render.md#81-painter)。
 
 ---
 
 ## 34 基线对齐（CrossAxisAlignment::Baseline）
 
-`Row` 内各子项按**首行文本基线**对齐：不同字号的文字、图标、按钮同行时视觉下沿不再参差。几何契约见 [`specification/03-layout-render.md`](specification/03-layout-render.md) §3.8。
+`Row` 内各子项按**首行文本基线**对齐：不同字号的文字、图标、按钮同行时视觉下沿不再参差。几何契约见 [`specification/03-layout-render.md`](specification/03-layout-render.md#38-交叉轴对齐) §3.8。
 
 ```cpp
 #include "aurora/aurora.h"
@@ -1545,6 +1545,8 @@ class Rating : public au::LeafWidget {
 
 `perform_accessibility_action` 的**基类默认实现**把动作路由到真实事件路径（聚焦 / 点击 / 调用 / 滚动经 `EventDispatcher`），所以「读屏按下按钮」与「鼠标按下按钮」走同一条码路——不覆写即正确。
 
+未覆写 `accessibility_role()` 的自定义控件恒为 `AccessibilityRole::Generic`（不按 `type_name()` 推断）；具按钮 / 滑块 / 列表等语义的自定义控件必须显式覆写返回对应角色（上面 `Rating` 即覆写为 `Slider`），派生控件未覆写时沿虚继承链继承父控件角色。
+
 ### 37.4 动态播报（toast / 异步结果）
 
 焦点不变、取值不变的临时文本只会被忽略。用 `announce` 显式请求朗读：
@@ -1580,7 +1582,7 @@ class Divider : public au::LeafWidget {
 |:---|:---|
 | **讲述人**（Win+Ctrl+Enter） | 端到端朗读体验；Tab 走焦点、空格/回车激活 |
 | **Inspect.exe**（Windows SDK） | UIA 元素树、属性清单、可用 pattern；`FrameworkId` 应显示 `Aurora` |
-| `tools/verify/win32_ua_live_probe` | 真机自动化验收：以 COM UIA 客户端（与读屏同路径）遍历控件视图并与期望表比对（见 [`specification/08-tooling.md`](specification/08-tooling.md) §7.5） |
+| `tools/verify/win32_ua_live_probe` | 真机自动化验收：以 COM UIA 客户端（与读屏同路径）遍历控件视图并与期望表比对（见 [`specification/08-tooling.md`](specification/08-tooling.md#75-真机验收探针toolsverify) §7.5） |
 | 单元测试 | 平台中立层：快照 / diff / 偏移映射 / 动作路由；`utest_a11y_*` 四个套件 |
 
 ### 37.7 常见坑
@@ -1612,7 +1614,7 @@ auto list = std::make_shared<LazyList>(200, [](int i) -> Node { return Node{Text
 list->set_snap(ScrollSnap{.extent = 48.0F, .alignment = ScrollSnapAlignment::Center});
 ```
 
-收位不是跳变：滚轮落点后 150ms easeOutCubic 短滑动收敛到对齐点（自驱动 `tick_gestures`，不占 `Animator`，但步长仍经 `scaled_frame_dt` 折算——`Animator::set_time_scale` 的缩放与冻结对它生效，见 `specification/05-event-navigation.md` §6.2）。程序化滚动用 `scroll_to(offset, animate)`（`LazyList` 另有 `scroll_to_item(index, animate)`），`animate = false` 即时落位；`set_offset` / `set_scroll_offset` 会**作废进行中的滑动**。观测点 `is_gliding()`。
+收位不是跳变：滚轮落点后 150ms easeOutCubic 短滑动收敛到对齐点（自驱动 `tick_gestures`，不占 `Animator`，但步长仍经 `scaled_frame_dt` 折算——`Animator::set_time_scale` 的缩放与冻结对它生效，见 [`specification/05-event-navigation.md` §6.2](specification/05-event-navigation.md#62-animator-与生命周期)）。程序化滚动用 `scroll_to(offset, animate)`（`LazyList` 另有 `scroll_to_item(index, animate)`），`animate = false` 即时落位；`set_offset` / `set_scroll_offset` 会**作废进行中的滑动**。观测点 `is_gliding()`。
 
 ### 38.2 下拉刷新
 
@@ -1660,7 +1662,7 @@ auto drive = au::effect([&]() -> void {
 });   // drive 持有即生效；离开作用域自动取消
 ```
 
-嵌套滚动无需接线：滚轮判给**最近可滚动祖先**，内层滚到端点后未消费的量经 `ScrollEvent::remaining_y` 上冒给外层（故 `PullToRefresh{Scroll{...}}` 到顶即下拉、外层 `Scroll` 内嵌 `LazyList` 内层先滚）。路由细节见 [`specification/05-event-navigation.md`](specification/05-event-navigation.md) §3.3。
+嵌套滚动无需接线：滚轮判给**最近可滚动祖先**，内层滚到端点后未消费的量经 `ScrollEvent::remaining_y` 上冒给外层（故 `PullToRefresh{Scroll{...}}` 到顶即下拉、外层 `Scroll` 内嵌 `LazyList` 内层先滚）。路由细节见 [`specification/05-event-navigation.md`](specification/05-event-navigation.md#33-嵌套滚动协调滚轮余量上冒) §3.3。
 
 要点：
 
@@ -1762,8 +1764,8 @@ X11 自动段已覆盖焦点宣告往返与 XTEST 假键落字；Wayland 自动�
 - **preedit 绝不进 `value()`**：数据模型、序列化与 golden 因此始终不含半截拼音；显示与测量走 `composed_text()`。
 - **下标是码点**：`cursor_index` / `sel_*` 按码点折算，代理对不会被切半。
 - **组合事件只到焦点控件**：不经命中链、不冒泡，故容器不会误吞。
-- **只有 `Application` 驱动才有 IME**：裸 `Window` + `present_root` 没有任何事件处理器（连 Tab 焦点都不通），详见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §8.5。
-- **平台桥覆盖**：Win32（IMM32）、X11（XIM）、Wayland（text-input-v3，门 `AURORA_HAVE_WL_TEXT_INPUT`）与 macOS（`NSTextInputClient`）已接；GLFW / Wasm 仍只有契约——写了钩子也收不到事件，接线状态见 [`specification/05-event-navigation.md`](specification/05-event-navigation.md) §2.4。
+- **只有 `Application` 驱动才有 IME**：裸 `Window` + `present_root` 没有任何事件处理器（连 Tab 焦点都不通），详见 [`06-app-platform/08-platform-shell-4.md`](specification/06-app-platform/08-platform-shell-4.md#85-输入法桥win32-imm32--x11-xim--wayland-text-input-v3) §8.5。
+- **平台桥覆盖**：Win32（IMM32）、X11（XIM）、Wayland（text-input-v3，门 `AURORA_HAVE_WL_TEXT_INPUT`）与 macOS（`NSTextInputClient`）已接；GLFW / Wasm 仍只有契约——写了钩子也收不到事件，接线状态见 [`specification/05-event-navigation.md`](specification/05-event-navigation.md#24-输入法组合ime契约) §2.4。
 
 ---
 
@@ -1801,7 +1803,7 @@ db.value().transaction([](Storage &tx) -> Result<void> {
 auto sub = store.on_change([](const StorageChange &ch) { /* ch.op / ch.id */ });
 ```
 
-- **三后端契约统一**：Memory（内存，测试用，`Storage::create(std::make_unique<MemoryBackend>())`）/ Filesystem（默认）/ SQLite（可选编译），后端只认 `StorageRecord` 信封，见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §9.2。
+- **三后端契约统一**：Memory（内存，测试用，`Storage::create(std::make_unique<MemoryBackend>())`）/ Filesystem（默认）/ SQLite（可选编译），后端只认 `StorageRecord` 信封，见 [`06-app-platform/09-preferences-storage.md`](specification/06-app-platform/09-preferences-storage.md#92-storage) §9.2。
 - **事务语义随后端**：SQLite 是真事务（BEGIN IMMEDIATE/COMMIT/ROLLBACK，嵌套并入外层）；Filesystem 顺序执行尽力而为，单条失败不撤销已完成的写。
 - **类型化与迁移**：实现 `to_storage_json` / `from_storage_json`（或二进制版）的 `StorageStorable` 类型可直接 `put<T>` / `get<T>`，`version` 落后时自动走 `migrate_storage`。
 - **异步**：`async_put` / `async_get` / `async_list` 等经 worker 线程卸载，返回 `Task<T>`。
@@ -2104,7 +2106,7 @@ if (r.ok()) {
   本身就是「同一引擎 + 内置装配器」。
 - **`ParseOptions` 同样生效**：`max_depth` / `validate_utf8` 与 `parse` 共用。
 
-契约见 [`specification/01-core.md`](specification/01-core.md) §9。
+契约见 [`specification/01-core.md`](specification/01-core.md#9-json-值容器corejsonh) §9。
 
 ### 42.4 合规验收（改动 `core/json` 必跑）
 
@@ -2127,7 +2129,7 @@ ctest --test-dir build -R "^utest_json" --output-on-failure
 | `test_transform` | 往返丢信息或 `dump` 不幂等 | 改实现 |
 
 处置表与语料清单双向比对：同步语料时漏改表一定失败；反过来表也不会自动跟随实现漂移——这正是它
-要拦住的事。契约见 [`specification/01-core.md`](specification/01-core.md) §9.12。
+要拦住的事。契约见 [`specification/01-core.md`](specification/01-core.md#912-rfc-8259-合规验收) §9.12。
 
 ---
 
@@ -2180,7 +2182,7 @@ auto grab_hotkey(au::Application &app) -> void {
 - **测试**：`install_test_backend(bool)` 装进程内 inert 后端（不真的抢占系统热键），受 `AURORA_ENABLE_DEBUG` 双宏裁切，Release 下自动失效。
 - 注册 / 注销 / 排空须在**建窗与跑消息泵的同一线程**；注册表析构会注销本表全部热键，退出前的 `clear()` 用于换一批组合重建。
 
-可编译样例见 `examples/demos/demo_os_hotkey.cpp`；契约见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §8.6。
+可编译样例见 `examples/demos/demo_os_hotkey.cpp`；契约见 [`06-app-platform/08-platform-shell-4.md`](specification/06-app-platform/08-platform-shell-4.md#86-os-级全局热键无焦点时也触发) §8.6。
 
 ---
 
@@ -2221,7 +2223,7 @@ if (!res) {
 - **Win32 的可见副作用**：应用本身没有托盘图标时，发通知会在通知区域**短暂出现一个图标**（气球必须依附图标），气球消失后实现会 `NIM_DELETE` 撤掉，不长期占位；已有 `SystemTray` 时复用其图标。
 - **无桌面 / 测试友好**：`last_notification()` 在**所有**平台上维护（含投递失败的调用），是无桌面环境的主动观测面；`install_recording_backend()` 可强制只记录、不触达系统通知服务，供开发机上的字段往返测试。
 
-可编译样例见 `examples/demos/demo_notification.cpp`；契约见 [`specification/06-app-platform.md`](specification/06-app-platform.md) §8.7。
+可编译样例见 `examples/demos/demo_notification.cpp`；契约见 [`06-app-platform/08-platform-shell-4.md`](specification/06-app-platform/08-platform-shell-4.md#87-跨平台系统通知) §8.7。
 
 ---
 
@@ -2286,12 +2288,12 @@ reload.on_click = [quote]() mutable -> void { quote.reload(); };  // 掐在途�
 - **widget 不读 Resource 本身**：`au::Show` / `au::Text` 等消费的是 `ReadOnlyState<X>`（见 §9）。上方把三态经 `computed` 折成一枚 `ReadOnlyState<LocalizedString>` `line`，widget 直接读它——这就是「异步结果 → 派生显示文本 → UI 是状态的纯函数」的标准接法。
 - **取图一行版**：图片走 `au::set_default_image_fetcher(au::net::http::image_fetcher())`（`image_fetcher()` 返回的形态与 `au::ImageFetcher` 别名同构），`ImageView` 的 URL 入口即被这条通道接住，无需手写 `bind_resource`。
 
-全部形态（流式 `deliver_stream`、事件流 `deliver_sse`、WebSocket `deliver_ws`、回调式 `deliver`）见 [`include/aurora/net/http_binding.h`](include/aurora/net/http_binding.h) 与 [`specification/02-state.md`](specification/02-state.md) §5.4；可编译样例见 `examples/demos/demo_net_http.cpp`。
+全部形态（流式 `deliver_stream`、事件流 `deliver_sse`、WebSocket `deliver_ws`、回调式 `deliver`）见 [`include/aurora/net/http_binding.h`](include/aurora/net/http_binding.h) 与 [`specification/02-state.md`](specification/02-state.md#54-三态资源绑定-resourcet-与-streamresourcet) §5.4；可编译样例见 `examples/demos/demo_net_http.cpp`。
 ---
 
 ## 46 动画进阶配方（循环 / 全局缩放 / 手势定位 / 弹簧 / 分段曲线）
 
-五个配方只依赖 `animation/` 的四个公共头（`animator.h` / `timeline.h` / `easing.h` / `spring.h`）与 `Application` 的帧循环；片段里的 `app` 指既有 `au::Application`（建窗见配方 2），照 §29 的省略口径；权威语义见 [`specification/05-event-navigation.md`](specification/05-event-navigation.md) §6.1–§6.7。
+五个配方只依赖 `animation/` 的四个公共头（`animator.h` / `timeline.h` / `easing.h` / `spring.h`）与 `Application` 的帧循环；片段里的 `app` 指既有 `au::Application`（建窗见配方 2），照 §29 的省略口径；权威语义见 [`specification/05-event-navigation.md`](specification/05-event-navigation.md#61-核心类型) §6.1–§6.7。
 
 ### 46.1 循环与往复：`repeat` 取代手写端点翻转
 

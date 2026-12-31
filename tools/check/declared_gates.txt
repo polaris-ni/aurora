@@ -16,6 +16,8 @@
 utest_simd_parity
 registry_integrity
 check_codespec_xref
+check_codespec_index
+check_doc_budget
 check_code_doc_sync
 check_doc_comments
 check_nolint_layout
@@ -27,3 +29,4 @@ check_pimpl_isolation
 check_theme_token_registry
 check_no_theme_display_literals
 check_no_theme_color_literals
+check_enum_traits_sync

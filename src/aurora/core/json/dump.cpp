@@ -49,39 +49,39 @@ auto write_indent(std::string &out, int indent, std::size_t depth) -> void {
 [[nodiscard]] auto dump_value(const Value &v, std::string &out, const DumpOptions &opts, std::size_t depth)
     -> Result<void> {
     switch (v.type()) {
-        case Type::Null:
+        case JsonType::Null:
             out += "null";
             return {};
-        case Type::Bool:
+        case JsonType::Bool:
             out += v.as_or<bool>(false) ? "true" : "false";
             return {};
-        case Type::Int: {
+        case JsonType::Int: {
             char buf[32];
             const auto [ptr, ec] = std::to_chars(buf, std::end(buf), v.as_or<std::int64_t>(0));
             (void)ec;
             out.append(buf, static_cast<std::size_t>(ptr - buf));
             return {};
         }
-        case Type::UInt: {
+        case JsonType::UInt: {
             char buf[32];
             const auto [ptr, ec] = std::to_chars(buf, std::end(buf), v.as_or<std::uint64_t>(0));
             (void)ec;
             out.append(buf, static_cast<std::size_t>(ptr - buf));
             return {};
         }
-        case Type::Double:
+        case JsonType::Double:
             return write_double(out, v.as_or<double>(0.0));
-        case Type::RawNumber:
-            // 外层 switch 已按 Type 分派，该 optional 在本分支恒有值；检查器无法建模这一约束。
+        case JsonType::RawNumber:
+            // 外层 switch 已按 JsonType 分派，该 optional 在本分支恒有值；检查器无法建模这一约束。
             out.append(
                 v.as_raw_number().value());  // NOLINT(bugprone-unchecked-optional-access) 保真：原样输出存储字面量
             return {};
-        case Type::String:
-            // 同上：Type::String 分派保证 as_string() 恒有值。
+        case JsonType::String:
+            // 同上：JsonType::String 分派保证 as_string() 恒有值。
             // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             detail::write_string(v.as_string().value(), out, opts.ensure_ascii);
             return {};
-        case Type::Array: {
+        case JsonType::Array: {
             if (v.empty()) {
                 out += "[]";
                 return {};
@@ -102,7 +102,7 @@ auto write_indent(std::string &out, int indent, std::size_t depth) -> void {
             out.push_back(']');
             return {};
         }
-        case Type::Object: {
+        case JsonType::Object: {
             if (v.empty()) {
                 out += "{}";
                 return {};

@@ -606,8 +606,11 @@ class CommandPalette : public Container {
             return Size{.width = 0.0F, .height = 0.0F};
         }
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = AURORA_MAX_CARD_WIDTH + (AURORA_MASK_MARGIN * 2.0F), .height = 480.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = AURORA_MAX_CARD_WIDTH + (AURORA_MASK_MARGIN * 2.0F);
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 480.0F;
         }
         const float card_w =
             std::clamp(self.width - (AURORA_MASK_MARGIN * 2.0F), AURORA_MIN_CARD_WIDTH, AURORA_MAX_CARD_WIDTH);
@@ -650,7 +653,7 @@ class CommandPalette : public Container {
                     resolve_divider_color(ctx).with_alpha(40));
 
         // ⑤ 结果列表 / 空态
-        const Font row_font{.size_pt = AURORA_ROW_FONT_SIZE};
+        const Font row_font{.family = inherit_font_family(ctx), .size_pt = AURORA_ROW_FONT_SIZE};
         const float list_top = card.origin.y + AURORA_CARD_PADDING + AURORA_FIELD_HEIGHT + AURORA_GAP;
         const Color muted = resolve_muted_color(ctx);
         if (results_.empty()) {

@@ -15,7 +15,7 @@
 #include "aurora/render/blend.h"
 #include "aurora/render/effects.h"
 
-/// @brief Aurora 根命名空间：本头在其中提供软件栅格绘制器 Painter 与光栅耗时排查接口。
+/// @brief Aurora 根命名空间：本头在其中提供软件栅格绘制器 Painter。
 namespace aurora {
 
 /// @brief 渲染子域命名空间：本头在此定义批量文本的片段类型，其余文本排版类型只前向声明
@@ -49,8 +49,8 @@ struct ScrollShiftAccess;  // 前向声明（定义于 render/detail/scroll_shif
 /// @brief 软件栅格绘制器：在 RGBA8 像素缓冲上绘制矩形/文本/图像。
 ///
 /// 纯软件实现，无 GPU 依赖（ARCHITECTURE.md §8.1）。后端可插拔（Surface 抽象）：
-/// HeadlessSurface（内存 PNG）、Win32Surface（GDI）、GlfwSurface（OpenGL 1.1 可选）。
-/// widget 层只依赖抽象绘制语义（fillRect/drawText/drawImage）。
+/// HeadlessSurface（内存 PNG）、Win32Surface（GDI）、GlfwSurface（OpenGL 1.1 立即模式 / 3.3 core GPU 可选）。
+/// widget 层只依赖抽象绘制语义（fill_rect/draw_text/draw_image）。
 class Painter {
   public:
     /// @brief 默认构造：空画布（宽高 0、scale 1、无裁剪、全不透明）。
@@ -386,6 +386,17 @@ class Painter {
     /// @param color 描边色。
     auto stroke_ellipse(const Rect &bounds, float thickness, Color color) -> void;
 
+    /// @brief 填充抗锯齿简单多边形（偶奇规则，凸 / 凹 / 含共线边均可）。
+    ///
+    /// 覆盖度按扫描线解析：每像素行求边与行中心的交点，交点区间内整像素、区间端点
+    /// 按分数覆盖羽化（与 `fill_ellipse` 的 SDF 覆盖同口径：`saturate` 后乘 alpha）。
+    /// 自交多边形按偶奇口径填充，不承诺非零绕组。点数 < 3、面积退化（全部共线）或
+    /// 全透明色不写像素。坐标为逻辑 dp，内部乘 `scale_` 到物理像素；尊重裁剪栈与
+    /// `global_alpha`。
+    /// @param pts 多边形顶点（逻辑 dp，按序连线；首尾自动闭合，无需重复首点）。
+    /// @param color 填充色。
+    auto fill_polygon(const std::vector<Point> &pts, Color color) -> void;
+
     /// @brief 把已渲染的离屏子树（源缓冲）按仿射矩阵合成回本缓冲。
     ///
     /// 用于修饰节点的旋转 / 缩放 / 任意仿射变换：子树先渲染到离屏 Painter，
@@ -431,7 +442,7 @@ class Painter {
     /// @param anti_alias 圆角边界是否做 SDF 抗锯齿；默认 true。
     auto push_clip_rounded(const Rect &r, float radius, bool anti_alias = true) -> void;
 
-    /// @brief 弹出最近一次 pushClip / pushClipRounded 设置的裁剪。
+    /// @brief 弹出最近一次 push_clip / push_clip_rounded 设置的裁剪。
     auto pop_clip() -> void;
 
     /// @brief 当前是否存在裁剪（裁剪栈非空）。
@@ -633,22 +644,5 @@ class Painter {
     std::vector<DisplayList *> recording_stack_;  ///< 录制目标栈；非空即录制模式
     std::vector<char> rec_dynamic_;  ///< 与录制栈平行的「含动态内容」标记（mark_recording_dynamic 置全部）
 };
-
-/// @brief [性能排查] 返回各光栅原语耗时累加器（毫秒）的 JSON 串；读取后清零。
-/// `per_frame_divisor`（默认 1）用于把「累计窗口总量」折算为「每帧均值」（通常传 FPS）。
-/// 仅供 DEBUG 排查，不用于生产。
-/// @param per_frame_divisor 帧数折算除数（通常传 FPS）；默认 1 = 窗口总量原值。
-/// @return 各原语耗时（毫秒）的 JSON 串。
-auto paint_primitive_timing_json(double per_frame_divisor = 1.0) -> std::string;
-
-/// @brief [性能排查] 返回累加器中「整段 widget 绘制」(scene) 的当前值（毫秒），不重置。
-/// 用于让调用方判断上一帧是否真实绘制（scene>~1ms 即非 idle），以便保留有代表性的帧分解。
-/// @return scene 累加当前值（毫秒）。
-auto paint_timing_scene_last() -> double;
-
-/// @brief [性能排查] 返回「上一完成绘制帧」逐原语耗时（毫秒）的 JSON 串，不重置。
-/// divisor=1，即该帧真实耗时；用于每秒打印代表性绘制帧分解，避免 idle 帧零值污染与整秒/FPS 折算误差。
-/// @return 上一完成帧的逐原语耗时 JSON 串。
-auto paint_primitive_timing_last_json() -> std::string;
 
 }  // namespace aurora

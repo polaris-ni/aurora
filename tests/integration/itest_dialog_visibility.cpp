@@ -47,17 +47,18 @@ auto copy_pixels(const std::uint8_t *src, size_t n) -> std::vector<std::uint8_t>
     return out;
 }
 
-/// @brief 统计窗口中心矩形内 alpha 拉满的像素数（关闭帧该区应全透明）。
+/// @brief 统计窗口中心矩形内已落墨的像素数（alpha > 0；直 alpha 语义下遮罩半透明也计入，
+///        关闭帧该区应全透明）。
 /// @param px 整帧 RGBA 快照。
 /// @param w 图像宽。
 /// @param h 图像高。
-/// @return 中心取样区内 `alpha == 255` 的像素个数。
-auto opaque_pixels_at_center(const std::vector<std::uint8_t> &px, int w, int h) -> size_t {
+/// @return 中心取样区内 `alpha != 0` 的像素个数。
+auto painted_pixels_at_center(const std::vector<std::uint8_t> &px, int w, int h) -> size_t {
     size_t n = 0;
     for (int y = (h / 2) - center_half_h(); y < (h / 2) + center_half_h(); ++y) {
         for (int x = (w / 2) - center_half_w(); x < (w / 2) + center_half_w(); ++x) {
             const size_t i = ((static_cast<size_t>(y) * static_cast<size_t>(w)) + static_cast<size_t>(x)) * 4U;
-            if (px.at(i + 3U) == 255U) {
+            if (px.at(i + 3U) != 0U) {
                 ++n;
             }
         }
@@ -121,7 +122,7 @@ AURORA_TEST_CASE(visibility_flip_repaints_the_next_frame) {
     AURORA_TEST_CHECK(win.present_root(scene.root).ok());
     auto const &hs = dynamic_cast<au::HeadlessSurface &>(win.surface());
     const auto closed_frame = copy_pixels(hs.data(), frame_bytes);
-    AURORA_TEST_CHECK_EQ(opaque_pixels_at_center(closed_frame, w, h), 0U);
+    AURORA_TEST_CHECK_EQ(painted_pixels_at_center(closed_frame, w, h), 0U);
     const auto closed_center = center_bytes(closed_frame, w, h);
 
     // 帧 2：`show()` 后只发生「开」这一次可见态切换，本帧必须整片落遮罩。
@@ -129,20 +130,20 @@ AURORA_TEST_CASE(visibility_flip_repaints_the_next_frame) {
     AURORA_TEST_CHECK_TRUE(scene.dialog->is_open());
     AURORA_TEST_CHECK(win.present_root(scene.root).ok());
     const auto open_frame = copy_pixels(hs.data(), frame_bytes);
-    AURORA_TEST_CHECK_EQ(opaque_pixels_at_center(open_frame, w, h), center_pixel_count);
+    AURORA_TEST_CHECK_EQ(painted_pixels_at_center(open_frame, w, h), center_pixel_count);
 
     // 帧 3：`close()` 后必须逐字节回到关闭态，不留遮罩残影。
     scene.dialog->close();
     AURORA_TEST_CHECK_FALSE(scene.dialog->is_open());
     AURORA_TEST_CHECK(win.present_root(scene.root).ok());
     const auto closed_again = copy_pixels(hs.data(), frame_bytes);
-    AURORA_TEST_CHECK_EQ(opaque_pixels_at_center(closed_again, w, h), 0U);
+    AURORA_TEST_CHECK_EQ(painted_pixels_at_center(closed_again, w, h), 0U);
     AURORA_TEST_CHECK(center_bytes(closed_again, w, h) == closed_center);
 
     // 帧 4/5：再开再关一次，确认不是「只有第一次切换生效」。
     scene.dialog->show();
     AURORA_TEST_CHECK(win.present_root(scene.root).ok());
-    AURORA_TEST_CHECK_EQ(opaque_pixels_at_center(copy_pixels(hs.data(), frame_bytes), w, h), center_pixel_count);
+    AURORA_TEST_CHECK_EQ(painted_pixels_at_center(copy_pixels(hs.data(), frame_bytes), w, h), center_pixel_count);
     scene.dialog->close();
     AURORA_TEST_CHECK(win.present_root(scene.root).ok());
     AURORA_TEST_CHECK(center_bytes(copy_pixels(hs.data(), frame_bytes), w, h) == closed_center);

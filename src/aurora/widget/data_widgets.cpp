@@ -142,6 +142,7 @@ auto DataTable::column_extent(std::size_t col) const -> float {
 auto DataTable::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
     const auto &roles = inherit_theme(ctx).roles;
     Font f;
+    f.family = inherit_font_family(ctx);
     f.size_pt = 12.0F;
     // 行数多于可达高度、或列宽之和大于盒宽时，行背景/单元格会画到盒外：一律裁到自身 bounds
     // （与上一级容器的裁剪口径一致，避免覆盖相邻兄弟）。
@@ -233,13 +234,14 @@ auto TreeView::serialize_props(Json &props) const -> void {
 }
 
 auto TreeView::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size {
-    const float w = c.max.is_finite() ? c.max.width : 240.0F;
+    const float w = c.max.has_finite_width() ? c.max.width : 240.0F;
     return c.constrain(Size{.width = w, .height = static_cast<float>(visible_count()) * AURORA_ROW_HEIGHT});
 }
 
 auto TreeView::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
     const auto &roles = inherit_theme(ctx).roles;
     Font f;
+    f.family = inherit_font_family(ctx);
     f.size_pt = 12.0F;
     int row = 0;
     const int sel = selected_.get();
@@ -336,11 +338,12 @@ auto ListView::deserialize_props(const Json &props) -> void {
                 if (s.is_string()) {
                     items_.push_back(s.as_or<std::string>(""));
                 } else {
-                    Diagnostics::degraded("items array elements must be strings", type_name(), "invalid-prop-value");
+                    Diagnostics::degraded("items array elements must be strings",
+                                          {.where = type_name(), .code = "invalid-prop-value"});
                 }
             }
         } else {
-            Diagnostics::degraded("items expects array", type_name(), "invalid-prop-value");
+            Diagnostics::degraded("items expects array", {.where = type_name(), .code = "invalid-prop-value"});
         }
     }
     if (props.contains("multi_select")) {
@@ -352,19 +355,20 @@ auto ListView::deserialize_props(const Json &props) -> void {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
             multi_ = ms->as_or<bool>(false);
         } else {
-            Diagnostics::degraded("multi_select expects boolean", type_name(), "invalid-prop-value");
+            Diagnostics::degraded("multi_select expects boolean", {.where = type_name(), .code = "invalid-prop-value"});
         }
     }
 }
 
 auto ListView::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size {
-    const float w = c.max.is_finite() ? c.max.width : 200.0F;
+    const float w = c.max.has_finite_width() ? c.max.width : 200.0F;
     return c.constrain(Size{.width = w, .height = static_cast<float>(items_.size()) * AURORA_ROW_HEIGHT});
 }
 
 auto ListView::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> void {
     const auto &roles = inherit_theme(ctx).roles;
     Font f;
+    f.family = inherit_font_family(ctx);
     f.size_pt = 12.0F;
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const float y = bounds.origin.y + (static_cast<float>(i) * AURORA_ROW_HEIGHT);

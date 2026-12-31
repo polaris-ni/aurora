@@ -6,6 +6,7 @@
 #include <string>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/i18n/localized_string.h"
 #include "aurora/i18n/message_catalog.h"
 #include "aurora/icon/icon.h"
@@ -23,6 +24,7 @@ enum class IconSize : std::uint8_t {
     S24 = 24,  ///< 默认基准（按钮、导航）。
     S32 = 32,  ///< 强调（空状态、首屏插画级）。
 };
+AURORA_ENUM_STRINGIFY(IconSize, IconSize::S16, IconSize::S20, IconSize::S24, IconSize::S32);
 
 /// @brief 图标控件（叶控件）：按语义名或 `IconData` 直绘一个字形 / SVG 图标。
 ///

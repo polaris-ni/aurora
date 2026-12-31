@@ -47,6 +47,7 @@
 #include <cstdint>
 #include <span>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/net/http.h"
 
 namespace aurora::net::http {
@@ -113,3 +114,7 @@ struct StreamOutcome {
 };
 
 }  // namespace aurora::net::http
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::http::SinkFlow, net::http::SinkFlow::Continue, net::http::SinkFlow::Stop);
+}  // namespace aurora

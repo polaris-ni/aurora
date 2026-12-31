@@ -9,6 +9,10 @@
 #      The two were long kept in sync manually and sometimes CHANGELOG led or
 #      lagged the library version; if they mismatch, version numbers copied
 #      elsewhere at release (CLI/README/docs) would be based on the wrong baseline.
+#   2) [blocking] CMakeLists.txt's AURORA_VERSION_SUFFIX must carry the same
+#      pre-release suffix as version.h, because it is what the build injects into
+#      AURORA_VERSION_STRING (the fallback in version.h can otherwise claim a
+#      stale version while the gate still passes).
 #
 # Exit code: 1 only when the version mismatches; otherwise 0.
 #
@@ -25,6 +29,7 @@ import sys
 #   currentVersion: 1.0.0-alpha.9
 #   -->
 META_CURRENT_VERSION_RE = re.compile(r"^currentVersion:\s*(\S+)", re.MULTILINE)
+CMAKE_SUFFIX_RE = re.compile(r'set\(\s*AURORA_VERSION_SUFFIX\s+"([^"]*)"', re.MULTILINE)
 
 
 def repo_root_of(path):
@@ -107,7 +112,26 @@ def main():
             f"[FAIL] version mismatch: CHANGELOG.currentVersion={current} but library AURORA_VERSION_STRING={lib_ver}")
         return 1
 
-    print(f"[PASS] versions match: currentVersion={current} == library {lib_ver}")
+    cmake_lists = os.path.join(root, "CMakeLists.txt")
+    if not os.path.isfile(cmake_lists):
+        print(f"[ERR] CMakeLists.txt not found: {cmake_lists}", file=sys.stderr)
+        return 2
+    with open(cmake_lists, encoding="utf-8") as f:
+        cmake_text = f.read()
+    mc = CMAKE_SUFFIX_RE.search(cmake_text)
+    if not mc:
+        print("[FAIL] CMakeLists.txt is missing set(AURORA_VERSION_SUFFIX \"...\")")
+        return 1
+    cmake_suffix = mc.group(1)
+    lib_suffix = lib_ver.split("-", 1)[1] if "-" in lib_ver else ""
+    if cmake_suffix != lib_suffix:
+        print(
+            f"[FAIL] version suffix mismatch: CMake AURORA_VERSION_SUFFIX={cmake_suffix!r} "
+            f"but library suffix={lib_suffix!r} (AURORA_VERSION_STRING={lib_ver})")
+        return 1
+
+    print(f"[PASS] versions match: currentVersion={current} == library {lib_ver} "
+          f"(CMake suffix={cmake_suffix!r})")
     return 0
 
 

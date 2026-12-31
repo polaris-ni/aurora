@@ -72,7 +72,19 @@ AURORA_TEST_CASE(advance_utf8_walks_codepoints_and_clamps) {
     AURORA_TEST_CHECK_EQ(map.advance_utf8(3, -1), std::size_t{0});
     AURORA_TEST_CHECK_EQ(map.advance_utf8(0, -1), std::size_t{0});  // 下界夹紧
     AURORA_TEST_CHECK_EQ(map.advance_utf8(0, 99), std::size_t{6});  // 上界夹紧
-    AURORA_TEST_CHECK_EQ(map.advance_utf8(3, 0), std::size_t{3});  // count==0 原样返回
+    AURORA_TEST_CHECK_EQ(map.advance_utf8(3, 0), std::size_t{3});  // count==0 返回夹紧后的码点起点
+}
+
+AURORA_TEST_CASE(advance_utf8_clamps_mid_codepoint_even_for_zero_count) {
+    const UtfOffsetMap map{AURORA_CJK};  // "中文"：字节 0,3 为码点起点，6 为文末
+    AURORA_TEST_CHECK_EQ(map.advance_utf8(1, 0), std::size_t{0});  // 码点中部 → 夹紧到「中」起点
+    AURORA_TEST_CHECK_EQ(map.advance_utf8(4, 0), std::size_t{3});  // 码点中部 → 夹紧到「文」起点
+    AURORA_TEST_CHECK_EQ(map.advance_utf8(1, 1), std::size_t{3});  // 夹紧后前进一个码点
+    AURORA_TEST_CHECK_EQ(map.advance_utf8(4, -1), std::size_t{0});  // 夹紧后回退一个码点
+    AURORA_TEST_CHECK_EQ(map.advance_utf8(6, 0), std::size_t{6});  // 文末保持文末
+    const UtfOffsetMap empty{std::string_view{}};
+    AURORA_TEST_CHECK_EQ(empty.advance_utf8(0, 0), std::size_t{0});
+    AURORA_TEST_CHECK_EQ(empty.advance_utf8(5, -1), std::size_t{0});
 }
 
 AURORA_TEST_CASE(advance_utf16_returns_utf8_after_clamping) {
@@ -147,6 +159,13 @@ AURORA_TEST_CASE(expand_word_splits_on_ascii_punctuation_and_space) {
         const auto [s, e] = aurora::a11y::expand_to_unit(text, 9, TextUnit::Word);
         AURORA_TEST_CHECK_STREQ(text.substr(s, e - s).c_str(), "baz");
     }
+}
+
+AURORA_TEST_CASE(expand_word_clamps_mid_codepoint_index) {
+    const std::string text = std::string{"x "} + std::string{AURORA_CJK};  // "x 中"：中在后半段（2..4）
+    const auto [s, e] = aurora::a11y::expand_to_unit(text, 3, TextUnit::Word);  // 落在「中」码点中部
+    AURORA_TEST_CHECK_EQ(s, std::size_t{2});
+    AURORA_TEST_CHECK_EQ(e, std::size_t{8});  // CJK 连续词内字符合并为一词
 }
 
 AURORA_TEST_CASE(expand_character_spans_one_codepoint) {

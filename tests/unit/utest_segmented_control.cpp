@@ -105,12 +105,12 @@ AURORA_TEST_CASE(segmented_press_beyond_segments_no_change) {
     SegmentedControl sc({"A", "B", "C"});
     sc.set_on_change([&calls](int) -> void { ++calls; });
 
-    MouseEvent far;
-    far.action = MouseAction::Press;
-    far.button = MouseButton::Left;
-    far.local_position = Point{.x = 10000.0F, .y = 10.0F};
-    sc.on_pointer_event(far);
-    AURORA_TEST_CHECK_TRUE(far.is_handled);  // 按下即消费，但未命中任何段
+    MouseEvent outside;
+    outside.action = MouseAction::Press;
+    outside.button = MouseButton::Left;
+    outside.local_position = Point{.x = 10000.0F, .y = 10.0F};
+    sc.on_pointer_event(outside);
+    AURORA_TEST_CHECK_TRUE(outside.is_handled);  // 按下即消费，但未命中任何段
     AURORA_TEST_CHECK_EQ(sc.selected(), 0);
     AURORA_TEST_CHECK_EQ(calls, 0);
 }

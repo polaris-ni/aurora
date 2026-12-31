@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "aurora/asset/asset.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/image.h"
 #include "aurora/core/result.h"
 #include "aurora/core/types.h"
@@ -27,6 +28,8 @@ enum class ImageLoadState : std::uint8_t {
     Loaded,  ///< 已加载（bitmap 就绪）
     Failed,  ///< 加载/解码失败（降级占位框）
 };
+AURORA_ENUM_STRINGIFY(ImageLoadState, ImageLoadState::Placeholder, ImageLoadState::Loading, ImageLoadState::Loaded,
+                      ImageLoadState::Failed);
 
 /// @brief 图片获取器（需求 SPEC.API.DECLARATIVE-DUAL-API.001 fetcher 方案）：URL → 字节流的异步任务工厂。
 ///
@@ -221,6 +224,10 @@ class ImageView : public Widget, public ImageViewProps {
     /// @brief widget 类型名（结构快照 JSON 用）。
     /// @return 字面量 `"Image"`。
     [[nodiscard]] auto type_name() const -> const char * override { return "Image"; }
+
+    /// @brief 无障碍语义角色：图像。
+    /// @return 恒为 `AccessibilityRole::Image`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::Image; }
 
     /// @brief 运行时自描述（规格附录 B）：属性项按权威表发射，控件只补自己的事实。
     /// @return 名为 "Image" 的描述表：`source` 一行 + 两枚派生只读键（`image_width` / `image_height`），

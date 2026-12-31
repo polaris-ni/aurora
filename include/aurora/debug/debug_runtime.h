@@ -1,6 +1,6 @@
 #pragma once
 
-// 运行时信息导出门面（specification/06-app-platform.md §11.2）。
+// 运行时信息导出门面（specification/06-app-platform/11-debug-facade.md §11.2）。
 //
 // 五项能力：widget_tree / perf_snapshot / frame_phase_timeline / why_trace / diagnostics。
 // 设计要点（与 debug_backend.h / debug_paint.h 一致的双门控）：

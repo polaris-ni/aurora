@@ -23,7 +23,8 @@ auto Drawer::describe_static() -> WidgetDescriptor {
                  .required = false,
                  .note = "Dock side",
                  .json_type = "string",
-                 .enum_values = {"Left", "Right"}},
+                 .enum_values = aurora::detail::enum_name_strings<DrawerSide>(),
+                 .enum_cpp = std::string{EnumTraits<DrawerSide>::cpp_qualifier()}},
                 {.name = "panel_width",
                  .type = "float",
                  .default_value = "240.0",
@@ -48,8 +49,11 @@ auto Drawer::describe_static() -> WidgetDescriptor {
 
 auto Drawer::on_layout(const Constraints &c, const BuildContext &ctx) -> Size {
     Size self = c.max;
-    if (!c.max.is_finite()) {
-        self = Size{.width = 480.0F, .height = 320.0F};
+    if (!c.max.has_finite_width()) {
+        self.width = 480.0F;
+    }
+    if (!c.max.has_finite_height()) {
+        self.height = 320.0F;
     }
     const float pw = std::min(panel_width_, self.width);
 
@@ -174,8 +178,11 @@ auto ProgressDialog::describe_static() -> WidgetDescriptor {
 
 auto ProgressDialog::on_layout(const Constraints &c, const BuildContext & /*ctx*/) -> Size {
     Size self = c.max;
-    if (!c.max.is_finite()) {
-        self = Size{.width = 400.0F, .height = 300.0F};
+    if (!c.max.has_finite_width()) {
+        self.width = 400.0F;
+    }
+    if (!c.max.has_finite_height()) {
+        self.height = 300.0F;
     }
     if (!open_) {
         return c.constrain(Size{.width = 0.0F, .height = 0.0F});
@@ -205,6 +212,7 @@ auto ProgressDialog::on_paint(Painter &p, const Rect &bounds, const BuildContext
     p.fill_rect(box, roles.surface);
 
     Font f;
+    f.family = inherit_font_family(ctx);
     f.size_pt = 13.0F;
     p.draw_text(Rect{.origin = Point{.x = box.origin.x + 16.0F, .y = box.origin.y + 14.0F},
                      .size = Size{.width = box.size.width - 32.0F, .height = 20.0F}},
@@ -277,8 +285,11 @@ auto PageView::describe_static() -> WidgetDescriptor {
 
 auto PageView::on_layout(const Constraints &c, const BuildContext &ctx) -> Size {
     Size self = c.max;
-    if (!c.max.is_finite()) {
-        self = Size{.width = 320.0F, .height = 240.0F};
+    if (!c.max.has_finite_width()) {
+        self.width = 320.0F;
+    }
+    if (!c.max.has_finite_height()) {
+        self.height = 240.0F;
     }
     // 仅布局当前页
     const int cur = current_.get();

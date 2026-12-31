@@ -54,16 +54,16 @@ namespace aurora::detail {
 namespace {
 
 /// @brief 管道单块大小（字节）：两端读写都用它，与同步 / 异步阈值语义无关。
-constexpr std::size_t AURORA_WL_PIPE_CHUNK = 4096U;
+constexpr std::size_t AURORA_WL_DRAG_PIPE_CHUNK = 4096U;
 
 /// @brief 进程级发起槽（多窗口下由宿主在事件泵入口刷新）。
-auto initiator_slot() -> WaylandDragBridge *& {
+auto wayland_drag_initiator_slot() -> WaylandDragBridge *& {
     static WaylandDragBridge *slot = nullptr;
     return slot;
 }
 
 /// @brief 拖出后端是否已注册（进程级一次性；事件层另按「先到者优先」去重）。
-auto backend_registered() -> bool & {
+auto wayland_drag_backend_registered() -> bool & {
     static bool registered = false;
     return registered;
 }
@@ -75,7 +75,7 @@ auto clipboard_forwarder_slot() -> std::function<void(wl_data_offer *, const std
 }
 
 /// @brief 把 fd 设为非阻塞（读端用；失败不影响正确性，只影响「会不会阻塞一帧」）。
-auto set_nonblocking(int fd) -> void {
+auto drag_set_nonblocking(int fd) -> void {
     const int flags = ::fcntl(fd, F_GETFL, 0);
     if (flags >= 0) {
         (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
@@ -268,11 +268,11 @@ void source_target(void *data, wl_data_source * /*source*/, const char *mime_typ
     static_cast<WaylandDragBridge::Impl *>(data)->on_source_target(mime_type);
 }
 
-void source_send(void *data, wl_data_source * /*source*/, const char *mime_type, std::int32_t fd) {
+void drag_source_send(void *data, wl_data_source * /*source*/, const char *mime_type, std::int32_t fd) {
     static_cast<WaylandDragBridge::Impl *>(data)->on_source_send(mime_type, fd);
 }
 
-void source_cancelled(void *data, wl_data_source * /*source*/) {
+void drag_source_cancelled(void *data, wl_data_source * /*source*/) {
     static_cast<WaylandDragBridge::Impl *>(data)->on_source_cancelled();
 }
 
@@ -289,8 +289,8 @@ void source_action(void *data, wl_data_source * /*source*/, std::uint32_t dnd_ac
 }
 
 constexpr wl_data_source_listener AURORA_DATA_SOURCE_LISTENER = {.target = source_target,
-                                                                 .send = source_send,
-                                                                 .cancelled = source_cancelled,
+                                                                 .send = drag_source_send,
+                                                                 .cancelled = drag_source_cancelled,
                                                                  .dnd_drop_performed = source_dnd_drop_performed,
                                                                  .dnd_finished = source_dnd_finished,
                                                                  .action = source_action};
@@ -331,8 +331,8 @@ auto WaylandDragBridge::Impl::uninstall() -> void {
         wl_data_device_destroy(device);
         device = nullptr;
     }
-    if (initiator_slot() == owner) {
-        initiator_slot() = nullptr;
+    if (wayland_drag_initiator_slot() == owner) {
+        wayland_drag_initiator_slot() = nullptr;
     }
 }
 
@@ -545,7 +545,7 @@ auto WaylandDragBridge::Impl::start_next_read() -> void {
         wl_data_offer_receive(in.offer, chosen->c_str(), fds[1]);
     }
     ::close(fds[1]);
-    set_nonblocking(fds[0]);
+    drag_set_nonblocking(fds[0]);
     in.current_mime = mime;
     in.read_fd = fds[0];
     in.buffer.clear();
@@ -556,7 +556,7 @@ auto WaylandDragBridge::Impl::pump_read() -> void {
     if (in.read_fd < 0) {
         return;
     }
-    std::array<std::uint8_t, AURORA_WL_PIPE_CHUNK> chunk{};
+    std::array<std::uint8_t, AURORA_WL_DRAG_PIPE_CHUNK> chunk{};
     for (;;) {
         const ssize_t got = ::read(in.read_fd, chunk.data(), chunk.size());
         if (got > 0) {
@@ -723,7 +723,7 @@ auto WaylandDragBridge::Impl::on_source_send(const char *mime_type, int fd) -> v
         ::close(fd);  // 会话已收摊还来 send：对端迟到，关掉即止
         return;
     }
-    set_nonblocking(fd);
+    drag_set_nonblocking(fd);
     if (mime_type == nullptr) {
         ::close(fd);  // 目标放弃了这次传输（协议允许 send 带 null mime）
         return;
@@ -847,8 +847,7 @@ namespace aurora::detail {
 
 WaylandDragBridge::WaylandDragBridge(void *display, void *manager, std::uint32_t manager_version, void *seat,
                                      void *surface, Hooks hooks)
-    : impl_(std::make_unique<Impl>()), display_(display), manager_(manager), manager_version_(manager_version),
-      seat_(seat), surface_(surface), hooks_(std::move(hooks)) {
+    : impl_(std::make_unique<Impl>()), hooks_(std::move(hooks)) {
     impl_->dpy = static_cast<wl_display *>(display);
     impl_->mgr = static_cast<wl_data_device_manager *>(manager);
     impl_->mgr_version = manager_version;
@@ -874,24 +873,24 @@ auto WaylandDragBridge::drag_in_active() const -> bool { return impl_->in.active
 
 auto WaylandDragBridge::data_device() const -> void * { return impl_->device; }
 
-auto WaylandDragBridge::note_initiator(WaylandDragBridge *bridge) -> void { initiator_slot() = bridge; }
+auto WaylandDragBridge::note_initiator(WaylandDragBridge *bridge) -> void { wayland_drag_initiator_slot() = bridge; }
 
 auto WaylandDragBridge::set_clipboard_forwarder(
     std::function<void(wl_data_offer *, const std::vector<std::string> &)> forwarder) -> void {
     clipboard_forwarder_slot() = std::move(forwarder);
 }
 
-auto WaylandDragBridge::initiator() -> WaylandDragBridge * { return initiator_slot(); }
+auto WaylandDragBridge::initiator() -> WaylandDragBridge * { return wayland_drag_initiator_slot(); }
 
 auto WaylandDragBridge::begin_drag_out(const DragOffer &offer) -> bool { return impl_->begin_drag_out(offer); }
 
 auto WaylandDragBridge::cancel_drag_out() -> void { impl_->cancel_drag_out(); }
 
 auto WaylandDragBridge::register_backend() -> void {
-    if (backend_registered()) {
+    if (wayland_drag_backend_registered()) {
         return;
     }
-    backend_registered() = true;
+    wayland_drag_backend_registered() = true;
     register_system_drag_out_backend(SystemDragOutBackend{
         .begin = [](const DragOffer &offer) -> bool {
             WaylandDragBridge *self = initiator();

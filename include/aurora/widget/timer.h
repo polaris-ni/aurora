@@ -125,9 +125,9 @@ class Timer : public SingleChild {
             });
         } else {
             // 降级：无运行中 App（如纯 render_to_png / 未进 run 循环），记告警并以 tick=0 渲染子 UI，不崩溃。
-            Diagnostics::warn("timer",
-                              "Timer mounted without a running Scheduler (Scheduler::current() == nullptr); "
-                              "ticks will not fire.");
+            Diagnostics::warn(
+                "Timer mounted without a running Scheduler (Scheduler::current() == nullptr); ticks will not fire.",
+                {.where = "timer"});
         }
         child_.widget().mount(ctx);
     }

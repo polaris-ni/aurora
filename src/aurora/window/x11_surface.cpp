@@ -65,8 +65,10 @@
 #include "aurora/window/window_state.h"
 
 namespace {
-// X11 的 None 宏与 aurora::ModifierKey::None 冲突：先取值再解除宏定义。
-constexpr long AURORA_X_NONE = None;
+// X11 的 None 宏与 aurora::ModifierKey::None 冲突：用字面量 0（X.h 保证 `None == 0L`），
+// 不依赖宏仍存活——unity 批次中前面的 X11 TU 可能已 #undef None，且名字在合并 TU 的
+// 全局匿名命名空间里必须唯一。
+constexpr long AURORA_X_SURFACE_NONE = 0L;
 }  // namespace
 #undef None
 
@@ -89,7 +91,7 @@ auto mask_shift(unsigned long mask, int fallback) -> int {
 /// 刻意不用 `XResourceManagerString`：该函数把首次读到的值缓存在 `Display` 上，实测在
 /// `PropertyNotify` 已处理、属性已被改写之后仍返回旧串（本机 libX11 1.8 实测），
 /// 无法支撑运行时缩放上报。`XGetWindowProperty` 每次直达服务器，故是唯一可靠读法。
-auto read_resource_manager(Display *dpy) -> std::string {
+auto read_resource_manager(::Display *dpy) -> std::string {
     Atom actual_type = 0;
     int actual_format = 0;
     unsigned long nitems = 0;
@@ -111,7 +113,7 @@ auto read_resource_manager(Display *dpy) -> std::string {
 
 /// @brief 解析 X 资源 `Xft.dpi` 得像素密度（dpi/96）；无声明/异常值回退 1.0。
 /// Wayland 会话下 XWayland 会按桌面缩放同步该资源（GNOME/KDE 均如此）。
-auto detect_scale(Display *dpy) -> float {
+auto detect_scale(::Display *dpy) -> float {
     const std::string rm = read_resource_manager(dpy);
     const char *p = std::strstr(rm.c_str(), "Xft.dpi:");
     if (p == nullptr) {
@@ -140,7 +142,7 @@ static_assert(detail::x11_state_mask::AURORA_MOD4_MASK == Mod4Mask, "X11 Mod4Mas
 
 /// @brief X11Surface 的全部 Xlib 状态（pimpl）：公共头零 Xlib 依赖。
 struct X11Surface::Impl {
-    Display *dpy = nullptr;
+    ::Display *dpy = nullptr;
     ::Window win = 0;
     GC gc = nullptr;
     // 上屏缓存：X 原生序像素缓冲 + 复用 XImage（尺寸变化时重建）。
@@ -980,6 +982,14 @@ auto X11Surface::data() const -> const std::uint8_t * {
     return nullptr;
 }
 
+auto X11Surface::framebuffer_size() const -> Size {
+    const Impl &d = *impl_;
+    if (d.painter.width() > 0 && d.painter.height() > 0) {
+        return Size{.width = static_cast<float>(d.painter.width()), .height = static_cast<float>(d.painter.height())};
+    }
+    return Size{.width = d.size.width * d.scale, .height = d.size.height * d.scale};
+}
+
 auto X11Surface::capture_window(const std::string &path) -> Result<bool> {
 #ifdef AURORA_ENABLE_DEBUG
     Impl &d = *impl_;
@@ -1149,6 +1159,24 @@ auto X11Surface::cancel_close() -> void {
     }
 }
 
+auto X11Surface::close() -> void {
+    Impl &d = *impl_;
+    if (d.dpy == nullptr || d.win == 0 || d.window_gone) {
+        return;
+    }
+    // 与 OS 关闭钮同路径：向本窗口投递 WM_DELETE_WINDOW，事件泵收到后置位 close_requested。
+    XClientMessageEvent m{};
+    m.type = ClientMessage;
+    m.window = d.win;
+    m.message_type = d.wm_delete;
+    m.format = 32;
+    m.data.l[0] = static_cast<long>(d.wm_delete);  // NOLINT(*-pro-type-union-access)
+    m.data.l[1] = CurrentTime;  // NOLINT(*-pro-type-union-access)
+    // NOLINTNEXTLINE(*-pro-type-reinterpret-cast)
+    XSendEvent(d.dpy, d.win, False, NoEventMask, reinterpret_cast<XEvent *>(&m));
+    XFlush(d.dpy);
+}
+
 auto X11Surface::set_visible(bool on) -> void {
     Impl &d = *impl_;
     if (d.dpy == nullptr || d.win == 0 || d.window_gone) {
@@ -1272,7 +1300,7 @@ auto X11Surface::set_present_dirty(const std::vector<Rect> &device_rects) -> voi
     impl_->present_dirty = device_rects;
 }
 
-auto X11Surface::set_event_handler(const EventHandler &h) -> void { impl_->handler = h; }
+auto X11Surface::set_event_handler(EventHandler h) -> void { impl_->handler = std::move(h); }
 
 auto X11Surface::set_composition_caret_provider(std::function<Rect()> provider) -> void {
     impl_->composition_caret_provider = std::move(provider);
@@ -1368,7 +1396,7 @@ auto X11Surface::native_handle() const -> void * {
 }
 
 auto X11Surface::native_display() const -> void * {
-    return impl_->dpy;  // Display* → void* 隐式转换；未连接时为 nullptr
+    return impl_->dpy;  // ::Display* → void* 隐式转换；未连接时为 nullptr
 }
 
 auto X11Surface::poll_platform_events() -> void {
@@ -1437,7 +1465,7 @@ auto X11Surface::poll_platform_events() -> void {
     XEvent ev;
     while (XPending(d.dpy) > 0) {
         XNextEvent(d.dpy, &ev);
-        if (XFilterEvent(&ev, AURORA_X_NONE) != 0) {
+        if (XFilterEvent(&ev, AURORA_X_SURFACE_NONE) != 0) {
             continue;  // 输入法预编辑消费（如拼音候选期间的按键）
         }
         // XFIXES 的 selection owner 通知走独立事件基址：由剪贴板桥统一识别，表层不碰其细节。

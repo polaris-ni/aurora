@@ -54,6 +54,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/net/cancellation.h"
 #include "aurora/net/transport.h"
@@ -251,3 +252,8 @@ class TlsTransport {
 };
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::TlsVersion, net::TlsVersion::Tls10, net::TlsVersion::Tls11, net::TlsVersion::Tls12,
+                      net::TlsVersion::Tls13);
+}  // namespace aurora

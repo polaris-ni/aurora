@@ -59,13 +59,18 @@ class LazyList : public Widget {
           item_extent_(
               item_extent > 0.0F
                   ? item_extent
-                  : (Diagnostics::degraded("LazyList item_extent is not positive, degraded to 48", "layout"), 48.0F)) {
+                  : (Diagnostics::degraded("LazyList item_extent is not positive, degraded to 48", {.where = "layout"}),
+                     48.0F)) {
         set_relayout_boundary(true);  // 视口尺寸由父约束决定、不依赖子节点（虚拟化）
     }
 
     /// @brief 类型名 "LazyList"。
     /// @return 类型名常量串。
     [[nodiscard]] auto type_name() const -> const char * override { return "LazyList"; }
+
+    /// @brief 无障碍语义角色：列表。
+    /// @return 恒为 `AccessibilityRole::List`。
+    [[nodiscard]] auto accessibility_role() const -> AccessibilityRole override { return AccessibilityRole::List; }
 
     /// @brief 静态描述符：count/item_extent/scroll_offset/cache_extent/restore_key 与吸附属性元数据。
     /// @return 本控件类型的 WidgetDescriptor。
@@ -137,7 +142,8 @@ class LazyList : public Widget {
                      .note = "Snap alignment (Start/Center/End)",
                      .json_type = "string",
                      .enum_values = {"Start", "Center", "End"},
-                     .min_value = ""},
+                     .min_value = "",
+                     .enum_cpp = "ScrollSnapAlignment"},
                 },
             .events = {},
             .children_policy = "none",
@@ -515,7 +521,7 @@ class LazyList : public Widget {
         props.set("restore_key", restore_key_);
         props.set("snap_extent", snap_.extent);
         props.set("snap_paging", Json{snap_.paging});
-        props.set("snap_alignment", snap_alignment_to_json(snap_.alignment));
+        props.set("snap_alignment", Json{std::string{aurora::to_string(snap_.alignment)}});
     }
 
     /// @brief 从静态 JSON 回填标量属性。虚拟化条目仍持运行时 `ItemBuilder`（不可序列化），
@@ -531,10 +537,11 @@ class LazyList : public Widget {
         }
         if (props.contains("item_extent")) {
             const auto declared = props.at("item_extent")->as_or<float>(0.0F);
-            item_extent_ =
-                declared > 0.0F
-                    ? declared
-                    : (Diagnostics::degraded("LazyList item_extent is not positive, degraded to 48", "layout"), 48.0F);
+            item_extent_ = declared > 0.0F
+                               ? declared
+                               : (Diagnostics::degraded("LazyList item_extent is not positive, degraded to 48",
+                                                        {.where = "layout"}),
+                                  48.0F);
         }
         if (props.contains("cache_extent")) {
             set_cache_extent(props.at("cache_extent")->as_or<float>(0.0F));
@@ -548,9 +555,8 @@ class LazyList : public Widget {
         if (props.contains("snap_paging")) {
             snap_.paging = props.at("snap_paging")->as_or<bool>(false);
         }
-        if (props.contains("snap_alignment")) {
-            snap_.alignment = json_to_snap_alignment(*props.at("snap_alignment"));
-        }
+        detail::read_enum_prop<ScrollSnapAlignment>(props, "snap_alignment",
+                                                    [this](ScrollSnapAlignment v) { snap_.alignment = v; });
         if (props.contains("scroll_offset")) {
             // 显式偏移优先于 restore_key 恢复（见 maybe_restore_scroll）：记入 pending 待布局后应用。
             pending_offset_ = props.at("scroll_offset")->as_or<float>(0.0F);
@@ -569,8 +575,11 @@ class LazyList : public Widget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 320.0F, .height = 480.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 320.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 480.0F;
         }
         viewport_height_ = self.height;
         const Theme &theme = inherit_theme(ctx);

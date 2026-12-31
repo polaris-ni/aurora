@@ -4,6 +4,7 @@
 # 本文件只做「工程声明 + 核心库目标 + 模块编排」；具体逻辑按职责拆分在 cmake/ 下：
 #   cmake/AuroraThirdParty.cmake      — FreeType/HarfBuzz 源码构建
 #   cmake/AuroraUtils.cmake           — 配置期日志（aurora_log/warn/error）+ 消费者目标统一配置
+#   cmake/AuroraDevHooks.cmake        — 克隆后首次 configure 自动启用 .githooks 本地钩子
 #   cmake/AuroraCompiler.cmake        — 编译器专用设置分发入口（跨家族 GCC 风格旗标 + 家族函数分发）
 #   cmake/AuroraMSVC.cmake            — MSVC 专用前置设置（/utf-8 /bigobj、Debug 去 /RTC1）
 #   cmake/AuroraMSVCTargets.cmake     — MSVC 专用目标设置（Debug /O2 + NDEBUG）
@@ -16,8 +17,8 @@
 #   cmake/AuroraPCH.cmake             — PCH 门控 + 库自身 PCH + 消费者复用入口（aurora_pch_reuse）
 #   cmake/AuroraPCHTargets.cmake      — 消费者共享 PCH 锚点目标
 #   cmake/AuroraBackends.cmake        — 后端剪裁开关（Headless/Win32/D3D11/GLFW/X11/Wayland/macOS/WASM）
-#   cmake/AuroraUnity.cmake           — Unity（jumbo）构建开关（aurora_apply_unity；全量/冷构建加速，缺省 OFF）
-#   cmake/AuroraTools.cmake           — 工具/基准可执行（gen_api_tools / gen_error_codes / gen_debug_api / gen_i18n / MCP / CLI / LSP / bench_* 等）
+#   cmake/AuroraUnity.cmake           — Unity（jumbo）构建开关（aurora_apply_unity；全量/冷构建加速，缺省 ON）
+#   cmake/AuroraTools.cmake           — 工具/基准可执行（gen_api_tools / gen_i18n / MCP / CLI / LSP / bench_* 等；错误码与 debug API 由 cmake/aurora_gen_*.cmake 纯 CMake 生成）
 #   cmake/AuroraI18n.cmake            — i18n 词表生成下游助手（aurora_i18n_generate：JSON -> 生成头 + AUM1 bin）
 #   cmake/AuroraVerify.cmake          — 真机验收探针（tools/verify/ 下，默认 OFF + EXCLUDE_FROM_ALL）
 #   cmake/AuroraFuzz.cmake            — 覆盖引导模糊测试目标（tests/fuzz/ 下，默认 OFF + EXCLUDE_FROM_ALL，仅 Clang 独立构建）
@@ -52,7 +53,7 @@ project(aurora
 # 由 include/aurora/core/version.h 经 AURORA_VERSION_STRING 暴露给程序。
 # 带 FORCE：版本号以仓库声明为单一事实来源，既有 build 目录重新 configure 即同步升级；
 # 如需临时覆盖可改仓库源（发布 stable 时置空串）。
-set(AURORA_VERSION_SUFFIX "alpha.12" CACHE STRING
+set(AURORA_VERSION_SUFFIX "alpha.13" CACHE STRING
         "Pre-release suffix appended after PROJECT_VERSION (empty for stable releases)" FORCE)
 
 # 本仓源码树根（子项目安全版 CMAKE_SOURCE_DIR）：下游经 add_subdirectory 消费本仓时，
@@ -68,6 +69,7 @@ set(AURORA_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL
 # 模块搜索路径随之前移：下方 ASan 分支即开始调用 aurora_log/warn。
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(AuroraUtils)
+include(AuroraDevHooks)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -129,7 +131,7 @@ endif ()
 # ---- ccache 编译缓存（加速重复编译）----
 include(AuroraCcache)
 
-# ---- Unity（jumbo）构建开关（定义 aurora_apply_unity；缺省 OFF）----
+# ---- Unity（jumbo）构建开关（定义 aurora_apply_unity；缺省 ON）----
 # 须在首个目标定义与 aurora_setup_consumer_target 调用之前：函数体在调用期
 # 求值，但插桩 / clang-tidy 门控读 -D cache 项，早 include 早生效。
 include(AuroraUnity)
@@ -164,18 +166,12 @@ aurora_apply_unity(aurora)
 # 且 detail 命名空间按文件重组；perf/profiler.cpp 与 perf_session.cpp 重名
 # same_zone_name。这些文件独立编译（与关闭 unity 时逐字节相同），其余库 TU
 # 照常合并。判定方法：全库单 TU 探针编译（test_temp/unity_probe_lib*.cpp）。
-if (AURORA_UNITY_BUILD)
+if (AURORA_UNITY_BUILD OR AURORA_UNITY_TARGETS)
     aurora_unity_exclude("${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/net/*.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/perf/profiler.cpp"
             # 监控门面的进程级状态落在匿名命名空间（State / state() / Scope 等），
             # 与同域其他 TU 合并时存在 ODR 重名风险，独立编译与关闭 unity 时逐字节相同。
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/perf/frame_monitor.cpp"
-            # 存储后端：fs_backend.cpp 与 sqlite_backend.cpp 各自在匿名命名空间定义
-            # mtime_to_ms() / ms_to_mtime()，合并进同一 unity TU 即 C2084「已有主体」
-            # （MSVC 实测）。此前两文件落在不同批次纯属分组运气，按「不依赖 batch 边界」
-            # 原则整对排除；独立编译与关闭 unity 时逐字节相同。
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/storage/fs_backend.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/storage/sqlite_backend.cpp"
             # 成对实现文件在各自匿名命名空间定义同名符号，合并进同一 unity TU
             # 即 ODR 冲突（重名来源见下，独立编译与关闭 unity 时逐字节相同）：
             #  - app：os_hotkey.cpp / clipboard.cpp 的 test_backend() + TestBackend*
@@ -192,14 +188,14 @@ if (AURORA_UNITY_BUILD)
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/webview/engine_webkitgtk.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/webview/engine_webview2.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/webview/engine_null.cpp"
-            # Windows 面特有的两类冲突（本机 unity 冷构建实测，见 BUILD_OPTIONS.md §4.8）：
-            #  - window/detail/win32_recent_documents.cpp 的 detail::{anonymous}::BridgeState
-            #    与同域 TU 重名（GCC redefinition of struct）；
-            #  - media/audio_wasapi.cpp 在 unity 合并下触发 -Werror=subobject-linkage
-            #    （外部链接类的成员指向匿名命名空间类型）。
-            # 整文件独立编译，与关闭 unity 时逐字节相同。
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/detail/win32_recent_documents.cpp"
+            # media/audio_wasapi.cpp 在 unity 合并下触发 -Werror=subobject-linkage
+            # （外部链接类的成员指向匿名命名空间类型），整文件独立编译，与关闭 unity
+            # 时逐字节相同。
             "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/media/audio_wasapi.cpp"
+            # window/detail/atspi_bridge.cpp 同族：AtspiBridge::Impl（外部链接类的嵌套
+            # 定义）持有匿名命名空间的 LibDbus / DBusWatch* 成员，unity 合并批次触发
+            # -Werror=subobject-linkage；整文件独立编译，与关闭 unity 时逐字节相同。
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/aurora/window/detail/atspi_bridge.cpp"
             # macOS 平台文件整组排除（CI macos unified 的 unity_0_mm.mm 实测）：
             # app 侧 clipboard / notification / tray / shell_integration / file_dialog 在各自
             # 匿名命名空间定义同签名 helper（ns_string / to_utf8），合并进同一 ObjC++ 批次

@@ -56,7 +56,7 @@ inline std::optional<Options> headless_last_options;
 inline bool interactive = true;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
-// 平台族分支（specification/06-app-platform.md §8 文件 / 目录选择器）：
+// 平台族分支（specification/06-app-platform/08-platform-shell.md §8 文件 / 目录选择器）：
 //   - AURORA_PLATFORM_WINDOWS：COM 对话框（IFileDialog 系），实现见
 //     `src/aurora/app/file_dialog_win32.cpp`；`title` 走 `SetTitle`、`initial_dir` 走
 //     `GetFullPathNameW` 归一 + `SHCreateItemFromParsingName` + `SetFolder`、`save_file` 另走

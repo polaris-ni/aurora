@@ -6,9 +6,11 @@
 #include <vector>
 
 #include "aurora/core/color.h"
+#include "aurora/core/enum_traits.h"
 #include "aurora/render/painter.h"
 #include "aurora/theming/theme_scope.h"  // inherit_theme：拖拽态取主题 primary / on_surface
 #include "aurora/widget/descriptor.h"
+#include "aurora/widget/props.h"
 #include "aurora/widget/widget.h"
 
 namespace aurora {
@@ -18,6 +20,8 @@ enum class SplitterOrientation : std::uint8_t {
     Horizontal,  ///< 左右两栏（分隔条垂直，可水平拖动）
     Vertical,  ///< 上下两栏（分隔条水平，可垂直拖动）
 };
+AURORA_ENUM_STRINGIFY(SplitterOrientation, SplitterOrientation::Horizontal, SplitterOrientation::Vertical);
+AURORA_PROP_ENUM_CODEC(SplitterOrientation);
 
 // 本行隐式生成的拷贝/移动构造逐成员复制 std::function 回调 on_ratio_change_，而其拷贝与 operator()
 // 皆无 noexcept 规格 —— 即 .clang-tidy 记录在案的系统性假告警面。该隐式特成员按 [except.spec]
@@ -58,7 +62,9 @@ class Splitter : public Widget {
                      .type = "SplitterOrientation",
                      .default_value = "Horizontal",
                      .required = false,
-                     .note = "Split direction"},
+                     .note = "Split direction",
+                     .enum_values = aurora::detail::enum_name_strings<SplitterOrientation>(),
+                     .enum_cpp = std::string{EnumTraits<SplitterOrientation>::cpp_qualifier()}},
                     {.name = "ratio",
                      .type = "float",
                      .default_value = "0.5",
@@ -185,7 +191,7 @@ class Splitter : public Widget {
     /// @param props 输出 JSON 对象，先写入基类属性再补充本控件字段。
     auto serialize_props(Json &props) const -> void override {
         Widget::serialize_props(props);
-        props.set("orientation", orient_ == SplitterOrientation::Horizontal ? "horizontal" : "vertical");
+        props.set("orientation", Json{std::string{aurora::to_string(orient_)}});
         props.set("ratio", ratio_.get());
         props.set("min_first", min_first_);
         props.set("min_second", min_second_);
@@ -196,10 +202,8 @@ class Splitter : public Widget {
     /// @param props 序列化时写入的属性对象。
     auto deserialize_props(const Json &props) -> void override {
         Widget::deserialize_props(props);
-        if (props.contains("orientation")) {
-            orient_ = props.at("orientation")->as_or<std::string>("") == "vertical" ? SplitterOrientation::Vertical
-                                                                                    : SplitterOrientation::Horizontal;
-        }
+        detail::read_enum_prop<SplitterOrientation>(props, "orientation",
+                                                    [this](SplitterOrientation v) { orient_ = v; });
         if (props.contains("ratio")) {
             ratio_.set(props.at("ratio")->as_or<float>(0.0F));
         }
@@ -241,8 +245,11 @@ class Splitter : public Widget {
   protected:
     auto on_layout(const Constraints &c, const BuildContext &ctx) -> Size override {
         Size self = c.max;
-        if (!c.max.is_finite()) {
-            self = Size{.width = 400.0F, .height = 300.0F};
+        if (!c.max.has_finite_width()) {
+            self.width = 400.0F;
+        }
+        if (!c.max.has_finite_height()) {
+            self.height = 300.0F;
         }
         total_size_ = self;
 

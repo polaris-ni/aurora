@@ -1,0 +1,14 @@
+# 06-app-platform / 8.8 Socket 操作层（2/5 TLS 与 HTTP 发起）
+
+> 返回章节目录：[06-app-platform.md](../06-app-platform.md) · 本文件是应用、窗口与平台规格的拆分章节，保留原 § 编号。
+
+#### 8.8.18 TLS 通道：`TlsTransport` 会话状态机与可插拔后端注册表（TLS 切片）
+公共头 `include/aurora/net/tls.h`（`TlsContext` / `TlsVersion` / `PeerCertificate` / `TlsTransport` / `TlsHandshakeDone`）+ 公共后端契约 `include/aurora/net/tls_backend.h`（`TlsBackend` 抽象基类 / `TlsDataState` / `TlsBackendRegistration` 与注册五口）+ 平台无关实现 `src/aurora/net/tls.cpp` + 注册表与解析 `src/aurora/net/tls_backend.cpp` + 库内声明头 `src/aurora/net/detail/tls_backend.h`（四枚内置工厂的唯一入口名与注册表内部钩子）+ 后端 TU（四枚文件恒在源列表里、每枚整体自罩在自己的引擎宏下，**被编进来的枚数由装配面决定且可以多枚**：Windows `tls_schannel.cpp`、macOS `tls_securetransport.cpp`、OpenSSL provider 腿 `tls_openssl.cpp`、仓库内置源码 mbedTLS 腿 `tls_mbedtls.cpp`）+ 装配唯一决策点 `cmake/AuroraNetTls.cmake`。**只有客户端**：没有 `TlsListener`，本库的监听腿是本机 IPC 与 Inspector 回路，不构成公网服务端场景。握手成功之后与 §8.8.11 的流**逐字同构**（读队列按登记次序满足、0 字节 = 对端关闭写向、写高水位背压、暂停读、取消、半关闭），故 L3 协议引擎不需要知道底下是否加密。公共头**零平台宏**（`SPEC.PLATFORM.ZERO-IFDEF.001`），也没有第二个「TLS 是否可用」的查询入口。
+
+- **后端是注册表里的候选，不是编译期的唯一选择**：`register_tls_backend` / `unregister_tls_backend` / `available_tls_backends` / `set_default_tls_backends` / `default_tls_backends` 五口构成公共契约，内置四腿以同一形态注册（id 依次 `schannel` / `securetransport` / `openssl` / `mbedtls`，优先级 100 / 100 / 60 / 40），第三方后端与测试替身因此与内置腿走同一条入口。注册项只有 `id` / `priority` / `create` 三枚字段：**不设第二份名字**（诊断点名的必须就是可以填回 `TlsContext::backend` 的那个串）、**不设 `supports()` 谓词**（工厂本来就会在「这一枚表达不了该口径」时落 `net-platform-unavailable`，再加谓词只会造出「谓词说行、工厂说不行」的第二真相源）。规则：`id` 空或 `create` 空 → `general-invalid-argument`；`id` 已在案 → `net-option-conflict` 且**不覆盖**（静默替换别人注册的后端比失败更难排查，想换先注销）。注销内置 id 是调用方的合法决定，注销后起手的候选链里就没有它；注销不影响**已在途**的会话（它们持有自己的 `unique_ptr`），这是本类型生命周期唯一的硬承诺。
+- **缺省是有序候选链，覆盖是单值**：`set_default_tls_backends(chain)` 建立全局次序（去重后逐项要求非空，空串 → `general-invalid-argument`；重复项 → 同码，因为次序本身有语义、重复没有），**只校验形态不校验存在性**——第三方后端的注册次序与配置次序没有先后保证，置入即拒会把「先配链、后加载插件」这一常见启动顺序变成不可用形态；空链是合法值，语义为「起手不选任何后端，除非每次握手显式指定」。未置链时缺省序为 `priority` 降序、同值按注册次序。`TlsContext::backend` 置值即**只用那一枚、绝不回落**：显式指定就是决定，悄悄换成别的后端等于推翻它（决定里常含合规口径）。
+- **回落只发生在握手开始前，且只有两种确定形态可以跳**：解析发生在起手、一次成型，产出的后端实例与 id 一并固化进会话。可跳过的下一步只有「候选未注册」与工厂落 `net-tls-engine-unavailable` / `net-platform-unavailable`（后者说的就是这一枚表达不了这份口径），跳过时留 `warning` 点名 id 与原因；链里其余任何失败（口令错、PEM 读不开、版本界不合法）**终止整条链**并以该原因收尾——一次配置错误被另一条腿「凑成功」接走，比失败更难排查。后端一旦造出并开始握手**永不换后端**：信任根在各腿各自实现里，换腿即换一次校验的口径，那等于把证书拒绝的处置权交给调度器。整链解析不出可用后端时落 `net-tls-engine-unavailable`，detail 点名链里的项与实际在案的 id。
+- **接缝是进程内的源码级 C++ 契约，不是 C ABI**：`TlsBackend` 基类构造 `protected`、禁拷贝禁移动、析构虚，七个纯虚函数与「后端持有密文缓冲」的分工边界全部不变。插件的编译与链接由调用方在同一工具链、同一 CRT 下保证，本库不承诺跨编译器 / 跨 CRT 的二进制兼容——这条如实写进公共头注释而不是含糊过去。注册表内部以一枚互斥量串行化状态、读取即拷出快照，且**绝不持锁调用工厂**（工厂是调用方代码，它在回调里注册或注销后端是一处自死锁）。
+- **`TlsTransport::backend()` 回报实际生效的后端 id**：握手成功后与 `context.backend` 的指定值逐字相同；Auto 形态下回报链里第一个**能**表达该口径的 id。空态或已关闭落 `net-socket-failed`，与 `peer_certificate()` 同口径——关掉通道后再报「当前后端」会诱导复用。
+
+> 本节续见：[088-net-tls-http-2.md](088-net-tls-http-2.md)

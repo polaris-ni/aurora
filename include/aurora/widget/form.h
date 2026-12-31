@@ -307,6 +307,7 @@ class FormField : public SingleChild {
                     .origin = Point{.x = bounds.origin.x, .y = bounds.origin.y + child_box.size.height + 2.0F},
                     .size = Size{.width = bounds.size.width, .height = AURORA_ERROR_TEXT_HEIGHT}};
                 Font err_font;
+                err_font.family = inherit_font_family(ctx);
                 err_font.size_pt = 11.0F;
                 p.draw_text(text_box, error_.get(), err_font, error);
             }

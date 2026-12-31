@@ -274,7 +274,7 @@ AURORA_TEST_CASE(replay_empty_list_is_noop) {
 AURORA_TEST_CASE(replay_adjacent_same_style_text_matches_per_command_output) {
     // 三条相邻同字体 / 同色 / 同抗锯齿 / 同排版 opts 的文本：合并回放必须与逐条回放逐位一致。
     // 每条命令各占一个字体池位（值相同而下标不同），故用例同时覆盖「按值比较字体」这条判等分支。
-    const Font font{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font font{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     constexpr std::size_t count = 3;
     const std::array<Rect, count> boxes = {rect_at(4.0F, 4.0F, 110.0F, 20.0F), rect_at(4.0F, 28.0F, 110.0F, 20.0F),
                                            rect_at(4.0F, 52.0F, 110.0F, 20.0F)};
@@ -311,7 +311,7 @@ AURORA_TEST_CASE(replay_adjacent_same_style_text_matches_per_command_output) {
 
 AURORA_TEST_CASE(replay_text_batch_segments_preserve_output) {
     // 相邻同属性文本数超过固定批量时分段提交：段与段之间仍按原顺序落笔，像素不因切段而改变。
-    const Font font{.family = "sans-serif", .size_pt = 12.0F, .weight = 400};
+    const Font font{.family = "sans-serif", .size_pt = 12.0F, .weight = FontWeight::Normal};
     constexpr std::size_t count = 20;
     constexpr int width = 120;
     constexpr int height = 24 * static_cast<int>(count);
@@ -337,7 +337,7 @@ AURORA_TEST_CASE(replay_text_batch_segments_preserve_output) {
 AURORA_TEST_CASE(replay_text_split_by_rect_command_stays_unmerged) {
     // 两条同属性文本之间夹一条 FillRect：不得跨命令合并，第一条文本必须先于矩形落笔并被其覆盖。
     // 若错误地把两条文本并为一批排在矩形之后回放，第一条文本会重新显现在矩形上（像素与序列双暴露）。
-    const Font font{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font font{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const Rect hidden_box = rect_at(4.0F, 4.0F, 60.0F, 20.0F);
     const Rect cover_box = rect_at(0.0F, 0.0F, 80.0F, 28.0F);
     const Rect shown_box = rect_at(88.0F, 4.0F, 60.0F, 20.0F);
@@ -386,8 +386,8 @@ AURORA_TEST_CASE(replay_text_split_by_rect_command_stays_unmerged) {
 
 AURORA_TEST_CASE(replay_text_with_different_fonts_stays_unmerged) {
     // 相邻文本字体不同（字号 / 字重）时不得合批：整批只有一份字体，合错会改变字形与度量。
-    const Font regular{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
-    const Font bold{.family = "sans-serif", .size_pt = 18.0F, .weight = 700};
+    const Font regular{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
+    const Font bold{.family = "sans-serif", .size_pt = 18.0F, .weight = FontWeight::Bold};
     const Rect first_box = rect_at(4.0F, 4.0F, 110.0F, 24.0F);
     const Rect second_box = rect_at(4.0F, 32.0F, 110.0F, 28.0F);
     constexpr int width = 120;
@@ -433,7 +433,7 @@ AURORA_TEST_CASE(replay_text_with_different_fonts_stays_unmerged) {
 AURORA_TEST_CASE(replay_text_with_different_letter_spacing_stays_unmerged) {
     // 相邻文本仅字距（text_ls）不同时不得合批：`flush_batch` 用 `batch_head` 一份排版 opts，
     // 忽略字距判等会把第二条按第一条字距绘制，像素偏离逐条基准 —— 可证伪（经变异实测确认转红）。
-    const Font font{.family = "sans-serif", .size_pt = 14.0F, .weight = 400};
+    const Font font{.family = "sans-serif", .size_pt = 14.0F, .weight = FontWeight::Normal};
     const Rect first_box = rect_at(4.0F, 4.0F, 110.0F, 24.0F);
     const Rect second_box = rect_at(4.0F, 30.0F, 110.0F, 24.0F);
     constexpr int width = 120;

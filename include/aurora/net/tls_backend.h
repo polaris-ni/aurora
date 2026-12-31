@@ -58,6 +58,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/net/tls.h"
 
@@ -176,3 +177,8 @@ auto set_default_tls_backends(std::vector<std::string> chain) -> Result<void>;
 [[nodiscard]] auto default_tls_backends() -> std::vector<std::string>;
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::TlsDataState, net::TlsDataState::NeedMore, net::TlsDataState::Delivered,
+                      net::TlsDataState::PeerClosed);
+}  // namespace aurora

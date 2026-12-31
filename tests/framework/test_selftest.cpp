@@ -30,6 +30,11 @@ struct SelftestUnprintable {
     [[maybe_unused]] int payload = 0;
 };
 
+template <typename E>
+auto raw_enum(int raw) -> E {
+    return static_cast<E>(raw);  // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+}
+
 /// @brief 定制点验证类型：由下方 `ValuePrinter` 特化接管输出。
 struct SelftestCustom {
     int code = 0;
@@ -588,12 +593,19 @@ auto selftest_value_printing() -> bool {
     ok = expect(print_value(null_text) == "nullptr", "null C string prints nullptr") && ok;
     const int *null_pointer = nullptr;
     ok = expect(print_value(null_pointer) == "nullptr", "null pointer prints nullptr") && ok;
-    // 枚举：密集枚举走 known_enums 反查给值名，稀疏枚举退回底层数值（避免张冠李戴）。
+    // 枚举：已登记 EnumTraits 的枚举按值匹配给 Short::MemberName，越界值退回底层数值。
     ok = expect(print_value(aurora::TextAlign::Center) == "TextAlign::Center",
-                "dense enum prints registered value name") &&
+                "registered enum prints its member name") &&
          ok;
-    ok = expect(print_value(aurora::FontWeight::Bold) == "FontWeight(700)",
-                "sparse enum falls back to the underlying value") &&
+    ok = expect(print_value(aurora::FontWeight::Bold) == "FontWeight::Bold",
+                "sparse-valued enum prints its member name") &&
+         ok;
+    ok = expect(print_value(aurora::CurveKind::EaseInOutCubic) == "CurveKind::EaseInOutCubic",
+                "CurveKind prints its member name") &&
+         ok;
+    ok = expect(print_value(raw_enum<aurora::TextAlign>(99)) ==
+                    "TextAlign(99)",  // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
+                "out-of-range enum value falls back to the underlying value") &&
          ok;
     ok = expect(print_value(std::vector<int>{}) == "{ }", "empty container prints braces") && ok;
     ok = expect(print_value(std::vector<std::uint8_t>{0x00, 0xA1, 0xFF}) == "<3 bytes: 00 A1 FF>",

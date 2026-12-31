@@ -53,6 +53,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 #include "aurora/net/address.h"
 
@@ -337,3 +338,10 @@ struct ProxyEnvironment {
 };
 
 }  // namespace aurora::net
+
+namespace aurora {
+AURORA_ENUM_STRINGIFY(net::ProxyKind, net::ProxyKind::Direct, net::ProxyKind::HttpConnect, net::ProxyKind::Socks5);
+AURORA_ENUM_STRINGIFY(net::NoProxy::Rule::Kind, net::NoProxy::Rule::Kind::Any, net::NoProxy::Rule::Kind::Domain,
+                      net::NoProxy::Rule::Kind::Literal, net::NoProxy::Rule::Kind::Cidr,
+                      net::NoProxy::Rule::Kind::SingleLabel);
+}  // namespace aurora

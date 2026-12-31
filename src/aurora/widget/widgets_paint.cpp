@@ -30,7 +30,7 @@ auto Text::on_paint(Painter &p, const Rect &bounds, const BuildContext &ctx) -> 
     float line_h = line_h_;
     if (lines_.empty() || line_h <= 0.0F) {
         line_h = render::FontEngine::measure_height(f) * std::max(0.1F, line_height());
-        auto [lines, cp_start] = wrap_lines(s, f, bounds.size.width, soft_wrap(), max_lines(), overflow(), opts);
+        auto [lines, cp_start] = wrap_lines(s, f, bounds.size.width, soft_wrap(), max_lines(), text_overflow(), opts);
         lines_ = std::move(lines);
         line_cp_start_ = std::move(cp_start);
         // 写回成员：即使未经过 on_layout（如独立文本/测试场景），后续命中测试

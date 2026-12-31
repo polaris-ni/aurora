@@ -28,6 +28,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "aurora/core/enum_traits.h"
 #include "aurora/core/result.h"
 
 namespace aurora {
@@ -79,6 +80,7 @@ enum class AudioDeviceState {  // NOLINT(performance-enum-size)
     Active,  ///< 设备线程周期性拉取 render_block（正常出声）
     Silent,  ///< 静默模式：图照常运转、渲染样本消费后丢弃
 };
+AURORA_ENUM_STRINGIFY(AudioDeviceState, AudioDeviceState::Active, AudioDeviceState::Silent);
 
 // ---- 设备后端接口 ----
 
@@ -138,6 +140,7 @@ enum class SrcQuality {  // NOLINT(performance-enum-size)
     Linear,  ///< 线性插值（默认，零前瞻延迟）
     Sinc,  ///< 窗口 sinc（32-tap Blackman 窗核 + 相位量化表；保留窗历史约 16 帧）
 };
+AURORA_ENUM_STRINGIFY(SrcQuality, SrcQuality::Linear, SrcQuality::Sinc);
 
 /// @brief 音频采集后端接口（麦克风等输入；**录制是显式能力**——设备/权限不可用走
 ///        `Result` 错显式报错，不进入静默降级）。
