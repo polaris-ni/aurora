@@ -34,7 +34,6 @@
 // demo 目标链接 aurora_inspector_server，run_demo 可经环境变量选择启动 InspectorServer。
 #include <cstdint>
 #include <cstdlib>
-#include <memory>
 
 #include "aurora/inspector/inspector_server.h"
 #endif
